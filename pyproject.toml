@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spectra-axiom"
+version = "0.1.0"
+description = "Library-free, law-driven FTIR spectral identification and open-set contaminant screening for Bruker OPUS (.0) QC."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+]
+
+[project.optional-dependencies]
+opus = [
+    "brukeropus>=1.1",
+]
+dev = [
+    "pytest>=7.4",
+]
+
+[project.scripts]
+spectra-axiom = "spectra_axiom.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
