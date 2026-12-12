@@ -34,6 +34,7 @@ jobs:
           pyinstaller --onefile --clean --name spectra-axiom-win11-portable `
             --hidden-import brukeropus `
             --hidden-import scipy.sparse.linalg._dsolve._superlu `
+            --hidden-import scipy.ndimage `
             src/spectra_axiom/cli.py
 
       - name: Smoke test portable .exe (--demo) & compute SHA-256

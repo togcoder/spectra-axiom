@@ -6,8 +6,19 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
+
+
+def _configure_utf8_stdio() -> None:
+    """Ensure Windows cp1252 consoles never crash with UnicodeEncodeError on Vietnamese/symbol output."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 from spectra_axiom.lab_tools import (
     ComparisonReport,
@@ -266,6 +277,7 @@ def run_demo(as_json: bool = False) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
         description="Library-free FTIR v0.5 Adversarial Failure-Analysis Lab & Windows 11 Portable Green App for Bruker OPUS (.0).",
