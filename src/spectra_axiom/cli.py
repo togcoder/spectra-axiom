@@ -20,6 +20,12 @@ def _configure_utf8_stdio() -> None:
             except Exception:
                 pass
 
+from spectra_axiom.frontier_physics import (
+    KKRecoveryReport,
+    MCRUnmixReport,
+    blind_mcr_als_unmix,
+    recover_kramers_kronig_dispersion,
+)
 from spectra_axiom.lab_tools import (
     ComparisonReport,
     FolderMatchHit,
@@ -28,11 +34,13 @@ from spectra_axiom.lab_tools import (
     search_local_folder,
     subtract_reference_spectrum,
 )
-from spectra_axiom.opus_io import OPTICAL_MODALITIES, condition_spectrum, load_opus_file
+from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, condition_spectrum, load_opus_file
+from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
 from spectra_axiom.unmix import (
     HierarchicalDecision,
     analyze_spectrum_full,
+    build_default_physics_basis,
     load_basis_json,
 )
 
@@ -201,6 +209,74 @@ def _format_folder_hits(query_name: str, folder: str, hits: list[FolderMatchHit]
     return "\n".join(lines)
 
 
+def _format_kk_recovery(kk: KKRecoveryReport) -> str:
+    lines = [
+        f"=== Kramers-Kronig Dispersion Phase Recovery: {kk.sample_name} ===",
+        f"Applied={kk.applied} | Optimal phi={kk.optimal_phase_deg:+.2f} deg | Neg-flank reduction={kk.negative_dip_reduction_pct:.1f}% "
+        f"({kk.before_neg_energy_ratio:.4f} -> {kk.after_neg_energy_ratio:.4f}) | Peak shift restored={kk.peak_shift_restored_cm1:+.1f} cm^-1",
+        f"Summary: {kk.summary_vi}",
+    ]
+    return "\n".join(lines)
+
+
+def _format_mcr_als(mcr: MCRUnmixReport) -> str:
+    lines = [
+        f"=== Blind Multi-Point MCR-ALS Unmixing ({mcr.n_spots} spots -> {mcr.n_components} pure components) ===",
+        f"Explained R^2={mcr.explained_r2:.4f} | Lack-of-Fit={mcr.lack_of_fit_pct:.2f}% | Ambiguity Risk={mcr.rotational_ambiguity_risk} | SVD ratios={mcr.singular_value_ratios}",
+        f"Summary: {mcr.summary_vi}",
+    ]
+    for c in mcr.components:
+        pks = ", ".join(f"{v:.0f}" for v in c.top_peaks_cm1) or "-"
+        fracs = ", ".join(f"{lbl}:{pct:.0f}%" for lbl, pct in zip(mcr.spot_labels, c.spot_fractions_pct))
+        lines.append(f"  C{c.component_index}: {c.label_vi} [{c.decision_level}, R^2={c.explained_r2:.3f}] | peaks: {pks}")
+        lines.append(f"      Spot fractions: {fracs}")
+    return "\n".join(lines)
+
+
+def _write_8d_if_requested(
+    args: argparse.Namespace,
+    *,
+    mode: str,
+    payload: dict,
+    source_path: Path | None = None,
+) -> None:
+    if not args.report_8d:
+        return
+    sha = ""
+    fname = ""
+    if source_path is not None and source_path.exists():
+        fname = source_path.name
+        sha = compute_sha256(source_path.read_bytes())
+    meta = Report8DMetadata(
+        case_id=args.case_id or "8D-FTIR-AUTO",
+        part_name=args.part_no or fname,
+        lot_number=args.lot_no or "",
+        customer=args.customer or "",
+        analyst=args.analyst or "QC Failure-Analysis Lab",
+        source_filename=fname,
+        source_sha256=sha,
+        notes=args.notes or "",
+    )
+    html_text = generate_8d_report_html(mode=mode, payload=payload, meta=meta)
+    out_path = Path(args.report_8d)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(html_text, encoding="utf-8")
+    if not args.json:
+        print(f"\n[8D Report] Saved offline A4 forensic HTML report to: {out_path}")
+
+
+def _single_8d_payload(spec: Spectrum, fname: str, report: Level1Report, decision: HierarchicalDecision, basis) -> dict:
+    from spectra_axiom.gui_app import _build_plot_payload
+
+    eff_basis = basis if basis is not None else build_default_physics_basis()
+    return {
+        "filename": fname,
+        "level1": asdict(report),
+        "decision": asdict(decision),
+        "plot": _build_plot_payload(spec, decision.components, eff_basis),
+    }
+
+
 def run_demo(as_json: bool = False) -> None:
     """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4 + Ge ATR."""
     scenarios = [
@@ -280,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.5 Adversarial Failure-Analysis Lab & Windows 11 Portable Green App for Bruker OPUS (.0).",
+        description="Library-free FTIR v0.6 Frontier Physics Lab (KK Recovery, Blind MCR-ALS, 8D Report) & Windows 11 Portable Green App.",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
@@ -298,6 +374,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--compare", metavar="REF_FILE", help="Deep A-vs-B / Ge-vs-Di formula & batch-drift comparison against REF_FILE.")
     parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across .0/.1/.2/.jdx files.")
     parser.add_argument("--top-k", type=int, default=8, help="Number of top hits for --search-dir (default: 8).")
+    parser.add_argument("--kk-recover", action="store_true", help="Run inverse Kramers-Kronig dispersion phase recovery before identification.")
+    parser.add_argument("--phase-deg", type=float, default=None, help="Manual KK phase angle in degrees (-85..+85) for --kk-recover.")
+    parser.add_argument("--mcr-als", nargs="+", metavar="SPOT_FILE", help="Blind multi-point MCR-ALS unmixing across 2+ spatial spot files (no reference B needed).")
+    parser.add_argument("--n-components", type=int, default=None, help="Target component count K (2-4) for --mcr-als (omit for SVD auto-rank).")
+    parser.add_argument("--report-8d", metavar="OUT_HTML", help="Export 100%% offline printable A4 8D Forensic QC Report HTML.")
+    parser.add_argument("--case-id", default="8D-FTIR-AUTO", help="8D case ID for --report-8d.")
+    parser.add_argument("--part-no", default="", help="Part name/number for --report-8d.")
+    parser.add_argument("--lot-no", default="", help="Production lot number for --report-8d.")
+    parser.add_argument("--customer", default="", help="Customer / line name for --report-8d.")
+    parser.add_argument("--analyst", default="QC Failure-Analysis Lab", help="Analyst name for --report-8d.")
+    parser.add_argument("--notes", default="", help="Field QC notes for --report-8d.")
     parser.add_argument("--basis", help="Optional local qc_basis.json path.")
     parser.add_argument("--bom", help="Optional comma-separated post-hoc BOM slot IDs (e.g. polyolefin,silicate_mineral).")
     parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
@@ -308,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     # Double-clicking the portable .exe with no arguments launches the Green App GUI automatically.
-    if args.gui or (not args.demo and not args.opus_file):
+    if args.gui or (not args.demo and not args.opus_file and not args.mcr_als):
         from spectra_axiom.gui_app import launch_gui
 
         launch_gui(basis_path=args.basis)
@@ -320,13 +407,65 @@ def main(argv: list[str] | None = None) -> int:
 
     basis = load_basis_json(args.basis) if args.basis else None
     bom_slots = [s.strip() for s in args.bom.split(",") if s.strip()] if args.bom else None
+
+    if args.mcr_als:
+        spot_paths = [Path(p) for p in args.mcr_als]
+        if args.opus_file:
+            spot_paths = [Path(args.opus_file), *spot_paths]
+        spots = [
+            load_opus_file(
+                p,
+                modality=args.modality,
+                auto_denoise=not args.no_denoise,
+                suppress_water_vapor=not args.no_wv_suppress,
+                micro_mode=args.micro_mode,
+            )
+            for p in spot_paths
+        ]
+        _, mcr_rep = blind_mcr_als_unmix(
+            spots,
+            labels=[p.name for p in spot_paths],
+            n_components=args.n_components,
+            basis=basis,
+        )
+        mcr_dict = asdict(mcr_rep)
+        if args.json:
+            print(json.dumps(mcr_dict, indent=2, ensure_ascii=False))
+        else:
+            print(_format_mcr_als(mcr_rep))
+        _write_8d_if_requested(args, mode="mcr", payload=mcr_dict, source_path=spot_paths[0])
+        return 0
+
+    src_path = Path(args.opus_file)
     spec = load_opus_file(
-        Path(args.opus_file),
+        src_path,
         modality=args.modality,
         auto_denoise=not args.no_denoise,
         suppress_water_vapor=not args.no_wv_suppress,
         micro_mode=args.micro_mode,
     )
+
+    if args.kk_recover:
+        rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=args.phase_deg)
+        rec_l1, rec_dec = analyze_spectrum_full(
+            rec_spec,
+            basis=basis,
+            enable_harrick_tilt=args.harrick_tilt,
+            enable_shift_alignment=not args.no_shift,
+            bom_expected_slots=bom_slots,
+        )
+        kk_payload = {
+            "kk": asdict(kk_rep),
+            "recovered_analysis": _single_8d_payload(rec_spec, src_path.name, rec_l1, rec_dec, basis),
+        }
+        if args.json:
+            print(json.dumps(kk_payload, indent=2, ensure_ascii=False))
+        else:
+            print(_format_kk_recovery(kk_rep))
+            print()
+            print(_format_report(f"KK-Recovered Analysis ({args.opus_file})", rec_l1, rec_dec))
+        _write_8d_if_requested(args, mode="kk", payload=kk_payload, source_path=src_path)
+        return 0
 
     if args.subtract:
         ref_spec = load_opus_file(
@@ -343,6 +482,10 @@ def main(argv: list[str] | None = None) -> int:
             enable_shift_alignment=not args.no_shift,
             bom_expected_slots=bom_slots,
         )
+        sub_payload = {
+            "subtraction": asdict(sub_rep),
+            "residual_analysis": _single_8d_payload(res_spec, f"RESIDUAL({src_path.name})", res_l1, res_dec, basis),
+        }
         if args.json:
             print(
                 json.dumps(
@@ -359,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_subtraction(sub_rep))
             print()
             print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec))
+        _write_8d_if_requested(args, mode="subtract", payload=sub_payload, source_path=src_path)
         return 0
 
     if args.compare:
@@ -368,11 +512,13 @@ def main(argv: list[str] | None = None) -> int:
             auto_denoise=not args.no_denoise,
             suppress_water_vapor=not args.no_wv_suppress,
         )
-        comp_rep = compare_spectra(spec, ref_spec, label_a=Path(args.opus_file).name, label_b=Path(args.compare).name)
+        comp_rep = compare_spectra(spec, ref_spec, label_a=src_path.name, label_b=Path(args.compare).name)
+        comp_dict = asdict(comp_rep)
         if args.json:
-            print(json.dumps(asdict(comp_rep), indent=2, ensure_ascii=False))
+            print(json.dumps(comp_dict, indent=2, ensure_ascii=False))
         else:
             print(_format_comparison(comp_rep))
+        _write_8d_if_requested(args, mode="compare", payload=comp_dict, source_path=src_path)
         return 0
 
     if args.search_dir:
@@ -394,6 +540,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
     else:
         print(_format_report(args.opus_file, report, decision))
+    _write_8d_if_requested(
+        args,
+        mode="single",
+        payload=_single_8d_payload(spec, src_path.name, report, decision, basis),
+        source_path=src_path,
+    )
     return 0
 
 

@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.5 Failure-Analysis Lab" in body
+            assert b"v0.6 Frontier Physics Lab" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -346,7 +346,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.5"
+            assert built["basis_json"]["version"] == "0.6.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -657,4 +657,219 @@ def test_v05_lab_tools_subtraction_comparison_ge_di_and_folder_matcher(tmp_path:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_v06_kramers_kronig_dispersion_recovery_and_clean_guard() -> None:
+    from scipy.signal import hilbert
+    from spectra_axiom.frontier_physics import recover_kramers_kronig_dispersion
+
+    # Clean polycarbonate-like spectrum with sharp C=O at 1776 cm^-1
+    wn, y = make_synthetic_spectrum(
+        peaks=[
+            (2968.0, 0.25, 36.0),
+            (1776.0, 0.92, 22.0),
+            (1505.0, 0.70, 18.0),
+            (1230.0, 0.85, 36.0),
+            (1162.0, 0.65, 24.0),
+            (1014.0, 0.45, 22.0),
+            (830.0, 0.40, 18.0),
+        ],
+        wn_min=650.0,
+        noise_sigma=0.001,
+        baseline_slope=0.02,
+        seed=601,
+    )
+    clean_spec = condition_spectrum(wn, y, modality="diamond_atr")
+
+    # Safety guard: clean spectrum must NOT be rotated automatically
+    _, clean_rep = recover_kramers_kronig_dispersion(clean_spec)
+    assert clean_rep.applied is False
+    assert clean_rep.optimal_phase_deg == 0.0
+
+    # Apply forward Kramers-Kronig dispersion mixing (+35 deg and -30 deg)
+    y0 = clean_spec.corrected.copy()
+    pad = min(256, max(32, y0.size // 4))
+    h_y = np.imag(hilbert(np.pad(y0, pad, mode="reflect"))[pad : pad + y0.size])
+
+    for phi_true in (35.0, -30.0):
+        rad = np.deg2rad(phi_true)
+        y_disp = np.cos(rad) * y0 - np.sin(rad) * h_y
+        disp_spec = condition_spectrum(clean_spec.wavenumbers, y_disp, modality="diamond_atr")
+        rec_spec, rep = recover_kramers_kronig_dispersion(disp_spec)
+        assert rep.applied is True
+        assert abs(rep.optimal_phase_deg - phi_true) <= 2.5
+        assert rep.negative_dip_reduction_pct >= 90.0
+
+        m = clean_spec.valid_mask
+        a = np.maximum(clean_spec.corrected[m], 0.0)
+        b = np.maximum(rec_spec.corrected[m], 0.0)
+        cos_after = float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+        assert cos_after >= 0.99
+
+
+def test_v06_blind_mcr_als_unmixing_and_collinear_guard() -> None:
+    from spectra_axiom.frontier_physics import blind_mcr_als_unmix
+
+    # Pure Component A: Polypropylene-like + Pure Component B: Silicone PDMS-like
+    wn, y_a = make_synthetic_spectrum(
+        peaks=[(2954.0, 0.85, 34.0), (2918.0, 0.72, 24.0), (1456.0, 0.42, 22.0), (1376.0, 0.48, 16.0), (998.0, 0.16, 14.0), (973.0, 0.18, 14.0)],
+        wn_min=650.0, noise_sigma=0.0005, baseline_slope=0.01, seed=611,
+    )
+    _, y_b = make_synthetic_spectrum(
+        peaks=[(2962.0, 0.22, 22.0), (1260.0, 0.65, 16.0), (1090.0, 0.95, 42.0), (1020.0, 0.92, 44.0), (800.0, 0.88, 26.0)],
+        wn_min=650.0, noise_sigma=0.0005, baseline_slope=0.01, seed=612,
+    )
+    sp_a = condition_spectrum(wn, y_a, modality="diamond_atr")
+    sp_b = condition_spectrum(wn, y_b, modality="diamond_atr")
+
+    # 4 spatial mixtures with NO pure spot (85/15, 68/32, 48/52, 28/72)
+    weights = [(0.85, 0.15), (0.68, 0.32), (0.48, 0.52), (0.28, 0.72)]
+    spots = []
+    for idx, (wa, wb) in enumerate(weights):
+        ym = wa * sp_a.corrected + wb * sp_b.corrected
+        spots.append(condition_spectrum(sp_a.wavenumbers, ym, modality="diamond_atr", metadata={"file": f"spot_{idx+1}.0"}))
+
+    ext_specs, rep = blind_mcr_als_unmix(spots, n_components=2)
+    assert rep.n_spots == 4
+    assert rep.n_components == 2
+    assert rep.explained_r2 >= 0.995
+    assert rep.lack_of_fit_pct <= 2.5
+    assert rep.collinearity_warning is False
+    assert rep.rotational_ambiguity_risk == "LOW"
+
+    # Both true components must be recovered with high cosine similarity (> 0.96)
+    def best_cos(ref_sp: Spectrum) -> float:
+        scores = []
+        for ex in ext_specs:
+            yr = np.interp(ex.wavenumbers, ref_sp.wavenumbers, np.maximum(ref_sp.corrected, 0.0))
+            m = ex.valid_mask
+            scores.append(float(np.dot(ex.corrected[m], yr[m]) / (np.linalg.norm(ex.corrected[m]) * np.linalg.norm(yr[m]) + 1e-12)))
+        return max(scores)
+
+    assert best_cos(sp_a) >= 0.96
+    assert best_cos(sp_b) >= 0.96
+
+    # Rank-1 Collinear Negative Control (same material at slightly scaled intensities)
+    rng = np.random.default_rng(77)
+    col_spots = [
+        condition_spectrum(sp_a.wavenumbers, np.maximum(sc * sp_a.corrected + rng.normal(0.0, 0.001, sp_a.wavenumbers.size), 0.0), modality="diamond_atr")
+        for sc in (0.95, 1.00, 1.06)
+    ]
+    _, col_rep = blind_mcr_als_unmix(col_spots, n_components=2)
+    assert col_rep.collinearity_warning is True
+    assert col_rep.rotational_ambiguity_risk == "HIGH_COLLINEAR"
+
+
+def test_v06_8d_report_cli_and_gui_endpoints(tmp_path: Path) -> None:
+    from scipy.signal import hilbert
+    from spectra_axiom.cli import main as cli_main
+    from spectra_axiom.gui_app import create_server
+
+    def write_jdx(path: Path, title: str, wn_arr: np.ndarray, y_arr: np.ndarray) -> str:
+        idx = np.argsort(wn_arr)
+        w_s, y_s = wn_arr[idx], y_arr[idx]
+        lines = [
+            f"##TITLE={title}",
+            "##JCAMP-DX=5.01",
+            "##YUNITS=ABSORBANCE",
+            f"##FIRSTX={w_s[0]:.2f}",
+            f"##LASTX={w_s[-1]:.2f}",
+            "##XFACTOR=1.0",
+            "##YFACTOR=1.0",
+            "##XYDATA=(X++(Y..Y))",
+        ]
+        for i in range(0, w_s.size, 6):
+            vals = " ".join(f"{v:.5f}" for v in y_s[i : i + 6])
+            lines.append(f"{w_s[i]:.2f} {vals}")
+        lines.append("##END=")
+        txt = "\n".join(lines)
+        path.write_text(txt, encoding="latin-1")
+        return txt
+
+    wn, y_a = make_synthetic_spectrum([(2954.0, 0.8, 34.0), (1776.0, 0.9, 22.0), (1505.0, 0.65, 18.0), (1230.0, 0.8, 34.0)], wn_min=650.0, seed=621)
+    _, y_b = make_synthetic_spectrum([(1260.0, 0.65, 16.0), (1090.0, 0.95, 40.0), (1020.0, 0.90, 42.0), (800.0, 0.85, 24.0)], wn_min=650.0, seed=622)
+
+    # Create dispersive file for KK + 3 mixed spot files for MCR-ALS
+    sp_a = condition_spectrum(wn, y_a, modality="diamond_atr")
+    y0 = sp_a.corrected.copy()
+    pad = min(256, max(32, y0.size // 4))
+    h_y = np.imag(hilbert(np.pad(y0, pad, mode="reflect"))[pad : pad + y0.size])
+    y_disp = np.cos(np.deg2rad(35.0)) * y0 - np.sin(np.deg2rad(35.0)) * h_y
+
+    f_disp = tmp_path / "Black_Dispersive.0"
+    txt_disp = write_jdx(f_disp, "Black_Dispersive", sp_a.wavenumbers, y_disp)
+
+    spot_paths = []
+    spot_txts = []
+    for i, (wa, wb) in enumerate([(0.80, 0.20), (0.50, 0.50), (0.25, 0.75)]):
+        fp = tmp_path / f"MCR_Spot_{i+1}.0"
+        spot_paths.append(fp)
+        spot_txts.append(write_jdx(fp, f"Spot_{i+1}", wn, wa * y_a + wb * y_b))
+
+    # Test CLI --kk-recover --report-8d and --mcr-als --report-8d
+    out_kk_html = tmp_path / "report_kk_8d.html"
+    assert cli_main([str(f_disp), "--kk-recover", "--report-8d", str(out_kk_html), "--case-id", "8D-KK-01"]) == 0
+    html_kk = out_kk_html.read_text(encoding="utf-8")
+    assert "<svg" in html_kk and "@media print" in html_kk and "8D-KK-01" in html_kk
+
+    out_mcr_html = tmp_path / "report_mcr_8d.html"
+    assert cli_main(["--mcr-als", *(str(p) for p in spot_paths), "--n-components", "2", "--report-8d", str(out_mcr_html), "--case-id", "8D-MCR-01"]) == 0
+    html_mcr = out_mcr_html.read_text(encoding="utf-8")
+    assert "<svg" in html_mcr and "@media print" in html_mcr and "8D-MCR-01" in html_mcr
+
+    # Test live HTTP endpoints: /api/kk_recover, /api/mcr_als, /api/report_8d
+    server = create_server(port=0)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        b64_disp = base64.b64encode(txt_disp.encode("latin-1")).decode("ascii")
+        req_kk = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/kk_recover",
+            data=json.dumps({"sample": {"filename": "Black_Dispersive.0", "content_b64": b64_disp}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_kk, timeout=10) as r:
+            assert r.status == 200
+            out_kk = json.loads(r.read().decode("utf-8"))
+            assert out_kk["kk"]["applied"] is True
+            assert len(out_kk["source_sha256"]) == 64
+
+        mcr_items = [
+            {"filename": f"MCR_Spot_{i+1}.0", "content_b64": base64.b64encode(txt.encode("latin-1")).decode("ascii")}
+            for i, txt in enumerate(spot_txts)
+        ]
+        req_mcr = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/mcr_als",
+            data=json.dumps({"files": mcr_items, "n_components": 2}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_mcr, timeout=15) as r:
+            assert r.status == 200
+            out_mcr = json.loads(r.read().decode("utf-8"))
+            assert out_mcr["n_components"] == 2
+            assert out_mcr["explained_r2"] >= 0.99
+            assert len(out_mcr["source_sha256"]) == 64
+
+        req_8d = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/report_8d",
+            data=json.dumps({
+                "mode": "mcr",
+                "payload": out_mcr,
+                "meta": {"case_id": "8D-API-99", "part_name": "VC Adhesive", "source_sha256": out_mcr["source_sha256"]},
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_8d, timeout=10) as r:
+            assert r.status == 200
+            assert "text/html" in r.headers.get("Content-Type", "")
+            body_8d = r.read().decode("utf-8")
+            assert "<svg" in body_8d and "8D-API-99" in body_8d and out_mcr["source_sha256"][:16] in body_8d
+    finally:
+        server.shutdown()
+        server.server_close()
+
 

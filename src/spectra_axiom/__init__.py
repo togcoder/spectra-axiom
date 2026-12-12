@@ -1,4 +1,4 @@
-"""Spectra-Axiom: Library-free, law-driven FTIR spectral analysis & adversarial failure-analysis lab for Bruker OPUS (.0)."""
+"""Spectra-Axiom: Library-free, law-driven FTIR spectral forensics & Frontier Physics Lab for Bruker OPUS (.0)."""
 
 from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import (
@@ -8,6 +8,13 @@ from spectra_axiom.forensics import (
     audit_basis_candidate,
     evaluate_measurement_forensics,
     evaluate_microstructure,
+)
+from spectra_axiom.frontier_physics import (
+    KKRecoveryReport,
+    MCRComponentResult,
+    MCRUnmixReport,
+    blind_mcr_als_unmix,
+    recover_kramers_kronig_dispersion,
 )
 from spectra_axiom.lab_tools import (
     ComparisonReport,
@@ -25,6 +32,7 @@ from spectra_axiom.opus_io import (
     convert_atr_to_transmission_equiv,
     load_opus_file,
 )
+from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Finding, Level1Report, evaluate_level1_rules
 from spectra_axiom.unmix import (
     ArchetypeAtom,
@@ -56,6 +64,14 @@ __all__ = [
     "evaluate_measurement_forensics",
     "evaluate_microstructure",
     "audit_basis_candidate",
+    "KKRecoveryReport",
+    "MCRComponentResult",
+    "MCRUnmixReport",
+    "recover_kramers_kronig_dispersion",
+    "blind_mcr_als_unmix",
+    "Report8DMetadata",
+    "compute_sha256",
+    "generate_8d_report_html",
     "SubtractionReport",
     "ComparisonReport",
     "FolderMatchHit",
@@ -75,4 +91,4 @@ __all__ = [
     "load_basis_json",
     "save_basis_json",
 ]
-__version__ = "0.5.0"
+__version__ = "0.6.0"

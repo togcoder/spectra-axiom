@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI v0.5 (Adversarial Failure-Analysis Lab, Glue Subtraction, Ge vs Di & Offline Folder Matcher)."""
+"""Offline Windows 11 Portable Green App UI v0.6 (Frontier Spectral Physics: KK Phase Recovery, Blind Multi-Point MCR-ALS & 1-Click 8D Forensic QC Reports)."""
 
 from __future__ import annotations
 
@@ -19,12 +19,17 @@ import numpy as np
 
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import audit_basis_candidate, evaluate_measurement_forensics
+from spectra_axiom.frontier_physics import (
+    blind_mcr_als_unmix,
+    recover_kramers_kronig_dispersion,
+)
 from spectra_axiom.lab_tools import (
     compare_spectra,
     search_local_folder,
     subtract_reference_spectrum,
 )
 from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, load_opus_file
+from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import evaluate_level1_rules
 from spectra_axiom.unmix import (
     ArchetypeAtom,
@@ -43,7 +48,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.5 — Adversarial Failure-Analysis FTIR Lab (Offline Green App)</title>
+<title>Spectra-Axiom v0.6 — Frontier Spectral Physics & 8D FTIR Forensics (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -55,10 +60,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
   header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: -0.2px; }
   header span { font-size: 12px; color: var(--muted); }
-  nav.tabs { max-width: 1280px; margin: 14px auto 0; padding: 0 20px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .tab-btn { background: #e8ecf4; color: var(--ink); border: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 10px 16px; font-weight: 600; font-size: 13px; cursor: pointer; transition: 0.12s; }
+  nav.tabs { max-width: 1320px; margin: 14px auto 0; padding: 0 20px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab-btn { background: #e8ecf4; color: var(--ink); border: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 9px 13px; font-weight: 600; font-size: 12.5px; cursor: pointer; transition: 0.12s; }
   .tab-btn.active { background: var(--card); color: var(--accent); border-bottom-color: var(--card); box-shadow: 0 -2px 0 var(--accent) inset; }
-  main { max-width: 1280px; margin: 0 auto 44px; padding: 0 20px; display: grid; gap: 16px; }
+  main { max-width: 1320px; margin: 0 auto 44px; padding: 0 20px; display: grid; gap: 16px; }
   .tab-pane { display: none; gap: 16px; }
   .tab-pane.active { display: grid; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
@@ -66,7 +71,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .controls { display: grid; grid-template-columns: 1.3fr 1.2fr 1.1fr auto auto; gap: 10px; align-items: end; }
   .controls3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; align-items: end; }
   label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-  input[type=text], input[type=number], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
+  input[type=text], input[type=number], select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   .dropzone { border: 2px dashed #b9c1d4; border-radius: 10px; padding: 20px; text-align: center; cursor: pointer; background: #fbfcff; transition: 0.15s; }
   .dropzone.mini { padding: 14px; }
@@ -76,6 +81,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn.sec { background: #e8ecf4; color: var(--ink); }
   .btn.teal { background: var(--lab); color: #fff; }
+  .btn.navy { background: var(--deep); color: #fff; }
   .btn.sm { padding: 5px 10px; font-size: 12px; }
   .grid2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
   .grid2eq { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -105,28 +111,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .muted { color: var(--muted); font-size: 12px; }
   .row-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; align-items: center; }
   ul.compact { margin: 6px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.5; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.52); display: none; align-items: center; justify-content: center; z-index: 999; padding: 16px; }
+  .modal-backdrop.open { display: flex; }
+  .modal-card { background: #fff; border-radius: 12px; max-width: 560px; width: 100%; padding: 20px 22px; box-shadow: 0 12px 36px rgba(0,0,0,0.22); }
+  .bar-mini { display: inline-block; height: 8px; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
   @media (max-width: 900px) { .controls, .controls3, .grid2, .grid2eq { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.5 Failure-Analysis Lab</span> <span class="badge b-lab">100% Offline</span></h1>
-    <span>Chống nhiễu & Bẫy quang học chủ động • Tách phổ keo A−αB • So sánh công thức & Phân tầng Ge/Di • Quét thư mục chuẩn nội bộ</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.6 Frontier Physics Lab</span> <span class="badge b-lab">100% Offline</span></h1>
+    <span>Pháp y Quang học • Tách keo A−αB • So sánh Ge/Di • Quét kho nội bộ • Giải méo pha Kramers–Kronig • Tách mù đa điểm MCR-ALS • Báo cáo 8D A4</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo v0.5</button>
+    <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo</button>
     <button class="btn teal" onclick="document.getElementById('buildBasisInput').click()">Tạo & Kiểm toán Basis QC (.0 → .json)</button>
     <input type="file" id="buildBasisInput" multiple style="display:none" />
     <button class="btn sec" onclick="exportCSV()" id="btnExport" disabled>Xuất CSV</button>
+    <button class="btn navy" onclick="open8DModal('single')" id="btn8DSingle" disabled>Xuất Báo cáo 8D (A4)</button>
   </div>
 </header>
 
 <nav class="tabs">
-  <button class="tab-btn active" onclick="switchTab('tabSingle', this)">1. Phân tích & Pháp y Quang học</button>
-  <button class="tab-btn" onclick="switchTab('tabSub', this)">2. Tách Phổ Keo / Dị vật (A − α·B)</button>
-  <button class="tab-btn" onclick="switchTab('tabCmp', this)">3. So sánh A vs B & Phân tầng Ge / Di</button>
-  <button class="tab-btn" onclick="switchTab('tabFolder', this)">4. Quét Thư mục Chuẩn Công ty</button>
+  <button class="tab-btn active" onclick="switchTab('tabSingle', this)">1. Phân tích & Pháp y</button>
+  <button class="tab-btn" onclick="switchTab('tabSub', this)">2. Tách Phổ Keo (A−αB)</button>
+  <button class="tab-btn" onclick="switchTab('tabCmp', this)">3. So sánh A vs B / Ge–Di</button>
+  <button class="tab-btn" onclick="switchTab('tabFolder', this)">4. Quét Kho Công ty</button>
+  <button class="tab-btn" onclick="switchTab('tabKK', this)">5. Giải Méo Pha KK (Mẫu Đen)</button>
+  <button class="tab-btn" onclick="switchTab('tabMCR', this)">6. Tách Mù Đa Điểm MCR-ALS</button>
 </nav>
 
 <main>
@@ -315,9 +328,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <option value="false">Tắt</option>
           </select>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn" onclick="runSubtraction(null)" id="btnRunSub" disabled>Tách phổ Tự động (Auto α)</button>
           <button class="btn teal" onclick="inspectResidualInTab1()" id="btnInspectRes" disabled>Mở phổ R ở Tab 1</button>
+          <button class="btn navy" onclick="open8DModal('subtract')" id="btn8DSub" disabled>Xuất 8D (A4)</button>
         </div>
       </div>
     </section>
@@ -384,8 +398,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
           </select>
         </div>
       </div>
-      <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+      <div style="margin-top:12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         <button class="btn" onclick="runComparison()" id="btnRunCmp" disabled>Chạy So sánh Sâu A vs B</button>
+        <button class="btn navy" onclick="open8DModal('compare')" id="btn8DCmp" disabled>Xuất 8D (A4)</button>
         <span class="muted" id="cmpHint">Chọn đủ 2 tệp A và B để so sánh</span>
       </div>
     </section>
@@ -459,14 +474,136 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </table>
     </section>
   </div>
+
+  <!-- ==================== TAB 5: KRAMERS-KRONIG DISPERSION PHASE RECOVERY ==================== -->
+  <div id="tabKK" class="tab-pane">
+    <section class="panel">
+      <strong style="font-size:15px;">Giải Méo Pha Tán Sắc Kramers–Kronig (Phổ Mẫu Đen Carbon Black / Chiết suất cao / Phản xạ gương)</strong>
+      <div class="muted" style="margin-top:4px;">Khi đo cao su đen, keo đen hoặc màng phản xạ bằng đầu kim cương (không có đầu Ge), tán sắc dị thường gây hõm âm phía số sóng cao và làm lệch đỉnh hấp thụ về phía số sóng thấp. Hệ thống xoay pha ngược giải tích Hilbert <code>z(ν) = y + i·H[y]</code> để phục hồi đỉnh hấp thụ chuẩn và tự động khóa bảo vệ nếu phổ gốc đã sạch.</div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <label>Tệp phổ bị méo tán sắc / mẫu đen (.0 / .1 / .JDX)</label>
+          <div id="kkDrop" class="dropzone mini" onclick="document.getElementById('kkFile').click()">
+            <strong id="kkLabel">Chọn tệp phổ mẫu đen / phản xạ cần giải méo pha</strong>
+            <input type="file" id="kkFile" style="display:none" />
+          </div>
+        </div>
+        <div>
+          <label>Góc xoay pha φ: <strong id="kkPhiLbl">Tự động tối ưu (Auto KK)</strong></label>
+          <input type="range" id="kkPhiSlider" min="-65" max="65" step="0.5" value="0" oninput="onPhiSlide(this.value)" />
+          <div class="muted">Kéo thanh trượt để quan sát triệt cánh âm trực tiếp hoặc bấm "Tự động giải méo pha".</div>
+          <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+            <button class="btn" onclick="runKK(null)" id="btnRunKK" disabled>Tự động Giải méo pha (Auto φ*)</button>
+            <button class="btn teal" onclick="inspectKKInTab1()" id="btnInspectKK" disabled>Mở phổ đã khôi phục ở Tab 1</button>
+            <button class="btn navy" onclick="open8DModal('kk')" id="btn8DKK" disabled>Xuất 8D (A4)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="kkResultPanel" style="display:none;">
+      <div id="kkSummaryBox" class="verdict-box" style="background:#f8faff; border-color:#c7d2fe;"></div>
+      <div class="axiom-grid" id="kkKpis"></div>
+      <div style="margin-top:12px;">
+        <svg id="kkSvg" viewBox="0 0 1000 300"></svg>
+        <div class="row-meta">
+          <span><strong style="color:#64748b;">┅</strong> Phổ gốc trước giải méo (có cánh âm tán sắc)</span>
+          <span><strong style="color:#1e3a8a;">━</strong> Phổ hấp thụ thuần sau xoay pha Kramers–Kronig</span>
+        </div>
+      </div>
+      <div id="kkDecodeBox" class="axiom-box" style="margin-top:14px;"></div>
+    </section>
+  </div>
+
+  <!-- ==================== TAB 6: BLIND MULTI-POINT MCR-ALS UNMIXING ==================== -->
+  <div id="tabMCR" class="tab-pane">
+    <section class="panel">
+      <strong style="font-size:15px;">Tách Mù Đa Điểm MCR-ALS (Phân tách Hỗn hợp Keo + Dị vật KHÔNG cần phổ Keo gốc B)</strong>
+      <div class="muted" style="margin-top:4px;">Khi không có mẫu keo thuần B để trừ phổ, hãy đo <strong>2 đến 12 điểm không gian</strong> dọc theo vết lỗi (vùng ít dị vật → rìa → tâm dị vật). Động cơ SIMPLISMA + MCR-ALS không âm tự phân giải phổ thuần <code>S</code> của từng chất và bản đồ nồng độ <code>C</code> tại từng điểm đo, kèm cảnh báo đồng tuyến SVD.</div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <label>Chọn đồng thời ≥ 2 tệp phổ tại các điểm đo khác nhau trên cùng mẫu lỗi</label>
+          <div id="mcrDrop" class="dropzone mini" onclick="document.getElementById('mcrFiles').click()">
+            <strong id="mcrLabel">Kéo thả hoặc bấm chọn ≥ 2 tệp phổ điểm đo (.0 / .1 / .JDX)</strong>
+            <input type="file" id="mcrFiles" multiple style="display:none" />
+          </div>
+        </div>
+        <div>
+          <label>Số cấu tử thuần mục tiêu (K)</label>
+          <select id="mcrNumComp">
+            <option value="auto" selected>Tự động ước lượng hạng SVD (Auto 2–3 cấu tử)</option>
+            <option value="2">2 cấu tử thuần (vd: Keo nền + Dị vật)</option>
+            <option value="3">3 cấu tử thuần (vd: Nhựa + Chất độn + Dị vật)</option>
+            <option value="4">4 cấu tử thuần (hỗn hợp phức tạp)</option>
+          </select>
+          <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+            <button class="btn" onclick="runMCR()" id="btnRunMCR" disabled>Chạy Tách Mù MCR-ALS</button>
+            <button class="btn navy" onclick="open8DModal('mcr')" id="btn8DMCR" disabled>Xuất 8D (A4)</button>
+          </div>
+          <div id="mcrStatus" class="muted" style="margin-top:6px;">Chọn ít nhất 2 tệp điểm đo để kích hoạt.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="mcrResultPanel" style="display:none;">
+      <div id="mcrSummaryBox" class="verdict-box"></div>
+      <div class="axiom-grid" id="mcrKpis"></div>
+      <div style="margin-top:12px;">
+        <svg id="mcrSvg" viewBox="0 0 1000 300"></svg>
+        <div id="mcrLegend" class="row-meta"></div>
+      </div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Định danh Hóa học từng Cấu tử Tách mù (Pure Spectra S)</h3>
+          <table id="mcrCompTable">
+            <thead><tr><th>Cấu tử</th><th>Định danh dễ hiểu (VN)</th><th>R²</th><th>Đỉnh chính (cm⁻¹)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Bản đồ Tỷ trọng theo Điểm đo (Concentration Map C)</h3>
+          <table id="mcrConcTable">
+            <thead><tr><th>Điểm đo</th><th>Phân bố cấu tử</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
 </main>
+
+<!-- ==================== 1-CLICK 8D FORENSIC REPORT MODAL ==================== -->
+<div id="modal8d" class="modal-backdrop" onclick="if(event.target===this) close8DModal()">
+  <div class="modal-card">
+    <h3 style="margin:0 0 4px; font-size:16px; color:#1e3a8a;">Xuất Hồ sơ Báo cáo Pháp y 8D (Khổ A4 — 100% Offline)</h3>
+    <div class="muted" id="modal8dSubtitle">Điền thông tin truy xuất lô hàng để đóng dấu SHA-256 và xuất bản in A4 / Lưu PDF.</div>
+    <div class="grid2eq" style="margin-top:12px;">
+      <div><label>Mã hồ sơ 8D (Case ID)</label><input type="text" id="m8dCase" value="8D-FTIR-2026-001" /></div>
+      <div><label>Tên linh kiện / Mẫu</label><input type="text" id="m8dPart" placeholder="vd: Màng loa / Keo cổ côn" /></div>
+      <div><label>Số lô sản xuất (Lot No.)</label><input type="text" id="m8dLot" placeholder="vd: LOT-2612-A" /></div>
+      <div><label>Khách hàng / Dây chuyền</label><input type="text" id="m8dCust" placeholder="vd: Line Assembly #2" /></div>
+    </div>
+    <div style="margin-top:10px;"><label>Kỹ sư phân tích (Analyst)</label><input type="text" id="m8dAnalyst" value="QC Failure-Analysis Lab" /></div>
+    <div style="margin-top:10px;"><label>Ghi chú hiện trường QC (Notes)</label><textarea id="m8dNotes" rows="2" placeholder="Mô tả vị trí lỗi, nhận xét hiện trường..."></textarea></div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px;">
+      <button class="btn sec" onclick="close8DModal()">Đóng</button>
+      <button class="btn teal" onclick="submit8DReport(false)">Tải tệp HTML 8D</button>
+      <button class="btn navy" onclick="submit8DReport(true)">Mở Bản In A4 / Lưu PDF</button>
+    </div>
+  </div>
+</div>
 
 <script>
 let batchResults = [];
-let subState = { fileA: null, fileB: null, lastRes: null };
-let cmpState = { fileA: null, fileB: null };
+let currentSingleItem = null;
+let subState = { fileA: null, fileB: null, lastRes: null, lastPayload: null };
+let cmpState = { fileA: null, fileB: null, lastPayload: null };
 let fldState = { fileQ: null };
+let kkState = { file: null, lastPayload: null };
+let mcrState = { files: [], lastPayload: null };
+let active8DMode = 'single';
 let alphaDebounce = null;
+let phiDebounce = null;
 
 function switchTab(id, btn) {
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
@@ -519,6 +656,32 @@ document.getElementById('fldFileQ').addEventListener('change', async e => {
   document.getElementById('fldDropQ').classList.add('loaded');
   document.getElementById('btnRunFolder').disabled = false;
 });
+document.getElementById('kkFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  kkState.file = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('kkLabel').textContent = '✓ ' + f.name;
+  document.getElementById('kkDrop').classList.add('loaded');
+  document.getElementById('btnRunKK').disabled = false;
+});
+async function loadMcrFileList(fileList) {
+  const arr = Array.from(fileList || []);
+  if (!arr.length) return;
+  mcrState.files = [];
+  for (const f of arr) {
+    mcrState.files.push({ filename: f.name, content_b64: await fileToB64(f) });
+  }
+  document.getElementById('mcrLabel').textContent = `✓ Đã nạp ${mcrState.files.length} điểm đo: ` + mcrState.files.slice(0, 3).map(x => x.filename).join(', ') + (mcrState.files.length > 3 ? '...' : '');
+  document.getElementById('mcrDrop').classList.add('loaded');
+  document.getElementById('btnRunMCR').disabled = mcrState.files.length < 2;
+  document.getElementById('mcrStatus').textContent = mcrState.files.length >= 2
+    ? `Sẵn sàng tách mù ${mcrState.files.length} điểm đo (không cần phổ keo gốc B).`
+    : 'Cần chọn ít nhất 2 tệp điểm đo khác nhau.';
+}
+document.getElementById('mcrFiles').addEventListener('change', e => loadMcrFileList(e.target.files));
+const mcrDrop = document.getElementById('mcrDrop');
+mcrDrop.addEventListener('dragover', e => { e.preventDefault(); mcrDrop.classList.add('drag'); });
+mcrDrop.addEventListener('dragleave', () => mcrDrop.classList.remove('drag'));
+mcrDrop.addEventListener('drop', e => { e.preventDefault(); mcrDrop.classList.remove('drag'); loadMcrFileList(e.dataTransfer.files); });
 
 async function fileToB64(file) {
   const buf = await file.arrayBuffer();
@@ -681,6 +844,8 @@ function renderBatch() {
 }
 
 function renderItem(item) {
+  currentSingleItem = item;
+  document.getElementById('btn8DSingle').disabled = false;
   document.getElementById('resultPanel').style.display = 'block';
   const d = item.decision;
   const l1 = item.level1;
@@ -889,7 +1054,9 @@ async function runSubtraction(manualAlpha) {
   const data = await resp.json();
   if (!resp.ok) { alert(data.error || 'Lỗi tách phổ'); return; }
   subState.lastRes = data.residual_analysis;
+  subState.lastPayload = data;
   document.getElementById('btnInspectRes').disabled = false;
+  document.getElementById('btn8DSub').disabled = false;
   const sub = data.subtraction;
   if (manualAlpha === null) {
     document.getElementById('alphaSlider').value = Math.min(2.5, sub.optimal_alpha).toFixed(2);
@@ -950,6 +1117,8 @@ async function runComparison() {
   });
   const c = await resp.json();
   if (!resp.ok) { alert(c.error || 'Lỗi so sánh'); return; }
+  cmpState.lastPayload = c;
+  document.getElementById('btn8DCmp').disabled = false;
   document.getElementById('cmpResultPanel').style.display = 'block';
 
   const vBox = document.getElementById('cmpVerdictBox');
@@ -1050,6 +1219,232 @@ function drawSignedTriplePlot(svgId, wn, c1, c2, c3, col1, col2, col3) {
   `;
 }
 
+function drawMultiCurvePlot(svgId, wn, curves) {
+  const svg = document.getElementById(svgId);
+  const W = 1000, H = 300, padL = 46, padR = 16, padT = 16, padB = 34;
+  if (!wn || !wn.length || !curves || !curves.length) { svg.innerHTML = ''; return; }
+  const xMin = Math.min(...wn), xMax = Math.max(...wn);
+  const mapX = v => padL + (xMax - v) / Math.max(xMax - xMin, 1) * (W - padL - padR);
+  const allVals = curves.flatMap(c => c.vals || []);
+  const yMax = Math.max(0.08, ...allVals);
+  const yMin = Math.min(0.0, ...allVals);
+  const mapY = v => H - padB - ((v - yMin) / Math.max(yMax - yMin, 1e-4)) * (H - padT - padB);
+  const pathOf = arr => arr.map((v, i) => `${i===0?'M':'L'}${mapX(wn[i]).toFixed(1)},${mapY(v).toFixed(1)}`).join(' ');
+
+  let ticksSvg = '';
+  for (let t = 3600; t >= 600; t -= 400) {
+    if (t < xMin || t > xMax) continue;
+    const x = mapX(t);
+    ticksSvg += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${H-padB}" stroke="#e2e8f0" stroke-width="1"/>`;
+    ticksSvg += `<text x="${x}" y="${H-12}" font-size="11" text-anchor="middle" fill="#64748b">${t}</text>`;
+  }
+  const y0 = mapY(0);
+  const paths = curves.map(c => `<path d="${pathOf(c.vals)}" fill="none" stroke="${c.color}" stroke-width="${c.width || 1.7}" ${c.dash ? `stroke-dasharray="${c.dash}"` : ''} />`).join('');
+  svg.innerHTML = `
+    ${ticksSvg}
+    <line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W-padR}" y2="${y0.toFixed(1)}" stroke="#94a3b8" stroke-dasharray="3,3" />
+    ${paths}
+    <text x="${W/2}" y="${H-1}" font-size="11" text-anchor="middle" fill="#475569">Số sóng (cm⁻¹)</text>
+  `;
+}
+
+// ==================== TAB 5: KRAMERS-KRONIG DISPERSION RECOVERY ====================
+function onPhiSlide(val) {
+  const v = parseFloat(val);
+  document.getElementById('kkPhiLbl').textContent = `Thủ công φ = ${v >= 0 ? '+' : ''}${v.toFixed(1)}°`;
+  if (!kkState.file) return;
+  clearTimeout(phiDebounce);
+  phiDebounce = setTimeout(() => runKK(v), 220);
+}
+
+async function runKK(manualPhi) {
+  if (!kkState.file) return;
+  const resp = await fetch('/api/kk_recover', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ sample: kkState.file, phase_deg: manualPhi })
+  });
+  const data = await resp.json();
+  if (!resp.ok) { alert(data.error || 'Lỗi giải méo pha KK'); return; }
+  kkState.lastPayload = data;
+  document.getElementById('btnInspectKK').disabled = false;
+  document.getElementById('btn8DKK').disabled = false;
+
+  const kk = data.kk;
+  if (manualPhi === null) {
+    document.getElementById('kkPhiSlider').value = kk.optimal_phase_deg;
+    document.getElementById('kkPhiLbl').textContent = kk.applied
+      ? `Tự động tối ưu φ* = ${kk.optimal_phase_deg >= 0 ? '+' : ''}${kk.optimal_phase_deg}°`
+      : 'Phổ gốc sạch (φ* = 0° — Khóa bảo vệ)';
+  }
+  document.getElementById('kkResultPanel').style.display = 'block';
+  document.getElementById('kkSummaryBox').innerHTML = kk.summary_vi;
+  document.getElementById('kkKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Trạng thái & Góc pha φ*</div><div class="k-val">${kk.applied ? (kk.optimal_phase_deg>=0?'+':'')+kk.optimal_phase_deg+'°' : 'Giữ nguyên (0°)'}</div><div class="k-sub">${kk.applied ? 'Đã áp dụng xoay pha Hilbert' : 'Khóa chống bóp méo phổ sạch'}</div></div>
+    <div class="kpi"><div class="k-lbl">Triệt cánh âm tán sắc</div><div class="k-val">${kk.negative_dip_reduction_pct.toFixed(1)}%</div><div class="k-sub">Tỷ lệ âm: ${kk.before_neg_energy_ratio} → ${kk.after_neg_energy_ratio}</div></div>
+    <div class="kpi"><div class="k-lbl">Khôi phục dịch đỉnh</div><div class="k-val">${kk.peak_shift_restored_cm1 >= 0 ? '+' : ''}${kk.peak_shift_restored_cm1} cm⁻¹</div><div class="k-sub">${kk.major_peak_before_cm1 ?? '—'} → ${kk.major_peak_after_cm1 ?? '—'} cm⁻¹</div></div>
+    <div class="kpi"><div class="k-lbl">R² sau giải méo</div><div class="k-val">${data.recovered_analysis.decision.residual.explained_r2.toFixed(3)}</div><div class="k-sub">Cấp: ${data.recovered_analysis.decision.decision_level}</div></div>
+  `;
+
+  drawMultiCurvePlot('kkSvg', kk.wavenumbers, [
+    { vals: kk.before_curve, color: '#64748b', width: 1.4, dash: '5,3' },
+    { vals: kk.after_curve, color: '#1e3a8a', width: 1.9 },
+  ]);
+
+  const dec = data.recovered_analysis.decision;
+  const ax = dec.axioms;
+  const viName = dec.level3_material_vi || ax.de_novo_family_vi || ax.de_novo_family;
+  const compLi = dec.components.length
+    ? dec.components.map(c => `<li><strong>${c.plain_label_vi || c.material_label}</strong> (${Math.round(c.weight_fraction*100)}%, δ=${c.shift_cm1} cm⁻¹)</li>`).join('')
+    : '<li class="muted">Xem nhận diện Tiên đề Hóa–Lý bên trên.</li>';
+  document.getElementById('kkDecodeBox').innerHTML = `
+    <strong>Định danh Tự động Sau Giải Méo Pha:</strong>
+    <div class="vi-headline">${viName}</div>
+    <div class="muted" style="margin-top:4px;">${ax.de_novo_explanation}</div>
+    <ul class="compact">${compLi}</ul>
+  `;
+}
+
+function inspectKKInTab1() {
+  if (!kkState.lastPayload || !kkState.lastPayload.recovered_analysis) return;
+  batchResults.unshift(kkState.lastPayload.recovered_analysis);
+  document.getElementById('btnExport').disabled = false;
+  renderBatch();
+  renderItem(kkState.lastPayload.recovered_analysis);
+  switchTab('tabSingle', document.querySelectorAll('.tab-btn')[0]);
+}
+
+// ==================== TAB 6: BLIND MULTI-POINT MCR-ALS ====================
+async function runMCR() {
+  if (mcrState.files.length < 2) return;
+  const kSel = document.getElementById('mcrNumComp').value;
+  document.getElementById('mcrStatus').textContent = 'Đang chạy phân tích hạng SVD + SIMPLISMA + MCR-ALS không âm...';
+  const resp = await fetch('/api/mcr_als', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      files: mcrState.files,
+      n_components: kSel === 'auto' ? null : parseInt(kSel, 10)
+    })
+  });
+  const m = await resp.json();
+  if (!resp.ok) {
+    document.getElementById('mcrStatus').innerHTML = `<span style="color:#b91c1c;">Lỗi: ${m.error}</span>`;
+    return;
+  }
+  mcrState.lastPayload = m;
+  document.getElementById('btn8DMCR').disabled = false;
+  document.getElementById('mcrStatus').textContent = `Hoàn tất tách ${m.n_components} cấu tử từ ${m.n_spots} điểm đo (R² = ${m.explained_r2.toFixed(4)}).`;
+  document.getElementById('mcrResultPanel').style.display = 'block';
+
+  const sBox = document.getElementById('mcrSummaryBox');
+  sBox.innerHTML = m.summary_vi;
+  sBox.style.background = m.collinearity_warning ? '#fef2f2' : '#f0fdf4';
+  sBox.style.borderColor = m.collinearity_warning ? '#fecaca' : '#bbf7d0';
+
+  document.getElementById('mcrKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Số điểm đo → Cấu tử thuần</div><div class="k-val">${m.n_spots} điểm → ${m.n_components} chất</div><div class="k-sub">Không cần phổ keo chuẩn B</div></div>
+    <div class="kpi"><div class="k-lbl">R² Giải thích Toàn ma trận</div><div class="k-val">${m.explained_r2.toFixed(4)}</div><div class="k-sub">Lack-of-Fit (LOF) = ${m.lack_of_fit_pct.toFixed(2)}%</div></div>
+    <div class="kpi"><div class="k-lbl">Rủi ro Xoay nghiệm (SVD)</div><div class="k-val"><span class="badge ${m.rotational_ambiguity_risk==='LOW'?'b-ok':(m.rotational_ambiguity_risk==='MODERATE'?'b-warn':'b-alert')}">${m.rotational_ambiguity_risk}</span></div><div class="k-sub">Tỷ lệ trị riêng: ${m.singular_value_ratios.slice(0,4).join(', ')}</div></div>
+  `;
+
+  const palette = ['#1e3a8a', '#0f766e', '#dc2626', '#9333ea'];
+  drawMultiCurvePlot('mcrSvg', m.wavenumbers, m.components.map((c, idx) => ({
+    vals: c.spectrum_curve, color: palette[idx % palette.length], width: 1.8
+  })));
+  document.getElementById('mcrLegend').innerHTML = m.components.map((c, idx) =>
+    `<span><strong style="color:${palette[idx % palette.length]};">━</strong> C${c.component_index}: ${c.label_vi}</span>`
+  ).join('');
+
+  document.querySelector('#mcrCompTable tbody').innerHTML = m.components.map((c, idx) => `
+    <tr>
+      <td><strong style="color:${palette[idx % palette.length]};">C${c.component_index}</strong></td>
+      <td><strong>${c.label_vi}</strong><div class="muted">${c.de_novo_family} • ${c.decision_level}</div></td>
+      <td>${c.explained_r2.toFixed(3)}</td>
+      <td class="muted">${(c.top_peaks_cm1 || []).join(', ')}</td>
+    </tr>
+  `).join('');
+
+  document.querySelector('#mcrConcTable tbody').innerHTML = m.spot_labels.map((lbl, sIdx) => {
+    const bars = m.components.map((c, idx) => {
+      const pct = c.spot_fractions_pct[sIdx];
+      return `<div style="font-size:12px;"><span class="bar-mini" style="width:${Math.max(4, pct * 1.1)}px; background:${palette[idx % palette.length]};"></span>C${c.component_index}: <strong>${pct.toFixed(1)}%</strong></div>`;
+    }).join('');
+    return `<tr><td><strong>${lbl}</strong></td><td>${bars}</td></tr>`;
+  }).join('');
+}
+
+// ==================== 1-CLICK 8D FORENSIC REPORT MODAL ====================
+function open8DModal(mode) {
+  active8DMode = mode;
+  const titles = {
+    single: 'Chế độ: Phân tích & Pháp y Đơn mẫu (Tab 1)',
+    subtract: 'Chế độ: Tách Phổ Keo / Dị vật A − α·B (Tab 2)',
+    compare: 'Chế độ: So sánh A vs B / Phân tầng Ge–Di (Tab 3)',
+    kk: 'Chế độ: Giải Méo Pha Kramers–Kronig (Tab 5)',
+    mcr: 'Chế độ: Tách Mù Đa Điểm MCR-ALS (Tab 6)',
+  };
+  document.getElementById('modal8dSubtitle').textContent = titles[mode] || '';
+  if (mode === 'single' && currentSingleItem && !document.getElementById('m8dPart').value) {
+    document.getElementById('m8dPart').value = currentSingleItem.filename || '';
+  }
+  document.getElementById('modal8d').classList.add('open');
+}
+
+function close8DModal() {
+  document.getElementById('modal8d').classList.remove('open');
+}
+
+async function submit8DReport(openPrintWindow) {
+  const payloadMap = {
+    single: currentSingleItem,
+    subtract: subState.lastPayload,
+    compare: cmpState.lastPayload,
+    kk: kkState.lastPayload,
+    mcr: mcrState.lastPayload,
+  };
+  const payload = payloadMap[active8DMode];
+  if (!payload) { alert('Chưa có kết quả phân tích để xuất báo cáo 8D.'); return; }
+  const sourceFilename = (active8DMode === 'single' && currentSingleItem?.filename)
+    || (active8DMode === 'subtract' && subState.fileA?.filename)
+    || (active8DMode === 'compare' && cmpState.fileA?.filename)
+    || (active8DMode === 'kk' && kkState.file?.filename)
+    || (active8DMode === 'mcr' && mcrState.files[0]?.filename)
+    || '';
+  const sourceSha = payload.source_sha256 || '';
+  const resp = await fetch('/api/report_8d', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      mode: active8DMode,
+      payload,
+      meta: {
+        case_id: document.getElementById('m8dCase').value.trim() || '8D-FTIR-AUTO',
+        part_name: document.getElementById('m8dPart').value.trim() || sourceFilename,
+        lot_number: document.getElementById('m8dLot').value.trim(),
+        customer: document.getElementById('m8dCust').value.trim(),
+        analyst: document.getElementById('m8dAnalyst').value.trim() || 'QC Failure-Analysis Lab',
+        source_filename: sourceFilename,
+        source_sha256: sourceSha,
+        notes: document.getElementById('m8dNotes').value.trim(),
+      }
+    })
+  });
+  if (!resp.ok) { const e = await resp.json().catch(() => ({})); alert(e.error || 'Lỗi xuất báo cáo 8D'); return; }
+  const htmlText = await resp.text();
+  close8DModal();
+  if (openPrintWindow) {
+    const w = window.open('', '_blank');
+    if (w) { w.document.open(); w.document.write(htmlText); w.document.close(); return; }
+  }
+  const blob = new Blob([htmlText], {type: 'text/html;charset=utf-8;'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const cid = (document.getElementById('m8dCase').value.trim() || '8D_Report').replace(/[^a-zA-Z0-9_-]/g, '_');
+  a.download = `${cid}_${active8DMode}.html`;
+  a.click();
+}
+
 function exportCSV() {
   const header = [
     'filename','decision_level','quality_grade','raw_snr','denoised','water_vapor','dispersive_distortion',
@@ -1143,6 +1538,7 @@ def _load_b64_spectrum(
     finally:
         tmp_path.unlink(missing_ok=True)
     spec.metadata["file"] = fname
+    spec.metadata["source_sha256"] = compute_sha256(blob)
     return fname, spec
 
 
@@ -1322,7 +1718,7 @@ def create_server(
                         raise ValueError("No valid reference spectra provided.")
                     state["basis"] = atoms
                     payload = {
-                        "version": "0.5",
+                        "version": "0.6.0",
                         "grid_min": UNMIX_GRID_MIN,
                         "grid_max": UNMIX_GRID_MAX,
                         "grid_step": UNMIX_GRID_STEP,
@@ -1373,6 +1769,7 @@ def create_server(
                         200,
                         {
                             "filename": fname,
+                            "source_sha256": spec.metadata.get("source_sha256", ""),
                             "level1": asdict(l1),
                             "decision": asdict(dec),
                             "plot": _build_plot_payload(spec, dec.components, state["basis"]),
@@ -1400,9 +1797,11 @@ def create_server(
                     self._send_json(
                         200,
                         {
+                            "source_sha256": spec_a.metadata.get("source_sha256", ""),
                             "subtraction": asdict(sub_rep),
                             "residual_analysis": {
                                 "filename": f"RESIDUAL({name_a} - {sub_rep.optimal_alpha:.2f}*{name_b})",
+                                "source_sha256": spec_a.metadata.get("source_sha256", ""),
                                 "level1": asdict(res_l1),
                                 "decision": asdict(res_dec),
                                 "plot": _build_plot_payload(res_spec, res_dec.components, state["basis"]),
@@ -1421,7 +1820,9 @@ def create_server(
                     name_a, spec_a = _load_b64_spectrum(req["sample_a"], modality=mod_a)
                     name_b, spec_b = _load_b64_spectrum(req["sample_b"], modality=mod_b)
                     comp = compare_spectra(spec_a, spec_b, label_a=name_a, label_b=name_b)
-                    self._send_json(200, asdict(comp))
+                    out = asdict(comp)
+                    out["source_sha256"] = spec_a.metadata.get("source_sha256", "")
+                    self._send_json(200, out)
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return
@@ -1434,6 +1835,85 @@ def create_server(
                     _, q_spec = _load_b64_spectrum(req["query"], modality="auto")
                     hits = search_local_folder(q_spec, Path(folder_path), top_k=top_k)
                     self._send_json(200, {"ok": True, "hits": [asdict(h) for h in hits]})
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/kk_recover":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    phi_val = req.get("phase_deg", None)
+                    manual_phi = float(phi_val) if phi_val is not None else None
+                    fname, spec = _load_b64_spectrum(req["sample"], modality=str(req.get("modality", "auto")))
+                    rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=manual_phi)
+                    rec_l1, rec_dec = analyze_spectrum_full(rec_spec, basis=state["basis"])
+                    self._send_json(
+                        200,
+                        {
+                            "source_sha256": spec.metadata.get("source_sha256", ""),
+                            "kk": asdict(kk_rep),
+                            "recovered_analysis": {
+                                "filename": f"KK({fname}, phi={kk_rep.optimal_phase_deg:+.1f}deg)" if kk_rep.applied else fname,
+                                "source_sha256": spec.metadata.get("source_sha256", ""),
+                                "level1": asdict(rec_l1),
+                                "decision": asdict(rec_dec),
+                                "plot": _build_plot_payload(rec_spec, rec_dec.components, state["basis"]),
+                            },
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/mcr_als":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    file_items = req.get("files") or []
+                    if len(file_items) < 2:
+                        raise ValueError("MCR-ALS requires at least 2 spatial spot spectra.")
+                    n_comp_val = req.get("n_components", None)
+                    n_comp = int(n_comp_val) if n_comp_val is not None else None
+                    spots: list[Spectrum] = []
+                    labels: list[str] = []
+                    first_sha = ""
+                    for idx, item in enumerate(file_items):
+                        fn, sp = _load_b64_spectrum(item, modality="auto")
+                        if idx == 0:
+                            first_sha = sp.metadata.get("source_sha256", "")
+                        spots.append(sp)
+                        labels.append(fn)
+                    _, mcr_rep = blind_mcr_als_unmix(
+                        spots, labels=labels, n_components=n_comp, basis=state["basis"]
+                    )
+                    out = asdict(mcr_rep)
+                    out["source_sha256"] = first_sha
+                    self._send_json(200, out)
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/report_8d":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    mode = str(req.get("mode", "single"))
+                    payload = req.get("payload") or {}
+                    md = req.get("meta") or {}
+                    meta = Report8DMetadata(
+                        case_id=str(md.get("case_id", "8D-FTIR-AUTO")),
+                        part_name=str(md.get("part_name", "")),
+                        lot_number=str(md.get("lot_number", "")),
+                        customer=str(md.get("customer", "")),
+                        analyst=str(md.get("analyst", "QC Failure-Analysis Lab")),
+                        source_filename=str(md.get("source_filename", "")),
+                        source_sha256=str(md.get("source_sha256", "")),
+                        notes=str(md.get("notes", "")),
+                    )
+                    html_bytes = generate_8d_report_html(mode=mode, payload=payload, meta=meta).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(html_bytes)))
+                    self.end_headers()
+                    self.wfile.write(html_bytes)
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return
@@ -1464,7 +1944,7 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
     server = create_server(port=port, initial_basis=basis)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.5 Adversarial Failure-Analysis Lab running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.6 Frontier Physics Lab running offline at {url} (Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
