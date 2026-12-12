@@ -28,9 +28,11 @@ Khi đo ATR-FTIR hoặc micro-FTIR trên máy Bruker OPUS (`.0`) trong kiểm so
 spectra-axiom/
 ├── README.md                                          # Tổng quan mục tiêu và cách chạy
 ├── adr/
-│   └── 0001-opus-ingestion-and-post-hoc-bom.md        # Quyết định kiến trúc nền tảng đã chốt
+│   ├── 0001-opus-ingestion-and-post-hoc-bom.md        # Quyết định nền tảng đọc .0 & BOM hậu kiểm
+│   └── 0002-windows-11-portable-green-app.md          # Quyết định đóng gói .exe di động Windows 11
 ├── debates/
-│   └── 001-design-charter-and-architecture-tradeoffs.md # Vòng tranh luận #001 (5 trục kỹ thuật mở)
+│   ├── 001-design-charter-and-architecture-tradeoffs.md # Vòng tranh luận #001 (5 trục kỹ thuật D1–D5)
+│   └── 002-green-app-portable-architecture.md         # Vòng tranh luận #002 (Đã chốt → ADR-0002)
 ├── docs/
 │   └── architecture-synthesis.md                      # Tổng hợp 5 kiến trúc hàng đầu từ phiên nghiên cứu
 ├── src/spectra_axiom/

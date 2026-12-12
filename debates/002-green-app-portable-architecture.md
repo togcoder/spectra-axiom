@@ -1,7 +1,7 @@
 # Debate #002: Kiến trúc "Green App" (Portable, Không Cần Python trên Máy QC)
 
 - **Ngày mở:** 2026-12-12
-- **Trạng thái:** Đang mở tranh luận (Open)
+- **Trạng thái:** Decided → Đã chốt thành [`adr/0002-windows-11-portable-green-app.md`](../adr/0002-windows-11-portable-green-app.md) (Windows 11 portable `.exe`, chiến lược 2 chặng: Chặng A auto-build `.exe` từ Python trong giai đoạn R&D → Chặng B Rust + Tauri v2 ~6–10 MB tận dụng WebView2 sẵn trên Win 11)
 - **Bối cảnh:** Máy tính kiểm soát chất lượng (QC) tại xưởng đo FTIR Bruker OPUS **không có sẵn Python** (và thường bị hạn chế quyền cài đặt phần mềm/mạng nội bộ). Yêu cầu mới đặt ra là đóng gói **Spectra-Axiom** thành một **Green App** (copy sang là chạy ngay, hoàn toàn offline, không cần cài runtime).
 
 ---
