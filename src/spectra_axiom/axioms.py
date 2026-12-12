@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.signal import find_peaks, peak_widths
 
+from spectra_axiom.nomenclature import resolve_plain_label
 from spectra_axiom.opus_io import Spectrum
 from spectra_axiom.rules_l1 import Level1Report
 
@@ -30,6 +31,8 @@ class AxiomDiagnostics:
     de_novo_family: str
     de_novo_explanation: str
     diagnostic_signals: list[str] = field(default_factory=list)
+    de_novo_family_vi: str = ""
+    de_novo_role_vi: str = ""
 
 
 def _find_band_peak(
@@ -321,6 +324,8 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         dn_fam = "Multi-Functional Organic Polymer / Composite Blend"
         dn_exp = "Multiple functional classes detected (" + ", ".join(sorted(l1_present)) + "); resolve via Stage 3 unmixing."
 
+    plain_dn = resolve_plain_label(dn_fam)
+
     return AxiomDiagnostics(
         carbonyl_class=co_class,
         carbonyl_peak_cm1=co_wn,
@@ -337,4 +342,6 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         de_novo_family=dn_fam,
         de_novo_explanation=dn_exp,
         diagnostic_signals=signals,
+        de_novo_family_vi=plain_dn["vi_name"],
+        de_novo_role_vi=plain_dn["role_hint"],
     )

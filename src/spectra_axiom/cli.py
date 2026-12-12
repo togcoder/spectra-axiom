@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom v0.3 (Stage 1 -> Stage 2.5 Axioms -> Stage 4)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.4 (Full-Spectrum Forensics, Bilingual Lab & Shift-Elastic NNLS)."""
 
 from __future__ import annotations
 
@@ -43,6 +43,8 @@ def make_synthetic_spectrum(
 
 def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision) -> str:
     ax = decision.axioms
+    fr = decision.forensics
+    mi = decision.microstructure
     lines = [
         f"=== {title} ===",
         f"Modality: {report.modality} | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
@@ -50,11 +52,13 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     ]
     if decision.level3_material:
         lines.append(f"  Level 3 Material: {decision.level3_material}")
+    if decision.level3_material_vi:
+        lines.append(f"  Tên dễ hiểu (VN): {decision.level3_material_vi}")
     if decision.level2_families:
         lines.append(f"  Level 2 Families: {' + '.join(decision.level2_families)}")
     if decision.components:
         comp_strs = [
-            f"{c.material_label} {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
+            f"{c.material_label} [{c.plain_label_vi}] {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
             + (f"; {c.peak_pursuit_reason}" if "residual" in c.peak_pursuit_reason else "")
             + ")"
             for c in decision.components
@@ -67,8 +71,17 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     if decision.bom_status != "NOT_PROVIDED":
         lines.append(f"  Post-Hoc BOM: [{decision.bom_status}] {decision.bom_notes}")
 
-    lines.append(f"  Stage 2.5 First-Principles Axioms:")
-    lines.append(f"    De Novo Deduction: {ax.de_novo_family}")
+    if fr is not None:
+        his_txt = ", ".join(fr.his_operations) if fr.his_operations else "None"
+        lines.append(
+            f"  Stage 1.5 Measurement Forensics: [{fr.quality_grade}] MaxA={fr.max_raw_absorbance:.2f} | MinA={fr.min_raw_absorbance:.3f} | "
+            f"RES={fr.resolution_cm1 or '-'} cm^-1 | CO2-flatline={fr.straight_line_co2_edited} | FarIR={fr.far_ir_available} | HIS=[{his_txt}]"
+        )
+        for w in fr.warnings:
+            lines.append(f"    ! {w}")
+
+    lines.append("  Stage 2.5 First-Principles Axioms:")
+    lines.append(f"    De Novo Deduction: {ax.de_novo_family}  -->  [{ax.de_novo_family_vi}]")
     lines.append(f"    Physical Basis:    {ax.de_novo_explanation}")
     lines.append(
         f"    Invariants:        C=O={ax.carbonyl_class} ({ax.carbonyl_peak_cm1 or '-'} cm^-1) | "
@@ -90,6 +103,15 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
         lines.append(f"    Process Alerts:    {', '.join(alerts)}")
     if decision.gated_out_slots:
         lines.append(f"    Physics Gates:     Blocked slots [{', '.join(decision.gated_out_slots)}]")
+
+    if mi is not None:
+        extra = mi.far_ir_signatures + mi.mineral_oh_signatures + mi.notes
+        if extra or mi.second_deriv_shoulders_cm1:
+            lines.append("  Full-Spectrum Microstructure & 2nd-Deriv (500-3800 cm^-1):")
+            for item in extra:
+                lines.append(f"    * {item}")
+            if mi.second_deriv_shoulders_cm1:
+                lines.append(f"    * 2nd-Deriv Shoulders (cm^-1): {', '.join(f'{v:.0f}' for v in mi.second_deriv_shoulders_cm1)}")
 
     active = [f for f in report.findings if f.status != "ABSENT"]
     lines.append("  Level 1 Functional Groups:")
@@ -182,7 +204,7 @@ def run_demo(as_json: bool = False) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.3 Frontier Lab Analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
+        description="Library-free FTIR v0.4 Full-Spectrum Lab Analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(

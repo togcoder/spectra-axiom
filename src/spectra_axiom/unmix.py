@@ -1,4 +1,4 @@
-"""Stage 3 & Stage 4 (v0.3): Physics-gated shift-elastic peak-pursuit NNLS, conformal calibration, 5-way residual triage, and post-hoc BOM."""
+"""Stage 3 & Stage 4 (v0.4): Physics-gated shift-elastic peak-pursuit NNLS, full-spectrum forensics, bilingual labels, and conformal calibration."""
 
 from __future__ import annotations
 
@@ -11,11 +11,18 @@ from scipy.optimize import nnls
 from scipy.signal import find_peaks
 
 from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
+from spectra_axiom.forensics import (
+    MaterialMicrostructure,
+    MeasurementForensics,
+    evaluate_measurement_forensics,
+    evaluate_microstructure,
+)
+from spectra_axiom.nomenclature import resolve_disposition_vi, resolve_plain_label
 from spectra_axiom.opus_io import Spectrum, load_opus_file
 from spectra_axiom.rules_l1 import Level1Report, evaluate_level1_rules
 
 UNMIX_GRID_MIN = 650.0
-UNMIX_GRID_MAX = 3700.0
+UNMIX_GRID_MAX = 3760.0
 UNMIX_GRID_STEP = 2.0
 
 
@@ -45,6 +52,8 @@ class UnmixedComponent:
     swap_margin: float
     shift_cm1: float = 0.0
     peak_pursuit_reason: str = ""
+    plain_label_vi: str = ""
+    role_hint_vi: str = ""
 
 
 @dataclass
@@ -57,6 +66,7 @@ class ResidualTriage:
     unexplained_peak_ratio: float
     unexplained_peaks_cm1: list[float] = field(default_factory=list)
     notes: str = ""
+    disposition_vi: str = ""
 
 
 @dataclass
@@ -86,7 +96,7 @@ class ConformalCalibrator:
 
 @dataclass
 class HierarchicalDecision:
-    """Complete Stage 1 -> Stage 4 hierarchical identification, axioms, conformal score, and post-hoc BOM."""
+    """Complete Stage 1 -> Stage 4 hierarchical identification, axioms, forensics, microstructure, conformal score, and post-hoc BOM."""
 
     level1_summary: list[str]
     level2_families: list[str]
@@ -104,6 +114,9 @@ class HierarchicalDecision:
     gated_out_slots: list[str] = field(default_factory=list)
     bom_status: str = "NOT_PROVIDED"
     bom_notes: str = ""
+    level3_material_vi: str | None = None
+    forensics: MeasurementForensics | None = None
+    microstructure: MaterialMicrostructure | None = None
 
 
 def _standard_grid() -> np.ndarray:
@@ -135,6 +148,7 @@ def build_default_physics_basis() -> list[ArchetypeAtom]:
         ("phys_epoxy", "epoxy_phenolic", "Epoxy / Phenolic Resin", "Cured Bisphenol-A Epoxy", [(3380, 0.30, 220), (2928, 0.38, 52), (1608, 0.35, 20), (1509, 0.92, 20), (1456, 0.32, 26), (1244, 0.95, 36), (1182, 0.52, 22), (1035, 0.55, 28), (828, 0.60, 24)]),
         ("phys_ptfe", "fluoropolymer", "Fluoropolymer (PTFE)", "PTFE (Teflon)", [(1210, 0.96, 46), (1152, 1.0, 36)]),
         ("phys_silicone", "silicone_pdms", "Silicone / Siloxane (PDMS)", "Silicone (PDMS)", [(2962, 0.16, 24), (1260, 0.38, 14), (1082, 0.74, 34), (1016, 0.82, 56), (796, 1.0, 28)]),
+        ("phys_pvc", "pvc_vinyl", "PVC (Polyvinyl Chloride)", "PVC (Polyvinyl Chloride)", [(2914, 0.50, 34), (1428, 0.82, 26), (1332, 0.40, 22), (1254, 1.0, 28), (1098, 0.38, 30), (966, 0.48, 24), (690, 0.55, 26)]),
         ("phys_caco3", "carbonate_caco3", "Carbonate Filler (CaCO3)", "Calcium Carbonate (CaCO3)", [(1422, 1.0, 140), (875, 0.46, 15), (712, 0.16, 12)]),
         ("phys_silicate", "silicate_mineral", "Inorganic Silicate (Talc/Mica/SiO2/GF)", "Inorganic Silicate Filler", [(1020, 1.0, 88), (672, 0.25, 22)]),
         ("phys_silica", "silicate_mineral", "Inorganic Silicate (Talc/Mica/SiO2/GF)", "Amorphous Silica (SiO2)", [(1095, 1.0, 95), (806, 0.12, 58)]),
@@ -174,7 +188,7 @@ def build_basis_from_opus_files(
 def save_basis_json(atoms: list[ArchetypeAtom], out_path: str | Path) -> None:
     """Serialize a local QC basis to JSON for offline use in the portable Windows 11 Green App."""
     payload = {
-        "version": "0.3",
+        "version": "0.4",
         "grid_min": UNMIX_GRID_MIN,
         "grid_max": UNMIX_GRID_MAX,
         "grid_step": UNMIX_GRID_STEP,
@@ -507,6 +521,7 @@ def _triage_residual(
             unexplained_peak_ratio=round(max_unexp_ratio, 3),
             unexplained_peaks_cm1=pk_wns,
             notes="Confident components explain spectrum within open-set residual bounds.",
+            disposition_vi=resolve_disposition_vi("EXPLAINED"),
         )
 
     def _has_band(lo: float, hi: float, min_ratio: float = 0.12) -> bool:
@@ -542,6 +557,7 @@ def _triage_residual(
         unexplained_peak_ratio=round(max_unexp_ratio, 3),
         unexplained_peaks_cm1=pk_wns,
         notes=note,
+        disposition_vi=resolve_disposition_vi(disp),
     )
 
 
@@ -558,16 +574,18 @@ def analyze_spectrum_full(
     calibrator: ConformalCalibrator | None = None,
     bom_expected_slots: list[str] | None = None,
 ) -> tuple[Level1Report, HierarchicalDecision]:
-    """Run complete Stage 2 -> Stage 2.5 (Axioms) -> Stage 3 (Shift-Elastic NNLS) -> Stage 4 (Open-Set + Conformal + BOM)."""
+    """Run complete Stage 1.5 (Forensics) -> Stage 2 -> Stage 2.5 (Axioms + Microstructure) -> Stage 3 -> Stage 4."""
+    forensics = evaluate_measurement_forensics(spec)
     l1_report = evaluate_level1_rules(spec)
     axioms = evaluate_spectroscopic_axioms(spec, l1_report)
+    micro = evaluate_microstructure(spec, l1_report, axioms)
     far_ir_warn = _detect_far_ir_cutoff_warning(spec, l1_report)
     blocked_slots = _compute_physics_slot_gates(spec, l1_report, axioms)
     atoms = basis if basis is not None else build_default_physics_basis()
 
     grid = atoms[0].wavenumbers
-    obs_lo = max(UNMIX_GRID_MIN, spec.min_wn)
-    obs_hi = min(UNMIX_GRID_MAX, spec.max_wn)
+    obs_lo = max(float(grid[0]), spec.min_wn)
+    obs_hi = min(float(grid[-1]), spec.max_wn)
     in_range = (grid >= obs_lo) & (grid <= obs_hi)
 
     y_grid = np.interp(grid, spec.wavenumbers, np.maximum(spec.corrected, 0.0), left=0.0, right=0.0)
@@ -584,6 +602,7 @@ def analyze_spectrum_full(
             explained_r2=0.0,
             unexplained_peak_ratio=0.0,
             notes="Insufficient signal energy above baseline on observable channels.",
+            disposition_vi=resolve_disposition_vi("UNKNOWN_CONTAMINANT"),
         )
         decision = HierarchicalDecision(
             level1_summary=[f.label for f in l1_report.present_groups],
@@ -601,10 +620,25 @@ def analyze_spectrum_full(
             far_ir_cutoff_warning=far_ir_warn,
             gated_out_slots=sorted(blocked_slots),
             bom_status="NOT_PROVIDED" if bom_expected_slots is None else "OPEN_SET_CONTAMINANT",
+            level3_material_vi=None,
+            forensics=forensics,
+            microstructure=micro,
         )
         return l1_report, decision
 
+    # Optical desaturation weights: downweight Beer-Lambert clipped peaks (raw A > 1.80) during NNLS fitting
+    sat_weights: np.ndarray | None = None
+    if forensics.optical_saturation:
+        abs_grid = np.interp(grid, spec.wavenumbers, spec.absorbance, left=0.0, right=0.0)
+        sat_mask = abs_grid[active_ch] > 1.80
+        if np.any(sat_mask):
+            sat_weights = np.where(sat_mask, 0.35, 1.0)
+
     y_norm = y_act / y_norm_val
+    y_fit_target = y_norm * sat_weights if sat_weights is not None else y_norm
+    y_fit_norm_val = float(np.linalg.norm(y_fit_target))
+    y_fit_unit = y_fit_target / max(y_fit_norm_val, 1e-12)
+
     D_raw = np.column_stack([a.profile[active_ch] for a in atoms])
     slot_ids = [a.slot_id for a in atoms]
     allowed_mask = np.array([sid not in blocked_slots for sid in slot_ids], dtype=bool)
@@ -614,15 +648,16 @@ def analyze_spectrum_full(
 
     for c_tilt in tilt_grid:
         D_tilted = D_raw if c_tilt == 0.0 else D_raw * np.exp(-c_tilt * (wn_act / 1000.0))[:, None]
-        col_norms = np.linalg.norm(D_tilted, axis=0)
+        D_weighted = D_tilted * sat_weights[:, None] if sat_weights is not None else D_tilted
+        col_norms = np.linalg.norm(D_weighted, axis=0)
         valid_cols = col_norms > 1e-8
-        D_norm = np.zeros_like(D_tilted)
-        D_norm[:, valid_cols] = D_tilted[:, valid_cols] / col_norms[valid_cols]
+        D_norm_fit = np.zeros_like(D_weighted)
+        D_norm_fit[:, valid_cols] = D_weighted[:, valid_cols] / col_norms[valid_cols]
 
         sel, w, r2, reasons = _solve_physics_peak_pursuit_nnls(
             wn_act,
-            y_norm,
-            D_norm,
+            y_fit_unit,
+            D_norm_fit,
             slot_ids,
             allowed_mask & valid_cols,
             max_slots=max_slots,
@@ -630,7 +665,12 @@ def analyze_spectrum_full(
         )
         penalized_r2 = r2 - 0.015 * abs(c_tilt)
         if best_overall is None or penalized_r2 > best_overall[0]:
-            best_overall = (penalized_r2, c_tilt, sel, w, D_norm, reasons)
+            # Also store unweighted unit-norm columns for transparent residual/display reporting
+            raw_norms = np.linalg.norm(D_tilted, axis=0)
+            D_norm_disp = np.zeros_like(D_tilted)
+            v_disp = raw_norms > 1e-8
+            D_norm_disp[:, v_disp] = D_tilted[:, v_disp] / raw_norms[v_disp]
+            best_overall = (penalized_r2, c_tilt, sel, w, D_norm_disp, reasons)
 
     assert best_overall is not None
     _, best_tilt, selected, weights, D_norm, reasons = best_overall
@@ -645,6 +685,7 @@ def analyze_spectrum_full(
         fit_norm = D_sel @ weights
     else:
         D_sel = D_norm[:, selected]
+        weights, _ = nnls(D_sel, y_norm)
         fit_norm = D_sel @ weights
         explained_r2 = float(1.0 - np.sum((y_norm - fit_norm) ** 2))
         shift_cm1 = [0.0 for _ in selected]
@@ -672,6 +713,7 @@ def analyze_spectrum_full(
                 best_alt_r2 = r2_alt
         swap_margin = explained_r2 - best_alt_r2
 
+        plain = resolve_plain_label(atom.material_label, atom.slot_id)
         components.append(
             UnmixedComponent(
                 atom_id=atom.atom_id,
@@ -684,6 +726,8 @@ def analyze_spectrum_full(
                 swap_margin=round(swap_margin, 4),
                 shift_cm1=shift_cm1[pos],
                 peak_pursuit_reason=reasons.get(atom_idx, ""),
+                plain_label_vi=plain["vi_name"],
+                role_hint_vi=plain["role_hint"],
             )
         )
 
@@ -709,6 +753,7 @@ def analyze_spectrum_full(
     top_swap = components[0].swap_margin if components else 0.0
     any_trunc = any(f.truncated_verification for f in l1_report.present_groups)
 
+    l3_mat_vi: str | None = None
     if triage.open_set_flag:
         dec_level = "OPEN_SET_ALERT"
         l3_mat = None
@@ -720,11 +765,13 @@ def analyze_spectrum_full(
     elif explained_r2 >= 0.88 and top_swap >= 0.025 and not any_trunc:
         dec_level = "LEVEL_3_SPECIFIC"
         l3_mat = " + ".join(f"{c.material_label} ({c.weight_fraction*100:.0f}%)" for c in components)
+        l3_mat_vi = " + ".join(f"{c.plain_label_vi} ({c.weight_fraction*100:.0f}%)" for c in components)
         conf = round(min(0.97, 0.65 + 0.30 * min(1.0, explained_r2) + 0.15 * min(0.2, top_swap)), 3)
         abst_reason = None
     elif explained_r2 >= 0.82 and len(components) > 0:
         dec_level = "LEVEL_2_FAMILY"
         l3_mat = None
+        l3_mat_vi = " + ".join(f"{c.plain_label_vi} ({c.weight_fraction*100:.0f}%)" for c in components)
         conf = round(min(0.84, 0.50 + 0.35 * explained_r2), 3)
         reasons_list = []
         if explained_r2 < 0.88:
@@ -775,5 +822,8 @@ def analyze_spectrum_full(
         gated_out_slots=sorted(blocked_slots),
         bom_status=bom_status,
         bom_notes=bom_notes,
+        level3_material_vi=l3_mat_vi,
+        forensics=forensics,
+        microstructure=micro,
     )
     return l1_report, decision

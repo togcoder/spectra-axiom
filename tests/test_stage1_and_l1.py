@@ -292,7 +292,7 @@ def test_stage4_open_set_aqueous_contaminant_and_physics_gates() -> None:
     assert "polyamide" in dec.gated_out_slots
 
 
-def test_gui_app_v03_endpoints_and_local_basis_builder() -> None:
+def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
     from spectra_axiom.gui_app import create_server
 
     server = create_server(port=0)
@@ -304,16 +304,20 @@ def test_gui_app_v03_endpoints_and_local_basis_builder() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.3 Frontier Lab" in body
+            assert b"v0.4 Full-Spectrum Lab" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
             assert len(items) == 3
             assert items[0]["decision"]["residual"]["explained_r2"] >= 0.85
+            assert items[0]["decision"]["forensics"]["quality_grade"] == "PASS"
+            assert any("Talc" in s for s in items[0]["decision"]["microstructure"]["mineral_oh_signatures"])
+            assert any("617" in s or "PVC" in s for s in items[1]["decision"]["microstructure"]["far_ir_signatures"])
             assert items[2]["decision"]["axioms"]["methacrylate_cure_state"] == "UNCURED_MONOMER"
+            assert items[2]["decision"]["axioms"]["de_novo_family_vi"]
             assert len(items[0]["plot"]["wn"]) > 50
 
-        # Test 1-click Local Basis Builder with synthetic JCAMP .0 file
+        # Test 1-click Local Basis Builder with Purity Audit
         jdx_text = "\n".join([
             "##TITLE=Ref_PMMA",
             "##JCAMP-DX=5.01",
@@ -342,7 +346,77 @@ def test_gui_app_v03_endpoints_and_local_basis_builder() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
+            assert built["basis_json"]["version"] == "0.4"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
+            assert len(built["purity_audit"]) == 1
+            assert built["purity_audit"][0]["status"] == "CLEAN"
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_v04_forensics_saturation_co2_flatline_and_basis_purity_audit() -> None:
+    from spectra_axiom.forensics import audit_basis_candidate, evaluate_measurement_forensics
+
+    # Synthetic doped PMMA (contains aromatic styrene 700 + 1495 cm^-1) + optical saturation + straight-line CO2
+    wn, y = make_synthetic_spectrum(
+        peaks=[
+            (2952.0, 0.45, 36.0),
+            (1730.0, 2.15, 28.0),  # Saturated > 1.80
+            (1495.0, 0.72, 16.0),  # Unexpected styrene ring
+            (1148.0, 1.40, 38.0),
+            (700.0, 0.85, 16.0),   # Unexpected monosubstituted phenyl
+        ],
+        wn_min=650.0,
+        seed=41,
+    )
+    # Draw exact straight line across CO2 window 2300-2380 cm^-1
+    m_co2 = (wn >= 2300.0) & (wn <= 2380.0)
+    idx_co2 = np.where(m_co2)[0]
+    y[idx_co2] = np.linspace(y[idx_co2[0]], y[idx_co2[-1]], idx_co2.size)
+
+    spec = condition_spectrum(wn, y, modality="micro_mct")
+    fr = evaluate_measurement_forensics(spec)
+    assert fr.optical_saturation is True
+    assert fr.straight_line_co2_edited is True
+    assert fr.quality_grade == "SATURATED_OR_CORRUPTED"
+
+    l1 = evaluate_level1_rules(spec)
+    ax = evaluate_spectroscopic_axioms(spec, l1)
+    audit = audit_basis_candidate("A1-25_PMMA_doped.0", "acrylic", spec, l1, ax, fr)
+    assert audit.status == "REJECT_RECOMMENDED"
+    assert len(audit.issues) >= 2
+
+
+def test_v04_full_spectrum_far_ir_mineral_oh_microstructure_and_bilingual_labels() -> None:
+    from spectra_axiom.nomenclature import resolve_plain_label
+
+    # Synthetic Far-IR PVC (617 cm^-1 C-Cl) + Talc (3676 cm^-1 Mg-OH) + PP isotacticity peaks
+    wn_pvc, y_pvc = make_synthetic_spectrum(
+        peaks=[
+            (3676.0, 0.16, 14.0),  # Talc Mg-OH
+            (2914.0, 0.42, 30.0),
+            (1428.0, 0.65, 24.0),
+            (1254.0, 0.80, 26.0),
+            (1020.0, 0.55, 65.0),
+            (690.0, 0.40, 24.0),
+            (617.0, 0.62, 22.0),   # Far-IR C-Cl
+        ],
+        wn_min=500.0,
+        seed=42,
+    )
+    spec_pvc = condition_spectrum(wn_pvc, y_pvc, modality="diamond_atr")
+    _, dec = analyze_spectrum_full(spec_pvc)
+    assert dec.forensics is not None and dec.forensics.far_ir_available is True
+    assert dec.microstructure is not None
+    assert any("C–Cl" in s or "PVC" in s for s in dec.microstructure.far_ir_signatures)
+    assert any("Talc" in s for s in dec.microstructure.mineral_oh_signatures)
+    assert len(dec.microstructure.second_deriv_shoulders_cm1) >= 1
+
+    # Bilingual nomenclature check
+    p_caco3 = resolve_plain_label("Calcium Carbonate (CaCO3)", "carbonate_caco3")
+    assert "Bột đá vôi" in p_caco3["vi_name"]
+    p_flux = resolve_plain_label("Resin Carboxylic Acid / Rosin Flux")
+    assert "Nhựa thông" in p_flux["vi_name"]
+    p_soap = resolve_plain_label("Metallic Fatty-Acid Salt (Metal Stearate / Soap)")
+    assert "Xà phòng kim loại" in p_soap["vi_name"]

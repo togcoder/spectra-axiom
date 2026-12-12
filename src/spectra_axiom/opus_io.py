@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
+import struct
 from typing import Any
 
 import numpy as np
@@ -21,7 +22,7 @@ OPUS_MAGIC_PREFIX = b"\x0a\x0a\xfe\xfe"
 
 @dataclass
 class Spectrum:
-    """Conditioned FTIR absorbance spectrum with explicit masks and noise floor."""
+    """Conditioned FTIR absorbance spectrum with explicit masks, noise floor, and native raw trace."""
 
     wavenumbers: np.ndarray
     absorbance: np.ndarray
@@ -33,6 +34,8 @@ class Spectrum:
     source_unit: str = "AB"
     mask_ranges: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
+    raw_wavenumbers: np.ndarray | None = None
+    raw_absorbance: np.ndarray | None = None
 
     @property
     def min_wn(self) -> float:
@@ -168,6 +171,9 @@ def condition_spectrum(
         absorbance = y_raw.copy()
         source_unit = "AB"
 
+    raw_wn = wn.copy()
+    raw_abs = absorbance.copy()
+
     if grid_step_cm1 is not None and grid_step_cm1 > 0:
         start = np.ceil(wn[0] / grid_step_cm1) * grid_step_cm1
         stop = np.floor(wn[-1] / grid_step_cm1) * grid_step_cm1
@@ -218,6 +224,8 @@ def condition_spectrum(
         source_unit=source_unit,
         mask_ranges=mask_ranges,
         metadata=meta,
+        raw_wavenumbers=raw_wn,
+        raw_absorbance=raw_abs,
     )
 
 
@@ -281,6 +289,8 @@ def _load_jcamp_dx(
         "reader": "jcamp_dx",
         "title": headers.get("TITLE", file_path.stem),
         "NPT": len(y_vals),
+        "SNM_DECODED": headers.get("TITLE", file_path.stem),
+        "CNM_DECODED": _decode_opus_text(headers.get("ORIGIN", "").encode("latin-1", errors="ignore")),
     }
     return condition_spectrum(
         wn,
@@ -290,6 +300,65 @@ def _load_jcamp_dx(
         grid_step_cm1=grid_step_cm1,
         metadata=meta,
     )
+
+
+def _decode_opus_text(raw_bytes: bytes) -> str:
+    """Decode OPUS metadata strings cleanly (handles Shift-JIS/CP932 stored under CPG=1252)."""
+    data = raw_bytes.split(b"\x00", 1)[0].strip()
+    if not data:
+        return ""
+    try:
+        return data.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        pass
+    try:
+        return data.decode("cp932").strip()
+    except UnicodeDecodeError:
+        return data.decode("latin-1", errors="ignore").strip()
+
+
+def _extract_opus_binary_meta(raw: bytes) -> dict[str, Any]:
+    """Extract hidden OPUS parameter blocks (HIS, RES, FXV, LXV, MXY, MNY, SNM, CNM, I01, I09) offline."""
+    out: dict[str, Any] = {}
+    if len(raw) < 24 or not raw.startswith(OPUS_MAGIC_PREFIX):
+        return out
+    dir_off, _max_blk, num_blk = struct.unpack_from("<III", raw, 12)
+    for i in range(min(num_blk, 256)):
+        off = dir_off + i * 12
+        if off + 12 > len(raw):
+            break
+        _btype, chunk_words, ptr = struct.unpack_from("<III", raw, off)
+        blen = chunk_words * 4
+        if ptr + blen > len(raw) or blen < 8:
+            continue
+        pos, end = ptr, ptr + blen
+        while pos + 8 <= end:
+            tag = raw[pos : pos + 4]
+            if tag[3] == 0 and all(32 <= c < 127 for c in tag[:3]):
+                tname = tag[:3].decode("ascii")
+                if tname == "END":
+                    break
+                ptype, plen_words = struct.unpack_from("<HH", raw, pos + 4)
+                vstart = pos + 8
+                vlen = plen_words * 2
+                if vstart + vlen > end:
+                    break
+                val_raw = raw[vstart : vstart + vlen]
+                if ptype == 0 and vlen >= 4:
+                    out[tname] = struct.unpack_from("<i", val_raw, 0)[0]
+                elif ptype == 1 and vlen >= 8:
+                    out[tname] = struct.unpack_from("<d", val_raw, 0)[0]
+                elif ptype in (2, 3, 4):
+                    decoded = _decode_opus_text(val_raw)
+                    out[tname] = decoded
+                    if tname in ("SNM", "I01") and decoded and not out.get("SNM_DECODED"):
+                        out["SNM_DECODED"] = decoded
+                    if tname in ("CNM", "I09") and decoded and not out.get("CNM_DECODED"):
+                        out["CNM_DECODED"] = decoded
+                pos = vstart + vlen
+            else:
+                break
+    return out
 
 
 def load_opus_file(
@@ -303,7 +372,8 @@ def load_opus_file(
     if not file_path.exists():
         raise FileNotFoundError(f"OPUS file not found: {file_path}")
 
-    head = file_path.read_bytes()[:64]
+    raw_bytes = file_path.read_bytes()
+    head = raw_bytes[:64]
     head_ascii = head.decode("latin-1", errors="ignore").lstrip()
     if head_ascii.startswith("##TITLE=") or head_ascii.startswith("##JCAMP"):
         return _load_jcamp_dx(file_path, modality=modality, grid_step_cm1=grid_step_cm1)
@@ -312,6 +382,8 @@ def load_opus_file(
         raise ValueError(
             f"Unsupported file header for {file_path.name} (neither Bruker OPUS binary nor JCAMP-DX)."
         )
+
+    bin_meta = _extract_opus_binary_meta(raw_bytes)
 
     # Primary backend: brukeropus
     try:
@@ -337,12 +409,14 @@ def load_opus_file(
 
         wn = np.asarray(block.x, dtype=float)
         y = np.asarray(block.y, dtype=float)
-        meta: dict[str, Any] = {"file": file_path.name, "reader": "brukeropus"}
+        meta: dict[str, Any] = dict(bin_meta)
+        meta["file"] = file_path.name
+        meta["reader"] = "brukeropus"
         pdict = dict(opus.params) if hasattr(opus, "params") else {}
         bparams = dict(block.params) if hasattr(block, "params") and block.params else {}
         for attr in ("res", "zff", "fxv", "lxv", "npt", "ins", "dtc", "bms", "snm"):
             val = pdict.get(attr, bparams.get(attr))
-            if val is not None:
+            if val is not None and attr.upper() not in meta:
                 meta[attr.upper()] = val
         return condition_spectrum(
             wn,
@@ -371,10 +445,12 @@ def load_opus_file(
         else:
             raise ValueError(f"No AB or TR data block found in {file_path.name}")
 
-        meta = {"file": file_path.name, "reader": "opusFC"}
+        meta = dict(bin_meta)
+        meta["file"] = file_path.name
+        meta["reader"] = "opusFC"
         params = getattr(data, "parameters", {}) or {}
         for key in ("RES", "ZFF", "FXV", "LXV", "NPT", "INS", "DTC", "BMS"):
-            if key in params:
+            if key in params and key not in meta:
                 meta[key] = params[key]
         return condition_spectrum(
             np.asarray(data.x, dtype=float),
