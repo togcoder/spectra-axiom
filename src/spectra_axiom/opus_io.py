@@ -1,9 +1,10 @@
-"""Stage 1: Offline Bruker OPUS (.0) ingestion, unit normalization, masking, arPLS baseline, and noise estimation."""
+"""Stage 1: Offline Bruker OPUS (.0) & JCAMP-DX ingestion, unit normalization, masking, arPLS baseline, and noise estimation."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any
 
 import numpy as np
@@ -15,6 +16,7 @@ CO2_MASK_RANGE: tuple[float, float] = (2295.0, 2395.0)
 # Diamond ATR two-phonon absorption core window; 2235-2295 cm^-1 is flagged as attenuated wing.
 DIAMOND_ATR_MASK_RANGE: tuple[float, float] = (1900.0, 2235.0)
 DIAMOND_WING_RANGE: tuple[float, float] = (2235.0, 2295.0)
+OPUS_MAGIC_PREFIX = b"\x0a\x0a\xfe\xfe"
 
 
 @dataclass
@@ -39,6 +41,14 @@ class Spectrum:
     @property
     def max_wn(self) -> float:
         return float(self.wavenumbers[-1])
+
+    @property
+    def peak_scale(self) -> float:
+        """Maximum baseline-corrected absorbance on valid channels (robust amplitude scale)."""
+        vals = self.corrected[self.valid_mask]
+        if vals.size == 0:
+            return 1e-4
+        return float(max(np.max(vals), 1e-4))
 
 
 def transmittance_to_absorbance(values: np.ndarray) -> tuple[np.ndarray, str]:
@@ -102,6 +112,7 @@ def estimate_noise_sigma(
     valid_mask: np.ndarray,
 ) -> float:
     """Estimate additive noise standard deviation via robust MAD of 2nd differences."""
+
     def _mad_sigma(arr: np.ndarray) -> float | None:
         if arr.size < 10:
             return None
@@ -146,7 +157,6 @@ def condition_spectrum(
     wn = wn[order]
     y_raw = y_raw[order]
 
-    # Deduplicate identical wavenumbers if present.
     wn_unique, idx_unique = np.unique(wn, return_index=True)
     if wn_unique.size != wn.size:
         wn = wn_unique
@@ -166,10 +176,15 @@ def condition_spectrum(
             absorbance = np.interp(new_wn, wn, absorbance)
             wn = new_wn
 
+    effective_modality = modality
+    if modality == "auto":
+        dtc_str = str((metadata or {}).get("DTC", "")).upper()
+        effective_modality = "micro_mct" if ("MCT" in dtc_str or float(wn[0]) >= 580.0) else "diamond_atr"
+
     valid_mask = np.ones(wn.size, dtype=bool)
     mask_ranges: dict[str, list[tuple[float, float]]] = {}
     meta = dict(metadata or {})
-    meta.setdefault("modality", modality)
+    meta["modality"] = effective_modality
     meta["grid_step_cm1"] = float(np.median(np.diff(wn)))
 
     if mask_co2:
@@ -177,13 +192,13 @@ def condition_spectrum(
         valid_mask &= ~((wn >= lo) & (wn <= hi))
         mask_ranges["co2_narrow"] = [(lo, hi)]
 
-    if modality == "diamond_atr":
+    if effective_modality == "diamond_atr":
         lo, hi = DIAMOND_ATR_MASK_RANGE
         valid_mask &= ~((wn >= lo) & (wn <= hi))
         mask_ranges["diamond_atr_phonon"] = [(lo, hi)]
         meta["attenuated_wing_cm1"] = DIAMOND_WING_RANGE
 
-    # Interpolate across masked intervals before baseline fitting so strong CO2 bands do not distort the baseline.
+    # Interpolate across masked intervals before baseline fitting so strong CO2 bands do not warp the baseline.
     y_for_baseline = absorbance.copy()
     if not np.all(valid_mask) and np.sum(valid_mask) >= 5:
         y_for_baseline[~valid_mask] = np.interp(wn[~valid_mask], wn[valid_mask], absorbance[valid_mask])
@@ -199,9 +214,80 @@ def condition_spectrum(
         corrected=corrected,
         valid_mask=valid_mask,
         sigma_noise=sigma_noise,
-        modality=modality,
+        modality=effective_modality,
         source_unit=source_unit,
         mask_ranges=mask_ranges,
+        metadata=meta,
+    )
+
+
+def _load_jcamp_dx(
+    file_path: Path,
+    *,
+    modality: str = "auto",
+    grid_step_cm1: float | None = 2.0,
+) -> Spectrum:
+    """Parse ASCII JCAMP-DX files (including JCAMP files saved with a .0 extension)."""
+    text = file_path.read_text(encoding="latin-1", errors="replace")
+    headers: dict[str, str] = {}
+    y_vals: list[float] = []
+    in_xydata = False
+    xy_mode = ""
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("##"):
+            key_val = line[2:].split("=", 1)
+            key = key_val[0].strip().upper()
+            val = key_val[1].split("$$", 1)[0].strip() if len(key_val) > 1 else ""
+            if key in ("XYDATA", "XYPOINTS"):
+                in_xydata = True
+                xy_mode = f"{key}:{val}"
+                continue
+            if key == "END":
+                break
+            in_xydata = False
+            headers[key] = val
+            continue
+
+        if in_xydata:
+            nums = re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", line)
+            if len(nums) >= 2:
+                # Standard (X++(Y..Y)) row: first token is row X, remaining tokens are sequential Y values.
+                if "XYDATA" in xy_mode:
+                    y_vals.extend(float(v) for v in nums[1:])
+                else:
+                    # XYPOINTS pairs
+                    for i in range(1, len(nums), 2):
+                        y_vals.append(float(nums[i]))
+
+    if len(y_vals) < 10:
+        raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 Y values.")
+
+    firstx = float(headers["FIRSTX"])
+    lastx = float(headers["LASTX"])
+    xfactor = float(headers.get("XFACTOR", "1.0"))
+    yfactor = float(headers.get("YFACTOR", "1.0"))
+    yunits = headers.get("YUNITS", "ABSORBANCE").upper()
+
+    wn = np.linspace(firstx * xfactor, lastx * xfactor, len(y_vals), dtype=float)
+    y = np.asarray(y_vals, dtype=float) * yfactor
+    is_tr = "TRANSMIT" in yunits or yunits in ("T", "%T")
+
+    meta: dict[str, Any] = {
+        "file": file_path.name,
+        "reader": "jcamp_dx",
+        "title": headers.get("TITLE", file_path.stem),
+        "NPT": len(y_vals),
+    }
+    return condition_spectrum(
+        wn,
+        y,
+        is_transmittance=is_tr,
+        modality=modality,
+        grid_step_cm1=grid_step_cm1,
         metadata=meta,
     )
 
@@ -209,35 +295,53 @@ def condition_spectrum(
 def load_opus_file(
     path: str | Path,
     *,
-    modality: str = "diamond_atr",
+    modality: str = "auto",
     grid_step_cm1: float | None = 2.0,
 ) -> Spectrum:
-    """Load a Bruker OPUS binary file (.0, .1, ...) offline via brukeropus or opusFC."""
+    """Load a Bruker OPUS binary file (.0, .1, ...) or JCAMP-DX ASCII spectrum offline."""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"OPUS file not found: {file_path}")
+
+    head = file_path.read_bytes()[:64]
+    head_ascii = head.decode("latin-1", errors="ignore").lstrip()
+    if head_ascii.startswith("##TITLE=") or head_ascii.startswith("##JCAMP"):
+        return _load_jcamp_dx(file_path, modality=modality, grid_step_cm1=grid_step_cm1)
+
+    if not head.startswith(OPUS_MAGIC_PREFIX):
+        raise ValueError(
+            f"Unsupported file header for {file_path.name} (neither Bruker OPUS binary nor JCAMP-DX)."
+        )
 
     # Primary backend: brukeropus
     try:
         from brukeropus import read_opus  # type: ignore
 
         opus = read_opus(str(file_path))
+        dkeys = list(getattr(opus, "data_keys", []))
         block = None
         is_tr = False
-        if hasattr(opus, "ab") and opus.ab is not None:
-            block = opus.ab
-            is_tr = False
-        elif hasattr(opus, "tr") and opus.tr is not None:
-            block = opus.tr
-            is_tr = True
-        else:
-            raise ValueError(f"No AB or TR data block found in {file_path}")
+        for key in ("a", "ab"):
+            if key in dkeys:
+                block = getattr(opus, key)
+                is_tr = False
+                break
+        if block is None:
+            for key in ("t", "tr"):
+                if key in dkeys:
+                    block = getattr(opus, key)
+                    is_tr = True
+                    break
+        if block is None:
+            raise ValueError(f"No A/AB/T/TR data block found in {file_path.name} (keys={dkeys})")
 
         wn = np.asarray(block.x, dtype=float)
         y = np.asarray(block.y, dtype=float)
         meta: dict[str, Any] = {"file": file_path.name, "reader": "brukeropus"}
-        for attr in ("res", "zff", "fxv", "lxv", "npt"):
-            val = getattr(opus.params, attr, None) if hasattr(opus, "params") else None
+        pdict = dict(opus.params) if hasattr(opus, "params") else {}
+        bparams = dict(block.params) if hasattr(block, "params") and block.params else {}
+        for attr in ("res", "zff", "fxv", "lxv", "npt", "ins", "dtc", "bms", "snm"):
+            val = pdict.get(attr, bparams.get(attr))
             if val is not None:
                 meta[attr.upper()] = val
         return condition_spectrum(
@@ -265,11 +369,11 @@ def load_opus_file(
             data = opusFC.getOpusData(str(file_path), tr_keys[0])
             is_tr = True
         else:
-            raise ValueError(f"No AB or TR data block found in {file_path}")
+            raise ValueError(f"No AB or TR data block found in {file_path.name}")
 
         meta = {"file": file_path.name, "reader": "opusFC"}
         params = getattr(data, "parameters", {}) or {}
-        for key in ("RES", "ZFF", "FXV", "LXV", "NPT"):
+        for key in ("RES", "ZFF", "FXV", "LXV", "NPT", "INS", "DTC", "BMS"):
             if key in params:
                 meta[key] = params[key]
         return condition_spectrum(
