@@ -2,37 +2,38 @@
 
 # Spectra-Axiom
 
-**Nhận dạng phổ FTIR Bruker OPUS (`.0`) bằng quy luật hóa lý, không cần thư viện phổ, chạy offline trên Windows 11 và xuất báo cáo 8D trong một cú nhấp.**
+**Library-free FTIR identification for Bruker OPUS (`.0`) spectra, driven by physical and chemical rules. Runs offline on Windows 11 and exports an 8D report in one click.**
 
-![version](https://img.shields.io/badge/version-0.6.0-0284c7) ![python](https://img.shields.io/badge/python-%E2%89%A53.10-3776ab) ![platform](https://img.shields.io/badge/Windows%2011-.exe%20portable-7c3aed) ![offline](https://img.shields.io/badge/100%25-offline-059669)
+![version](https://img.shields.io/badge/version-0.6.0-0284c7) ![python](https://img.shields.io/badge/python-%E2%89%A53.10-3776ab) ![platform](https://img.shields.io/badge/Windows%2011-portable%20.exe-7c3aed) ![offline](https://img.shields.io/badge/100%25-offline-059669)
 
-[Tải bản .exe](https://github.com/togcoder/spectra-axiom/releases) · [Chạy bằng Python](#2-chạy-bằng-python-trên-máy-phát-triển) · [Kiến trúc chi tiết](docs/architecture-synthesis.md) · [Các vòng tranh luận](debates/)
+[Download the .exe](https://github.com/togcoder/spectra-axiom/releases) · [Run with Python](#2-chạy-bằng-python-trên-máy-phát-triển) · [Architecture notes](docs/architecture-synthesis.md) · [Design debates](debates/)
 
 </div>
 
-## Luồng làm việc
+## Workflow
 
-![Luồng làm việc: đo mẫu, mở Green App, chọn chế độ, đọc kết quả, xuất 8D](docs/assets/workflow.svg)
+![Workflow: measure, open the Green App, pick a mode, read results, export 8D](docs/assets/workflow.svg)
 
-## Kiến trúc
+## Architecture
 
-![Kiến trúc: đầu vào, lõi phân tích 4 tầng, công cụ lab, giao diện và đầu ra](docs/assets/architecture.svg)
+![Architecture: input, four-stage analysis core, lab tools, interfaces and output](docs/assets/architecture.svg)
 
-## Tính năng
+## Features
 
-| Tab trong Green App | Làm gì | Mô-đun | Lệnh CLI |
+| Green App tab | What it does | Module | CLI |
 |---|---|---|---|
-| 1 · Đơn mẫu | Nhận dạng vật liệu toàn phổ `500–3800 cm⁻¹`, kèm cảnh báo bẫy đo | `opus_io` → `unmix` | `sample.0 --modality ge_atr` |
-| 2 · Tách keo | Trừ phổ keo hoặc nền: `R = A − α·B(ν + δ)` | `lab_tools` | `--subtract pure_glue.0` |
-| 3 · So sánh | Công thức `A vs B`, phân tầng chiều sâu `Ge vs Di`, trôi lô | `lab_tools` | `--compare bulk_di.0` |
-| 4 · Quét thư mục | Tìm phổ gần nhất trong thư mục chuẩn nội bộ | `lab_tools` | `--search-dir <thư mục>` |
-| 5 · Phục hồi KK | Sửa phổ méo pha trên mẫu đen, gốm, vi mẫu | `frontier_physics` | `--kk-recover` |
-| 6 · Giải trộn MCR-ALS | Tách 3–10 điểm đo thành phổ nguyên chất, không cần mẫu `B` | `frontier_physics` | `--mcr-als s1.0 s2.0 …` |
-| Tab 1, 2, 3, 5, 6 | Xuất báo cáo 8D khổ A4, đồ thị SVG, mã `SHA-256` của tệp gốc | `report_8d` | `--report-8d report.html` |
+| 1 · Single sample | Identifies the material across `500–3800 cm⁻¹` and flags measurement artifacts | `opus_io` → `unmix` | `sample.0 --modality ge_atr` |
+| 2 · Glue subtraction | Removes a glue or matrix spectrum: `R = A − α·B(ν + δ)` | `lab_tools` | `--subtract pure_glue.0` |
+| 3 · Compare | Formula `A vs B`, depth profiling `Ge vs Di`, lot drift | `lab_tools` | `--compare bulk_di.0` |
+| 4 · Folder search | Finds the closest match in an in-house reference folder | `lab_tools` | `--search-dir <folder>` |
+| 5 · KK recovery | Repairs phase-distorted spectra from black, ceramic or micro samples | `frontier_physics` | `--kk-recover` |
+| 6 · MCR-ALS unmixing | Splits 3–10 spots into pure component spectra without a pure `B` | `frontier_physics` | `--mcr-als s1.0 s2.0 …` |
+| Tabs 1, 2, 3, 5, 6 | A4 8D report with SVG plots and the `SHA-256` of the source file | `report_8d` | `--report-8d report.html` |
 
-> Phần dưới đây là README đầy đủ từ trước, giữ nguyên.
+> The original README follows below, unchanged (in Vietnamese).
 
 ---
+
 
 # Spectra-Axiom (`v0.6.0` — Frontier Spectral Physics: Inverse KK Phase Recovery, Blind Multi-Point MCR-ALS & 1-Click 8D Forensic Reports)
 
