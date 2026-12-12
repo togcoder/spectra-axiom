@@ -36,6 +36,8 @@ jobs:
             --hidden-import scipy.sparse.linalg._dsolve._superlu `
             --hidden-import scipy.ndimage `
             --hidden-import scipy.fft `
+            --hidden-import spectra_axiom.epistemic_engine `
+            --hidden-import spectra_axiom.spectroscopic_ontology `
             src/spectra_axiom/cli.py
 
       - name: Smoke test portable .exe (--demo) & compute SHA-256

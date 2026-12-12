@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy.optimize import nnls
@@ -117,6 +118,7 @@ class HierarchicalDecision:
     level3_material_vi: str | None = None
     forensics: MeasurementForensics | None = None
     microstructure: MaterialMicrostructure | None = None
+    expert_protocol: Any = None
 
 
 def _standard_grid() -> np.ndarray:
@@ -573,8 +575,10 @@ def analyze_spectrum_full(
     open_set_peak_thresh: float = 0.24,
     calibrator: ConformalCalibrator | None = None,
     bom_expected_slots: list[str] | None = None,
+    enable_expert_protocol: bool = True,
+    enable_perturbation_audit: bool = True,
 ) -> tuple[Level1Report, HierarchicalDecision]:
-    """Run complete Stage 1.5 (Forensics) -> Stage 2 -> Stage 2.5 (Axioms + Microstructure) -> Stage 3 -> Stage 4."""
+    """Run complete Stage 1.5 (Forensics) -> Stage 2 -> Stage 2.5 (Axioms + Microstructure) -> Stage 3 -> Stage 4 -> Stage 5 (Epistemic Protocol)."""
     forensics = evaluate_measurement_forensics(spec)
     l1_report = evaluate_level1_rules(spec)
     axioms = evaluate_spectroscopic_axioms(spec, l1_report)
@@ -624,6 +628,12 @@ def analyze_spectrum_full(
             forensics=forensics,
             microstructure=micro,
         )
+        if enable_expert_protocol:
+            from spectra_axiom.epistemic_engine import evaluate_expert_protocol
+
+            decision.expert_protocol = evaluate_expert_protocol(
+                spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+            )
         return l1_report, decision
 
     # Optical desaturation weights: downweight Beer-Lambert clipped peaks (raw A > 1.80) during NNLS fitting
@@ -846,4 +856,10 @@ def analyze_spectrum_full(
         forensics=forensics,
         microstructure=micro,
     )
+    if enable_expert_protocol:
+        from spectra_axiom.epistemic_engine import evaluate_expert_protocol
+
+        decision.expert_protocol = evaluate_expert_protocol(
+            spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+        )
     return l1_report, decision

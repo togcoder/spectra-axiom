@@ -1,0 +1,1259 @@
+"""Stage 5 — Machine-Executable Expert Spectroscopic Reasoning, Self-Falsification & Calibrated Abstention Engine.
+
+Transforms raw FTIR spectra and Stage 1–4 outputs into a Popperian, self-auditing
+expert verdict inspired by rigorous physical falsification:
+  1. Observability-Aware Vibrational Ontology Deduction (never treats masked/cutoff bands as absent).
+  2. 4-Way Adversarial Self-Falsification ("Tự phát hiện khi chính mình sai"):
+       - F1: Modus Tollens Mandatory-Band Falsifier
+       - F2: Unexplained Spectral Innovation Peak Auditor
+       - F3: Perturbation & Leave-Strongest-Band-Out Epistemic Fragility Audit
+       - F4: Cross-Engine Consistency Arbitrator (First-Principles Physics vs Stage 3 NNLS)
+  3. Out-of-Category De Novo Structural Sketch for novel/unlisted compounds.
+  4. Empirically Calibrated Reliability Probability & 5-Tier Taxonomic Abstention Ladder (T0..T4).
+  5. Machine-Executable Expert Protocol ("Đo được · Hợp với · Đã loại vì số đo · Vùng mù · Cần thử gì").
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+from typing import Any
+
+import numpy as np
+from scipy.signal import find_peaks, peak_widths
+
+from spectra_axiom.axioms import AxiomDiagnostics
+from spectra_axiom.forensics import MeasurementForensics
+from spectra_axiom.opus_io import Spectrum
+from spectra_axiom.rules_l1 import Level1Report
+from spectra_axiom.spectroscopic_ontology import (
+    BandSpec,
+    SpeciesArchetype,
+    build_spectroscopic_ontology,
+)
+from spectra_axiom.unmix import HierarchicalDecision
+
+
+# Empirically calibrated monotonic logistic reliability parameters (validated via 5-fold stratified OOF
+# [ECE=0.1001, Brier=0.1253, AUROC=0.9064] and LOFO Group-CV [ECE=0.1143, Brier=0.1310, AUROC=0.9016]
+# across n=250 in-distribution + LOFO OOD industrial spectra; see debates/009-v07-epistemic-self-falsification-calibration.md).
+@dataclass(frozen=True)
+class ReliabilityCalibrationParams:
+    """Out-of-fold calibrated monotonic logistic parameters mapping physical evidence to P(correct)."""
+
+    intercept: float = -10.1676
+    w_support: float = 5.4474
+    w_margin: float = 1.3571
+    w_mand_cov: float = 3.6069
+    w_falsifier_pass: float = 0.3939
+    w_stability: float = 0.8999
+    w_unexp_penalty: float = -0.6625
+    w_nnls_agree: float = 1.5406
+    w_peak_cov: float = 1.7906
+    w_eliminated: float = 0.0
+    temperature: float = 1.0
+
+
+DEFAULT_CALIBRATION = ReliabilityCalibrationParams()
+
+
+@dataclass
+class BandEvidence:
+    """Measured or unobservable status of one vibrational band specification."""
+
+    lo: float
+    hi: float
+    status: str  # OBSERVED | WEAK_SHOULDER | ABSENT | UNOBSERVABLE_MASKED
+    peak_wn: float | None
+    rel_height: float
+    fwhm_cm1: float | None
+    weight: float
+    assignment_en: str
+    assignment_vi: str
+    role: str  # mandatory | supporting | forbidden
+
+
+@dataclass
+class CandidateEvaluation:
+    """Full Popperian evaluation of one chemical species archetype."""
+
+    archetype: SpeciesArchetype
+    support_score: float
+    mandatory_observed_frac: float
+    mandatory_unobservable_frac: float
+    support_bonus: float
+    peak_coverage_ratio: float
+    forbidden_penalty: float
+    eliminated: bool
+    elimination_reasons_vi: list[str] = field(default_factory=list)
+    elimination_reasons_en: list[str] = field(default_factory=list)
+    observed_evidence: list[BandEvidence] = field(default_factory=list)
+    missing_mandatory: list[BandEvidence] = field(default_factory=list)
+    unobservable_bands: list[BandEvidence] = field(default_factory=list)
+    triggered_forbidden: list[BandEvidence] = field(default_factory=list)
+
+
+@dataclass
+class FalsificationCheck:
+    """Result of one independent adversarial self-falsification check."""
+
+    check_id: str
+    title_vi: str
+    title_en: str
+    status: str  # PASS | WARN | FAIL
+    metric_value: float
+    detail_vi: str
+    detail_en: str
+
+
+@dataclass
+class EpistemicClaim:
+    """Single traceable claim carrying an explicit epistemic status badge."""
+
+    epistemic_status: str  # MEASURED | DEDUCED | FALSIFIED | UNOBSERVABLE | PENDING_VERIFICATION
+    status_vi: str
+    claim_vi: str
+    claim_en: str
+    evidence_wavenumbers: list[float] = field(default_factory=list)
+
+
+@dataclass
+class NovelMolecularSketch:
+    """Structured de novo chemical characterization for out-of-category / unknown spectra."""
+
+    observed_moieties_vi: list[str]
+    observed_moieties_en: list[str]
+    eliminated_classes_vi: list[str]
+    unexplained_peaks: list[dict[str, Any]]
+    organic_vs_inorganic: str  # ORGANIC | INORGANIC | HYBRID_COMPOSITE | IR_INACTIVE
+    sketch_summary_vi: str
+    sketch_summary_en: str
+
+
+@dataclass
+class NextExperimentStep:
+    """Actionable physical experiment prescribed to resolve ambiguity or verify a claim."""
+
+    priority: int
+    action_vi: str
+    action_en: str
+    rationale_vi: str
+    rationale_en: str
+
+
+@dataclass
+class ExpertProtocolReport:
+    """Complete machine-executable & human-readable expert spectroscopic verdict."""
+
+    verdict_tier: str  # T4_EXACT_SPECIES | T3_POLYMER_FAMILY | T2_CHEMICAL_SUBCLASS | T1_DE_NOVO_STRUCTURAL_SKETCH | T0_ABSTAIN_INSUFFICIENT_EVIDENCE
+    verdict_tier_vi: str
+    verdict_label_vi: str
+    verdict_label_en: str
+    species_id: str | None
+    family_id: str | None
+    subclass_id: str | None
+    calibrated_reliability: float
+    reliability_band: str  # HIGH | MODERATE | LOW | ABSTAIN
+    should_abstain: bool
+    abstention_explanation_vi: str | None
+    abstention_explanation_en: str | None
+    top_candidates: list[dict[str, Any]]
+    eliminated_competitors: list[dict[str, Any]]
+    falsification_checks: list[FalsificationCheck]
+    self_error_detected: bool
+    fragility_score: float
+    blind_spots: list[dict[str, Any]]
+    epistemic_claims: list[EpistemicClaim]
+    novel_sketch: NovelMolecularSketch
+    next_experiments: list[NextExperimentStep]
+    calibration_features: dict[str, float] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Low-level signal & observability helpers
+# ---------------------------------------------------------------------------
+
+def _extract_prominent_peaks(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    scale: float,
+    sigma: float,
+    *,
+    min_rel_h: float = 0.08,
+    min_rel_prom: float = 0.04,
+    min_dist_cm1: float = 12.0,
+) -> list[tuple[float, float, float, float]]:
+    """Return sorted list of (wn, rel_h, rel_prom, fwhm_cm1) for genuine observed peaks."""
+    if wn.size < 10 or scale <= 1e-8:
+        return []
+    dx = float(np.median(np.diff(wn))) if wn.size > 1 else 2.0
+    y_clean = np.where(valid, np.maximum(y, 0.0), 0.0)
+    dist = max(2, int(round(min_dist_cm1 / max(dx, 0.5))))
+    pks, props = find_peaks(
+        y_clean,
+        height=max(min_rel_h * scale, 4.0 * sigma),
+        prominence=max(min_rel_prom * scale, 2.5 * sigma),
+        distance=dist,
+    )
+    if pks.size == 0:
+        return []
+    widths = peak_widths(y_clean, pks, rel_height=0.5)[0] * dx
+    out: list[tuple[float, float, float, float]] = []
+    for i, idx in enumerate(pks):
+        if not valid[idx]:
+            continue
+        out.append((
+            float(wn[idx]),
+            float(y_clean[idx] / scale),
+            float(props["prominences"][i] / scale),
+            float(widths[i]),
+        ))
+    out.sort(key=lambda t: t[1], reverse=True)
+    return out
+
+
+def _evaluate_band(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    scale: float,
+    sigma: float,
+    peaks: list[tuple[float, float, float, float]],
+    spec_band: BandSpec,
+    role: str,
+    min_wn: float,
+    max_wn: float,
+    modality: str = "diamond_atr",
+) -> BandEvidence:
+    """Evaluate one band specification with strict physical observability checks."""
+    # 1. Check spectral range truncation
+    if spec_band.hi < min_wn + 4.0 or spec_band.lo > max_wn - 4.0:
+        return BandEvidence(
+            lo=spec_band.lo,
+            hi=spec_band.hi,
+            status="UNOBSERVABLE_MASKED",
+            peak_wn=None,
+            rel_height=0.0,
+            fwhm_cm1=None,
+            weight=spec_band.weight,
+            assignment_en=spec_band.assignment_en,
+            assignment_vi=spec_band.assignment_vi,
+            role=role,
+        )
+
+    in_win = (wn >= spec_band.lo) & (wn <= spec_band.hi)
+    if not np.any(in_win):
+        return BandEvidence(
+            lo=spec_band.lo,
+            hi=spec_band.hi,
+            status="UNOBSERVABLE_MASKED",
+            peak_wn=None,
+            rel_height=0.0,
+            fwhm_cm1=None,
+            weight=spec_band.weight,
+            assignment_en=spec_band.assignment_en,
+            assignment_vi=spec_band.assignment_vi,
+            role=role,
+        )
+
+    # Check Diamond ATR two-phonon absorption & edge attenuation blind zone (1900-2260 cm^-1, ADR-0001)
+    band_w = max(spec_band.hi - spec_band.lo, 1.0)
+    di_overlap = max(0.0, min(spec_band.hi, 2260.0) - max(spec_band.lo, 1900.0)) / band_w
+    in_diamond_phonon_zone = (modality == "diamond_atr") and (di_overlap >= 0.45)
+
+    valid_frac = float(np.mean(valid[in_win]))
+    if valid_frac < 0.35 or (in_diamond_phonon_zone and valid_frac < 0.70):
+        return BandEvidence(
+            lo=spec_band.lo,
+            hi=spec_band.hi,
+            status="UNOBSERVABLE_MASKED",
+            peak_wn=None,
+            rel_height=0.0,
+            fwhm_cm1=None,
+            weight=spec_band.weight,
+            assignment_en=spec_band.assignment_en,
+            assignment_vi=spec_band.assignment_vi,
+            role=role,
+        )
+
+    # 2. Search genuine detected peaks inside [lo, hi]
+    in_pks = [p for p in peaks if spec_band.lo <= p[0] <= spec_band.hi]
+    best_pk: tuple[float, float, float, float] | None = None
+    if in_pks:
+        # Prefer peak satisfying width constraints if any
+        compat = [
+            p for p in in_pks
+            if (spec_band.max_fwhm is None or p[3] <= spec_band.max_fwhm * 1.25)
+            and (spec_band.min_fwhm is None or p[3] >= spec_band.min_fwhm * 0.75)
+        ]
+        pool = compat if compat else in_pks
+        best_pk = max(pool, key=lambda p: p[1])
+
+    # 3. Also check observable local max (captures shoulders on broad overlapping bands)
+    m_obs = in_win & valid
+    y_obs = np.maximum(y[m_obs], 0.0)
+    wn_obs = wn[m_obs]
+    local_idx = int(np.argmax(y_obs))
+    local_h = float(y_obs[local_idx] / max(scale, 1e-8))
+    local_wn = float(wn_obs[local_idx])
+
+    # Require SNR above noise floor
+    noise_rel = float(4.0 * sigma / max(scale, 1e-8))
+    eff_min = max(spec_band.min_rel_h, noise_rel)
+
+    if best_pk is not None:
+        pk_wn, pk_h, pk_prom, pk_fwhm = best_pk
+        width_ok = True
+        if spec_band.max_fwhm is not None and pk_fwhm > spec_band.max_fwhm * 1.35:
+            width_ok = False
+        if spec_band.min_fwhm is not None and pk_fwhm < spec_band.min_fwhm * 0.65:
+            width_ok = False
+
+        if pk_h >= eff_min and width_ok:
+            status = "OBSERVED"
+        elif pk_h >= eff_min * 0.55 and width_ok:
+            status = "WEAK_SHOULDER"
+        elif pk_h >= eff_min and not width_ok:
+            # Peak exists at right wavenumber but wrong width (e.g. broad band where sharp peak required)
+            status = "WEAK_SHOULDER" if not spec_band.is_sharp else "ABSENT"
+        else:
+            status = "ABSENT"
+        if status == "ABSENT" and in_diamond_phonon_zone:
+            status = "UNOBSERVABLE_MASKED"
+        return BandEvidence(
+            lo=spec_band.lo,
+            hi=spec_band.hi,
+            status=status,
+            peak_wn=round(pk_wn, 1) if status != "UNOBSERVABLE_MASKED" else None,
+            rel_height=round(pk_h, 3),
+            fwhm_cm1=round(pk_fwhm, 1) if status != "UNOBSERVABLE_MASKED" else None,
+            weight=spec_band.weight,
+            assignment_en=spec_band.assignment_en,
+            assignment_vi=spec_band.assignment_vi,
+            role=role,
+        )
+
+    # No discrete peak; allow shoulder credit ONLY for non-sharp bands with genuine intensity
+    if not spec_band.is_sharp and local_h >= eff_min * 1.15 and role != "forbidden":
+        return BandEvidence(
+            lo=spec_band.lo,
+            hi=spec_band.hi,
+            status="WEAK_SHOULDER",
+            peak_wn=round(local_wn, 1),
+            rel_height=round(local_h, 3),
+            fwhm_cm1=None,
+            weight=spec_band.weight,
+            assignment_en=spec_band.assignment_en,
+            assignment_vi=spec_band.assignment_vi,
+            role=role,
+        )
+
+    return BandEvidence(
+        lo=spec_band.lo,
+        hi=spec_band.hi,
+        status="UNOBSERVABLE_MASKED" if in_diamond_phonon_zone else "ABSENT",
+        peak_wn=None,
+        rel_height=round(local_h, 3),
+        fwhm_cm1=None,
+        weight=spec_band.weight,
+        assignment_en=spec_band.assignment_en,
+        assignment_vi=spec_band.assignment_vi,
+        role=role,
+    )
+
+
+def _score_ontology_on_arrays(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    scale: float,
+    sigma: float,
+    min_wn: float,
+    max_wn: float,
+    ontology: list[SpeciesArchetype],
+    modality: str = "diamond_atr",
+) -> tuple[list[CandidateEvaluation], list[tuple[float, float, float, float]]]:
+    """Score every archetype in the vibrational ontology with Popperian elimination."""
+    peaks = _extract_prominent_peaks(wn, y, valid, scale, sigma)
+    top_peaks = [p for p in peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
+    top_peak_total_h = sum(p[1] for p in top_peaks) if top_peaks else 1.0
+
+    evals: list[CandidateEvaluation] = []
+    for arch in ontology:
+        mand_evs = [
+            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "mandatory", min_wn, max_wn, modality)
+            for b in arch.mandatory_bands
+        ]
+        supp_evs = [
+            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "supporting", min_wn, max_wn, modality)
+            for b in arch.supporting_bands
+        ]
+        forb_evs = [
+            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "forbidden", min_wn, max_wn, modality)
+            for b in arch.forbidden_if_pure
+        ]
+
+        tot_mand_w = sum(e.weight for e in mand_evs) or 1.0
+        unobs_mand_w = sum(e.weight for e in mand_evs if e.status == "UNOBSERVABLE_MASKED")
+        obs_mand_w = tot_mand_w - unobs_mand_w
+
+        if obs_mand_w > 1e-6:
+            mand_hit_w = sum(
+                e.weight * (1.0 if e.status == "OBSERVED" else 0.55 if e.status == "WEAK_SHOULDER" else 0.0)
+                for e in mand_evs
+                if e.status != "UNOBSERVABLE_MASKED"
+            )
+            mand_obs_frac = mand_hit_w / obs_mand_w
+        else:
+            mand_obs_frac = 0.0
+        mand_unobs_frac = unobs_mand_w / tot_mand_w
+
+        # Supporting band bonus
+        if supp_evs:
+            obs_supp_w = sum(e.weight for e in supp_evs if e.status != "UNOBSERVABLE_MASKED")
+            if obs_supp_w > 1e-6:
+                supp_hit_w = sum(
+                    e.weight * (1.0 if e.status == "OBSERVED" else 0.5 if e.status == "WEAK_SHOULDER" else 0.0)
+                    for e in supp_evs
+                    if e.status != "UNOBSERVABLE_MASKED"
+                )
+                supp_bonus = supp_hit_w / obs_supp_w
+            else:
+                supp_bonus = 0.0
+        else:
+            supp_bonus = 0.5 * mand_obs_frac
+
+        # Forbidden pure-species contradiction penalty
+        triggered_forb = [e for e in forb_evs if e.status == "OBSERVED"]
+        forb_w = sum(e.weight for e in triggered_forb)
+        forb_pen = min(1.0, forb_w / 5.0)
+
+        # Peak coverage: fraction of top-7 strongest spectrum peak heights explained by this species
+        all_allowed_bands = list(arch.mandatory_bands) + list(arch.supporting_bands)
+        # Also allow standard CH2/CH3 2840-2970 & 1440-1475 for organic polymers that naturally carry CH
+        is_organic = not arch.subclass_id.startswith("inorganic_") and arch.species_id != "ptfe_fep"
+        covered_h = 0.0
+        for p_wn, p_h, _, _ in top_peaks:
+            hit = any((b.lo - 16.0) <= p_wn <= (b.hi + 16.0) for b in all_allowed_bands)
+            if not hit and is_organic and (2835.0 <= p_wn <= 2980.0 or 1435.0 <= p_wn <= 1478.0):
+                hit = True
+            if hit:
+                covered_h += p_h
+        peak_cov = float(covered_h / top_peak_total_h) if top_peaks else 0.0
+
+        # Popperian elimination check
+        missing_mand = [e for e in mand_evs if e.status == "ABSENT"]
+        unobs_mand = [e for e in mand_evs if e.status == "UNOBSERVABLE_MASKED"]
+        elim_vi: list[str] = []
+        elim_en: list[str] = []
+        for m in missing_mand:
+            if m.weight >= 2.2:
+                elim_vi.append(f"Thiếu đỉnh bắt buộc {m.lo:.0f}–{m.hi:.0f} cm⁻¹ ({m.assignment_vi})")
+                elim_en.append(f"Missing mandatory band {m.lo:.0f}-{m.hi:.0f} cm^-1 ({m.assignment_en})")
+        for fb in triggered_forb:
+            if fb.weight >= 2.4:
+                elim_vi.append(f"Mâu thuẫn đỉnh cấm tại {fb.peak_wn:.0f} cm⁻¹ ({fb.assignment_vi})")
+                elim_en.append(f"Contradictory band at {fb.peak_wn:.0f} cm^-1 ({fb.assignment_en})")
+
+        eliminated = (mand_obs_frac < 0.58) or any(m.weight >= 2.8 for m in missing_mand) or (forb_pen >= 0.60)
+
+        raw_score = (
+            0.52 * mand_obs_frac
+            + 0.16 * supp_bonus
+            + 0.32 * peak_cov
+            - 0.34 * forb_pen
+            - 0.14 * mand_unobs_frac
+        )
+        if eliminated:
+            raw_score = min(raw_score, 0.52)
+        support_score = float(max(0.0, min(1.0, raw_score)))
+
+        observed_ev = [e for e in (mand_evs + supp_evs) if e.status in ("OBSERVED", "WEAK_SHOULDER")]
+        evals.append(
+            CandidateEvaluation(
+                archetype=arch,
+                support_score=round(support_score, 4),
+                mandatory_observed_frac=round(mand_obs_frac, 3),
+                mandatory_unobservable_frac=round(mand_unobs_frac, 3),
+                support_bonus=round(supp_bonus, 3),
+                peak_coverage_ratio=round(peak_cov, 3),
+                forbidden_penalty=round(forb_pen, 3),
+                eliminated=eliminated,
+                elimination_reasons_vi=elim_vi,
+                elimination_reasons_en=elim_en,
+                observed_evidence=observed_ev,
+                missing_mandatory=missing_mand,
+                unobservable_bands=unobs_mand,
+                triggered_forbidden=triggered_forb,
+            )
+        )
+
+    evals.sort(key=lambda e: (not e.eliminated, e.support_score, e.mandatory_observed_frac), reverse=True)
+    return evals, peaks
+
+
+def _guess_bond_from_wavenumber(wn: float) -> tuple[str, str]:
+    """Map an unexplained peak wavenumber to its textbook vibrational bond family."""
+    if 3580 <= wn <= 3720:
+        return ("O–H mạng tinh thể khoáng (Talc/Kaolin/Brucite) hoặc O–H tự do", "Mineral structural O-H or free hydroxyl")
+    if 3150 <= wn < 3580:
+        return ("Liên kết hydro O–H / N–H (ẩm, ancol, axit, amide, epoxy)", "H-bonded O-H / N-H stretch")
+    if 3000 <= wn <= 3110:
+        return ("C–H vòng thơm hoặc nối đôi =C–H", "Aromatic or alkene =C-H stretch")
+    if 2820 <= wn < 3000:
+        return ("Mạch béo CH₂ / CH₃", "Aliphatic CH2 / CH3 stretch")
+    if 2220 <= wn <= 2295:
+        return ("Liên kết ba C≡N (Nitrile) hoặc N=C=O (Isocyanate)", "Nitrile C≡N or Isocyanate N=C=O")
+    if 1762 <= wn <= 1820:
+        return ("Carbonyl tần số cao (Carbonate / Anhydride / Imide / Acid halide)", "High-frequency C=O (Carbonate/Anhydride/Imide)")
+    if 1690 <= wn < 1762:
+        return ("Carbonyl Ester / Ketone / Axit Carboxylic / Urethane", "Ester / Ketone / Carboxylic Acid / Urethane C=O")
+    if 1615 <= wn < 1690:
+        return ("Amide I (C=O), C=C anken, C=N imine, hoặc ẩm H–O–H", "Amide I, alkene C=C, imine C=N, or H-O-H bend")
+    if 1520 <= wn < 1615:
+        return ("Amide II (N–H/C–N), muối Carboxylate COO⁻, hoặc vòng thơm C=C", "Amide II, carboxylate COO-, or aromatic C=C")
+    if 1470 <= wn < 1520:
+        return ("Khung vòng thơm thế (para/mono-aryl)", "Aromatic ring skeletal stretch")
+    if 1350 <= wn < 1470:
+        return ("Biến dạng CH₂/CH₃, C–N Imide, CO₃²⁻ cacbonat, hoặc NO₂", "CH2/CH3 bend, imide C-N, carbonate CO3^2-, or nitro")
+    if 1200 <= wn < 1350:
+        return ("C–O Ester/Ether thơm, Si–CH₃ (1260), O=S=O (1300), P=O (1280), CF₂ (1210)", "Aryl/ester C-O, Si-CH3, sulfone O=S=O, P=O, or CF2")
+    if 980 <= wn < 1200:
+        return ("C–O–C Ether/Glycoside, Si–O–Si Siloxane/Silicat, CF₂ (1152), SO₂ (1150), P–O–C", "C-O-C, Si-O-Si, CF2, sulfone SO2, or P-O-C")
+    if 800 <= wn < 980:
+        return ("Vòng thơm thế para (830), CO₃²⁻ (875), trans =C–H (966), Si–C (796), P–O", "Para-aryl, carbonate, trans-alkene, or Si-C")
+    if 650 <= wn < 800:
+        return ("Vòng Phenyl (700/756), mạch dài CH₂ (720), C–Cl (690), Si–O–Mg (670)", "Phenyl ring, long-chain CH2 rock, C-Cl, or silicate")
+    return ("Dao động khung vùng xa (C–Cl, CF₂, oxit kim loại M–O)", "Far-IR skeletal / C-Cl / metal oxide M-O")
+
+
+def _build_novel_molecular_sketch(
+    spec: Spectrum,
+    l1_report: Level1Report,
+    axioms: AxiomDiagnostics,
+    forensics: MeasurementForensics | None,
+    evals: list[CandidateEvaluation],
+    unexplained_peaks: list[tuple[float, float, float, float]],
+) -> NovelMolecularSketch:
+    """Synthesize a structured de novo molecular sketch for out-of-category or hybrid compounds."""
+    moieties_vi: list[str] = []
+    moieties_en: list[str] = []
+
+    for f in l1_report.present_groups:
+        moieties_vi.append(f"{f.label} ({f.status})")
+        moieties_en.append(f"{f.label} ({f.status})")
+
+    if axioms.carbonyl_class != "NONE" and axioms.carbonyl_peak_cm1 is not None:
+        moieties_vi.append(f"Carbonyl nhóm {axioms.carbonyl_class} tại {axioms.carbonyl_peak_cm1:.0f} cm⁻¹")
+        moieties_en.append(f"Carbonyl class {axioms.carbonyl_class} at {axioms.carbonyl_peak_cm1:.0f} cm^-1")
+    if axioms.ch2_ch3_ratio is not None:
+        chain_desc_vi = "mạch thẳng giàu CH₂" if axioms.ch2_ch3_ratio >= 1.5 else "mạch phân nhánh giàu CH₃"
+        chain_desc_en = "linear CH2-rich chain" if axioms.ch2_ch3_ratio >= 1.5 else "branched CH3-rich chain"
+        moieties_vi.append(f"Mạch béo: {chain_desc_vi} (CH₂/CH₃ = {axioms.ch2_ch3_ratio:.2f})")
+        moieties_en.append(f"Aliphatic backbone: {chain_desc_en} (CH2/CH3 = {axioms.ch2_ch3_ratio:.2f})")
+    if axioms.aromaticity_index >= 0.35:
+        moieties_vi.append(f"Tính thơm rõ rệt (chỉ số thơm = {axioms.aromaticity_index:.2f})")
+        moieties_en.append(f"Significant aromatic character (aromaticity index = {axioms.aromaticity_index:.2f})")
+    if axioms.hydration_state != "DRY":
+        moieties_vi.append(f"Trạng thái O–H / ẩm: {axioms.hydration_state}")
+        moieties_en.append(f"Hydroxyl / hydration state: {axioms.hydration_state}")
+
+    # Organic vs inorganic classification
+    has_ch = any("Aliphatic" in f.label or "Aromatic" in f.label for f in l1_report.present_groups)
+    has_inorg = any(
+        k in f.label
+        for f in l1_report.present_groups
+        for k in ("Silicate", "Carbonate", "Siloxane")
+    ) or axioms.hydration_state == "MINERAL_HYDROXYL"
+    if forensics and forensics.ir_inactive_suspect:
+        org_inorg = "IR_INACTIVE"
+    elif has_ch and has_inorg:
+        org_inorg = "HYBRID_COMPOSITE"
+    elif has_inorg and not has_ch:
+        org_inorg = "INORGANIC"
+    else:
+        org_inorg = "ORGANIC"
+
+    # Key eliminated major classes
+    elim_classes: list[str] = []
+    seen_fam: set[str] = set()
+    for ev in evals:
+        if ev.eliminated and ev.archetype.family_id not in seen_fam and ev.elimination_reasons_vi:
+            seen_fam.add(ev.archetype.family_id)
+            elim_classes.append(f"{ev.archetype.family_vi}: {ev.elimination_reasons_vi[0]}")
+        if len(elim_classes) >= 6:
+            break
+
+    unexp_list = []
+    for p_wn, p_h, p_prom, p_fwhm in unexplained_peaks[:6]:
+        g_vi, g_en = _guess_bond_from_wavenumber(p_wn)
+        unexp_list.append({
+            "wavenumber_cm1": round(p_wn, 1),
+            "rel_height": round(p_h, 3),
+            "fwhm_cm1": round(p_fwhm, 1),
+            "bond_hint_vi": g_vi,
+            "bond_hint_en": g_en,
+        })
+
+    if org_inorg == "IR_INACTIVE":
+        sum_vi = "Phổ phẳng không có hấp thụ hồng ngoại rõ ràng — nghi vật liệu kim loại, muội than thuần hoặc chưa tiếp xúc tốt tinh thể ATR."
+        sum_en = "Flat spectrum lacking clear IR absorption — suspect metal, pure carbon black, or poor ATR crystal contact."
+    else:
+        top_hint = "; ".join(moieties_vi[:3]) if moieties_vi else axioms.de_novo_family_vi
+        sum_vi = f"Phác họa cấu trúc ngoài danh mục ({org_inorg}): {top_hint}."
+        if unexp_list:
+            p_str = ", ".join(f"{u['wavenumber_cm1']:.0f} cm⁻¹" for u in unexp_list[:3])
+            sum_vi += f" Đỉnh chưa được giải thích bởi các họ chuẩn: {p_str}."
+        top_hint_en = "; ".join(moieties_en[:3]) if moieties_en else axioms.de_novo_family
+        sum_en = f"Out-of-category structural sketch ({org_inorg}): {top_hint_en}."
+
+    return NovelMolecularSketch(
+        observed_moieties_vi=moieties_vi,
+        observed_moieties_en=moieties_en,
+        eliminated_classes_vi=elim_classes,
+        unexplained_peaks=unexp_list,
+        organic_vs_inorganic=org_inorg,
+        sketch_summary_vi=sum_vi,
+        sketch_summary_en=sum_en,
+    )
+
+
+def _sigmoid(x: float) -> float:
+    if x >= 0:
+        z = math.exp(-min(x, 60.0))
+        return 1.0 / (1.0 + z)
+    z = math.exp(max(x, -60.0))
+    return z / (1.0 + z)
+
+
+def compute_calibrated_reliability(
+    features: dict[str, float],
+    params: ReliabilityCalibrationParams = DEFAULT_CALIBRATION,
+) -> float:
+    """Compute empirically calibrated reliability probability P(correct) in [0.02, 0.98]."""
+    logit = (
+        params.intercept
+        + params.w_support * features.get("support_score", 0.0)
+        + params.w_margin * features.get("competitor_margin", 0.0)
+        + params.w_mand_cov * features.get("mandatory_observed_frac", 0.0)
+        + params.w_falsifier_pass * features.get("falsifier_pass_frac", 0.0)
+        + params.w_stability * features.get("stability", 0.0)
+        + params.w_unexp_penalty * features.get("max_unexplained_h", 0.0)
+        + params.w_nnls_agree * features.get("nnls_agreement", 0.0)
+        + params.w_peak_cov * features.get("peak_coverage_ratio", 0.0)
+        + params.w_eliminated * features.get("is_eliminated", 0.0)
+    )
+    prob = _sigmoid(logit / max(params.temperature, 0.1))
+    return round(float(max(0.02, min(0.98, prob))), 3)
+
+
+def evaluate_expert_protocol(
+    spec: Spectrum,
+    l1_report: Level1Report,
+    decision: HierarchicalDecision,
+    *,
+    ontology: list[SpeciesArchetype] | None = None,
+    calibration_params: ReliabilityCalibrationParams = DEFAULT_CALIBRATION,
+    enable_perturbation_audit: bool = True,
+) -> ExpertProtocolReport:
+    """Execute the full Stage 5 Popperian Expert Reasoning, Self-Falsification & Calibrated Abstention Protocol."""
+    ont = ontology if ontology is not None else build_spectroscopic_ontology()
+    forensics = decision.forensics
+    axioms = decision.axioms
+    wn = spec.wavenumbers
+    y = spec.corrected
+    valid = spec.valid_mask
+    scale = spec.peak_scale
+    sigma = spec.sigma_noise
+
+    # ------------------------------------------------------------------
+    # Step 1: Observability-Aware Vibrational Ontology Scoring
+    # ------------------------------------------------------------------
+    evals, all_peaks = _score_ontology_on_arrays(
+        wn, y, valid, scale, sigma, spec.min_wn, spec.max_wn, ont, spec.modality
+    )
+    top = evals[0]
+    runner_up = evals[1] if len(evals) > 1 else None
+
+    # Find best competitor from a DIFFERENT family for clean family-level margin
+    diff_family_comp = next((e for e in evals[1:] if e.archetype.family_id != top.archetype.family_id), None)
+    species_margin = round(top.support_score - (runner_up.support_score if runner_up else 0.0), 4)
+    family_margin = round(top.support_score - (diff_family_comp.support_score if diff_family_comp else 0.0), 4)
+
+    # Check Stage 3 NNLS context (was NNLS confident? Does it agree with Ontology?)
+    nnls_committed = decision.decision_level in ("LEVEL_3_SPECIFIC", "LEVEL_2_FAMILY") and len(decision.components) > 0
+    nnls_slots = [c.slot_id for c in decision.components]
+    nnls_top_slot = nnls_slots[0] if nnls_slots else None
+    nnls_agrees_top = (
+        nnls_top_slot is not None
+        and (
+            nnls_top_slot in top.archetype.linked_basis_slots
+            or nnls_top_slot == top.archetype.family_id
+        )
+    )
+    # Also check if any top-2 non-eliminated ontology candidate matches NNLS top slot
+    nnls_matched_eval = next(
+        (
+            e for e in evals
+            if nnls_top_slot is not None
+            and (nnls_top_slot in e.archetype.linked_basis_slots or nnls_top_slot == e.archetype.family_id)
+        ),
+        None,
+    )
+
+    # ------------------------------------------------------------------
+    # Step 2: 4-Way Adversarial Self-Falsification Suite
+    # ------------------------------------------------------------------
+    checks: list[FalsificationCheck] = []
+
+    # F1: Modus Tollens Mandatory-Band Check (on top ontology AND any committed NNLS claim)
+    f1_status = "PASS"
+    f1_metric = top.mandatory_observed_frac
+    if top.eliminated or len(top.missing_mandatory) > 0 and any(m.weight >= 2.8 for m in top.missing_mandatory):
+        f1_status = "FAIL"
+        miss_txt = "; ".join(f"{m.lo:.0f}–{m.hi:.0f} cm⁻¹" for m in top.missing_mandatory[:3])
+        f1_vi = f"Bác bỏ Modus Tollens: ứng viên dẫn đầu ({top.archetype.name_vi}) thiếu đỉnh bắt buộc {miss_txt}."
+        f1_en = f"Modus Tollens FAIL: top candidate ({top.archetype.name_en}) lacks mandatory band(s) {miss_txt}."
+    elif top.mandatory_unobservable_frac > 0.0 or len(top.missing_mandatory) > 0:
+        f1_status = "WARN"
+        parts_vi = []
+        if top.unobservable_bands:
+            parts_vi.append("vùng mù che " + ", ".join(f"{u.lo:.0f}–{u.hi:.0f} cm⁻¹" for u in top.unobservable_bands))
+        if top.missing_mandatory:
+            parts_vi.append("thiếu đỉnh phụ " + ", ".join(f"{m.lo:.0f}–{m.hi:.0f} cm⁻¹" for m in top.missing_mandatory))
+        f1_vi = f"Cảnh báo xác minh chưa trọn vẹn ({top.archetype.name_vi}): " + "; ".join(parts_vi) + "."
+        f1_en = f"Partial mandatory verification ({top.archetype.name_en}): unobservable/weak band(s) present."
+    else:
+        f1_vi = f"Đạt Modus Tollens: toàn bộ đỉnh bắt buộc của {top.archetype.name_vi} đều hiện diện rõ ({top.mandatory_observed_frac*100:.0f}%)."
+        f1_en = f"Modus Tollens PASS: all mandatory bands for {top.archetype.name_en} are present ({top.mandatory_observed_frac*100:.0f}%)."
+
+    # If NNLS committed to a component whose ontology archetype FAILS Modus Tollens, escalate F1!
+    nnls_falsified_components: list[str] = []
+    if nnls_committed:
+        for comp in decision.components:
+            if comp.weight_fraction < 0.22:
+                continue
+            slot_evals = [
+                e for e in evals
+                if comp.slot_id in e.archetype.linked_basis_slots or comp.slot_id == e.archetype.family_id
+            ]
+            if slot_evals and all(se.eliminated for se in slot_evals):
+                nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
+    if nnls_falsified_components:
+        f1_status = "FAIL"
+        f1_vi = f"TỰ PHÁT HIỆN SAI LỖI NNLS: Kết quả giải trộn đề xuất {', '.join(nnls_falsified_components)} nhưng bị bác bỏ bởi thiếu đỉnh vật lý bắt buộc!"
+        f1_en = f"SELF-ERROR CAUGHT: NNLS proposed {', '.join(nnls_falsified_components)}, falsified by missing mandatory bands!"
+
+    checks.append(FalsificationCheck("F1_MODUS_TOLLENS", "Kiểm chứng Đỉnh Bắt buộc (Modus Tollens)", "Mandatory-Band Modus Tollens", f1_status, round(f1_metric, 3), f1_vi, f1_en))
+
+    # F2: Unexplained Spectral Innovation Peak Auditor
+    # Collect allowed bands from top candidate (+ second component if NNLS multi-component valid)
+    covered_specs: list[BandSpec] = list(top.archetype.mandatory_bands) + list(top.archetype.supporting_bands)
+    allow_organic_ch = not top.archetype.subclass_id.startswith("inorganic_") and top.archetype.species_id != "ptfe_fep"
+    if nnls_committed and not nnls_falsified_components:
+        for comp in decision.components[:2]:
+            for e in evals:
+                if (comp.slot_id in e.archetype.linked_basis_slots or comp.slot_id == e.archetype.family_id) and not e.eliminated:
+                    covered_specs.extend(e.archetype.mandatory_bands)
+                    covered_specs.extend(e.archetype.supporting_bands)
+                    if not e.archetype.subclass_id.startswith("inorganic_"):
+                        allow_organic_ch = True
+
+    unexplained_pks: list[tuple[float, float, float, float]] = []
+    for p in all_peaks:
+        p_wn, p_h, p_prom, p_fwhm = p
+        if p_h < 0.16 or p_prom < 0.07:
+            continue
+        is_cov = any((b.lo - 14.0) <= p_wn <= (b.hi + 14.0) for b in covered_specs)
+        if not is_cov and allow_organic_ch and (2830.0 <= p_wn <= 2985.0 or 1432.0 <= p_wn <= 1480.0):
+            is_cov = True
+        if not is_cov:
+            unexplained_pks.append(p)
+
+    max_unexp_h = unexplained_pks[0][1] if unexplained_pks else 0.0
+    # If Stage 3 NNLS cleanly explained spectrum with R² >= 0.90 and residual peak < 0.18 (and no F1 failure), soften F2
+    nnls_clean_residual = (
+        nnls_committed
+        and not nnls_falsified_components
+        and decision.residual.explained_r2 >= 0.90
+        and decision.residual.unexplained_peak_ratio < 0.18
+    )
+    if (max_unexp_h >= 0.38 or len([p for p in unexplained_pks if p[1] >= 0.24]) >= 2) and not nnls_clean_residual:
+        f2_status = "FAIL"
+        pk_str = ", ".join(f"{p[0]:.0f} cm⁻¹ ({p[1]*100:.0f}%)" for p in unexplained_pks[:4])
+        f2_vi = f"Phát hiện đỉnh dư cấu trúc mạnh CHƯA ĐƯỢC GIẢI THÍCH: {pk_str} — nghi hỗn hợp, phụ gia mạnh hoặc chất lạ ngoài danh mục."
+        f2_en = f"Strong unexplained structural peak(s): {pk_str} — suspect blend, major additive, or out-of-category species."
+    elif unexplained_pks and max_unexp_h >= 0.18 and not nnls_clean_residual:
+        f2_status = "WARN"
+        pk_str = ", ".join(f"{p[0]:.0f} cm⁻¹ ({p[1]*100:.0f}%)" for p in unexplained_pks[:3])
+        f2_vi = f"Có đỉnh phụ chưa giải thích ({pk_str}): có thể là phụ gia/hóa dẻo/bột độn hoặc vết tạp nhẹ."
+        f2_en = f"Minor unexplained peak(s) ({pk_str}): possible additive, plasticizer, filler, or trace contaminant."
+    else:
+        f2_status = "PASS"
+        f2_vi = "Không có đỉnh sắc nét dư thừa nào mâu thuẫn với giả thuyết chính."
+        f2_en = "No sharp unexplained innovation peaks contradict the primary hypothesis."
+
+    checks.append(FalsificationCheck("F2_UNEXPLAINED_INNOVATION", "Kiểm toán Đỉnh Dư Chưa Giải thích", "Unexplained Peak Innovation Audit", f2_status, round(max_unexp_h, 3), f2_vi, f2_en))
+
+    # F3: Perturbation & Leave-Strongest-Band-Out Epistemic Fragility Audit
+    fragility = 0.0
+    frag_notes_vi: list[str] = []
+    if enable_perturbation_audit and all_peaks and not top.eliminated:
+        # Perturbation A: Shift wavenumber axis by +4 and -4 cm^-1
+        shift_flips = 0
+        for delta in (-4.0, 4.0):
+            ev_s, _ = _score_ontology_on_arrays(wn + delta, y, valid, scale, sigma, spec.min_wn + delta, spec.max_wn + delta, ont, spec.modality)
+            if ev_s[0].archetype.family_id != top.archetype.family_id:
+                shift_flips += 1
+        if shift_flips > 0:
+            fragility += 0.25 * shift_flips
+            frag_notes_vi.append(f"đổi họ khi dịch trục ±4 cm⁻¹ ({shift_flips}/2 lần)")
+
+        # Perturbation B: Leave-Strongest-Peak-Out (mask ±50 cm^-1 around tallest peak)
+        tallest_wn = all_peaks[0][0]
+        valid_lobo = valid & ~((wn >= tallest_wn - 50.0) & (wn <= tallest_wn + 50.0))
+        if np.any(valid_lobo):
+            y_lobo = np.where(valid_lobo, y, 0.0)
+            sc_lobo = float(np.max(y_lobo))
+            if sc_lobo > 4.0 * sigma:
+                ev_lobo, _ = _score_ontology_on_arrays(wn, y_lobo, valid_lobo, sc_lobo, sigma, spec.min_wn, spec.max_wn, ont, spec.modality)
+                top2_fams = {ev_lobo[0].archetype.family_id, ev_lobo[1].archetype.family_id} if len(ev_lobo) > 1 else {ev_lobo[0].archetype.family_id}
+                if top.archetype.family_id != ev_lobo[0].archetype.family_id:
+                    if top.archetype.family_id in top2_fams:
+                        fragility += 0.20
+                        frag_notes_vi.append(f"tụt xuống hạng 2 khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹")
+                    else:
+                        fragility += 0.45
+                        frag_notes_vi.append(f"sụp đổ khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹ (phụ thuộc đơn đỉnh)")
+        fragility = min(1.0, fragility)
+    elif top.eliminated:
+        fragility = 0.85
+        frag_notes_vi.append("ứng viên dẫn đầu đã bị bác bỏ bởi đỉnh bắt buộc")
+
+    if fragility >= 0.50:
+        f3_status = "FAIL"
+        f3_vi = f"Kết luận MONG MANH (Fragility={fragility:.2f}): " + "; ".join(frag_notes_vi) + "."
+        f3_en = f"Epistemically FRAGILE verdict (Fragility={fragility:.2f}): flips under ±4 cm^-1 shift or peak ablation."
+    elif fragility >= 0.20:
+        f3_status = "WARN"
+        f3_vi = f"Độ bền nhiễu trung bình (Fragility={fragility:.2f}): " + "; ".join(frag_notes_vi) + "."
+        f3_en = f"Moderate perturbation sensitivity (Fragility={fragility:.2f})."
+    else:
+        f3_status = "PASS"
+        f3_vi = f"Kết luận BỀN VỮNG (Fragility={fragility:.2f}): giữ nguyên họ vật liệu dưới dịch ±4 cm⁻¹ và che đỉnh mạnh nhất."
+        f3_en = f"Perturbation-ROBUST verdict (Fragility={fragility:.2f}): stable under ±4 cm^-1 shift and strongest-peak ablation."
+
+    checks.append(FalsificationCheck("F3_PERTURBATION_FRAGILITY", "Kiểm thử Độ bền Nhiễu & Che đỉnh (Fragility)", "Perturbation & Ablation Stability", f3_status, round(fragility, 3), f3_vi, f3_en))
+
+    # F4: Cross-Engine Consistency Arbitrator (Physics Ontology vs Stage 3 NNLS)
+    if nnls_committed:
+        if nnls_falsified_components:
+            f4_status = "FAIL"
+            f4_metric = 0.0
+            f4_vi = f"XUNG ĐỘT HAI ĐỘNG CƠ: NNLS gán {nnls_slots} (R²={decision.residual.explained_r2:.3f}) nhưng Vật lý Tiên đề bác bỏ {', '.join(nnls_falsified_components)}!"
+            f4_en = f"CROSS-ENGINE CONFLICT: NNLS assigned {nnls_slots} (R^2={decision.residual.explained_r2:.3f}) but Physics falsified {', '.join(nnls_falsified_components)}!"
+        elif nnls_agrees_top or (nnls_matched_eval is not None and not nnls_matched_eval.eliminated and nnls_matched_eval.support_score >= top.support_score - 0.12):
+            f4_status = "PASS"
+            f4_metric = 1.0
+            f4_vi = f"ĐỒNG THUẬN hai động cơ: NNLS ({', '.join(nnls_slots)}, R²={decision.residual.explained_r2:.3f}) khớp hoàn toàn với Bản thể học Vật lý ({top.archetype.family_vi})."
+            f4_en = f"Cross-engine CONSENSUS: NNLS ({', '.join(nnls_slots)}, R^2={decision.residual.explained_r2:.3f}) agrees with Physical Ontology ({top.archetype.family_en})."
+        else:
+            f4_status = "FAIL"
+            f4_metric = 0.2
+            f4_vi = f"MÂU THUẪN hai động cơ: NNLS đề xuất {nnls_slots} nhưng Bản thể học Vật lý ưu tiên {top.archetype.name_vi} (điểm={top.support_score:.2f})."
+            f4_en = f"Cross-engine DISAGREEMENT: NNLS proposed {nnls_slots} while Physical Ontology favors {top.archetype.name_en} (score={top.support_score:.2f})."
+    else:
+        f4_status = "PASS"
+        f4_metric = 0.7 if not top.eliminated else 0.3
+        f4_vi = "Chế độ không thư viện / NNLS chưa chốt (R² dưới ngưỡng): sử dụng suy luận Bản thể học Vật lý làm trọng tâm."
+        f4_en = "Zero-library / non-committed NNLS regime: relying directly on First-Principles Vibrational Ontology."
+
+    checks.append(FalsificationCheck("F4_CROSS_ENGINE_CONSISTENCY", "Đối chiếu Chéo Vật lý vs Giải trộn NNLS", "Cross-Engine Consistency Audit", f4_status, round(f4_metric, 3), f4_vi, f4_en))
+
+    self_error_detected = (
+        len(nnls_falsified_components) > 0
+        or f4_status == "FAIL"
+        or (f1_status == "FAIL" and nnls_committed)
+    )
+
+    # ------------------------------------------------------------------
+    # Step 3: Calibrated Reliability Probability
+    # ------------------------------------------------------------------
+    pass_frac = sum(1.0 if c.status == "PASS" else 0.45 if c.status == "WARN" else 0.0 for c in checks) / len(checks)
+    nnls_agree_feat = 1.0 if (nnls_committed and f4_status == "PASS") else (-1.0 if f4_status == "FAIL" else 0.0)
+    cal_features = {
+        "support_score": top.support_score,
+        "competitor_margin": max(0.0, family_margin),
+        "mandatory_observed_frac": top.mandatory_observed_frac,
+        "falsifier_pass_frac": round(pass_frac, 3),
+        "stability": round(1.0 - fragility, 3),
+        "max_unexplained_h": round(max_unexp_h, 3),
+        "nnls_agreement": nnls_agree_feat,
+        "peak_coverage_ratio": top.peak_coverage_ratio,
+        "is_eliminated": 1.0 if top.eliminated else 0.0,
+    }
+    cal_prob = compute_calibrated_reliability(cal_features, calibration_params)
+
+    # Hard physical reliability caps for degraded measurements & failed falsifiers
+    if forensics and (forensics.ir_inactive_suspect or forensics.low_snr_unreliable):
+        cal_prob = min(cal_prob, 0.12)
+    elif forensics and forensics.dispersive_distortion:
+        cal_prob = min(cal_prob, 0.48)
+    if self_error_detected:
+        cal_prob = min(cal_prob, 0.42)
+    if top.eliminated:
+        cal_prob = min(cal_prob, 0.38)
+    if f2_status == "FAIL" or f3_status == "FAIL":
+        cal_prob = min(cal_prob, 0.52)
+    cal_prob = round(cal_prob, 3)
+
+    # ------------------------------------------------------------------
+    # Step 4: Adaptive 5-Tier Taxonomic Abstention Ladder (T0..T4)
+    # ------------------------------------------------------------------
+    novel_sketch = _build_novel_molecular_sketch(spec, l1_report, axioms, forensics, evals, unexplained_pks)
+
+    # Collect explicit blind spots (Law 2: NEVER silently drop unobservable tests!)
+    blind_spots: list[dict[str, Any]] = []
+    for u in top.unobservable_bands:
+        blind_spots.append({
+            "band_cm1": f"{u.lo:.0f}–{u.hi:.0f}",
+            "assignment_vi": u.assignment_vi,
+            "assignment_en": u.assignment_en,
+            "reason_vi": f"Bị che bởi vùng mù đầu đo ({spec.modality}) hoặc ngưỡng cắt detector ({spec.min_wn:.0f}–{spec.max_wn:.0f} cm⁻¹).",
+        })
+    for f in l1_report.present_groups:
+        if f.truncated_verification:
+            blind_spots.append({
+                "band_cm1": f"<{spec.min_wn:.0f} hoặc vùng mask",
+                "assignment_vi": f"Nhóm {f.label} bị cắt vùng kiểm chứng",
+                "assignment_en": f"Group {f.label} verification truncated",
+                "reason_vi": "Cắt giới hạn số sóng detector hoặc mặt nạ ATR.",
+            })
+
+    abst_vi: str | None = None
+    abst_en: str | None = None
+    should_abstain = False
+
+    # T0: Hard physical abstention
+    if forensics and forensics.ir_inactive_suspect:
+        tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+        tier_vi = "T0 — Từ chối kết luận (Phổ phẳng / Không hoạt động IR)"
+        lbl_vi = "CHƯA ĐỦ BẰNG CHỨNG — Vật liệu không hoạt động IR hoặc chưa chạm tinh thể"
+        lbl_en = "ABSTAIN — IR-inactive material (metal/pure carbon) or no crystal contact"
+        sp_id = fam_id = sub_id = None
+        should_abstain = True
+        abst_vi = f"Phổ gần như phẳng (đỉnh max={spec.peak_scale:.4f}, Raw SNR={forensics.raw_snr:.1f}): khóa hoàn toàn định danh polymer."
+        abst_en = f"Flat spectrum (peak={spec.peak_scale:.4f}, Raw SNR={forensics.raw_snr:.1f}): polymer identification locked."
+    elif forensics and forensics.low_snr_unreliable:
+        tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+        tier_vi = "T0 — Từ chối kết luận (Tín hiệu quá nhiễu SNR < 10)"
+        lbl_vi = "CHƯA ĐỦ BẰNG CHỨNG — Nhiễu nền quá cao (Raw SNR < 10)"
+        lbl_en = "ABSTAIN — Signal-to-noise ratio too low (Raw SNR < 10)"
+        sp_id = fam_id = sub_id = None
+        should_abstain = True
+        abst_vi = f"Raw SNR={forensics.raw_snr:.1f} < 10 không đủ tin cậy để tách đỉnh thật khỏi nhiễu."
+        abst_en = f"Raw SNR={forensics.raw_snr:.1f} < 10 cannot separate real bands from noise."
+    elif forensics and forensics.dispersive_distortion:
+        tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+        tier_vi = "T0 — Tạm dừng kết luận (Méo pha tán sắc KK chưa phục hồi)"
+        lbl_vi = "CHƯA ĐỦ BẰNG CHỨNG — Phổ bị méo tán sắc Kramers–Kronig (cần phục hồi pha KK hoặc đổi Ge ATR)"
+        lbl_en = "ABSTAIN — Uncorrected Kramers-Kronig dispersion distortion (run KK phase recovery or switch to Ge ATR)"
+        sp_id = fam_id = sub_id = None
+        should_abstain = True
+        abst_vi = "Biến dạng pha tán sắc (hố âm sâu / lệch đỉnh) khiến các quy luật số sóng bị dịch chuyển; cần chạy Tab 5 (Phục hồi KK) hoặc đo bằng Ge ATR trước khi chốt."
+        abst_en = "Severe KK dispersion shifts band positions and creates derivative flanks; run KK recovery or Ge ATR first."
+    elif self_error_detected and (top.eliminated or f1_status == "FAIL"):
+        tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+        tier_vi = "T0 — Tự đánh chặn mâu thuẫn (Chưa đủ bằng chứng)"
+        lbl_vi = "CHƯA ĐỦ BẰNG CHỨNG — Tự phát hiện mâu thuẫn vật lý giữa các bộ suy luận"
+        lbl_en = "ABSTAIN — Self-falsification intercepted contradiction between unmixing and vibrational physics"
+        sp_id = fam_id = sub_id = None
+        should_abstain = True
+        abst_vi = f1_vi if f1_status == "FAIL" else f4_vi
+        abst_en = f1_en if f1_status == "FAIL" else f4_en
+    # T1: True Out-of-Category / Novel Unknown (clean spectrum, no ontology match survives)
+    elif top.eliminated or top.support_score < 0.56 or (f2_status == "FAIL" and top.support_score < 0.68):
+        tier = "T1_DE_NOVO_STRUCTURAL_SKETCH"
+        tier_vi = "T1 — Chất lạ ngoài danh mục (Phác họa cấu trúc từ quy luật vật lý)"
+        lbl_vi = f"Ngoài danh mục chuẩn — {novel_sketch.sketch_summary_vi}"
+        lbl_en = f"Out-of-category — {novel_sketch.sketch_summary_en}"
+        sp_id = None
+        fam_id = None
+        sub_id = top.archetype.subclass_id if (not top.eliminated and top.support_score >= 0.48) else None
+        should_abstain = True
+        abst_vi = (
+            f"Chưa đủ bằng chứng để gán vào họ polymer chuẩn (ứng viên gần nhất {top.archetype.name_vi} chỉ đạt {top.support_score:.2f}"
+            + (f", đỉnh chưa giải thích mạnh {max_unexp_h*100:.0f}%" if max_unexp_h >= 0.30 else "")
+            + "). Hệ thống giữ nguyên ở mức phác họa nhóm chức để chống đoán bừa."
+        )
+        abst_en = (
+            f"Insufficient evidence to commit to a known polymer species (nearest {top.archetype.name_en} scored {top.support_score:.2f}); "
+            "delivering functional-group molecular sketch instead of guessing."
+        )
+    # T4: Exact Species Commitment (strictest gate: passes ALL falsifiers, zero blind spots, strong margin & calibration)
+    elif (
+        f1_status == "PASS"
+        and f2_status == "PASS"
+        and f3_status != "FAIL"
+        and f4_status != "FAIL"
+        and top.mandatory_unobservable_frac == 0.0
+        and top.mandatory_observed_frac >= 0.85
+        and top.support_score >= 0.74
+        and (species_margin >= 0.07 or (nnls_committed and nnls_agrees_top and decision.residual.explained_r2 >= 0.88))
+        and cal_prob >= 0.78
+    ):
+        tier = "T4_EXACT_SPECIES"
+        tier_vi = "T4 — Định danh Cụ thể Chủng loại (Đã qua tự kiểm chứng 4 tầng)"
+        lbl_vi = top.archetype.name_vi
+        lbl_en = top.archetype.name_en
+        sp_id = top.archetype.species_id
+        fam_id = top.archetype.family_id
+        sub_id = top.archetype.subclass_id
+    # T3: Polymer Family Commitment (must pass F1, F2, F3, F4 without hard FAIL!)
+    elif (
+        f1_status != "FAIL"
+        and f2_status != "FAIL"
+        and f3_status != "FAIL"
+        and f4_status != "FAIL"
+        and top.mandatory_observed_frac >= 0.70
+        and top.support_score >= 0.64
+        and (family_margin >= 0.05 or top.support_score >= 0.78)
+        and cal_prob >= 0.58
+    ):
+        tier = "T3_POLYMER_FAMILY"
+        tier_vi = "T3 — Xác định Họ Vật liệu (Chưa khóa chủng loại hẹp do trùng lặp họ hàng hoặc có phụ gia/vùng mù)"
+        lbl_vi = top.archetype.family_vi
+        lbl_en = top.archetype.family_en
+        sp_id = None
+        fam_id = top.archetype.family_id
+        sub_id = top.archetype.subclass_id
+        reasons_t3: list[str] = []
+        if species_margin < 0.07 and runner_up is not None:
+            reasons_t3.append(f"sát nút với {runner_up.archetype.name_vi} (chênh {species_margin:.2f})")
+        if top.mandatory_unobservable_frac > 0:
+            reasons_t3.append("có đỉnh phân tách nằm trong vùng mù đầu đo")
+        if f2_status != "PASS":
+            reasons_t3.append(f"có đỉnh phụ chưa giải thích ({max_unexp_h*100:.0f}%)")
+        if f3_status != "PASS":
+            reasons_t3.append(f"độ nhạy nhiễu={fragility:.2f}")
+        abst_vi = "Chốt chắc ở mức Họ (T3), không ép xuống chủng loại hẹp (T4) vì: " + ("; ".join(reasons_t3) if reasons_t3 else "bảo toàn độ tin cậy.")
+        abst_en = "Committed safely at Polymer Family (T3) rather than Exact Species (T4)."
+    # T2: Broad Chemical Subclass
+    else:
+        tier = "T2_CHEMICAL_SUBCLASS"
+        tier_vi = "T2 — Xác định Lớp Hóa học Rộng (Nghi hỗn hợp hoặc biến thể chưa tách rõ)"
+        lbl_vi = top.archetype.subclass_vi
+        lbl_en = top.archetype.subclass_en
+        sp_id = None
+        fam_id = None
+        sub_id = top.archetype.subclass_id
+        abst_vi = (
+            f"Chỉ đủ bằng chứng kết luận ở mức Lớp Hóa học rộng ({top.archetype.subclass_vi}); "
+            f"ứng viên gần nhất là {top.archetype.name_vi} (điểm={top.support_score:.2f}, chênh họ={family_margin:.2f})."
+        )
+        abst_en = f"Evidence supports Broad Chemical Subclass ({top.archetype.subclass_en}) only; nearest candidate {top.archetype.name_en}."
+
+    if should_abstain or cal_prob < 0.45:
+        rel_band = "ABSTAIN" if should_abstain else "LOW"
+    elif cal_prob >= 0.80:
+        rel_band = "HIGH"
+    elif cal_prob >= 0.60:
+        rel_band = "MODERATE"
+    else:
+        rel_band = "LOW"
+
+    # ------------------------------------------------------------------
+    # Step 5: Assemble Fakt-Style Epistemic Claims & Next Lab Experiments
+    # ------------------------------------------------------------------
+    claims: list[EpistemicClaim] = []
+    # Measured facts
+    top3_pk_str = ", ".join(f"{p[0]:.0f} cm⁻¹" for p in all_peaks[:5])
+    claims.append(
+        EpistemicClaim(
+            epistemic_status="MEASURED",
+            status_vi="Đo được",
+            claim_vi=f"Dải phổ {spec.min_wn:.0f}–{spec.max_wn:.0f} cm⁻¹ ({spec.modality}), Raw SNR = {forensics.raw_snr:.1f} ({forensics.quality_grade if forensics else 'N/A'}); các đỉnh trội: {top3_pk_str or 'không có'}.",
+            claim_en=f"Measured {spec.min_wn:.0f}-{spec.max_wn:.0f} cm^-1 ({spec.modality}), Raw SNR = {forensics.raw_snr:.1f}; dominant peaks: {top3_pk_str or 'none'}.",
+            evidence_wavenumbers=[round(p[0], 1) for p in all_peaks[:5]],
+        )
+    )
+    # Deduced hypothesis (or abstention)
+    if not should_abstain:
+        ev_wns = [e.peak_wn for e in top.observed_evidence if e.peak_wn is not None][:6]
+        claims.append(
+            EpistemicClaim(
+                epistemic_status="DEDUCED",
+                status_vi="Suy ra vật lý",
+                claim_vi=f"[{tier}] {lbl_vi} (Độ tin cậy hiệu chuẩn P = {cal_prob*100:.0f}%, phủ đỉnh bắt buộc {top.mandatory_observed_frac*100:.0f}%, điểm vật lý {top.support_score:.2f}).",
+                claim_en=f"[{tier}] {lbl_en} (Calibrated reliability P = {cal_prob*100:.0f}%, mandatory coverage {top.mandatory_observed_frac*100:.0f}%).",
+                evidence_wavenumbers=ev_wns,
+            )
+        )
+    else:
+        claims.append(
+            EpistemicClaim(
+                epistemic_status="PENDING_VERIFICATION",
+                status_vi="Chưa đủ bằng chứng",
+                claim_vi=f"[{tier}] {lbl_vi}. {abst_vi or ''}",
+                claim_en=f"[{tier}] {lbl_en}. {abst_en or ''}",
+                evidence_wavenumbers=[round(p[0], 1) for p in unexplained_pks[:4]],
+            )
+        )
+
+    # Explicit falsified look-alikes ("Đã loại vì số đo")
+    eliminated_competitors: list[dict[str, Any]] = []
+    # Prioritize sibling competitors and high-scoring eliminated families
+    sib_ids = {s.competitor_id for s in top.archetype.siblings}
+    elim_pool = [e for e in evals[1:] if e.eliminated and e.elimination_reasons_vi]
+    elim_pool.sort(key=lambda e: (e.archetype.species_id in sib_ids, e.support_score), reverse=True)
+    for ec in elim_pool[:5]:
+        eliminated_competitors.append({
+            "species_id": ec.archetype.species_id,
+            "name_vi": ec.archetype.name_vi,
+            "name_en": ec.archetype.name_en,
+            "support_score": ec.support_score,
+            "reasons_vi": ec.elimination_reasons_vi[:2],
+            "reasons_en": ec.elimination_reasons_en[:2],
+        })
+        claims.append(
+            EpistemicClaim(
+                epistemic_status="FALSIFIED",
+                status_vi="Đã loại vì số đo",
+                claim_vi=f"Loại {ec.archetype.name_vi}: {ec.elimination_reasons_vi[0]}.",
+                claim_en=f"Eliminated {ec.archetype.name_en}: {ec.elimination_reasons_en[0]}.",
+                evidence_wavenumbers=[round(m.lo, 0) for m in ec.missing_mandatory[:2]],
+            )
+        )
+
+    for bs in blind_spots[:3]:
+        claims.append(
+            EpistemicClaim(
+                epistemic_status="UNOBSERVABLE",
+                status_vi="Vùng mù / Không quan sát được",
+                claim_vi=f"Không thể xác nhận {bs['assignment_vi']} ({bs['band_cm1']} cm⁻¹): {bs['reason_vi']}",
+                claim_en=f"Unobservable {bs['assignment_en']} ({bs['band_cm1']} cm^-1).",
+                evidence_wavenumbers=[],
+            )
+        )
+
+    # Actionable Next Experiments ("Cần thử gì tiếp theo")
+    next_exps: list[NextExperimentStep] = []
+    prio = 1
+    if forensics and forensics.ir_inactive_suspect:
+        next_exps.append(NextExperimentStep(
+            prio, "Kiểm tra lực ép đầu đo ATR hoặc chuyển SEM-EDS / XRF",
+            "Check ATR anvil pressure or analyze via SEM-EDS / XRF",
+            "Kim loại, muối vô cơ đơn giản và muội than thuần không có lưỡng cực dao động hồng ngoại.",
+            "Metals, simple halides, and pure carbon black are IR-inactive.",
+        ))
+        prio += 1
+    if forensics and forensics.low_snr_unreliable:
+        next_exps.append(NextExperimentStep(
+            prio, "Đo lại với 64–128 scans và vệ sinh/ép chặt tinh thể ATR",
+            "Re-acquire with 64-128 scans and tighten ATR contact",
+            f"Raw SNR hiện tại ({forensics.raw_snr:.1f}) dưới ngưỡng tin cậy 10.",
+            f"Current Raw SNR ({forensics.raw_snr:.1f}) is below the 10.0 reliability floor.",
+        ))
+        prio += 1
+    if forensics and forensics.dispersive_distortion:
+        next_exps.append(NextExperimentStep(
+            prio, "Chạy Tab 5 (Phục hồi Pha KK) hoặc đổi sang đầu đo Germanium (Ge ATR)",
+            "Run Inverse KK Phase Recovery or switch to Germanium (Ge ATR)",
+            "Tinh thể Ge (n=4.0) loại bỏ méo tán sắc Kramers–Kronig của mẫu đen/chiết suất cao.",
+            "Germanium ATR (n=4.0) suppresses anomalous KK dispersion on carbon-black/high-RI samples.",
+        ))
+        prio += 1
+    if any(u.lo >= 1900 and u.hi <= 2260 for u in top.unobservable_bands):
+        next_exps.append(NextExperimentStep(
+            prio, "Đo lại bằng đầu đo Germanium (Ge ATR) để mở vùng 1900–2250 cm⁻¹",
+            "Re-measure on Germanium (Ge ATR) to unlock 1900-2250 cm^-1",
+            "Đầu đo Kim cương bị hấp thụ 2-phonon che vùng C≡N (2237 cm⁻¹) và N=C=O (2270 cm⁻¹).",
+            "Diamond two-phonon absorption obscures C≡N (2237 cm^-1) and N=C=O (2270 cm^-1).",
+        ))
+        prio += 1
+    if any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning:
+        next_exps.append(NextExperimentStep(
+            prio, "Mở rộng vùng đo xuống 400 cm⁻¹ bằng detector DTGS",
+            "Extend low-wavenumber cutoff down to 400 cm^-1 using DTGS",
+            "Các đỉnh đặc trưng C–Cl (616 cm⁻¹), CF₂ (508 cm⁻¹) và oxit kim loại nằm dưới ngưỡng cắt 650 cm⁻¹ của MCT.",
+            "Diagnostic C-Cl (616 cm^-1), CF2 (508 cm^-1), and metal oxide bands fall below MCT 650 cm^-1 cutoff.",
+        ))
+        prio += 1
+    if f2_status in ("FAIL", "WARN"):
+        next_exps.append(NextExperimentStep(
+            prio, "Đo thêm 3–5 điểm rìa dị vật/nền sạch để chạy Tab 6 (Blind MCR-ALS) hoặc Tab 2 (Trừ phổ nền A − α·B)",
+            "Acquire 3-5 spatial spots for Blind MCR-ALS or subtract clean matrix via A - alpha*B",
+            "Phổ còn đỉnh dư chưa giải thích — dấu hiệu vật liệu nhiều thành phần (keo + dị vật, hoặc nhựa + phụ gia).",
+            "Unexplained structural peaks indicate a multi-component blend or surface contaminant.",
+        ))
+        prio += 1
+    if tier in ("T3_POLYMER_FAMILY", "T2_CHEMICAL_SUBCLASS"):
+        for sib in top.archetype.siblings:
+            if runner_up and runner_up.archetype.species_id == sib.competitor_id:
+                next_exps.append(NextExperimentStep(
+                    prio, sib.next_experiment_vi, sib.next_experiment_en,
+                    sib.discriminator_vi, sib.discriminator_en,
+                ))
+                prio += 1
+                break
+    if tier == "T1_DE_NOVO_STRUCTURAL_SKETCH":
+        next_exps.append(NextExperimentStep(
+            prio, "Đối chiếu kho chuẩn nội bộ (Tab 4), thử rửa dung môi chọn lọc (IPA/Hexane) hoặc gửi Py-GC-MS / DSC",
+            "Match against internal standards folder, run selective solvent wipe (IPA/Hexane), or confirm via Py-GC-MS / DSC",
+            "Phổ nằm ngoài tập chuẩn vật lý cốt lõi; cần phân tách pha hoặc dữ liệu nhiệt/khối phổ bổ sung.",
+            "Spectrum lies outside core reference archetypes; phase separation or orthogonal thermal/MS data needed.",
+        ))
+        prio += 1
+    if not next_exps:
+        next_exps.append(NextExperimentStep(
+            1, "Lưu đối chiếu với kho chuẩn nội bộ công ty (Tab 4) hoặc xuất Báo cáo Pháp y 8D",
+            "Archive against internal plant standards (Tab 4) or export 8D Forensic Report",
+            "Kết luận đã vượt qua toàn bộ 4 phép tự kiểm chứng vật lý ở mức độ cụ thể cao.",
+            "Verdict passed all 4 physical self-falsification checks at high specificity.",
+        ))
+
+    top_cand_dicts = [
+        {
+            "species_id": e.archetype.species_id,
+            "family_id": e.archetype.family_id,
+            "name_vi": e.archetype.name_vi,
+            "name_en": e.archetype.name_en,
+            "support_score": e.support_score,
+            "mandatory_observed_frac": e.mandatory_observed_frac,
+            "peak_coverage_ratio": e.peak_coverage_ratio,
+            "forbidden_penalty": e.forbidden_penalty,
+            "eliminated": e.eliminated,
+            "key_peaks": [
+                {"wn": ev.peak_wn, "rel_h": ev.rel_height, "desc_vi": ev.assignment_vi}
+                for ev in e.observed_evidence[:5]
+                if ev.peak_wn is not None
+            ],
+        }
+        for e in evals[:4]
+    ]
+
+    return ExpertProtocolReport(
+        verdict_tier=tier,
+        verdict_tier_vi=tier_vi,
+        verdict_label_vi=lbl_vi,
+        verdict_label_en=lbl_en,
+        species_id=sp_id,
+        family_id=fam_id,
+        subclass_id=sub_id,
+        calibrated_reliability=cal_prob,
+        reliability_band=rel_band,
+        should_abstain=should_abstain,
+        abstention_explanation_vi=abst_vi,
+        abstention_explanation_en=abst_en,
+        top_candidates=top_cand_dicts,
+        eliminated_competitors=eliminated_competitors,
+        falsification_checks=checks,
+        self_error_detected=self_error_detected,
+        fragility_score=round(fragility, 3),
+        blind_spots=blind_spots,
+        epistemic_claims=claims,
+        novel_sketch=novel_sketch,
+        next_experiments=next_exps,
+        calibration_features=cal_features,
+    )

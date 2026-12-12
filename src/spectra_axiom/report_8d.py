@@ -195,6 +195,52 @@ def generate_8d_report_html(
             </section>"""
         )
 
+        ep = d.get("expert_protocol") or {}
+        if ep:
+            chk_rows = "".join(
+                f"<tr><td><strong>{_esc(c.get('check_id'))}</strong></td>"
+                f"<td><strong>{_esc(c.get('status'))}</strong></td>"
+                f"<td>{_esc(c.get('detail_vi'))}</td></tr>"
+                for c in (ep.get("falsification_checks") or [])
+            )
+            elim_li = "".join(
+                f"<li><strong>{_esc(e.get('name_vi'))}:</strong> {_esc((e.get('reasons_vi') or [''])[0])}</li>"
+                for e in (ep.get("eliminated_competitors") or [])[:4]
+            ) or "<li>Không có đối thủ cận kề bị loại trừ đặc biệt.</li>"
+            bs_li = "".join(
+                f"<li><strong>{_esc(b.get('band_cm1'))} cm⁻¹:</strong> {_esc(b.get('assignment_vi'))} — {_esc(b.get('reason_vi'))}</li>"
+                for b in (ep.get("blind_spots") or [])[:3]
+            ) or "<li>Không ghi nhận vùng mù quang học che đỉnh bắt buộc.</li>"
+            next_li = "".join(
+                f"<li><strong>{_esc(n.get('action_vi'))}</strong> — {_esc(n.get('rationale_vi'))}</li>"
+                for n in (ep.get("next_experiments") or [])[:3]
+            )
+            self_err_banner = (
+                '<p class="alert-line"><strong>TỰ PHÁT HIỆN MÂU THUẪN NỘI TẠI:</strong> Hệ thống đã chặn kết luận sai lệch giữa động cơ giải trộn và vật lý tiên đề.</p>'
+                if ep.get("self_error_detected")
+                else ""
+            )
+            body_sections.append(
+                f"""<section class="sec">
+                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Hiệu chuẩn Tin cậy (Stage 5 — v0.7)</h2>
+                <div class="verdict">
+                  <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(ep.get('verdict_label_vi'))}</div>
+                  <div class="v-sub">
+                    Độ tin cậy hiệu chuẩn OOF: <strong>{ep.get('calibrated_reliability', 0)*100:.1f}% ({_esc(ep.get('reliability_band'))})</strong> &nbsp;|&nbsp;
+                    Độ mong manh (Fragility): <strong>{ep.get('fragility_score', 0):.2f}</strong> &nbsp;|&nbsp;
+                    Từ chối chốt hẹp: <strong>{'CÓ' if ep.get('should_abstain') else 'Không'}</strong>
+                  </div>
+                </div>
+                {self_err_banner}
+                {f'<p class="note"><strong>Phạm vi & Giải thích:</strong> {_esc(ep.get("abstention_explanation_vi"))}</p>' if ep.get("abstention_explanation_vi") else ''}
+                <table><thead><tr><th>Tầng Tự phản chứng</th><th>Trạng thái</th><th>Chứng cứ Vật lý</th></tr></thead><tbody>{chk_rows}</tbody></table>
+                <div class="two-col">
+                  <div class="box"><h3>Đã loại vì Số đo (Popperian Elimination)</h3><ul>{elim_li}</ul></div>
+                  <div class="box"><h3>Vùng mù Đầu đo & Bước kiểm chứng tiếp theo</h3><ul>{bs_li}{next_li}</ul></div>
+                </div>
+                </section>"""
+            )
+
     elif mode == "subtract":
         sub = payload["subtraction"]
         res = payload["residual_analysis"]
@@ -405,7 +451,7 @@ def generate_8d_report_html(
   <div class="hdr">
     <div>
       <h1>{_esc(report_title)}</h1>
-      <div class="sub">Spectra-Axiom v0.6.0 • Động cơ Hóa–Lý Không Thư viện & Pháp y Quang học (100% Offline)</div>
+      <div class="sub">Spectra-Axiom v0.7.0 • Động cơ Hóa–Lý Không Thư viện & Giao thức Tự kiểm chứng 4 tầng (100% Offline)</div>
     </div>
     <div style="text-align:right; font-size:11.5px;">
       <div><strong>Mã 8D:</strong> {_esc(m.case_id)}</div>
@@ -433,7 +479,7 @@ def generate_8d_report_html(
   </div>
 
   <div class="footer">
-    <span>Generated offline by Spectra-Axiom v0.6.0 (Library-Free Physics Engine)</span>
+    <span>Generated offline by Spectra-Axiom v0.7.0 (Stage 5 Self-Falsifying Physics Engine)</span>
     <span>Provenance SHA-256: {_esc(m.source_sha256[:16] if m.source_sha256 else 'N/A')}</span>
   </div>
 </div>
