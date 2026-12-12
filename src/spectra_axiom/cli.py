@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom v0.4 (Full-Spectrum Forensics, Bilingual Lab & Shift-Elastic NNLS)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.5 (Adversarial Failure-Analysis Lab & Cross-Crystal Workbench)."""
 
 from __future__ import annotations
 
@@ -9,13 +9,23 @@ from pathlib import Path
 
 import numpy as np
 
-from spectra_axiom.opus_io import condition_spectrum, load_opus_file
+from spectra_axiom.lab_tools import (
+    ComparisonReport,
+    FolderMatchHit,
+    SubtractionReport,
+    compare_spectra,
+    search_local_folder,
+    subtract_reference_spectrum,
+)
+from spectra_axiom.opus_io import OPTICAL_MODALITIES, condition_spectrum, load_opus_file
 from spectra_axiom.rules_l1 import Level1Report
 from spectra_axiom.unmix import (
     HierarchicalDecision,
     analyze_spectrum_full,
     load_basis_json,
 )
+
+MODALITY_CHOICES = ("auto", "diamond_atr", "ge_atr", "znse_atr", "micro_mct", "transmission")
 
 
 def make_synthetic_spectrum(
@@ -45,9 +55,11 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     ax = decision.axioms
     fr = decision.forensics
     mi = decision.microstructure
+    mod_meta = OPTICAL_MODALITIES.get(report.modality, {})
+    mod_lbl = mod_meta.get("label_vi", report.modality)
     lines = [
         f"=== {title} ===",
-        f"Modality: {report.modality} | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
+        f"Modality: {report.modality} ({mod_lbl}) | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
         f"Decision: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Nonconformity s={decision.nonconformity_score:.3f} | Residual: {decision.residual.disposition}",
     ]
     if decision.level3_material:
@@ -74,9 +86,12 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     if fr is not None:
         his_txt = ", ".join(fr.his_operations) if fr.his_operations else "None"
         lines.append(
-            f"  Stage 1.5 Measurement Forensics: [{fr.quality_grade}] MaxA={fr.max_raw_absorbance:.2f} | MinA={fr.min_raw_absorbance:.3f} | "
-            f"RES={fr.resolution_cm1 or '-'} cm^-1 | CO2-flatline={fr.straight_line_co2_edited} | FarIR={fr.far_ir_available} | HIS=[{his_txt}]"
+            f"  Stage 1.5 Measurement Forensics: [{fr.quality_grade}] RawSNR={fr.raw_snr:.1f} | MaxA={fr.max_raw_absorbance:.2f} | MinA={fr.min_raw_absorbance:.3f} | "
+            f"Denoised={fr.denoised_applied} | WV={fr.water_vapor_interference}({fr.water_vapor_suppressed}) | Disp={fr.dispersive_distortion} | "
+            f"Ghosts={fr.negative_ghost_peaks_cm1} | RES={fr.resolution_cm1 or '-'} cm^-1 | CO2-flat={fr.straight_line_co2_edited} | FarIR={fr.far_ir_available} | HIS=[{his_txt}]"
         )
+        if fr.recommended_crystal:
+            lines.append(f"    -> Crystal/Lab Guidance: {fr.recommended_crystal}")
         for w in fr.warnings:
             lines.append(f"    ! {w}")
 
@@ -128,8 +143,55 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     return "\n".join(lines)
 
 
+def _format_subtraction(sub: SubtractionReport) -> str:
+    lines = [
+        f"=== Spectral Subtraction: {sub.sample_name} - alpha * {sub.reference_name} ===",
+        f"Optimal alpha={sub.optimal_alpha:.3f} | Shift delta={sub.optimal_shift_cm1:+.1f} cm^-1 | Removed variance={sub.removed_variance_pct:.1f}% | Residual SNR={sub.residual_snr:.1f} | Over-sub={sub.over_subtraction_warning} ({sub.over_subtraction_ratio:.3f}) | Harrick={sub.cross_crystal_harrick_applied}",
+        f"Summary: {sub.summary_vi}",
+    ]
+    if sub.top_residual_peaks_cm1:
+        lines.append("  Top Residual Contaminant Peaks:")
+        for p in sub.top_residual_peaks_cm1:
+            lines.append(f"    - {p['wavenumber_cm1']:.1f} cm^-1 (A={p['absorbance']:.4f}): {p['hint_vi']}")
+    return "\n".join(lines)
+
+
+def _format_comparison(comp: ComparisonReport) -> str:
+    lines = [
+        f"=== Deep Spectral Comparison: {comp.label_a} ({comp.modality_a}) vs {comp.label_b} ({comp.modality_b}) ===",
+        f"Verdict: [{comp.verdict}] {comp.verdict_vi}",
+        f"Scores: Hybrid={comp.hybrid_score:.4f} | Cosine={comp.global_cosine:.4f} | 1st-Deriv={comp.first_deriv_corr:.4f} | Fingerprint={comp.fingerprint_cosine:.4f} | Shift={comp.optimal_shift_cm1:+.1f} cm^-1 | Harrick={comp.cross_crystal_harrick_applied}",
+    ]
+    if comp.process_drift_notes:
+        lines.append("  Process & Microstructure Drift Audit:")
+        for note in comp.process_drift_notes:
+            lines.append(f"    ! {note}")
+    if comp.excess_in_a:
+        lines.append("  Excess Peaks in A (+A):")
+        for p in comp.excess_in_a:
+            lines.append(f"    + {p['wavenumber_cm1']:.1f} cm^-1 (dA={p['delta_norm']:+.3f}): {p['hint_vi']}")
+    if comp.excess_in_b:
+        lines.append("  Excess Peaks in B (+B):")
+        for p in comp.excess_in_b:
+            lines.append(f"    - {p['wavenumber_cm1']:.1f} cm^-1 (dA={p['delta_norm']:+.3f}): {p['hint_vi']}")
+    return "\n".join(lines)
+
+
+def _format_folder_hits(query_name: str, folder: str, hits: list[FolderMatchHit]) -> str:
+    lines = [f"=== Offline Company Folder Search: {query_name} in {folder} (Top {len(hits)}) ==="]
+    if not hits:
+        lines.append("  (No readable .0/.1/.2/.jdx spectra found in folder)")
+        return "\n".join(lines)
+    for h in hits:
+        lines.append(
+            f"  #{h.rank} [{h.hybrid_score*100:5.1f}%] {h.filename} | {h.plain_label_vi} "
+            f"(cos={h.global_cosine:.3f}, d1={h.first_deriv_corr:.3f}, fp={h.fingerprint_cosine:.3f}, shift={h.optimal_shift_cm1:+.0f}, {h.modality})"
+        )
+    return "\n".join(lines)
+
+
 def run_demo(as_json: bool = False) -> None:
-    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4."""
+    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4 + Ge ATR."""
     scenarios = [
         (
             "Demo 1: Cured Bisphenol-A Epoxy Adhesive (Diamond ATR)",
@@ -149,19 +211,21 @@ def run_demo(as_json: bool = False) -> None:
             ),
         ),
         (
-            "Demo 2: Silicone + CaCO3 Filler on MCT Detector (750 cm^-1 cutoff -> truncated_verification)",
+            "Demo 2: ABS / Nitrile Rubber on Germanium ATR (Ge unlocks 2237 cm^-1 C#N blind zone)",
             dict(
                 peaks=[
-                    (2962.0, 0.09, 28.0),
-                    (1435.0, 0.28, 70.0),
-                    (1260.0, 0.22, 14.0),
-                    (1080.0, 0.35, 50.0),
-                    (1020.0, 0.38, 45.0),
-                    (875.0, 0.15, 14.0),
-                    (800.0, 0.28, 26.0),
+                    (3026.0, 0.12, 24.0),
+                    (2922.0, 0.34, 34.0),
+                    (2237.0, 0.18, 12.0),
+                    (1602.0, 0.14, 18.0),
+                    (1494.0, 0.30, 16.0),
+                    (1452.0, 0.28, 22.0),
+                    (966.0, 0.26, 18.0),
+                    (758.0, 0.32, 18.0),
+                    (700.0, 0.65, 16.0),
                 ],
-                wn_min=750.0,
-                modality="micro_mct",
+                wn_min=600.0,
+                modality="ge_atr",
                 seed=202,
             ),
         ),
@@ -198,21 +262,30 @@ def run_demo(as_json: bool = False) -> None:
             print()
 
     if as_json:
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.4 Full-Spectrum Lab Analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
+        description="Library-free FTIR v0.5 Adversarial Failure-Analysis Lab & Windows 11 Portable Green App for Bruker OPUS (.0).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
         "--modality",
         default="auto",
-        choices=("auto", "diamond_atr", "micro_mct", "transmission"),
-        help="Measurement modality determining hardware masks.",
+        choices=MODALITY_CHOICES,
+        help="Measurement crystal/modality (auto, diamond_atr, ge_atr, znse_atr, micro_mct, transmission).",
     )
+    parser.add_argument("--ref-modality", default="auto", choices=MODALITY_CHOICES, help="Modality for --subtract or --compare reference file.")
+    parser.add_argument("--micro-mode", action="store_true", help="Enable micro-particle mode (adaptive Mie baseline + water-vapor suppression).")
+    parser.add_argument("--no-denoise", action="store_true", help="Disable SNR-adaptive Savitzky-Golay denoising.")
+    parser.add_argument("--no-wv-suppress", action="store_true", help="Disable automatic atmospheric water-vapor comb suppression.")
+    parser.add_argument("--subtract", metavar="REF_FILE", help="Subtract known glue/matrix spectrum B from sample A and analyze residual R.")
+    parser.add_argument("--alpha", type=float, default=None, help="Manual subtraction factor alpha for --subtract (omit for auto).")
+    parser.add_argument("--compare", metavar="REF_FILE", help="Deep A-vs-B / Ge-vs-Di formula & batch-drift comparison against REF_FILE.")
+    parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across .0/.1/.2/.jdx files.")
+    parser.add_argument("--top-k", type=int, default=8, help="Number of top hits for --search-dir (default: 8).")
     parser.add_argument("--basis", help="Optional local qc_basis.json path.")
     parser.add_argument("--bom", help="Optional comma-separated post-hoc BOM slot IDs (e.g. polyolefin,silicate_mineral).")
     parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
@@ -235,7 +308,69 @@ def main(argv: list[str] | None = None) -> int:
 
     basis = load_basis_json(args.basis) if args.basis else None
     bom_slots = [s.strip() for s in args.bom.split(",") if s.strip()] if args.bom else None
-    spec = load_opus_file(Path(args.opus_file), modality=args.modality)
+    spec = load_opus_file(
+        Path(args.opus_file),
+        modality=args.modality,
+        auto_denoise=not args.no_denoise,
+        suppress_water_vapor=not args.no_wv_suppress,
+        micro_mode=args.micro_mode,
+    )
+
+    if args.subtract:
+        ref_spec = load_opus_file(
+            Path(args.subtract),
+            modality=args.ref_modality,
+            auto_denoise=not args.no_denoise,
+            suppress_water_vapor=not args.no_wv_suppress,
+        )
+        res_spec, sub_rep = subtract_reference_spectrum(spec, ref_spec, alpha=args.alpha)
+        res_l1, res_dec = analyze_spectrum_full(
+            res_spec,
+            basis=basis,
+            enable_harrick_tilt=args.harrick_tilt,
+            enable_shift_alignment=not args.no_shift,
+            bom_expected_slots=bom_slots,
+        )
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "subtraction": asdict(sub_rep),
+                        "residual_level1": asdict(res_l1),
+                        "residual_decision": asdict(res_dec),
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(_format_subtraction(sub_rep))
+            print()
+            print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec))
+        return 0
+
+    if args.compare:
+        ref_spec = load_opus_file(
+            Path(args.compare),
+            modality=args.ref_modality,
+            auto_denoise=not args.no_denoise,
+            suppress_water_vapor=not args.no_wv_suppress,
+        )
+        comp_rep = compare_spectra(spec, ref_spec, label_a=Path(args.opus_file).name, label_b=Path(args.compare).name)
+        if args.json:
+            print(json.dumps(asdict(comp_rep), indent=2, ensure_ascii=False))
+        else:
+            print(_format_comparison(comp_rep))
+        return 0
+
+    if args.search_dir:
+        hits = search_local_folder(spec, Path(args.search_dir), top_k=args.top_k)
+        if args.json:
+            print(json.dumps([asdict(h) for h in hits], indent=2, ensure_ascii=False))
+        else:
+            print(_format_folder_hits(args.opus_file, args.search_dir, hits))
+        return 0
+
     report, decision = analyze_spectrum_full(
         spec,
         basis=basis,
@@ -244,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
         bom_expected_slots=bom_slots,
     )
     if args.json:
-        print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2))
+        print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
     else:
         print(_format_report(args.opus_file, report, decision))
     return 0

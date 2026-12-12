@@ -754,7 +754,27 @@ def analyze_spectrum_full(
     any_trunc = any(f.truncated_verification for f in l1_report.present_groups)
 
     l3_mat_vi: str | None = None
-    if triage.open_set_flag:
+    if forensics.ir_inactive_suspect:
+        dec_level = "OPEN_SET_ALERT"
+        l3_mat = None
+        components = []
+        l2_families = []
+        conf = 0.05
+        abst_reason = (
+            f"Cảnh báo vật liệu KHÔNG HOẠT ĐỘNG IR / Phổ phẳng (peak={spec.peak_scale:.4f}, SNR={forensics.raw_snr:.1f}): "
+            "nghi kim loại, muội than thuần hoặc đầu đo chưa chạm mẫu — khóa suy luận polymer, khuyến nghị SEM-EDS / XRF."
+        )
+    elif forensics.low_snr_unreliable:
+        dec_level = "LEVEL_1_GROUPS_ONLY" if l1_summary else "OPEN_SET_ALERT"
+        l3_mat = None
+        components = []
+        l2_families = []
+        conf = round(max(0.05, min(0.35, explained_r2 * 0.35)), 3)
+        abst_reason = (
+            f"Tín hiệu quá nhiễu (Raw SNR={forensics.raw_snr:.1f} < 10): hệ thống tự khóa LEVEL_3 để chống đoán sai. "
+            "Khuyến nghị đo lại với 64–128 scans và kiểm tra lực ép đầu đo ATR."
+        )
+    elif triage.open_set_flag:
         dec_level = "OPEN_SET_ALERT"
         l3_mat = None
         conf = round(max(0.0, min(0.55, explained_r2 * 0.6)), 3)

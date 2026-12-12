@@ -1,29 +1,34 @@
-# Spectra-Axiom (`v0.4.0` — Full-Spectrum Forensics & Bilingual Industrial Lab)
+# Spectra-Axiom (`v0.5.0` — Adversarial Failure-Analysis Lab & Cross-Crystal Workbench)
 
-**Library-free, law-driven FTIR spectral identification, full-spectrum (`500–3800 cm⁻¹`) forensics & microstructure diagnostics, automated basis purity auditing, shift-elastic mixture unmixing, and bilingual Vietnamese/English QC reporting for Bruker OPUS (`.0`).**
+**Library-free, law-driven FTIR spectral identification, proactive adversarial artifact interception, shift-aware glue subtraction (`A − α·B`), deep `A vs B` / `Ge vs Di` depth comparison, 100% offline company folder matching, and bilingual Vietnamese/English QC reporting for Bruker OPUS (`.0`).**
 
 > *"Nếu đã là quy luật thì máy sẽ tính tốt hơn người."*
 
-## Đột phá kiến trúc `v0.4.0` (Khai thác toàn diện tệp Bruker OPUS `.0` — 100% Offline)
+## Đột phá kiến trúc `v0.5.0` (Phòng thí nghiệm Pháp y FTIR Chống bẫy chủ động — 100% Offline)
 
-Khi đo ATR-FTIR hoặc micro-FTIR trên máy Bruker OPUS (`.0`) trong kiểm soát chất lượng (QC) sản xuất loa, chức năng **Library Search (HQI)** truyền thống phụ thuộc vào thư viện hàng chục nghìn phổ, dễ lỗi trên hỗn hợp 2–3 thành phần, bỏ qua hoàn toàn lịch sử chỉnh sửa/bão hòa ẩn trong header nhị phân, và ép dị vật lạ khớp gượng vào vật liệu gần nhất.
+Trong thực chiến phân tích lỗi (Failure Analysis) nhà máy sản xuất loa, phổ FTIR đo được hiếm khi sạch đẹp như mẫu chuẩn: dị vật siêu nhỏ bị dính keo công ty, mẫu cao su đen chứa muội than bị méo đỉnh trên đầu kim cương, phổ nhiễu nặng SNR thấp, gai hơi nước khí quyển tạo đỉnh giả, tinh thể ATR dính cặn khi quét nền, hoặc mạt kim loại không hoạt động IR khiến phần mềm tìm thư viện thương mại (HQI) đoán bừa tự tin.
 
-**Spectra-Axiom `v0.4.0`** khai thác triệt để cả 5 tầng vật lý – toán học – pháp y tệp đo hoàn toàn offline:
+**Spectra-Axiom `v0.5.0`** kết hợp 5 tầng hóa–lý không thư viện với **6 Bộ Đánh chặn Bẫy Quang học Chủ động** và **4 Phân hệ Thực chiến trên Green App Windows 11**:
 
-1. **Stage 1 — Đọc trực tiếp tệp Bruker OPUS `.0` & JCAMP-DX (`opus_io.py`):** Tự động nhận diện nhị phân OPUS vs. ASCII JCAMP-DX lưu đuôi `.0`, lưu giữ nguyên vẹn phổ gốc ở độ phân giải tự nhiên (`raw_wavenumbers`/`raw_absorbance`), trích xuất metadata nhị phân (`HIS`, `RES`, `FXV`, `LXV`, `MXY`, `MNY`), tự giải mã tiếng Nhật **Shift-JIS (`CP932`)** trong `SNM`/`CNM` (`247/247` không lỗi font), mặt nạ CO₂ hẹp (`2295–2395 cm⁻¹`) bảo toàn cửa sổ isocyanate tự do (`2245–2295 cm⁻¹`), mặt nạ Diamond ATR (`1900–2235 cm⁻¹`) và khử đường nền `arPLS`.
-2. **Stage 1.5 (MỚI `v0.4`) — Pháp y Tệp đo & Bộ Kiểm duyệt Chất chuẩn Tự động (`forensics.py`):**
-   - Phát hiện **bão hòa quang học (`Max A > 1.80`)** kèm tự động giảm trọng số vùng bão hòa (`0.35`) khi giải NNLS, **hố âm trừ nền sai (`Min A < -0.05`)**, **chỉnh sửa đường thẳng CO₂ (`max |d²A| < 10⁻⁵`)**, **lịch sử thao tác OPUS `HIS`** và **nghiêng nền tán xạ Mie/Rayleigh (`|Δbase| > 0.20`)**.
-   - **Automated Basis Purity Auditor** tích hợp trực tiếp vào nút *"Tạo Basis QC cục bộ"*: tự động báo `REJECT_RECOMMENDED` khi phát hiện mẫu chuẩn nhựa bị nhiễm chéo (vd: chuẩn `PMMA` chứa vòng thơm styrene `700 cm⁻¹ = 0.40`, `1495 cm⁻¹ = 0.34`) hoặc báo `WARNING` khi chuẩn bị bão hòa quang học (`Max A = 2.76`).
-3. **Stage 2 & 2.5 — 14 Luật Nhóm chức Cấp 1 (`rules_l1.py`) + Bộ Tiên đề Hóa–Lý Không Thư viện (`axioms.py`):**
-   - **Thước đo điện tử Carbonyl:** Tự suy luận không thư viện từ Carbonate (`1776 cm⁻¹`) → Triglyceride (`1746 cm⁻¹`) → Acrylate/Polyester (`1724 cm⁻¹`) → Axit cacboxylic/Nhựa thông (`1694–1704 cm⁻¹`) → Amide/Protein (`1652 cm⁻¹`) → Muối kim loại Stearate (`1584 cm⁻¹`).
-   - **Định lượng đóng rắn keo SGA Methacrylate (`24/24 = 100%`)**, **Phát hiện lớp sáp bề mặt Paraffin (`WAX+`, `5/5 = 100%`)** và **Cảnh báo Oxy hóa Hydrocarbon (`100%` precision/recall trên 247 phổ)**.
-4. **Full-Spectrum (`500–3800 cm⁻¹`) Vi cấu trúc, Lão hóa & Đạo hàm bậc 2 (`forensics.py`):**
-   - **Vùng Hồng ngoại Xa Far-IR (`500–645 cm⁻¹`):** Xác nhận chính xác `100%` liên kết `C–Cl` của PVC (`616 cm⁻¹`) và `CF₂` của Teflon PTFE (`508 cm⁻¹`, 0 dương tính giả trên 247 phổ).
-   - **Đỉnh kim O–H Khoáng/Oxit (`3600–3765 cm⁻¹`):** Tách sạch **Bột tan Talc** (`3676 cm⁻¹`), **Đất sét Kaolin** (`3688 cm⁻¹`), **Mica** (`3618–3626 cm⁻¹`), **Bột MgO đã hút ẩm thành Brucite `Mg(OH)₂`** (`3698 cm⁻¹`), **TiO₂ bề mặt** (`3748 cm⁻¹`) và **Polyimide Upilex** (`3624 cm⁻¹`).
-   - **Chỉ số Lão hóa & Kết tinh Polymer:** `Carbonyl Aging Index (A1715/A1460)` phân tầng rõ PP nguyên sinh (`0.000`) với các lô PP tái chế lão hóa nhiệt (`0.025–0.237`); `PP Isotacticity (A998/A973)`, `PET Crystallinity (A1340/A1410)`, `ABS/HIPS Butadiene Retention (A966/A700)`, tỷ số xuyên sâu ATR (`2800–3050 / 950–1500 cm⁻¹`), tìm vai đỉnh ẩn bằng **đạo hàm bậc 2 Savitzky–Golay (`d²A/dν²`)**, và ước lượng **độ dày màng mỏng bằng vân giao thoa Fabry–Pérot** (`62.6–88.0 µm`).
-5. **Stage 3 & 4 — Tách phổ Toàn dải (`650–3760 cm⁻¹`) Đàn hồi Dịch đỉnh (`±6 cm⁻¹`), Split-Conformal & Danh pháp Song ngữ (`unmix.py`, `nomenclature.py`):**
-   - Tách chính xác các hỗn hợp công nghiệp chưa từng học (`MS`, `MABS`, `PC+ABS`, `PC+PET`, `Rec PP + Mica`, `Rec PP + CaCO₃`: `R² = 0.936–0.983`), sàng lọc mở **`76/80` (`95,0%`)** dị vật thực tế theo 5 nhánh song ngữ Việt–Anh, hậu kiểm BOM (`Post-Hoc BOM`), và hiển thị tên thực dụng nhà máy kèm vai trò linh kiện loa.
-   - Tốc độ thực tế trên CPU offline (`n = 247`): trung vị **`25,3 ms`** / phổ cho toàn bộ Stage 1.5–4.
+### 1. Bộ Đánh chặn Bẫy Đo & Hướng dẫn Đầu đo Chủ động (`opus_io.py`, `forensics.py`, `unmix.py`)
+- **Hồ sơ Quang học Đầy đủ 5 Đầu đo (`Di / Ge / ZnSe / Micro-MCT / Truyền qua`):** `Diamond ATR` ($n_1=2.40$) khóa vùng 2-phonon `1900–2235 cm⁻¹`; chuyển sang **`Germanium ATR`** ($n_1=4.00$, độ xuyên sâu nông `~0.65 µm`) tự động **mở khóa `C≡N` (`2237 cm⁻¹`) của ABS/NBR và `N=C=O` (`2270 cm⁻¹`) của keo PU**, đồng thời hỗ trợ chuẩn hóa độ xuyên sâu **Harrick ($d_p(\nu) \propto 1/\nu$)** khi đối chiếu chéo ATR ↔ Truyền qua.
+- **Khử nhiễu Thích nghi SNR & Khóa Chống Đoán Bừa:** Tính `raw_snr` trên phổ gốc chưa nội suy; tự bật bộ lọc Savitzky–Golay bảo toàn hình dạng đỉnh khi `raw_snr < 28` (giữ chặt sàn nhiễu tương quan để chống đỉnh giả trên phổ phẳng), và **khóa cứng `LEVEL_3` (`components = []`)** khi `raw_snr < 10` (`LOW_SNR_UNRELIABLE`).
+- **Diệt Răng cưa Hơi nước Khí quyển:** Phát hiện và triệt tiêu gai quay–dao động `H₂O(g)` vùng `1380–1880` & `3550–3920 cm⁻¹` (`13/13` mẫu nhiễu hơi nước trong kho 247 phổ công nghiệp được chặn sạch), ngăn tạo đỉnh `O–H` khoáng giả trên vi mẫu.
+- **Bắt Bóng âm Tinh thể ATR Bẩn (`Negative Ghost Peaks`):** Dùng đường nền cứng phân vị 5% + sàn tĩnh (`2500–2750` & `3750–3950 cm⁻¹`) mà `arPLS` không thể che giấu, tự chẩn đoán cặn dính tinh thể bằng tiếng Việt (Silicone/Silicat, cồn IPA, keo Ester) với `0/247` báo động giả trên phổ sạch.
+- **Phát hiện Méo Tán sắc Kramers–Kronig & Mẫu đen Carbon Black:** Bắt chính xác băng dính dẫn điện Carbon Black (`1/247` với `0` báo động giả) và chủ động khuyến nghị chuyển sang đầu đo **Germanium (Ge ATR)**.
+- **Cổng Chặn Kim loại / Muội than Thuần / Chưa Chạm Mẫu (`IR_INACTIVE_SUSPECT`):** Khóa hoàn toàn suy luận polymer trên phổ phẳng (`peak < 0.012`), khuyến nghị kiểm tra lực ép ATR hoặc chuyển **SEM-EDS / XRF**.
+
+### 2. Bốn Tab Thực chiến trên Ứng dụng Green App Windows 11 (`gui_app.py`, `lab_tools.py`)
+1. **Tab 1 — Phân tích Đơn mẫu & Pháp y Quang học Toàn phổ (`500–3800 cm⁻¹`):**
+   - Stage 1.5 Pháp y OPUS (giải mã CP932 `247/247`, bão hòa `A > 1.80`, CO₂ vẽ thẳng, lịch sử `HIS`, 6 cảnh báo bẫy quang học, khuyến nghị đầu đo).
+   - Stage 2.5 Tiên đề Hóa–Lý không thư viện (thước đo Carbonyl `C=O`, định lượng đóng rắn keo SGA `100%`, cảnh báo nở sáp bề mặt `WAX+`, cảnh báo oxy hóa, vi cấu trúc Far-IR `C–Cl`/`CF₂`, đỉnh kim `O–H` khoáng Talc/Kaolin/Mica/Brucite, lão hóa nhiệt `CI`, kết tinh PP/PET, độ dày màng mỏng Fabry–Pérot, đạo hàm bậc 2 `d²A/dν²`).
+   - Stage 3–4 Tách hỗn hợp đàn hồi dịch đỉnh (`±6 cm⁻¹`), sàng lọc mở Conformal, hậu kiểm BOM và danh pháp song ngữ Việt–Anh.
+2. **Tab 2 — Tách Phổ Keo / Nền Chuẩn (`R = A − α·B(ν + δ)`):**
+   - Tối ưu tự động hệ số trừ `α` và dịch đỉnh `±6 cm⁻¹` với hình phạt bất đối xứng `16×` lên hố âm để chống trừ quá tay, hỗ trợ thanh trượt chỉnh tay `α` trực tiếp và **tự động giải mã phổ dị vật phần dư `R`** (thử nghiệm tách `15%` Silicone bị chôn trong `85%` keo SGA: loại `99.9%` nền keo, khôi phục chính xác `Silicone PDMS 75% + Silica 25%`; tách sáp nổi khỏi bề mặt keo SGA `WAX+`: khôi phục đúng sáp Paraffin).
+3. **Tab 3 — So sánh Công thức `A vs B` & Phân tầng Chiều sâu `Ge (~0.65 µm) vs Di (~2.0 µm)`:**
+   - Kết hợp `45% Cosine + 40% Đạo hàm bậc 1 (chống lệch nền) + 15% Vân tay`, liệt kê các đỉnh lệch `+A`/`+B` kèm ý nghĩa hóa học tiếng Việt và **Kiểm toán Trôi lô (`BATCH_DRIFT_WARNING`)** chặn bẫy Cosine `0.96–0.99` (bắt lệch đóng rắn, nở sáp, lão hóa, kết tinh). Khi chọn 1 mẫu `Ge ATR` và 1 mẫu `Diamond ATR`, tự bật chế độ phân tầng lớp phủ mặt ngoài (`< 0.65 µm`) vs lõi nền (`~2.0 µm`).
+4. **Tab 4 — Quét Thư mục Chuẩn Nội bộ Công ty (`100% Offline`):**
+   - Trỏ trực tiếp tới thư mục chứa kho tệp `.0/.1/.2/.JDX` nội bộ trên ổ cứng Windows, tự tạo cache RAM (quét nóng `247` tệp chỉ mất **`632 ms`**), xếp hạng theo điểm lai và chuẩn hóa chéo đầu đo Harrick.
 
 ## Cấu trúc Repository
 
@@ -41,34 +46,40 @@ spectra-axiom/
 │   ├── 003-ff-data-empirical-audit-and-l1-v02.md        # Vòng tranh luận #003 (Kiểm toán 247 phổ thực tế)
 │   ├── 004-stage3-unmixing-and-win11-green-app.md       # Vòng tranh luận #004 (Kết quả Stage 3–4 & Win 11 .exe)
 │   ├── 005-v03-frontier-axioms-shift-elastic-unmixing.md# Vòng tranh luận #005 (Đột phá tiên phong v0.3.0)
-│   └── 006-v04-full-spectrum-forensics-bilingual-lab.md # Vòng tranh luận #006 (Pháp y toàn phổ & Song ngữ v0.4.0)
+│   ├── 006-v04-full-spectrum-forensics-bilingual-lab.md # Vòng tranh luận #006 (Pháp y toàn phổ & Song ngữ v0.4.0)
+│   └── 007-v05-adversarial-failure-analysis-workbench.md# Vòng tranh luận #007 (Chống bẫy chủ động & Lab 4-Tab v0.5.0)
 ├── docs/
 │   └── architecture-synthesis.md                        # Tổng hợp kiến trúc từ phiên nghiên cứu
 ├── src/spectra_axiom/
-│   ├── opus_io.py                                       # Stage 1: Đọc .0 OPUS & JCAMP-DX, bảo toàn độ phân giải gốc, CP932, arPLS
-│   ├── forensics.py                                     # Stage 1.5 & Toàn phổ: Pháp y tệp đo, Far-IR, O-H khoáng, Lão hóa, 2nd-Deriv, Purity Auditor
+│   ├── opus_io.py                                       # Stage 1: OPUS/JCAMP-DX, 5 đầu đo Di/Ge/ZnSe/MCT/Tr, Harrick, SG denoise, diệt hơi nước
+│   ├── forensics.py                                     # Stage 1.5 & Toàn phổ: Pháp y bẫy đo, bóng âm ATR, KK/Carbon Black, kim loại, vi cấu trúc
+│   ├── lab_tools.py                                     # Bộ công cụ Lab v0.5: Tách keo A-αB, So sánh A vs B / Ge vs Di, Quét thư mục nội bộ
 │   ├── nomenclature.py                                  # Tầng danh pháp song ngữ công nghiệp Việt–Anh & vai trò sản xuất loa
-│   ├── rules_l1.py                                      # Stage 2: 14 luật nhóm chức Cấp 1 (đỉnh cục bộ + FWHM + veto)
+│   ├── rules_l1.py                                      # Stage 2: 14 luật nhóm chức Cấp 1 (mask-aware theo từng tinh thể)
 │   ├── axioms.py                                        # Stage 2.5: Tiên đề hóa lý không thư viện, đóng rắn SGA, sáp, oxy hóa
-│   ├── unmix.py                                         # Stage 3–4: NNLS 650–3760 cm⁻¹ dịch đỉnh ±6 cm⁻¹, khử bão hòa, Conformal & BOM
-│   ├── gui_app.py                                       # Green App v0.4.0 offline song ngữ (Pháp y + Vi cấu trúc + Biểu đồ 400–4000 cm⁻¹)
-│   └── cli.py                                           # Giao diện dòng lệnh & khởi chạy Green App
+│   ├── unmix.py                                         # Stage 3–4: NNLS 650–3760 cm⁻¹ dịch đỉnh ±6 cm⁻¹, khóa chống đoán bừa, Conformal & BOM
+│   ├── gui_app.py                                       # Green App v0.5.0 offline 4 Tab (Phân tích, Tách keo, A vs B / Ge-Di, Quét thư mục)
+│   └── cli.py                                           # CLI v0.5 (--modality, --micro-mode, --subtract, --compare, --search-dir, --gui)
 ├── tests/
-│   └── test_stage1_and_l1.py                            # 13 kiểm thử đơn vị toàn diện Stage 1–4, Forensics, Axioms & GUI
+│   └── test_stage1_and_l1.py                            # 16 kiểm thử đơn vị & stress-test chống bẫy toàn diện
 └── pyproject.toml
 ```
 
 ## Chạy thử nhanh (100% Offline)
 
 ### 1. Chạy trên máy QC Windows 11 không có Python (Green App `.exe` — 1 Click)
-Tải trực tiếp `spectra-axiom-win11-portable.exe` (và `SHA256SUMS.txt`) từ trang **[GitHub Releases](https://github.com/togcoder/spectra-axiom/releases)**, copy sang máy Windows 11 và **nhấn đúp để mở giao diện kéo–thả tệp `.0`**:
-- Chạy ngay không cần cài Python, không cần quyền Admin hay kết nối mạng.
-- Hỗ trợ nút **"Tạo Basis QC cục bộ (.0 → .json)"** tích hợp **Bộ Kiểm duyệt Độ tinh khiết Chuẩn gốc Tự động** ngay trên máy nội bộ nhà máy.
+Tải trực tiếp `spectra-axiom-win11-portable.exe` (và `SHA256SUMS.txt`) từ trang **[GitHub Releases](https://github.com/togcoder/spectra-axiom/releases)**, copy sang máy Windows 11 và **nhấn đúp để mở ứng dụng 4 Tab hoàn toàn nội bộ**:
+- Không cần cài Python, không cần quyền Admin, không gửi dữ liệu ra internet.
+- Hỗ trợ tạo & kiểm duyệt tập chuẩn QC cục bộ (`qc_basis.json`), tách phổ keo (`A − α·B`), so sánh công thức / phân tầng `Ge vs Di`, và quét thư mục chuẩn nội bộ ngay trên ổ cứng máy QC.
 
 ### 2. Chạy bằng Python trên máy phát triển
 ```bash
 PYTHONPATH=src python3 -m spectra_axiom.cli --gui
 PYTHONPATH=src python3 -m spectra_axiom.cli --demo
-PYTHONPATH=src python3 -m spectra_axiom.cli path/to/sample.0 --bom polyolefin,silicate_mineral
+PYTHONPATH=src python3 -m spectra_axiom.cli sample.0 --modality ge_atr --micro-mode
+PYTHONPATH=src python3 -m spectra_axiom.cli mixed_with_glue.0 --subtract pure_glue.0
+PYTHONPATH=src python3 -m spectra_axiom.cli lot_new.0 --compare lot_std.0
+PYTHONPATH=src python3 -m spectra_axiom.cli surface_ge.0 --modality ge_atr --compare bulk_di.0 --ref-modality diamond_atr
+PYTHONPATH=src python3 -m spectra_axiom.cli unknown_glue.0 --search-dir /path/to/company_standards --top-k 8
 PYTHONPATH=src pytest -q
 ```

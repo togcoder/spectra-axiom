@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-axiom"
-version = "0.4.0"
+version = "0.5.0"
 description = "Library-free, law-driven FTIR spectral identification, first-principles axioms, shift-elastic unmixing, and open-set screening for Bruker OPUS (.0) QC."
 readme = "README.md"
 requires-python = ">=3.10"

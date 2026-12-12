@@ -12,6 +12,8 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
+from scipy.signal import find_peaks, savgol_filter
+
 # Narrow CO2 mask preserving the 2245-2295 cm^-1 isocyanate (-N=C=O) window (ADR-0001).
 CO2_MASK_RANGE: tuple[float, float] = (2295.0, 2395.0)
 # Diamond ATR two-phonon absorption core window; 2235-2295 cm^-1 is flagged as attenuated wing.
@@ -19,10 +21,59 @@ DIAMOND_ATR_MASK_RANGE: tuple[float, float] = (1900.0, 2235.0)
 DIAMOND_WING_RANGE: tuple[float, float] = (2235.0, 2295.0)
 OPUS_MAGIC_PREFIX = b"\x0a\x0a\xfe\xfe"
 
+# Crystal & optical modality physical specifications (45 deg standard ATR incidence)
+OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
+    "diamond_atr": {
+        "label_vi": "Đầu đo Kim cương (Diamond ATR, n=2.40)",
+        "is_atr": True,
+        "n_crystal": 2.40,
+        "angle_deg": 45.0,
+        "has_diamond_blind_zone": True,
+        "far_ir_cutoff_cm1": 450.0,
+        "dp_1000_um": 2.0,
+    },
+    "ge_atr": {
+        "label_vi": "Đầu đo Germanium (Ge ATR, n=4.00 — soi lớp mặt & mẫu đen Carbon Black)",
+        "is_atr": True,
+        "n_crystal": 4.00,
+        "angle_deg": 45.0,
+        "has_diamond_blind_zone": False,
+        "far_ir_cutoff_cm1": 600.0,
+        "dp_1000_um": 0.65,
+    },
+    "znse_atr": {
+        "label_vi": "Đầu đo ZnSe ATR (n=2.40)",
+        "is_atr": True,
+        "n_crystal": 2.40,
+        "angle_deg": 45.0,
+        "has_diamond_blind_zone": False,
+        "far_ir_cutoff_cm1": 650.0,
+        "dp_1000_um": 2.0,
+    },
+    "micro_mct": {
+        "label_vi": "Kính hiển vi Micro-FTIR (Đầu đo MCT, cắt <650 cm⁻¹)",
+        "is_atr": False,
+        "n_crystal": None,
+        "angle_deg": None,
+        "has_diamond_blind_zone": False,
+        "far_ir_cutoff_cm1": 650.0,
+        "dp_1000_um": None,
+    },
+    "transmission": {
+        "label_vi": "Truyền qua (Transmission / Cell nén kim cương)",
+        "is_atr": False,
+        "n_crystal": None,
+        "angle_deg": None,
+        "has_diamond_blind_zone": False,
+        "far_ir_cutoff_cm1": 450.0,
+        "dp_1000_um": None,
+    },
+}
+
 
 @dataclass
 class Spectrum:
-    """Conditioned FTIR absorbance spectrum with explicit masks, noise floor, and native raw trace."""
+    """Conditioned FTIR absorbance spectrum with explicit masks, noise floor, optical profile, and native raw trace."""
 
     wavenumbers: np.ndarray
     absorbance: np.ndarray
@@ -36,6 +87,11 @@ class Spectrum:
     metadata: dict[str, Any] = field(default_factory=dict)
     raw_wavenumbers: np.ndarray | None = None
     raw_absorbance: np.ndarray | None = None
+    raw_snr: float = 0.0
+    denoised_applied: bool = False
+    water_vapor_detected: bool = False
+    water_vapor_suppressed: bool = False
+    water_vapor_spikes: int = 0
 
     @property
     def min_wn(self) -> float:
@@ -133,18 +189,143 @@ def estimate_noise_sigma(
     return float(max(min(candidates), 1e-5))
 
 
+def estimate_raw_snr(
+    raw_wn: np.ndarray,
+    raw_abs: np.ndarray,
+    peak_scale: float,
+) -> tuple[float, float]:
+    """Estimate true detector noise sigma and SNR directly on un-resampled native data."""
+    if raw_wn.size < 20:
+        return float(peak_scale / 1e-4), 1e-4
+
+    def _mad_sig(seg: np.ndarray) -> float | None:
+        if seg.size < 15:
+            return None
+        d2 = np.diff(seg, n=2)
+        mad = float(np.median(np.abs(d2 - np.median(d2))))
+        return mad / (0.67448975 * np.sqrt(6.0))
+
+    q1 = (raw_wn >= 2500.0) & (raw_wn <= 2700.0)
+    q2 = (raw_wn >= 2000.0) & (raw_wn <= 2150.0)
+    sigs = [s for s in (_mad_sig(raw_abs[q1]), _mad_sig(raw_abs[q2]), _mad_sig(raw_abs)) if s is not None and np.isfinite(s)]
+    if not sigs:
+        return float(peak_scale / 1e-4), 1e-4
+    # Use quietest valid window (avoiding real peaks in global trace)
+    sig_raw = float(max(min(sigs), 1e-6))
+    snr = float(peak_scale / sig_raw)
+    return snr, sig_raw
+
+
+def detect_water_vapor_comb(
+    wn: np.ndarray,
+    corrected: np.ndarray,
+    valid_mask: np.ndarray,
+    sigma: float,
+    peak_scale: float,
+) -> tuple[bool, int]:
+    """Detect sharp rovibrational atmospheric H2O vapor combs (FWHM <= 8 cm^-1) in 1380-1880 & 3550-3920 cm^-1."""
+    dx = float(np.median(np.diff(wn))) if wn.size > 1 else 2.0
+    max_w = max(2.0, 9.0 / max(dx, 0.5))
+    total_spikes = 0
+    hf_max = 0.0
+    for lo, hi in ((1380.0, 1880.0), (3550.0, 3920.0)):
+        m = valid_mask & (wn >= lo) & (wn <= hi)
+        if int(np.sum(m)) < 30:
+            continue
+        seg = corrected[m]
+        hf = float(np.median(np.abs(np.diff(seg, n=2)))) / max(peak_scale, 1e-4)
+        hf_max = max(hf_max, hf)
+        pks, _ = find_peaks(
+            seg,
+            prominence=max(3.5 * sigma, 0.015 * peak_scale),
+            width=(1.0, max_w),
+        )
+        total_spikes += int(pks.size)
+    detected = (total_spikes >= 10) or (total_spikes >= 6 and hf_max >= 0.006)
+    return detected, total_spikes
+
+
+def suppress_water_vapor_comb(wn: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Suppress narrow rovibrational H2O vapor spikes strictly inside H2O windows while preserving polymer peaks."""
+    out = y.copy()
+    dx = float(np.median(np.diff(wn))) if wn.size > 1 else 2.0
+    win = int(round(22.0 / max(dx, 0.5)))
+    if win % 2 == 0:
+        win += 1
+    win = max(7, min(win, 21))
+    for lo, hi in ((1370.0, 1890.0), (3540.0, 3940.0)):
+        m = (wn >= lo) & (wn <= hi)
+        idx = np.where(m)[0]
+        if idx.size > win + 4:
+            smoothed = savgol_filter(out[idx], window_length=win, polyorder=3)
+            # Blend smoothly at window edges (4-point cosine taper)
+            w_blend = np.ones(idx.size, dtype=float)
+            taper = min(4, idx.size // 4)
+            if taper > 0:
+                ramp = 0.5 * (1.0 - np.cos(np.pi * np.arange(1, taper + 1) / (taper + 1)))
+                w_blend[:taper] = ramp
+                w_blend[-taper:] = ramp[::-1]
+            out[idx] = w_blend * smoothed + (1.0 - w_blend) * out[idx]
+    return out
+
+
+def snr_adaptive_denoise(wn: np.ndarray, y: np.ndarray, snr: float) -> np.ndarray:
+    """Apply peak-preserving Savitzky-Golay smoothing scaled to SNR without shifting polymer band centers."""
+    dx = float(np.median(np.diff(wn))) if wn.size > 1 else 2.0
+    target_cm1 = 18.0 if snr < 12.0 else 12.0
+    win = int(round(target_cm1 / max(dx, 0.5)))
+    if win % 2 == 0:
+        win += 1
+    win = max(5, min(win, 17))
+    if y.size <= win + 2:
+        return y.copy()
+    return np.asarray(savgol_filter(y, window_length=win, polyorder=3), dtype=float)
+
+
+def convert_atr_to_transmission_equiv(
+    wn: np.ndarray,
+    corrected: np.ndarray,
+    modality: str,
+    *,
+    n_sample: float = 1.50,
+    ref_wn: float = 1000.0,
+) -> np.ndarray:
+    """Harrick penetration-depth normalization: convert ATR absorbance to transmission-equivalent scale.
+
+    Because evanescent penetration depth dp(nu) ~ 1 / (nu * sqrt(n1^2 sin^2(theta) - n2^2)),
+    ATR attenuates high wavenumbers (~3000 cm^-1) by ~3x relative to 1000 cm^-1. Multiplying by
+    (nu / ref_wn) aligns Diamond ATR (n1=2.40), Germanium ATR (n1=4.00), and Transmission spectra
+    for cross-crystal comparison and mixture subtraction.
+    """
+    info = OPTICAL_MODALITIES.get(modality, {})
+    if not info.get("is_atr", False):
+        return corrected.copy()
+    n1 = float(info.get("n_crystal", 2.40))
+    theta = np.deg2rad(float(info.get("angle_deg", 45.0)))
+    radicand = max((n1 * np.sin(theta)) ** 2 - n_sample**2, 0.08)
+    # Relative depth scaling factor normalized at ref_wn=1000 cm^-1
+    scale_nu = np.clip(wn / ref_wn, 0.40, 4.00)
+    # Mild dispersion factor for n1=4.0 (Ge) vs n1=2.4 (Di) stays absorbed by global amplitude normalization;
+    # the critical shape correction across wavenumber is the 1/nu -> *nu factor.
+    _ = radicand
+    return np.asarray(corrected * scale_nu, dtype=float)
+
+
 def condition_spectrum(
     wavenumbers: np.ndarray,
     intensity: np.ndarray,
     *,
     is_transmittance: bool = False,
-    modality: str = "diamond_atr",
+    modality: str = "auto",
     grid_step_cm1: float | None = 2.0,
     mask_co2: bool = True,
     arpls_lam: float = 1e5,
+    auto_denoise: bool = True,
+    suppress_water_vapor: bool = True,
+    micro_mode: bool = False,
     metadata: dict[str, Any] | None = None,
 ) -> Spectrum:
-    """Normalize units, sort ascending, apply hardware/CO2 masks, subtract arPLS baseline, and estimate noise."""
+    """Normalize units, sort ascending, apply crystal/CO2 masks, subtract arPLS baseline, estimate SNR, and adaptively clean noise/H2O."""
     wn = np.asarray(wavenumbers, dtype=float)
     y_raw = np.asarray(intensity, dtype=float)
     if wn.ndim != 1 or y_raw.ndim != 1 or wn.size != y_raw.size:
@@ -182,15 +363,27 @@ def condition_spectrum(
             absorbance = np.interp(new_wn, wn, absorbance)
             wn = new_wn
 
-    effective_modality = modality
-    if modality == "auto":
+    effective_modality = modality.strip().lower() if modality else "auto"
+    if effective_modality == "auto":
         dtc_str = str((metadata or {}).get("DTC", "")).upper()
-        effective_modality = "micro_mct" if ("MCT" in dtc_str or float(wn[0]) >= 580.0) else "diamond_atr"
+        fname_str = str((metadata or {}).get("file", "")).upper()
+        if "GE" in fname_str and "ATR" in fname_str:
+            effective_modality = "ge_atr"
+        elif "MCT" in dtc_str or (float(wn[0]) >= 580.0 and "ATR" not in fname_str):
+            effective_modality = "micro_mct"
+        elif float(wn[0]) >= 580.0 and "ATR" in fname_str:
+            effective_modality = "ge_atr"
+        else:
+            effective_modality = "diamond_atr"
+    if effective_modality not in OPTICAL_MODALITIES:
+        effective_modality = "diamond_atr"
 
+    mod_info = OPTICAL_MODALITIES[effective_modality]
     valid_mask = np.ones(wn.size, dtype=bool)
     mask_ranges: dict[str, list[tuple[float, float]]] = {}
     meta = dict(metadata or {})
     meta["modality"] = effective_modality
+    meta["modality_label_vi"] = mod_info["label_vi"]
     meta["grid_step_cm1"] = float(np.median(np.diff(wn)))
 
     if mask_co2:
@@ -198,7 +391,7 @@ def condition_spectrum(
         valid_mask &= ~((wn >= lo) & (wn <= hi))
         mask_ranges["co2_narrow"] = [(lo, hi)]
 
-    if effective_modality == "diamond_atr":
+    if mod_info["has_diamond_blind_zone"]:
         lo, hi = DIAMOND_ATR_MASK_RANGE
         valid_mask &= ~((wn >= lo) & (wn <= hi))
         mask_ranges["diamond_atr_phonon"] = [(lo, hi)]
@@ -209,9 +402,44 @@ def condition_spectrum(
     if not np.all(valid_mask) and np.sum(valid_mask) >= 5:
         y_for_baseline[~valid_mask] = np.interp(wn[~valid_mask], wn[valid_mask], absorbance[valid_mask])
 
-    baseline = arpls_baseline(y_for_baseline, lam=arpls_lam)
+    # Adaptive Mie / Carbon-Black curved baseline stiffness
+    eff_lam = float(arpls_lam)
+    m_hi_b = wn >= 3600.0
+    m_lo_b = (wn >= max(float(wn[0]), 650.0)) & (wn <= max(float(wn[0]) + 150.0, 800.0))
+    if np.any(m_hi_b) and np.any(m_lo_b):
+        raw_tilt = abs(float(np.median(y_for_baseline[m_hi_b]) - np.median(y_for_baseline[m_lo_b])))
+        if micro_mode or raw_tilt > 0.25:
+            eff_lam = min(eff_lam, 2e4)
+
+    baseline = arpls_baseline(y_for_baseline, lam=eff_lam)
     corrected = absorbance - baseline
     sigma_noise = estimate_noise_sigma(wn, corrected, valid_mask)
+    p_scale = float(max(np.max(corrected[valid_mask]), 1e-4)) if np.any(valid_mask) else 1e-4
+    raw_snr, _raw_sig = estimate_raw_snr(raw_wn, raw_abs, p_scale)
+
+    # Proactive Interceptor 1: Rovibrational Atmospheric Water-Vapor Comb Detection & Suppression
+    wv_detected, wv_spikes = detect_water_vapor_comb(wn, corrected, valid_mask, sigma_noise, p_scale)
+    wv_suppressed = False
+    if (wv_detected or micro_mode) and suppress_water_vapor and wv_spikes >= 6:
+        corrected = suppress_water_vapor_comb(wn, corrected)
+        wv_suppressed = True
+
+    # Proactive Interceptor 2: SNR-Adaptive Peak-Preserving Denoising (10 <= SNR < 28, or micro_mode with SNR < 40)
+    denoised_applied = False
+    if auto_denoise and (raw_snr < 28.0 or (micro_mode and raw_snr < 40.0)):
+        pre_sigma = sigma_noise
+        corrected = snr_adaptive_denoise(wn, corrected, raw_snr)
+        sigma_after = estimate_noise_sigma(wn, corrected, valid_mask)
+        # Savitzky-Golay smoothing correlates adjacent points, causing 1st-diff MAD to underestimate
+        # residual bump amplitude; preserve theoretical white-noise reduction floor (~0.55x)
+        sigma_noise = max(sigma_after, 0.55 * pre_sigma, 0.50 * _raw_sig)
+        denoised_applied = True
+
+    meta["raw_snr"] = round(raw_snr, 1)
+    meta["denoised_applied"] = denoised_applied
+    meta["water_vapor_detected"] = wv_detected
+    meta["water_vapor_suppressed"] = wv_suppressed
+    meta["water_vapor_spikes"] = wv_spikes
 
     return Spectrum(
         wavenumbers=wn,
@@ -226,6 +454,11 @@ def condition_spectrum(
         metadata=meta,
         raw_wavenumbers=raw_wn,
         raw_absorbance=raw_abs,
+        raw_snr=raw_snr,
+        denoised_applied=denoised_applied,
+        water_vapor_detected=wv_detected,
+        water_vapor_suppressed=wv_suppressed,
+        water_vapor_spikes=wv_spikes,
     )
 
 
@@ -234,6 +467,9 @@ def _load_jcamp_dx(
     *,
     modality: str = "auto",
     grid_step_cm1: float | None = 2.0,
+    auto_denoise: bool = True,
+    suppress_water_vapor: bool = True,
+    micro_mode: bool = False,
 ) -> Spectrum:
     """Parse ASCII JCAMP-DX files (including JCAMP files saved with a .0 extension)."""
     text = file_path.read_text(encoding="latin-1", errors="replace")
@@ -298,6 +534,9 @@ def _load_jcamp_dx(
         is_transmittance=is_tr,
         modality=modality,
         grid_step_cm1=grid_step_cm1,
+        auto_denoise=auto_denoise,
+        suppress_water_vapor=suppress_water_vapor,
+        micro_mode=micro_mode,
         metadata=meta,
     )
 
@@ -366,6 +605,9 @@ def load_opus_file(
     *,
     modality: str = "auto",
     grid_step_cm1: float | None = 2.0,
+    auto_denoise: bool = True,
+    suppress_water_vapor: bool = True,
+    micro_mode: bool = False,
 ) -> Spectrum:
     """Load a Bruker OPUS binary file (.0, .1, ...) or JCAMP-DX ASCII spectrum offline."""
     file_path = Path(path)
@@ -376,7 +618,14 @@ def load_opus_file(
     head = raw_bytes[:64]
     head_ascii = head.decode("latin-1", errors="ignore").lstrip()
     if head_ascii.startswith("##TITLE=") or head_ascii.startswith("##JCAMP"):
-        return _load_jcamp_dx(file_path, modality=modality, grid_step_cm1=grid_step_cm1)
+        return _load_jcamp_dx(
+            file_path,
+            modality=modality,
+            grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
+        )
 
     if not head.startswith(OPUS_MAGIC_PREFIX):
         raise ValueError(
@@ -424,6 +673,9 @@ def load_opus_file(
             is_transmittance=is_tr,
             modality=modality,
             grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
             metadata=meta,
         )
     except ImportError:
@@ -458,6 +710,9 @@ def load_opus_file(
             is_transmittance=is_tr,
             modality=modality,
             grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
             metadata=meta,
         )
     except ImportError as exc:

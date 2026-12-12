@@ -15,9 +15,9 @@ from spectra_axiom.rules_l1 import Level1Report
 
 @dataclass
 class MeasurementForensics:
-    """Audit of raw OPUS binary metadata, optical quality, and hidden post-processing artifacts."""
+    """Audit of raw OPUS binary metadata, optical quality, adversarial artifacts, and crystal guidance."""
 
-    quality_grade: str  # PASS | CAUTION | SATURATED_OR_CORRUPTED
+    quality_grade: str  # PASS | CAUTION | SATURATED_OR_CORRUPTED | LOW_SNR_UNRELIABLE | IR_INACTIVE_SUSPECT
     max_raw_absorbance: float
     min_raw_absorbance: float
     optical_saturation: bool
@@ -35,6 +35,17 @@ class MeasurementForensics:
     decoded_sample_name: str = ""
     decoded_origin: str = ""
     warnings: list[str] = field(default_factory=list)
+    # v0.5 Proactive Adversarial Interceptors
+    raw_snr: float = 0.0
+    low_snr_unreliable: bool = False
+    denoised_applied: bool = False
+    water_vapor_interference: bool = False
+    water_vapor_suppressed: bool = False
+    negative_ghost_peaks_cm1: list[float] = field(default_factory=list)
+    negative_ghost_diagnosis_vi: str = ""
+    dispersive_distortion: bool = False
+    ir_inactive_suspect: bool = False
+    recommended_crystal: str = ""
 
 
 @dataclass
@@ -116,15 +127,26 @@ def _band_peak(
     return (best[1], best[2], best[3]) if best is not None else None
 
 
+def _diagnose_ghost_peak_vi(pos_cm1: float) -> str:
+    if 2800.0 <= pos_cm1 <= 2980.0:
+        return f"dầu/mỡ hydrocarbon ({pos_cm1:.0f} cm⁻¹)"
+    if 1245.0 <= pos_cm1 <= 1275.0 or 980.0 <= pos_cm1 <= 1120.0:
+        return f"dầu Silicone / bụi Silicat ({pos_cm1:.0f} cm⁻¹)"
+    if 1690.0 <= pos_cm1 <= 1765.0:
+        return f"cặn keo Ester/Acrylic ({pos_cm1:.0f} cm⁻¹)"
+    if 3150.0 <= pos_cm1 <= 3600.0:
+        return f"ẩm/nước đọng ({pos_cm1:.0f} cm⁻¹)"
+    return f"tạp chất nền ({pos_cm1:.0f} cm⁻¹)"
+
+
 def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
-    """Inspect binary OPUS history flags, optical saturation, negative dips, CO2 flatlines, and Mie scattering tilt."""
+    """Inspect binary OPUS history flags, optical saturation, SNR, water vapor, ghost peaks, KK dispersion, and IR-inactivity."""
     raw_wn, raw_y = _raw_arrays(spec)
     meta = spec.metadata or {}
 
     max_a = round(float(np.max(raw_y)), 4)
     min_a = round(float(np.min(raw_y)), 4)
     opt_sat = max_a > 1.80
-    neg_art = min_a < -0.05
 
     sat_wns: list[float] = []
     if opt_sat:
@@ -143,8 +165,11 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
         if float(np.max(d2_co2)) < 1e-5:
             co2_flat = True
 
-    # Baseline tilt (Rayleigh / Mie scattering or poor ATR contact)
+    # Baseline tilt (Rayleigh / Mie scattering or Carbon-Black low-wn rising absorption)
     wn = spec.wavenumbers
+    y = spec.corrected
+    vm = spec.valid_mask
+    scale = spec.peak_scale
     b_lo = float(np.median(spec.baseline[(wn >= 700.0) & (wn <= 820.0)])) if np.any((wn >= 700.0) & (wn <= 820.0)) else 0.0
     b_hi = float(np.median(spec.baseline[(wn >= 3650.0) & (wn <= 3900.0)])) if np.any((wn >= 3650.0) & (wn <= 3900.0)) else 0.0
     tilt = round(b_hi - b_lo, 4)
@@ -177,7 +202,127 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
     far_ir = float(raw_wn[0]) <= 560.0
     high_res = (res_val is not None and res_val <= 2.5) or (raw_step is not None and raw_step <= 1.2)
 
+    # v0.5 Proactive Adversarial Interceptors
+    raw_snr = round(float(spec.raw_snr if spec.raw_snr > 0 else scale / max(spec.sigma_noise, 1e-6)), 1)
+    raw_sig = scale / max(raw_snr, 1e-3)
+    low_snr_unreliable = raw_snr < 10.0
+
+    # Noise-scaled sustained negative dip artifact (5-pt rolling median prevents single Gaussian noise spikes at SNR~20 from tripping SATURATED)
+    if raw_y.size >= 5:
+        from scipy.ndimage import median_filter
+        raw_med5 = median_filter(raw_y, size=5, mode="nearest")
+        min_a_sustained = float(np.min(raw_med5))
+    else:
+        min_a_sustained = min_a
+    neg_art = min_a_sustained < min(-0.05, -4.5 * raw_sig)
+
+    # Quiet reference floor from chemically empty windows (2500-2750 & 3750-3950 cm^-1) + 5th-percentile stiff linear baseline
+    if np.sum(vm) >= 20:
+        w_v = wn[vm]
+        y_v = spec.absorbance[vm]
+        q_lo = float(np.percentile(y_v[w_v <= np.percentile(w_v, 25)], 5))
+        q_hi = float(np.percentile(y_v[w_v >= np.percentile(w_v, 75)], 5))
+        x_lo = float(np.median(w_v[w_v <= np.percentile(w_v, 25)]))
+        x_hi = float(np.median(w_v[w_v >= np.percentile(w_v, 75)]))
+        slope_lin = (q_hi - q_lo) / max(x_hi - x_lo, 1.0)
+        stiff_base = q_lo + slope_lin * (wn - x_lo)
+        y_stiff = spec.absorbance - stiff_base
+        quiet_mask = vm & (((wn >= 2500.0) & (wn <= 2750.0)) | ((wn >= 3750.0) & (wn <= 3950.0)))
+        quiet_floor = float(np.median(spec.absorbance[quiet_mask])) if int(np.sum(quiet_mask)) >= 8 else float(np.percentile(y_v, 5))
+    else:
+        y_stiff = y.copy()
+        quiet_floor = 0.0
+
+    # Interceptor A: Dirty ATR Crystal Background / Negative Ghost Peaks (must genuinely dip below quiet zero floor!)
+    neg_ghost_wns: list[float] = []
+    neg_ghost_diag = ""
+    if np.any(vm):
+        y_neg = np.where(vm, quiet_floor - spec.absorbance, 0.0)
+        gpks, _ = find_peaks(
+            y_neg,
+            height=max(0.14 * scale, 0.04, 5.5 * raw_sig),
+            prominence=max(0.10 * scale, 0.03, 4.5 * raw_sig),
+            distance=8,
+            width=(2, 45),
+        )
+        # Keep only dips that are ALSO genuinely negative relative to the 5th-percentile stiff baseline
+        true_gpks = [idx for idx in gpks if float(y_stiff[idx]) < -max(0.035, 4.5 * raw_sig)]
+        if true_gpks:
+            ranked_g = sorted(true_gpks, key=lambda idx: float(y_neg[idx]), reverse=True)[:4]
+            neg_ghost_wns = [round(float(wn[idx]), 1) for idx in ranked_g]
+            neg_ghost_diag = "Nghi tinh thể ATR dính cặn khi quét nền (bóng âm ngược): " + ", ".join(
+                _diagnose_ghost_peak_vi(w) for w in neg_ghost_wns[:3]
+            )
+
+    # Interceptor B: Kramers-Kronig / Carbon-Black Anomalous Dispersion on Diamond ATR
+    disp_dist = False
+    pks_main, _ = find_peaks(
+        np.where(vm, y, 0.0),
+        height=max(0.20 * scale, 5.0 * spec.sigma_noise),
+        prominence=max(0.10 * scale, 4.0 * spec.sigma_noise),
+        distance=6,
+    )
+    if pks_main.size > 0 and spec.modality in ("diamond_atr", "znse_atr"):
+        for idx in pks_main[np.argsort(y[pks_main])[::-1][:3]]:
+            pk_wn = float(wn[idx])
+            pk_h = float(y[idx])
+            flank = vm & (wn >= pk_wn + 8.0) & (wn <= pk_wn + 90.0)
+            if np.any(flank):
+                flank_min = float(np.min(y_stiff[flank]))
+                flank_raw = float(np.min(spec.absorbance[flank]))
+                if (
+                    flank_min < -0.08 * pk_h
+                    and flank_min < min(-0.025, -4.5 * raw_sig)
+                    and flank_raw < quiet_floor - 0.02
+                ):
+                    disp_dist = True
+                    break
+    # Also flag heavy carbon-black low-wn rising absorption (tilt < -0.13 with weak organic peaks)
+    if not disp_dist and tilt < -0.13 and scale < 0.35 and pks_main.size <= 10:
+        disp_dist = True
+
+    # Interceptor C: IR-Inactive / Pure Metal / Pure Carbon-Black / No-Contact Flat Spectrum Gate
+    raw_dyn = float(np.percentile(y_stiff[vm], 99) - np.percentile(y_stiff[vm], 1)) if np.sum(vm) >= 20 else scale
+    ir_inactive = (scale < 0.012 and raw_dyn < 0.018) or (scale < 0.008)
+
+    # Proactive Hardware / Crystal Recommendation
+    rec_crystal = ""
+    if ir_inactive:
+        rec_crystal = "Nghi vật liệu không hoạt động IR (kim loại / muội than thuần / tiếp xúc hở) → Kiểm tra tiếp xúc ATR hoặc chuyển SEM-EDS / XRF."
+    elif disp_dist:
+        rec_crystal = "Khuyến nghị chuyển sang đầu đo Germanium (Ge ATR, n=4.0) để triệt tiêu méo đỉnh tán sắc mẫu đen / chiết suất cao."
+    elif low_snr_unreliable:
+        rec_crystal = "SNR < 10 quá nhiễu → Tăng số lần quét lên 64–128 scans, vệ sinh tinh thể và tăng lực ép ATR."
+    elif scale < 0.05:
+        rec_crystal = "Tín hiệu vi mẫu yếu (A < 0.05) → Khuyến nghị dùng Cell nén kim cương (truyền qua) hoặc Micro-ATR Ge, tăng 64–128 scans."
+    elif spec.modality == "diamond_atr" and not far_ir:
+        rec_crystal = "Đang dùng Diamond ATR: nếu cần đọc rõ C≡N (ABS/NBR) hoặc N=C=O (keo PU) bị che vùng 1900–2235 cm⁻¹, hãy đo bổ sung bằng đầu Ge ATR."
+
     warnings: list[str] = []
+    if ir_inactive:
+        warnings.append(
+            f"Phổ phẳng/không có đỉnh hấp thụ lưỡng cực rõ (peak = {scale:.4f}, SNR = {raw_snr:.1f}): nghi kim loại, muội than thuần hoặc đầu đo chưa chạm mẫu."
+        )
+    if low_snr_unreliable:
+        warnings.append(
+            f"Tín hiệu quá nhiễu (Raw SNR = {raw_snr:.1f} < 10): hệ thống tự động khóa suy luận sâu (LEVEL_3) để chống đoán bừa."
+        )
+    elif spec.denoised_applied:
+        warnings.append(
+            f"Tín hiệu nhiễu trung bình (Raw SNR = {raw_snr:.1f} < 28): đã tự bật bộ lọc Savitzky–Golay bảo toàn hình dạng đỉnh."
+        )
+    if spec.water_vapor_detected:
+        wv_msg = (
+            f"Phát hiện răng cưa hơi nước khí quyển ({spec.water_vapor_spikes} gai nhọn vùng 1380–1880 / 3550–3920 cm⁻¹)"
+            + (" → đã tự động khử nhiễu hơi nước." if spec.water_vapor_suppressed else ".")
+        )
+        warnings.append(wv_msg)
+    if neg_ghost_wns:
+        warnings.append(neg_ghost_diag)
+    if disp_dist:
+        warnings.append(
+            "Phát hiện méo đỉnh tán sắc Kramers–Kronig / nền tăng thấp đặc trưng của mẫu đen pha muội than (Carbon Black) trên đầu Diamond ATR."
+        )
     if opt_sat:
         warnings.append(
             f"Bão hòa quang học (Max A = {max_a:.2f} > 1.80 tại {sat_wns} cm⁻¹): đỉnh bị cắt đầu, định luật Beer-Lambert suy giảm (đã tự giảm trọng số khi tách hỗn hợp)."
@@ -195,9 +340,13 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
     if "Subtraction / Addition" in his_ops:
         warnings.append("Tệp từng qua phép trừ/cộng phổ (HIS: Subtraction/Addition) trước khi xuất.")
 
-    if opt_sat or neg_art:
+    if ir_inactive:
+        grade = "IR_INACTIVE_SUSPECT"
+    elif low_snr_unreliable:
+        grade = "LOW_SNR_UNRELIABLE"
+    elif opt_sat or neg_art or bool(neg_ghost_wns):
         grade = "SATURATED_OR_CORRUPTED"
-    elif mie_warn or co2_flat or "Subtraction / Addition" in his_ops:
+    elif mie_warn or co2_flat or disp_dist or spec.water_vapor_detected or spec.denoised_applied or "Subtraction / Addition" in his_ops:
         grade = "CAUTION"
     else:
         grade = "PASS"
@@ -221,6 +370,16 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
         decoded_sample_name=str(meta.get("SNM_DECODED", meta.get("SNM", "")) or ""),
         decoded_origin=str(meta.get("CNM_DECODED", "") or ""),
         warnings=warnings,
+        raw_snr=raw_snr,
+        low_snr_unreliable=low_snr_unreliable,
+        denoised_applied=spec.denoised_applied,
+        water_vapor_interference=spec.water_vapor_detected,
+        water_vapor_suppressed=spec.water_vapor_suppressed,
+        negative_ghost_peaks_cm1=neg_ghost_wns,
+        negative_ghost_diagnosis_vi=neg_ghost_diag,
+        dispersive_distortion=disp_dist,
+        ir_inactive_suspect=ir_inactive,
+        recommended_crystal=rec_crystal,
     )
 
 
@@ -328,11 +487,12 @@ def evaluate_microstructure(
             elif "ester_carbonyl" in l1_ids and "aromatic_ring" in l1_ids:
                 far_ir_sigs.append(f"Đỉnh vòng thơm Phthalate đặc trưng tại {pk_cell_phth[0]:.0f} cm⁻¹ (phân biệt BBP/DIBP/DOP)")
 
-    # 2. Sharp Mineral / Oxide / Imide O-H (3600-3765 cm^-1) — strictly physics-gated by Si-O / imide co-occurrence
+    # 2. Sharp Mineral / Oxide / Imide O-H (3600-3765 cm^-1) — strictly physics-gated by Si-O / imide co-occurrence & water-vapor guard
     is_imide_like = "imide_carbonyl" in l1_ids or (
         _band_max(wn, y, 1365.0, 1388.0) / scale >= 0.45 and _band_max(wn, y, 1705.0, 1735.0) / scale >= 0.55
     )
-    if float(wn[-1]) >= 3720.0:
+    wv_guard_ok = (not spec.water_vapor_detected) or (scale >= 0.08 and si_o_band >= 0.40)
+    if float(wn[-1]) >= 3720.0 and wv_guard_ok:
         pk_talc = _band_peak(wn, y, scale, sigma, 3670.0, 3682.0, min_rel_h=0.05, min_rel_p=0.03)
         pk_kaol_oh = _band_peak(wn, y, scale, sigma, 3685.0, 3696.0, min_rel_h=0.05, min_rel_p=0.03)
         pk_brucite = _band_peak(wn, y, scale, sigma, 3696.5, 3706.0, min_rel_h=0.08, min_rel_p=0.05)

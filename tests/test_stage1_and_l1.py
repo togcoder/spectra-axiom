@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.4 Full-Spectrum Lab" in body
+            assert b"v0.5 Failure-Analysis Lab" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -346,7 +346,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.4"
+            assert built["basis_json"]["version"] == "0.5"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -420,3 +420,241 @@ def test_v04_full_spectrum_far_ir_mineral_oh_microstructure_and_bilingual_labels
     assert "Nhựa thông" in p_flux["vi_name"]
     p_soap = resolve_plain_label("Metallic Fatty-Acid Salt (Metal Stearate / Soap)")
     assert "Xà phòng kim loại" in p_soap["vi_name"]
+
+
+def test_v05_ge_atr_unlocks_nitrile_and_harrick_conversion() -> None:
+    from spectra_axiom.opus_io import convert_atr_to_transmission_equiv
+
+    wn, y = make_synthetic_spectrum(
+        peaks=[(2237.0, 0.24, 14.0), (1494.0, 0.30, 16.0), (966.0, 0.25, 18.0), (700.0, 0.60, 16.0)],
+        wn_min=600.0,
+        seed=51,
+    )
+    rep_di = evaluate_level1_rules(condition_spectrum(wn, y, modality="diamond_atr"))
+    rep_ge = evaluate_level1_rules(condition_spectrum(wn, y, modality="ge_atr"))
+    assert {f.group_id: f.status for f in rep_di.findings}["nitrile_cn"] == "MASKED_UNOBSERVABLE"
+    assert {f.group_id: f.status for f in rep_ge.findings}["nitrile_cn"] == "PRESENT"
+
+    # Harrick ATR -> Transmission multiplies by nu/1000 (boosting high-wn relative to low-wn)
+    grid = np.array([1000.0, 2000.0, 3000.0])
+    y_flat = np.array([1.0, 1.0, 1.0])
+    y_tr = convert_atr_to_transmission_equiv(grid, y_flat, "diamond_atr")
+    assert y_tr[2] > y_tr[1] > y_tr[0]
+
+
+def test_v05_adversarial_interceptors_noise_wv_ghost_kk_and_ir_inactive() -> None:
+    # 1. Moderate noise (SNR ~ 20): auto-denoised, no false negative-artifact corruption
+    wn, y_pp = make_synthetic_spectrum(
+        peaks=[(2954.0, 0.65, 40.0), (2918.0, 0.58, 28.0), (1456.0, 0.24, 22.0), (1376.0, 0.28, 14.0)],
+        wn_min=650.0,
+        noise_sigma=0.032,
+        baseline_slope=0.01,
+        seed=52,
+    )
+    sp_n20 = condition_spectrum(wn, y_pp, modality="diamond_atr")
+    _, dec_n20 = analyze_spectrum_full(sp_n20)
+    assert sp_n20.denoised_applied is True
+    assert dec_n20.forensics is not None
+    assert dec_n20.forensics.negative_artifact is False
+    assert dec_n20.forensics.low_snr_unreliable is False
+
+    # 2. Extreme noise (SNR < 10): hard abstention gate with zero hallucinated components
+    wn_lo, y_lo = make_synthetic_spectrum(
+        peaks=[(2954.0, 0.40, 40.0), (1456.0, 0.15, 22.0)],
+        wn_min=650.0,
+        noise_sigma=0.075,
+        baseline_slope=0.0,
+        seed=53,
+    )
+    sp_n6 = condition_spectrum(wn_lo, y_lo, modality="diamond_atr")
+    _, dec_n6 = analyze_spectrum_full(sp_n6)
+    assert dec_n6.forensics is not None and dec_n6.forensics.low_snr_unreliable is True
+    assert dec_n6.level3_material is None
+    assert len(dec_n6.components) == 0
+
+    # 3. Flat IR-inactive metal / no-contact spectrum
+    wn_f, y_f = make_synthetic_spectrum(peaks=[], wn_min=650.0, noise_sigma=0.001, baseline_slope=0.0, seed=54)
+    sp_f = condition_spectrum(wn_f, y_f - np.mean(y_f), modality="diamond_atr")
+    _, dec_f = analyze_spectrum_full(sp_f)
+    assert dec_f.forensics is not None and dec_f.forensics.ir_inactive_suspect is True
+    assert dec_f.forensics.quality_grade == "IR_INACTIVE_SUSPECT"
+    assert len(dec_f.components) == 0
+    assert "SEM-EDS" in dec_f.forensics.recommended_crystal
+
+    # 4. Dirty ATR background negative silicone ghost peak at 1020 cm^-1
+    wn_g, y_g = make_synthetic_spectrum(
+        peaks=[(2918.0, 0.60, 26.0), (2850.0, 0.45, 16.0), (1464.0, 0.25, 18.0)],
+        wn_min=650.0,
+        noise_sigma=0.001,
+        baseline_slope=0.0,
+        seed=55,
+    )
+    y_g = y_g - 0.03 - 0.24 * np.exp(-0.5 * ((wn_g - 1020.0) / 16.0) ** 2)
+    sp_g = condition_spectrum(wn_g, y_g, modality="diamond_atr")
+    _, dec_g = analyze_spectrum_full(sp_g)
+    assert dec_g.forensics is not None and len(dec_g.forensics.negative_ghost_peaks_cm1) >= 1
+    assert dec_g.forensics.quality_grade == "SATURATED_OR_CORRUPTED"
+
+    # 5. Kramers-Kronig derivative-like dispersion on Diamond ATR recommends Ge ATR
+    wn_k, y_k = make_synthetic_spectrum(
+        peaks=[(1720.0, 0.60, 28.0), (1150.0, 0.45, 34.0)],
+        wn_min=650.0,
+        noise_sigma=0.001,
+        baseline_slope=0.0,
+        seed=56,
+    )
+    y_k = y_k - 0.03 - 0.16 * np.exp(-0.5 * ((wn_k - 1765.0) / 14.0) ** 2)
+    sp_k = condition_spectrum(wn_k, y_k, modality="diamond_atr")
+    _, dec_k = analyze_spectrum_full(sp_k)
+    assert dec_k.forensics is not None and dec_k.forensics.dispersive_distortion is True
+    assert "Germanium" in dec_k.forensics.recommended_crystal
+
+    # 6. Atmospheric water-vapor rovibrational comb detection & suppression
+    wn_w, y_w = make_synthetic_spectrum(
+        peaks=[(2918.0, 0.45, 28.0), (2850.0, 0.30, 18.0), (1464.0, 0.18, 20.0)],
+        wn_min=650.0,
+        noise_sigma=0.0005,
+        baseline_slope=0.0,
+        seed=57,
+    )
+    for w_spike in np.linspace(1420.0, 1840.0, 18):
+        y_w += 0.018 * np.exp(-0.5 * ((wn_w - w_spike) / 2.2) ** 2)
+    sp_w = condition_spectrum(wn_w, y_w, modality="diamond_atr")
+    assert sp_w.water_vapor_detected is True
+    assert sp_w.water_vapor_suppressed is True
+
+
+def test_v05_lab_tools_subtraction_comparison_ge_di_and_folder_matcher(tmp_path: Path) -> None:
+    from spectra_axiom.gui_app import create_server
+    from spectra_axiom.lab_tools import compare_spectra, search_local_folder, subtract_reference_spectrum
+
+    # 1. Glue subtraction: 85% Methacrylate glue + 15% trace Silicone PDMS -> subtracting glue recovers Silicone
+    glue_peaks = [(2954.0, 0.40, 34.0), (1730.0, 0.90, 26.0), (1450.0, 0.25, 22.0), (1158.0, 0.75, 38.0)]
+    sil_peaks = [(2962.0, 0.08, 22.0), (1260.0, 0.26, 12.0), (1080.0, 0.34, 44.0), (1020.0, 0.36, 40.0), (800.0, 0.28, 22.0)]
+    wn, y_glue = make_synthetic_spectrum(glue_peaks, wn_min=650.0, noise_sigma=0.001, baseline_slope=0.01, seed=61)
+    _, y_mix = make_synthetic_spectrum(glue_peaks + sil_peaks, wn_min=650.0, noise_sigma=0.001, baseline_slope=0.01, seed=62)
+
+    sp_glue = condition_spectrum(wn, y_glue, modality="diamond_atr")
+    sp_mix = condition_spectrum(wn, y_mix, modality="diamond_atr")
+    res_spec, sub_rep = subtract_reference_spectrum(sp_mix, sp_glue)
+    assert sub_rep.optimal_alpha > 0.5
+    assert sub_rep.removed_variance_pct > 50.0
+    assert not sub_rep.over_subtraction_warning
+    res_l1, _ = analyze_spectrum_full(res_spec)
+    assert {f.group_id: f.status for f in res_l1.findings}["siloxane_pdms"] == "PRESENT"
+
+    # 2. A vs B Batch Drift + Dual-Crystal Ge vs Di Depth Profiling
+    wn_u, y_uncured = make_synthetic_spectrum(
+        glue_peaks + [(1638.0, 0.26, 14.0), (1298.0, 0.48, 18.0), (814.0, 0.14, 12.0)],
+        wn_min=650.0,
+        noise_sigma=0.001,
+        seed=63,
+    )
+    sp_uncured = condition_spectrum(wn_u, y_uncured, modality="diamond_atr")
+    cmp_drift = compare_spectra(sp_glue, sp_uncured, label_a="Cured_SGA", label_b="Uncured_SGA")
+    assert len(cmp_drift.process_drift_notes) >= 1
+    assert cmp_drift.verdict in ("BATCH_DRIFT_WARNING", "SIMILAR_FAMILY_DIFFERENT_FORMULA")
+
+    sp_ge = condition_spectrum(wn, y_mix, modality="ge_atr")
+    cmp_depth = compare_spectra(sp_ge, sp_glue, label_a="Surface_Ge", label_b="Bulk_Di")
+    assert cmp_depth.dual_crystal_mode is True
+    assert cmp_depth.verdict == "DUAL_CRYSTAL_DEPTH_PROFILE"
+
+    # 3. Offline Company Folder Matcher + GUI /api/subtract, /api/compare, /api/search_folder
+    def write_jdx(path: Path, title: str, wn_arr: np.ndarray, y_arr: np.ndarray) -> str:
+        # Sort ascending and subsample for compact JCAMP-DX test files
+        idx = np.argsort(wn_arr)[::10]
+        w_sub, y_sub = wn_arr[idx], y_arr[idx]
+        lines = [
+            f"##TITLE={title}",
+            "##JCAMP-DX=5.01",
+            "##YUNITS=ABSORBANCE",
+            f"##FIRSTX={w_sub[0]:.2f}",
+            f"##LASTX={w_sub[-1]:.2f}",
+            "##XFACTOR=1.0",
+            "##YFACTOR=1.0",
+            "##XYDATA=(X++(Y..Y))",
+        ]
+        for i in range(0, len(w_sub), 5):
+            vals = " ".join(f"{v:.5f}" for v in y_sub[i : i + 5])
+            lines.append(f"{w_sub[i]:.2f} {vals}")
+        lines.append("##END=")
+        txt = "\n".join(lines)
+        path.write_text(txt, encoding="latin-1")
+        return txt
+
+    std_dir = tmp_path / "company_stds"
+    std_dir.mkdir()
+    txt_glue = write_jdx(std_dir / "F04-01_Glue_Std.0", "Glue_Std", wn, y_glue)
+    txt_mix = write_jdx(tmp_path / "Query_Mix.0", "Query_Mix", wn, y_mix)
+    _, y_pp = make_synthetic_spectrum([(2954.0, 0.7, 40.0), (2918.0, 0.6, 26.0), (1456.0, 0.3, 22.0), (1376.0, 0.3, 14.0)], wn_min=650.0, seed=64)
+    write_jdx(std_dir / "A1-02_PP_Std.0", "PP_Std", wn, y_pp)
+
+    hits = search_local_folder(load_opus_file(std_dir / "F04-01_Glue_Std.0"), std_dir, top_k=2)
+    assert len(hits) == 2
+    assert hits[0].filename == "F04-01_Glue_Std.0"
+    assert hits[0].hybrid_score >= 0.98
+
+    # Test new v0.5 GUI endpoints live
+    server = create_server(port=0)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        b64_mix = base64.b64encode(txt_mix.encode("latin-1")).decode("ascii")
+        b64_glue = base64.b64encode(txt_glue.encode("latin-1")).decode("ascii")
+
+        # /api/subtract
+        req_sub = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/subtract",
+            data=json.dumps({
+                "sample": {"filename": "Query_Mix.0", "content_b64": b64_mix},
+                "reference": {"filename": "F04-01_Glue_Std.0", "content_b64": b64_glue},
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_sub, timeout=10) as r:
+            assert r.status == 200
+            out_sub = json.loads(r.read().decode("utf-8"))
+            assert out_sub["subtraction"]["optimal_alpha"] > 0.3
+            assert "decision" in out_sub["residual_analysis"]
+
+        # /api/compare
+        req_cmp = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/compare",
+            data=json.dumps({
+                "sample_a": {"filename": "Query_Mix.0", "content_b64": b64_mix},
+                "sample_b": {"filename": "F04-01_Glue_Std.0", "content_b64": b64_glue},
+                "modality_a": "ge_atr",
+                "modality_b": "diamond_atr",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_cmp, timeout=10) as r:
+            assert r.status == 200
+            out_cmp = json.loads(r.read().decode("utf-8"))
+            assert out_cmp["dual_crystal_mode"] is True
+            assert out_cmp["verdict"] == "DUAL_CRYSTAL_DEPTH_PROFILE"
+
+        # /api/search_folder
+        req_fld = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/search_folder",
+            data=json.dumps({
+                "query": {"filename": "F04-01_Glue_Std.0", "content_b64": b64_glue},
+                "folder_path": str(std_dir),
+                "top_k": 5,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_fld, timeout=10) as r:
+            assert r.status == 200
+            out_fld = json.loads(r.read().decode("utf-8"))
+            assert out_fld["ok"] is True
+            assert out_fld["hits"][0]["filename"] == "F04-01_Glue_Std.0"
+    finally:
+        server.shutdown()
+        server.server_close()
+

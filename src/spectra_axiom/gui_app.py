@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI v0.4 (Full-Spectrum Forensics, Bilingual Industrial Lab, Basis Purity Auditor)."""
+"""Offline Windows 11 Portable Green App UI v0.5 (Adversarial Failure-Analysis Lab, Glue Subtraction, Ge vs Di & Offline Folder Matcher)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,12 @@ import numpy as np
 
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import audit_basis_candidate, evaluate_measurement_forensics
-from spectra_axiom.opus_io import Spectrum, load_opus_file
+from spectra_axiom.lab_tools import (
+    compare_spectra,
+    search_local_folder,
+    subtract_reference_spectrum,
+)
+from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, load_opus_file
 from spectra_axiom.rules_l1 import evaluate_level1_rules
 from spectra_axiom.unmix import (
     ArchetypeAtom,
@@ -38,7 +43,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.4 — Full-Spectrum Frontier FTIR Lab (Offline Green App)</title>
+<title>Spectra-Axiom v0.5 — Adversarial Failure-Analysis FTIR Lab (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -50,16 +55,28 @@ HTML_PAGE = r"""<!DOCTYPE html>
   header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: -0.2px; }
   header span { font-size: 12px; color: var(--muted); }
-  main { max-width: 1280px; margin: 18px auto; padding: 0 20px 44px; display: grid; gap: 16px; }
+  nav.tabs { max-width: 1280px; margin: 14px auto 0; padding: 0 20px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab-btn { background: #e8ecf4; color: var(--ink); border: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 10px 16px; font-weight: 600; font-size: 13px; cursor: pointer; transition: 0.12s; }
+  .tab-btn.active { background: var(--card); color: var(--accent); border-bottom-color: var(--card); box-shadow: 0 -2px 0 var(--accent) inset; }
+  main { max-width: 1280px; margin: 0 auto 44px; padding: 0 20px; display: grid; gap: 16px; }
+  .tab-pane { display: none; gap: 16px; }
+  .tab-pane.active { display: grid; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .controls { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto auto; gap: 10px; align-items: end; }
+  .panel.first-tab { border-top-left-radius: 0; }
+  .controls { display: grid; grid-template-columns: 1.3fr 1.2fr 1.1fr auto auto; gap: 10px; align-items: end; }
+  .controls3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; align-items: end; }
   label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-  input[type=text], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
-  .dropzone { border: 2px dashed #b9c1d4; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; background: #fbfcff; transition: 0.15s; }
+  input[type=text], input[type=number], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .dropzone { border: 2px dashed #b9c1d4; border-radius: 10px; padding: 20px; text-align: center; cursor: pointer; background: #fbfcff; transition: 0.15s; }
+  .dropzone.mini { padding: 14px; }
   .dropzone.drag { border-color: var(--accent); background: #f0eeff; }
+  .dropzone.loaded { border-color: var(--ok); background: #f0fdf4; }
   .btn { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 13px; white-space: nowrap; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn.sec { background: #e8ecf4; color: var(--ink); }
   .btn.teal { background: var(--lab); color: #fff; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
   .grid2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
   .grid2eq { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .axiom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-top: 10px; }
@@ -77,6 +94,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .gauge-fill { height: 100%; background: var(--ok); transition: width 0.25s; }
   .axiom-box { background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%); border: 1px solid #d7def5; border-radius: 10px; padding: 14px 16px; margin-top: 14px; }
   .forensics-box { background: #fbfcfd; border: 1px solid #d6dde8; border-radius: 10px; padding: 12px 15px; margin-top: 14px; }
+  .guidance-box { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 9px 12px; margin-top: 8px; font-size: 12px; color: #1e3a8a; }
+  .verdict-box { border-radius: 10px; padding: 13px 16px; font-size: 14px; font-weight: 600; border: 1px solid var(--line); }
   .audit-box { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 14px; margin-top: 10px; font-size: 12px; display: none; }
   .vi-headline { color: var(--deep); font-size: 15px; font-weight: 700; margin-top: 4px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
@@ -86,149 +105,375 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .muted { color: var(--muted); font-size: 12px; }
   .row-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; align-items: center; }
   ul.compact { margin: 6px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.5; }
-  @media (max-width: 900px) { .controls, .grid2, .grid2eq { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .controls, .controls3, .grid2, .grid2eq { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.4 Full-Spectrum Lab</span> <span class="badge b-lab">100% Offline</span></h1>
-    <span>Từ điển công nghiệp song ngữ • Pháp y tệp OPUS (.0) & Kiểm toán tập chuẩn • Toàn phổ 500–3800 cm⁻¹ • Đạo hàm bậc 2 & Vi cấu trúc</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.5 Failure-Analysis Lab</span> <span class="badge b-lab">100% Offline</span></h1>
+    <span>Chống nhiễu & Bẫy quang học chủ động • Tách phổ keo A−αB • So sánh công thức & Phân tầng Ge/Di • Quét thư mục chuẩn nội bộ</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo v0.4</button>
+    <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo v0.5</button>
     <button class="btn teal" onclick="document.getElementById('buildBasisInput').click()">Tạo & Kiểm toán Basis QC (.0 → .json)</button>
     <input type="file" id="buildBasisInput" multiple style="display:none" />
     <button class="btn sec" onclick="exportCSV()" id="btnExport" disabled>Xuất CSV</button>
   </div>
 </header>
 
+<nav class="tabs">
+  <button class="tab-btn active" onclick="switchTab('tabSingle', this)">1. Phân tích & Pháp y Quang học</button>
+  <button class="tab-btn" onclick="switchTab('tabSub', this)">2. Tách Phổ Keo / Dị vật (A − α·B)</button>
+  <button class="tab-btn" onclick="switchTab('tabCmp', this)">3. So sánh A vs B & Phân tầng Ge / Di</button>
+  <button class="tab-btn" onclick="switchTab('tabFolder', this)">4. Quét Thư mục Chuẩn Công ty</button>
+</nav>
+
 <main>
-  <section class="panel">
-    <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
-      <strong>Kéo & thả một hoặc nhiều tệp Bruker OPUS (<code>.0</code>, <code>.1</code>, <code>.JDX</code>) vào đây</strong>
-      <div class="muted" style="margin-top:4px;">Hoặc nhấn để chọn tệp từ máy QC • Mọi tính toán chạy hoàn toàn nội bộ, không gửi dữ liệu ra ngoài</div>
-      <input type="file" id="fileInput" multiple style="display:none" />
-    </div>
-    <div class="controls" style="margin-top:14px;">
-      <div>
-        <label>BOM kỳ vọng (Hậu kiểm, tùy chọn — cách nhau bởi dấu phẩy)</label>
-        <input type="text" id="bomInput" placeholder="vd: polyolefin, silicate_mineral, polycarbonate" />
+  <!-- ==================== TAB 1: SINGLE SAMPLE & ADVERSARIAL FORENSICS ==================== -->
+  <div id="tabSingle" class="tab-pane active">
+    <section class="panel first-tab">
+      <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
+        <strong>Kéo & thả một hoặc nhiều tệp Bruker OPUS (<code>.0</code>, <code>.1</code>, <code>.2</code>, <code>.JDX</code>) vào đây</strong>
+        <div class="muted" style="margin-top:4px;">Tự động khử nhiễu SNR thấp, triệt hơi nước khí quyển, bắt bóng âm tinh thể bẩn, méo tán sắc Carbon Black và phổ phẳng kim loại</div>
+        <input type="file" id="fileInput" multiple style="display:none" />
       </div>
-      <div>
-        <label>Chế độ đầu đo (Modality)</label>
-        <select id="modalitySelect">
-          <option value="auto" selected>Tự động nhận diện (Auto)</option>
-          <option value="diamond_atr">Diamond ATR (khóa 1900–2235 cm⁻¹)</option>
-          <option value="micro_mct">Micro-FTIR MCT / ZnSe</option>
-          <option value="transmission">Truyền qua (Transmission)</option>
-        </select>
+      <div class="controls" style="margin-top:14px;">
+        <div>
+          <label>Đầu đo / Tinh thể (Crystal Profile)</label>
+          <select id="modalitySelect">
+            <option value="auto" selected>Tự động nhận diện (Auto)</option>
+            <option value="diamond_atr">Kim cương — Diamond ATR (n=2.40, khóa 1900–2235)</option>
+            <option value="ge_atr">Germanium — Ge ATR (n=4.00, mở C≡N & N=C=O, mẫu đen)</option>
+            <option value="znse_atr">ZnSe ATR (n=2.40, cắt &lt;650 cm⁻¹)</option>
+            <option value="micro_mct">Kính hiển vi Micro-FTIR (MCT, cắt &lt;650)</option>
+            <option value="transmission">Truyền qua / Cell nén kim cương (Transmission)</option>
+          </select>
+        </div>
+        <div>
+          <label>Bảo vệ Vi mẫu & Khử nhiễu (v0.5)</label>
+          <select id="signalModeSelect">
+            <option value="auto" selected>Tự động (SNR-Adaptive + Khử hơi nước)</option>
+            <option value="micro">Vi mẫu siêu nhỏ (Bật lọc Mie + Khử hơi nước)</option>
+            <option value="raw">Phổ thô (Tắt tự động lọc nhiễu)</option>
+          </select>
+        </div>
+        <div>
+          <label>BOM kỳ vọng (Hậu kiểm) & Harrick</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="bomInput" placeholder="vd: polyolefin, silicate_mineral" />
+            <select id="tiltSelect" style="width:110px;">
+              <option value="false" selected>Harrick: Tắt</option>
+              <option value="true">Harrick: Bật</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <button class="btn" onclick="document.getElementById('basisInput').click()">Nạp Basis (.json)</button>
+          <input type="file" id="basisInput" accept=".json" style="display:none" />
+        </div>
+        <div>
+          <button class="btn sec" onclick="resetPhysicsBasis()">Về cơ sở vật lý</button>
+        </div>
       </div>
-      <div>
-        <label>Hiệu chỉnh độ sâu ATR (Harrick)</label>
-        <select id="tiltSelect">
-          <option value="false" selected>Tắt (Mặc định)</option>
-          <option value="true">Bật (Phim mỏng / Lớp phủ)</option>
-        </select>
-      </div>
-      <div>
-        <button class="btn" onclick="document.getElementById('basisInput').click()">Nạp Basis (.json)</button>
-        <input type="file" id="basisInput" accept=".json" style="display:none" />
-      </div>
-      <div>
-        <button class="btn sec" onclick="resetPhysicsBasis()">Về cơ sở vật lý</button>
-      </div>
-    </div>
-    <div id="statusBar" class="row-meta">Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn (18 họ không cần thư viện)</strong></div>
-    <div id="basisAuditBox" class="audit-box"></div>
-  </section>
+      <div id="statusBar" class="row-meta">Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn (18 họ không cần thư viện)</strong></div>
+      <div id="basisAuditBox" class="audit-box"></div>
+    </section>
 
-  <section class="panel" id="resultPanel" style="display:none;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-      <div>
-        <strong id="sampleTitle" style="font-size:16px;">-</strong>
-        <div id="samplePlainVi" class="vi-headline"></div>
-        <div id="sampleMeta" class="row-meta"></div>
-      </div>
-      <div id="headlineBadges"></div>
-    </div>
-
-    <div style="margin-top:14px;">
-      <svg id="specSvg" viewBox="0 0 1000 300"></svg>
-      <div class="row-meta">
-        <span><strong style="color:#1e3a8a;">━</strong> Phổ toàn dải đã khử nền (arPLS)</span>
-        <span><strong style="color:#059669;">┅</strong> Khớp Stage 3 (Shift-Elastic Fit)</span>
-        <span><strong style="color:#dc2626;">━</strong> Phần dư dương r_C (Tạp nhiễm mở)</span>
-        <span><strong style="color:#94a3b8;">█</strong> Vùng mặt nạ (CO₂ / Diamond ATR)</span>
-      </div>
-    </div>
-
-    <!-- Stage 2.5 First-Principles Spectroscopic Axiom Lab Panel -->
-    <div class="axiom-box" id="axiomPanel">
+    <section class="panel" id="resultPanel" style="display:none;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <span class="badge b-lab">Stage 2.5 • Tiên đề Hóa lý Không Thư viện</span>
-          <strong id="deNovoFamilyVi" style="font-size:15px; margin-left:8px; color:#1e3a8a;">-</strong>
-          <span id="deNovoFamily" class="muted" style="margin-left:6px;"></span>
+          <strong id="sampleTitle" style="font-size:16px;">-</strong>
+          <div id="samplePlainVi" class="vi-headline"></div>
+          <div id="sampleMeta" class="row-meta"></div>
         </div>
-        <div id="processAlerts"></div>
+        <div id="headlineBadges"></div>
       </div>
-      <div id="deNovoRoleVi" style="font-size:12px; color:#0f766e; margin-top:4px; font-weight:600;"></div>
-      <div id="deNovoExp" class="muted" style="margin-top:3px;"></div>
-      <div class="axiom-grid" id="axiomKpis"></div>
-      <div id="axiomSignals" class="row-meta" style="margin-top:8px;"></div>
-    </div>
 
-    <!-- Stage 1.5 Forensics & Full-Spectrum Microstructure -->
-    <div class="grid2eq">
-      <div class="forensics-box" id="forensicsBox">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="font-size:13px;">Pháp y Chất lượng Phép đo (OPUS Forensics)</strong>
-          <span id="forensicsBadge"></span>
+      <div style="margin-top:14px;">
+        <svg id="specSvg" viewBox="0 0 1000 300"></svg>
+        <div class="row-meta">
+          <span><strong style="color:#1e3a8a;">━</strong> Phổ toàn dải đã khử nền (arPLS)</span>
+          <span><strong style="color:#059669;">┅</strong> Khớp Stage 3 (Shift-Elastic Fit)</span>
+          <span><strong style="color:#dc2626;">━</strong> Phần dư dương r_C (Tạp nhiễm mở)</span>
+          <span><strong style="color:#94a3b8;">█</strong> Vùng mặt nạ (CO₂ / Diamond ATR)</span>
         </div>
-        <div id="forensicsMeta" class="row-meta"></div>
-        <div id="forensicsWarnings"></div>
       </div>
-      <div class="forensics-box" id="microBox">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="font-size:13px;">Khai thác Toàn phổ 500–3800 cm⁻¹ & Vi cấu trúc</strong>
-          <span id="microBadge"></span>
-        </div>
-        <div id="microMeta" class="row-meta"></div>
-        <div id="microList"></div>
-      </div>
-    </div>
 
-    <div class="grid2" style="margin-top:16px;">
-      <div>
-        <h3 style="margin:0 0 6px; font-size:14px;">Phân tách Hỗn hợp Đàn hồi Dịch đỉnh (Stage 3–4)</h3>
-        <div id="decisionSummary" style="font-size:13px; line-height:1.5;"></div>
-        <table id="compTable">
-          <thead><tr><th>Vật liệu (Song ngữ công nghiệp)</th><th>Tỷ trọng</th><th>Dịch δ</th><th>ΔR²</th><th>Cơ sở chọn</th></tr></thead>
+      <!-- Stage 2.5 First-Principles Spectroscopic Axiom Lab Panel -->
+      <div class="axiom-box" id="axiomPanel">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <span class="badge b-lab">Stage 2.5 • Tiên đề Hóa lý Không Thư viện</span>
+            <strong id="deNovoFamilyVi" style="font-size:15px; margin-left:8px; color:#1e3a8a;">-</strong>
+            <span id="deNovoFamily" class="muted" style="margin-left:6px;"></span>
+          </div>
+          <div id="processAlerts"></div>
+        </div>
+        <div id="deNovoRoleVi" style="font-size:12px; color:#0f766e; margin-top:4px; font-weight:600;"></div>
+        <div id="deNovoExp" class="muted" style="margin-top:3px;"></div>
+        <div class="axiom-grid" id="axiomKpis"></div>
+        <div id="axiomSignals" class="row-meta" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- Stage 1.5 Adversarial Forensics & Full-Spectrum Microstructure -->
+      <div class="grid2eq">
+        <div class="forensics-box" id="forensicsBox">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:13px;">Pháp y Quang học & Đánh chặn Bẫy đo (v0.5)</strong>
+            <span id="forensicsBadge"></span>
+          </div>
+          <div id="forensicsMeta" class="row-meta"></div>
+          <div id="adversarialBadges" class="row-meta"></div>
+          <div id="crystalGuidance" class="guidance-box" style="display:none;"></div>
+          <div id="forensicsWarnings"></div>
+        </div>
+        <div class="forensics-box" id="microBox">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13px;">Khai thác Toàn phổ 500–3800 cm⁻¹ & Vi cấu trúc</strong>
+            <span id="microBadge"></span>
+          </div>
+          <div id="microMeta" class="row-meta"></div>
+          <div id="microList"></div>
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-top:16px;">
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Phân tách Hỗn hợp Đàn hồi Dịch đỉnh (Stage 3–4)</h3>
+          <div id="decisionSummary" style="font-size:13px; line-height:1.5;"></div>
+          <table id="compTable">
+            <thead><tr><th>Vật liệu (Song ngữ công nghiệp)</th><th>Tỷ trọng</th><th>Dịch δ</th><th>ΔR²</th><th>Cơ sở chọn</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Chứng cứ Nhóm chức Cấp 1 (Mask-Aware)</h3>
+          <table id="l1Table">
+            <thead><tr><th>Nhóm chức</th><th>Trạng thái</th><th>Tin cậy</th><th>Đỉnh (cm⁻¹)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="batchContainer" style="margin-top:16px; display:none;">
+        <h3 style="margin:0 0 6px; font-size:14px;">Danh sách Lô đã phân tích (Nhấn dòng để xem chi tiết)</h3>
+        <table id="batchTable">
+          <thead><tr><th>Tệp</th><th>Cấp kết luận</th><th>Chất lượng đo</th><th>SNR</th><th>R²</th><th>Tên dễ hiểu (VN) / Cấu tử</th><th>Trạng thái quy trình</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <div>
-        <h3 style="margin:0 0 6px; font-size:14px;">Chứng cứ Nhóm chức Cấp 1 (Mask-Aware)</h3>
-        <table id="l1Table">
-          <thead><tr><th>Nhóm chức</th><th>Trạng thái</th><th>Tin cậy</th><th>Đỉnh (cm⁻¹)</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
+    </section>
+  </div>
 
-    <div id="batchContainer" style="margin-top:16px; display:none;">
-      <h3 style="margin:0 0 6px; font-size:14px;">Danh sách Lô đã phân tích (Nhấn dòng để xem chi tiết)</h3>
-      <table id="batchTable">
-        <thead><tr><th>Tệp</th><th>Cấp kết luận</th><th>Chất lượng đo</th><th>R²</th><th>Tên dễ hiểu (Tiếng Việt) / Cấu tử</th><th>Trạng thái quy trình</th></tr></thead>
+  <!-- ==================== TAB 2: SPECTRAL SUBTRACTION (A - alpha * B) ==================== -->
+  <div id="tabSub" class="tab-pane">
+    <section class="panel">
+      <strong style="font-size:15px;">Tách Phổ Keo / Nền chuẩn khỏi Mẫu hỗn hợp (<code>R = A − α·B(ν+δ)</code>)</strong>
+      <div class="muted" style="margin-top:4px;">Dùng khi dị vật bị dính keo hoặc lẫn nhựa nền nhưng bạn có sẵn phổ keo/nhựa gốc B. Hệ thống tự tối ưu hệ số α + dịch đỉnh ±6 cm⁻¹, chống trừ âm quá tay và tự động nhận diện phổ phần dư R.</div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <label>1. Mẫu hỗn hợp bị lẫn keo / dị vật (Mẫu A)</label>
+          <div id="subDropA" class="dropzone mini" onclick="document.getElementById('subFileA').click()">
+            <strong id="subLabelA">Chọn tệp Mẫu A (.0 / .1 / .JDX)</strong>
+            <input type="file" id="subFileA" style="display:none" />
+          </div>
+          <select id="subModA" style="margin-top:6px;">
+            <option value="auto" selected>Đầu đo Mẫu A: Tự động</option>
+            <option value="diamond_atr">Diamond ATR</option>
+            <option value="ge_atr">Germanium (Ge ATR)</option>
+            <option value="micro_mct">Micro-FTIR (MCT)</option>
+            <option value="transmission">Truyền qua</option>
+          </select>
+        </div>
+        <div>
+          <label>2. Keo gốc / Nhựa nền muốn trừ bỏ (Mẫu B)</label>
+          <div id="subDropB" class="dropzone mini" onclick="document.getElementById('subFileB').click()">
+            <strong id="subLabelB">Chọn tệp Keo/Nền gốc B (.0 / .1 / .JDX)</strong>
+            <input type="file" id="subFileB" style="display:none" />
+          </div>
+          <select id="subModB" style="margin-top:6px;">
+            <option value="auto" selected>Đầu đo Mẫu B: Tự động</option>
+            <option value="diamond_atr">Diamond ATR</option>
+            <option value="ge_atr">Germanium (Ge ATR)</option>
+            <option value="micro_mct">Micro-FTIR (MCT)</option>
+            <option value="transmission">Truyền qua</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="controls3" style="margin-top:14px;">
+        <div>
+          <label>Hệ số trừ α: <strong id="alphaValLbl">Tự động tối ưu</strong></label>
+          <input type="range" id="alphaSlider" min="0" max="2.5" step="0.02" value="0.50" oninput="onAlphaSlide(this.value)" />
+          <div class="muted">Kéo thanh trượt để chỉnh tay trực tiếp hoặc bấm "Tự động tối ưu"</div>
+        </div>
+        <div>
+          <label>Hiệu chỉnh chéo đầu đo (ATR ↔ Truyền qua)</label>
+          <select id="subHarrick">
+            <option value="true" selected>Bật chuẩn hóa quang học Harrick (1/ν)</option>
+            <option value="false">Tắt</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn" onclick="runSubtraction(null)" id="btnRunSub" disabled>Tách phổ Tự động (Auto α)</button>
+          <button class="btn teal" onclick="inspectResidualInTab1()" id="btnInspectRes" disabled>Mở phổ R ở Tab 1</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="subResultPanel" style="display:none;">
+      <div id="subSummaryBox" class="verdict-box" style="background:#f8faff; border-color:#c7d2fe;"></div>
+      <div class="axiom-grid" id="subKpis"></div>
+      <div style="margin-top:12px;">
+        <svg id="subSvg" viewBox="0 0 1000 300"></svg>
+        <div class="row-meta">
+          <span><strong style="color:#1e3a8a;">━</strong> Mẫu hỗn hợp gốc A</span>
+          <span><strong style="color:#64748b;">┅</strong> Keo/Nền gốc α·B(ν+δ)</span>
+          <span><strong style="color:#dc2626;">━</strong> Phổ Dị vật Phần dư R = A − α·B (đường 0 nét chấm)</span>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:14px;">
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Kết quả Tự động Giải mã Phổ Dị vật R</h3>
+          <div id="subResidualDecode" style="font-size:13px; line-height:1.55;"></div>
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Các Đỉnh Dị vật Nổi bật trong Phần dư R</h3>
+          <table id="subPeakTable">
+            <thead><tr><th>Số sóng (cm⁻¹)</th><th>Cường độ</th><th>Gợi ý hóa học (VN)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== TAB 3: A vs B & DUAL-CRYSTAL Ge vs Di ==================== -->
+  <div id="tabCmp" class="tab-pane">
+    <section class="panel">
+      <strong style="font-size:15px;">So sánh Công thức Lô A vs B & Phân tầng Chiều sâu <code>Ge (~0.65 µm) vs Di (~2.0 µm)</code></strong>
+      <div class="muted" style="margin-top:4px;">Không chỉ tính điểm tương đồng Cosine: hệ thống kết hợp Đạo hàm bậc 1 (chống lệch nền), vùng vân tay và Kiểm toán Trôi lô (độ đóng rắn SGA, nở sáp WAX+, lão hóa carbonyl, kết tinh PET). Chọn 1 mẫu <strong>Ge ATR</strong> và 1 mẫu <strong>Diamond ATR</strong> để kích hoạt chế độ soi lớp phủ bề mặt vs lõi!</div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <label>Mẫu A (Lô cần kiểm tra / hoặc mẫu đo đầu Ge lớp mặt)</label>
+          <div id="cmpDropA" class="dropzone mini" onclick="document.getElementById('cmpFileA').click()">
+            <strong id="cmpLabelA">Chọn tệp Mẫu A (.0 / .1 / .JDX)</strong>
+            <input type="file" id="cmpFileA" style="display:none" />
+          </div>
+          <select id="cmpModA" style="margin-top:6px;">
+            <option value="auto" selected>Đầu đo Mẫu A: Tự động</option>
+            <option value="ge_atr">Germanium — Ge ATR (~0.65 µm lớp mặt)</option>
+            <option value="diamond_atr">Kim cương — Diamond ATR (~2.0 µm lớp sâu)</option>
+            <option value="micro_mct">Micro-FTIR (MCT)</option>
+            <option value="transmission">Truyền qua</option>
+          </select>
+        </div>
+        <div>
+          <label>Mẫu B (Mẫu chuẩn công ty / hoặc mẫu đo đầu Di lớp sâu)</label>
+          <div id="cmpDropB" class="dropzone mini" onclick="document.getElementById('cmpFileB').click()">
+            <strong id="cmpLabelB">Chọn tệp Mẫu B (.0 / .1 / .JDX)</strong>
+            <input type="file" id="cmpFileB" style="display:none" />
+          </div>
+          <select id="cmpModB" style="margin-top:6px;">
+            <option value="auto" selected>Đầu đo Mẫu B: Tự động</option>
+            <option value="diamond_atr">Kim cương — Diamond ATR (~2.0 µm lớp sâu)</option>
+            <option value="ge_atr">Germanium — Ge ATR (~0.65 µm lớp mặt)</option>
+            <option value="micro_mct">Micro-FTIR (MCT)</option>
+            <option value="transmission">Truyền qua</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+        <button class="btn" onclick="runComparison()" id="btnRunCmp" disabled>Chạy So sánh Sâu A vs B</button>
+        <span class="muted" id="cmpHint">Chọn đủ 2 tệp A và B để so sánh</span>
+      </div>
+    </section>
+
+    <section class="panel" id="cmpResultPanel" style="display:none;">
+      <div id="cmpVerdictBox" class="verdict-box"></div>
+      <div class="axiom-grid" id="cmpKpis"></div>
+      <div id="cmpDriftBox" class="guidance-box" style="display:none; background:#fffbeb; border-color:#fcd34d; color:#92400e;"></div>
+      <div style="margin-top:12px;">
+        <svg id="cmpSvg" viewBox="0 0 1000 300"></svg>
+        <div class="row-meta">
+          <span><strong style="color:#1e3a8a;">━</strong> Phổ A (chuẩn hóa)</span>
+          <span><strong style="color:#0f766e;">┅</strong> Phổ B (đã căn dịch đỉnh δ)</span>
+          <span><strong style="color:#dc2626;">━</strong> Hiệu phổ (A − B) phóng đại xung quanh trục 0</span>
+        </div>
+      </div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Đỉnh vượt trội ở Mẫu A (+A)</h3>
+          <table id="cmpTableA">
+            <thead><tr><th>Số sóng (cm⁻¹)</th><th>Chênh lệch</th><th>Ý nghĩa hóa học (VN)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px; font-size:14px;">Đỉnh vượt trội ở Mẫu B (+B)</h3>
+          <table id="cmpTableB">
+            <thead><tr><th>Số sóng (cm⁻¹)</th><th>Chênh lệch</th><th>Ý nghĩa hóa học (VN)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== TAB 4: OFFLINE COMPANY FOLDER MATCHER ==================== -->
+  <div id="tabFolder" class="tab-pane">
+    <section class="panel">
+      <strong style="font-size:15px;">Quét Đối chiếu Thư mục Phổ Chuẩn Nội bộ Công ty (100% Offline)</strong>
+      <div class="muted" style="margin-top:4px;">Chỉ cần trỏ vào thư mục chứa kho tệp <code>.0/.1/.2/.JDX</code> của công ty (keo, nhựa, dầu, cao su...) trên ổ cứng Windows. Hệ thống tự đánh chỉ mục nội bộ trong RAM (lần sau tìm &lt; 1 giây), không cần xuất thư viện thương mại, không gửi dữ liệu ra internet.</div>
+      <div class="grid2eq" style="margin-top:14px;">
+        <div>
+          <label>1. Mẫu cần đối chiếu (Query Sample)</label>
+          <div id="fldDropQ" class="dropzone mini" onclick="document.getElementById('fldFileQ').click()">
+            <strong id="fldLabelQ">Chọn tệp mẫu cần tìm (.0 / .1 / .JDX)</strong>
+            <input type="file" id="fldFileQ" style="display:none" />
+          </div>
+        </div>
+        <div>
+          <label>2. Đường dẫn Thư mục Chuẩn trên máy tính (vd: <code>D:\FTIR_Standards</code>)</label>
+          <input type="text" id="folderPathInput" placeholder="D:\QC_Lab\Company_FTIR_Standards" />
+          <div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
+            <select id="folderTopK" style="width:120px;">
+              <option value="8" selected>Top 8 mẫu</option>
+              <option value="15">Top 15 mẫu</option>
+              <option value="25">Top 25 mẫu</option>
+            </select>
+            <button class="btn" onclick="runFolderSearch()" id="btnRunFolder" disabled>Quét Thư mục trên ổ cứng</button>
+          </div>
+          <div class="muted" style="margin-top:6px;">Mẹo: Copy đường dẫn thư mục trong Windows Explorer rồi dán vào ô trên.</div>
+        </div>
+      </div>
+      <div id="folderStatus" class="row-meta" style="margin-top:8px;"></div>
+    </section>
+
+    <section class="panel" id="folderResultPanel" style="display:none;">
+      <h3 style="margin:0 0 6px; font-size:14px;">Kết quả Xếp hạng Tương đồng (Hybrid = 45% Cosine + 40% Đạo hàm 1 + 15% Vân tay)</h3>
+      <table id="folderTable">
+        <thead><tr><th>Hạng</th><th>Tên tệp công ty</th><th>Tên dễ hiểu (VN)</th><th>Điểm lai</th><th>Cosine</th><th>Đạo hàm 1</th><th>Vân tay</th><th>Dịch δ</th><th>Đầu đo</th></tr></thead>
         <tbody></tbody>
       </table>
-    </div>
-  </section>
+    </section>
+  </div>
 </main>
 
 <script>
 let batchResults = [];
+let subState = { fileA: null, fileB: null, lastRes: null };
+let cmpState = { fileA: null, fileB: null };
+let fldState = { fileQ: null };
+let alphaDebounce = null;
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+}
 
 const dz = document.getElementById('dropzone');
 dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
@@ -237,6 +482,43 @@ dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag
 document.getElementById('fileInput').addEventListener('change', e => handleFiles(e.target.files));
 document.getElementById('basisInput').addEventListener('change', e => uploadBasis(e.target.files[0]));
 document.getElementById('buildBasisInput').addEventListener('change', e => buildLocalBasis(e.target.files));
+
+// Tab 2, 3, 4 file pickers
+document.getElementById('subFileA').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  subState.fileA = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('subLabelA').textContent = '✓ ' + f.name;
+  document.getElementById('subDropA').classList.add('loaded');
+  document.getElementById('btnRunSub').disabled = !(subState.fileA && subState.fileB);
+});
+document.getElementById('subFileB').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  subState.fileB = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('subLabelB').textContent = '✓ ' + f.name;
+  document.getElementById('subDropB').classList.add('loaded');
+  document.getElementById('btnRunSub').disabled = !(subState.fileA && subState.fileB);
+});
+document.getElementById('cmpFileA').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  cmpState.fileA = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('cmpLabelA').textContent = '✓ ' + f.name;
+  document.getElementById('cmpDropA').classList.add('loaded');
+  document.getElementById('btnRunCmp').disabled = !(cmpState.fileA && cmpState.fileB);
+});
+document.getElementById('cmpFileB').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  cmpState.fileB = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('cmpLabelB').textContent = '✓ ' + f.name;
+  document.getElementById('cmpDropB').classList.add('loaded');
+  document.getElementById('btnRunCmp').disabled = !(cmpState.fileA && cmpState.fileB);
+});
+document.getElementById('fldFileQ').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  fldState.fileQ = { filename: f.name, content_b64: await fileToB64(f) };
+  document.getElementById('fldLabelQ').textContent = '✓ ' + f.name;
+  document.getElementById('fldDropQ').classList.add('loaded');
+  document.getElementById('btnRunFolder').disabled = false;
+});
 
 async function fileToB64(file) {
   const buf = await file.arrayBuffer();
@@ -288,7 +570,6 @@ async function buildLocalBasis(fileList) {
   document.getElementById('statusBar').innerHTML =
     `Cơ sở đang dùng: <strong>Basis QC nội bộ vừa tạo (${data.count} mẫu từ ${files.length} tệp .0 — đã tải về qc_basis.json)</strong>`;
 
-  // Render Basis Purity Audit report
   const audits = data.purity_audit || [];
   const flagged = audits.filter(a => a.status !== 'CLEAN');
   const box = document.getElementById('basisAuditBox');
@@ -317,6 +598,7 @@ async function handleFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
   const modality = document.getElementById('modalitySelect').value;
+  const sigMode = document.getElementById('signalModeSelect').value;
   const bom = document.getElementById('bomInput').value;
   const tilt = document.getElementById('tiltSelect').value === 'true';
 
@@ -324,7 +606,16 @@ async function handleFiles(fileList) {
     const resp = await fetch('/api/analyze', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ filename: f.name, content_b64: await fileToB64(f), modality, bom, harrick_tilt: tilt })
+      body: JSON.stringify({
+        filename: f.name,
+        content_b64: await fileToB64(f),
+        modality,
+        bom,
+        harrick_tilt: tilt,
+        micro_mode: sigMode === 'micro',
+        auto_denoise: sigMode !== 'raw',
+        suppress_water_vapor: sigMode !== 'raw'
+      })
     });
     const data = await resp.json();
     if (!resp.ok) { alert(`Lỗi đọc ${f.name}: ${data.error}`); continue; }
@@ -347,9 +638,10 @@ async function runDemo() {
 }
 
 function badgeClass(level) {
-  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN'].includes(level)) return 'b-ok';
-  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING'].includes(level)) return 'b-warn';
-  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED'].includes(level)) return 'b-alert';
+  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN', 'IDENTICAL_MATCH'].includes(level)) return 'b-ok';
+  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'SIMILAR_FAMILY_DIFFERENT_FORMULA'].includes(level)) return 'b-warn';
+  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL'].includes(level)) return 'b-alert';
+  if (['DUAL_CRYSTAL_DEPTH_PROFILE'].includes(level)) return 'b-lab';
   return 'b-info';
 }
 
@@ -380,6 +672,7 @@ function renderBatch() {
     tr.innerHTML = `<td><strong>${item.filename}</strong></td>
       <td><span class="badge ${badgeClass(d.decision_level)}">${d.decision_level}</span></td>
       <td><span class="badge ${badgeClass(fr.quality_grade || 'PASS')}">${fr.quality_grade || 'PASS'}</span></td>
+      <td>${fr.raw_snr ?? '-'}</td>
       <td>${d.residual.explained_r2.toFixed(3)}</td>
       <td><strong>${labelVi}</strong></td>
       <td>${summarizeProcess(ax)}</td>`;
@@ -402,7 +695,7 @@ function renderItem(item) {
   document.getElementById('sampleMeta').innerHTML =
     `<span>Đầu đo: <strong>${l1.modality}</strong></span>` +
     `<span>Dải số sóng: <strong>${l1.wavenumber_range_cm1[0]}–${l1.wavenumber_range_cm1[1]} cm⁻¹</strong></span>` +
-    `<span>Nhiễu σ: <strong>${l1.sigma_noise}</strong></span>` +
+    `<span>Raw SNR: <strong>${fr.raw_snr ?? '—'}</strong></span>` +
     `<span>R² giải thích: <strong>${d.residual.explained_r2.toFixed(3)}</strong></span>` +
     `<span>Điểm bất thường s: <strong>${d.nonconformity_score.toFixed(3)}</strong></span>` +
     (d.far_ir_cutoff_warning ? `<span class="badge b-warn">Cảnh báo oxit vô cơ dưới 650 cm⁻¹</span>` : '');
@@ -447,21 +740,40 @@ function renderItem(item) {
     ? ax.diagnostic_signals.map(s => `<span class="badge b-info" style="font-weight:500;">${s}</span>`).join(' ')
     : '<span class="muted">Không có tín hiệu ngoại lệ bổ sung.</span>';
 
-  // Stage 1.5 Forensics Panel
+  // Stage 1.5 Adversarial Forensics Panel
   document.getElementById('forensicsBadge').innerHTML = `<span class="badge ${badgeClass(fr.quality_grade || 'PASS')}">${fr.quality_grade || 'PASS'}</span>`;
-  const hisStr = (fr.his_operations && fr.his_operations.length) ? fr.his_operations.join(', ') : 'Chưa ghi lịch sử HIS';
+  const hisStr = (fr.his_operations && fr.his_operations.length) ? fr.his_operations.join(', ') : 'Chưa ghi HIS';
   document.getElementById('forensicsMeta').innerHTML =
+    `<span>Raw SNR: <strong>${fr.raw_snr ?? '-'}</strong></span>` +
     `<span>Max A: <strong>${fr.max_raw_absorbance ?? '-'}</strong></span>` +
     `<span>Min A: <strong>${fr.min_raw_absorbance ?? '-'}</strong></span>` +
     `<span>RES: <strong>${fr.resolution_cm1 ? fr.resolution_cm1 + ' cm⁻¹' : '—'}</strong></span>` +
-    `<span>CO₂ vẽ thẳng: <strong>${fr.straight_line_co2_edited ? 'CÓ' : 'Không'}</strong></span>` +
-    `<span>Tán xạ Δbase: <strong>${fr.baseline_tilt_mie ?? 0}</strong></span>` +
+    `<span>Δbase Mie: <strong>${fr.baseline_tilt_mie ?? 0}</strong></span>` +
     `<span>HIS: <strong>${hisStr}</strong></span>` +
-    (fr.decoded_origin ? `<span>Xuất xứ gốc (CP932): <strong>${fr.decoded_origin}</strong></span>` : '');
+    (fr.decoded_origin ? `<span>Xuất xứ (CP932): <strong>${fr.decoded_origin}</strong></span>` : '');
+
+  const advTags = [];
+  if (fr.ir_inactive_suspect) advTags.push('<span class="badge b-alert">KHÔNG HOẠT ĐỘNG IR / KIM LOẠI</span>');
+  if (fr.low_snr_unreliable) advTags.push('<span class="badge b-alert">SNR &lt; 10 • KHÓA LEVEL 3</span>');
+  if (fr.denoised_applied) advTags.push('<span class="badge b-lab">Đã khử nhiễu Savitzky–Golay</span>');
+  if (fr.water_vapor_interference) advTags.push(`<span class="badge ${fr.water_vapor_suppressed?'b-lab':'b-warn'}">${fr.water_vapor_suppressed?'Đã diệt răng cưa hơi nước':'Nhiễu hơi nước'}</span>`);
+  if (fr.dispersive_distortion) advTags.push('<span class="badge b-alert">Méo tán sắc KK / Mẫu đen Carbon</span>');
+  if (fr.negative_ghost_peaks_cm1 && fr.negative_ghost_peaks_cm1.length) advTags.push(`<span class="badge b-alert">Bóng âm tinh thể bẩn (${fr.negative_ghost_peaks_cm1.join(', ')})</span>`);
+  if (fr.straight_line_co2_edited) advTags.push('<span class="badge b-warn">CO₂ vẽ thẳng</span>');
+  document.getElementById('adversarialBadges').innerHTML = advTags.join(' ');
+
+  const gBox = document.getElementById('crystalGuidance');
+  if (fr.recommended_crystal) {
+    gBox.style.display = 'block';
+    gBox.innerHTML = `<strong>Khuyến nghị Đầu đo & Thao tác Lab:</strong> ${fr.recommended_crystal}`;
+  } else {
+    gBox.style.display = 'none';
+  }
+
   const fWarns = fr.warnings || [];
   document.getElementById('forensicsWarnings').innerHTML = fWarns.length
     ? `<ul class="compact" style="color:#92400e;">${fWarns.map(w => `<li>${w}</li>`).join('')}</ul>`
-    : `<div class="muted" style="margin-top:6px;">Phổ sạch quang học (không bão hòa A&gt;1.8, không hố âm sâu, không nghiêng tán xạ mạnh).</div>`;
+    : `<div class="muted" style="margin-top:6px;">Phổ sạch quang học (không bão hòa, không bóng âm, không méo tán sắc, SNR tốt).</div>`;
 
   // Full-Spectrum Microstructure Panel
   const microItems = [
@@ -492,7 +804,7 @@ function renderItem(item) {
   if (d.level3_material_vi) html += `<div><strong>Tên công nghiệp (VN):</strong> <span style="color:#1e3a8a; font-weight:700;">${d.level3_material_vi}</span></div>`;
   if (d.level3_material) html += `<div><strong>Cấp 3 (Kỹ thuật):</strong> ${d.level3_material}</div>`;
   if (d.level2_families.length) html += `<div><strong>Cấp 2 (Họ vật liệu):</strong> ${d.level2_families.join(' + ')}</div>`;
-  if (d.abstention_reason) html += `<div class="muted" style="margin-top:4px;"><strong>Lý do dừng/cảnh báo:</strong> ${d.abstention_reason}</div>`;
+  if (d.abstention_reason) html += `<div style="margin-top:4px; color:#991b1b; font-weight:600;"><strong>Lý do dừng/khóa an toàn:</strong> ${d.abstention_reason}</div>`;
   html += `<div class="muted" style="margin-top:4px;"><strong>Phần dư r_C:</strong> ${d.residual.disposition_vi || d.residual.notes}` +
     (d.residual.unexplained_peaks_cm1.length ? ` (Đỉnh lạ: ${d.residual.unexplained_peaks_cm1.join(', ')} cm⁻¹)` : '') + `</div>`;
   if (d.bom_notes) html += `<div class="muted" style="margin-top:4px;"><strong>BOM hậu kiểm:</strong> ${d.bom_notes}</div>`;
@@ -507,7 +819,7 @@ function renderItem(item) {
       <td>${sh} cm⁻¹</td>
       <td>${c.marginal_r2.toFixed(3)}</td>
       <td class="muted">${reason}</td></tr>`;
-  }).join('') : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy.</td></tr>';
+  }).join('') : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>';
 
   const lt = document.querySelector('#l1Table tbody');
   const activeL1 = l1.findings.filter(f => f.status !== 'ABSENT');
@@ -552,10 +864,197 @@ function drawPlot(plot) {
   `;
 }
 
+// ==================== TAB 2: SUBTRACTION ====================
+function onAlphaSlide(val) {
+  document.getElementById('alphaValLbl').textContent = `Chỉnh tay α = ${parseFloat(val).toFixed(2)}`;
+  if (!(subState.fileA && subState.fileB)) return;
+  clearTimeout(alphaDebounce);
+  alphaDebounce = setTimeout(() => runSubtraction(parseFloat(val)), 180);
+}
+
+async function runSubtraction(manualAlpha) {
+  if (!(subState.fileA && subState.fileB)) return;
+  const resp = await fetch('/api/subtract', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      sample: subState.fileA,
+      reference: subState.fileB,
+      modality_a: document.getElementById('subModA').value,
+      modality_b: document.getElementById('subModB').value,
+      alpha: manualAlpha,
+      cross_crystal_harrick: document.getElementById('subHarrick').value === 'true'
+    })
+  });
+  const data = await resp.json();
+  if (!resp.ok) { alert(data.error || 'Lỗi tách phổ'); return; }
+  subState.lastRes = data.residual_analysis;
+  document.getElementById('btnInspectRes').disabled = false;
+  const sub = data.subtraction;
+  if (manualAlpha === null) {
+    document.getElementById('alphaSlider').value = Math.min(2.5, sub.optimal_alpha).toFixed(2);
+    document.getElementById('alphaValLbl').textContent = `Tự động tối ưu α = ${sub.optimal_alpha.toFixed(3)}`;
+  }
+
+  document.getElementById('subResultPanel').style.display = 'block';
+  document.getElementById('subSummaryBox').innerHTML = sub.summary_vi;
+  document.getElementById('subKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Hệ số trừ α & Dịch δ</div><div class="k-val">${sub.optimal_alpha.toFixed(3)} • ${sub.optimal_shift_cm1 >= 0 ? '+' : ''}${sub.optimal_shift_cm1} cm⁻¹</div><div class="k-sub">${sub.cross_crystal_harrick_applied ? 'Đã chuẩn hóa Harrick' : 'Cùng phương thức quang học'}</div></div>
+    <div class="kpi"><div class="k-lbl">Năng lượng nền đã loại</div><div class="k-val">${sub.removed_variance_pct.toFixed(1)}%</div><div class="k-sub">Đỉnh dư cực đại: ${sub.residual_peak_scale}</div></div>
+    <div class="kpi"><div class="k-lbl">Cảnh báo trừ quá tay</div><div class="k-val">${sub.over_subtraction_warning ? '<span style="color:#b91c1c;">CÓ (' + Math.round(sub.over_subtraction_ratio*100) + '%)</span>' : '<span style="color:#15803d;">An toàn (' + Math.round(sub.over_subtraction_ratio*100) + '%)</span>'}</div><div class="k-sub">Tỷ lệ hố âm / đỉnh A</div></div>
+    <div class="kpi"><div class="k-lbl">SNR phần dư dị vật</div><div class="k-val">${sub.residual_snr}</div><div class="k-sub">Sẵn sàng giải mã độc lập</div></div>
+  `;
+
+  const dec = data.residual_analysis.decision;
+  const ax = dec.axioms;
+  const viName = dec.level3_material_vi || ax.de_novo_family_vi || ax.de_novo_family;
+  const compStr = dec.components.length
+    ? dec.components.map(c => `<li><strong>${c.plain_label_vi || c.material_label}</strong> (${Math.round(c.weight_fraction*100)}%, δ=${c.shift_cm1} cm⁻¹)</li>`).join('')
+    : '<li class="muted">Không có cấu tử vượt ngưỡng (xem suy luận Tiên đề bên trên).</li>';
+  document.getElementById('subResidualDecode').innerHTML = `
+    <div class="vi-headline">${viName}</div>
+    <div class="row-meta"><span class="badge ${badgeClass(dec.decision_level)}">${dec.decision_level}</span> <span>R² = <strong>${dec.residual.explained_r2.toFixed(3)}</strong></span></div>
+    <div class="muted" style="margin-top:6px;"><strong>Tiên đề Hóa lý (De Novo):</strong> ${ax.de_novo_explanation}</div>
+    <ul class="compact">${compStr}</ul>
+  `;
+
+  const pt = document.querySelector('#subPeakTable tbody');
+  pt.innerHTML = (sub.top_residual_peaks_cm1 || []).length
+    ? sub.top_residual_peaks_cm1.map(p => `<tr><td><strong>${p.wavenumber_cm1}</strong></td><td>${p.absorbance}</td><td>${p.hint_vi}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">Không có đỉnh dị vật rõ rệt còn lại.</td></tr>';
+
+  drawSignedTriplePlot('subSvg', sub.wavenumbers, sub.sample_curve, sub.scaled_ref_curve, sub.residual_curve, '#1e3a8a', '#64748b', '#dc2626');
+}
+
+function inspectResidualInTab1() {
+  if (!subState.lastRes) return;
+  batchResults.unshift(subState.lastRes);
+  document.getElementById('btnExport').disabled = false;
+  renderBatch();
+  renderItem(subState.lastRes);
+  switchTab('tabSingle', document.querySelectorAll('.tab-btn')[0]);
+}
+
+// ==================== TAB 3: COMPARE A vs B / Ge vs Di ====================
+async function runComparison() {
+  if (!(cmpState.fileA && cmpState.fileB)) return;
+  const resp = await fetch('/api/compare', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      sample_a: cmpState.fileA,
+      sample_b: cmpState.fileB,
+      modality_a: document.getElementById('cmpModA').value,
+      modality_b: document.getElementById('cmpModB').value,
+    })
+  });
+  const c = await resp.json();
+  if (!resp.ok) { alert(c.error || 'Lỗi so sánh'); return; }
+  document.getElementById('cmpResultPanel').style.display = 'block';
+
+  const vBox = document.getElementById('cmpVerdictBox');
+  vBox.innerHTML = `<span class="badge ${badgeClass(c.verdict)}">${c.verdict}</span> &nbsp; ${c.verdict_vi}`;
+  vBox.style.background = c.verdict === 'IDENTICAL_MATCH' ? '#f0fdf4' : (c.verdict === 'DUAL_CRYSTAL_DEPTH_PROFILE' ? '#f0fdfa' : '#fef2f2');
+
+  document.getElementById('cmpKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Điểm lai tổng hợp (Hybrid)</div><div class="k-val">${(c.hybrid_score*100).toFixed(1)}%</div><div class="k-sub">Dịch đỉnh tối ưu δ = ${c.optimal_shift_cm1 >= 0 ? '+' : ''}${c.optimal_shift_cm1} cm⁻¹</div></div>
+    <div class="kpi"><div class="k-lbl">Cosine Toàn phổ</div><div class="k-val">${(c.global_cosine*100).toFixed(1)}%</div><div class="k-sub">${c.cross_crystal_harrick_applied ? 'Đã hiệu chỉnh Harrick 1/ν' : 'Cùng chế độ quang học'}</div></div>
+    <div class="kpi"><div class="k-lbl">Đạo hàm bậc 1 (Chống lệch nền)</div><div class="k-val">${(c.first_deriv_corr*100).toFixed(1)}%</div><div class="k-sub">Đo hình dạng đỉnh thực chất</div></div>
+    <div class="kpi"><div class="k-lbl">Cosine Vùng vân tay (650–1800)</div><div class="k-val">${(c.fingerprint_cosine*100).toFixed(1)}%</div><div class="k-sub">A: ${c.modality_a} • B: ${c.modality_b}</div></div>
+  `;
+
+  const dBox = document.getElementById('cmpDriftBox');
+  if (c.process_drift_notes && c.process_drift_notes.length) {
+    dBox.style.display = 'block';
+    dBox.innerHTML = `<strong>Kiểm toán Trôi lô / Chiều sâu quang học:</strong><ul class="compact">${c.process_drift_notes.map(n => `<li>${n}</li>`).join('')}</ul>`;
+  } else {
+    dBox.style.display = 'none';
+  }
+
+  const tA = document.querySelector('#cmpTableA tbody');
+  tA.innerHTML = (c.excess_in_a || []).length
+    ? c.excess_in_a.map(p => `<tr><td><strong>${p.wavenumber_cm1}</strong></td><td>+${p.delta_norm}</td><td>${p.hint_vi}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">Không có đỉnh vượt trội đáng kể ở A.</td></tr>';
+  const tB = document.querySelector('#cmpTableB tbody');
+  tB.innerHTML = (c.excess_in_b || []).length
+    ? c.excess_in_b.map(p => `<tr><td><strong>${p.wavenumber_cm1}</strong></td><td>-${p.delta_norm}</td><td>${p.hint_vi}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">Không có đỉnh vượt trội đáng kể ở B.</td></tr>';
+
+  drawSignedTriplePlot('cmpSvg', c.wavenumbers, c.curve_a_norm, c.curve_b_norm, c.diff_curve, '#1e3a8a', '#0f766e', '#dc2626');
+}
+
+// ==================== TAB 4: OFFLINE COMPANY FOLDER MATCHER ====================
+async function runFolderSearch() {
+  if (!fldState.fileQ) return;
+  const folderPath = document.getElementById('folderPathInput').value.trim();
+  if (!folderPath) { alert('Vui lòng nhập đường dẫn thư mục chứa các tệp chuẩn công ty.'); return; }
+  document.getElementById('folderStatus').innerHTML = 'Đang quét thư mục nội bộ (lần đầu sẽ nạp cache vào RAM)...';
+  const t0 = performance.now();
+  const resp = await fetch('/api/search_folder', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      query: fldState.fileQ,
+      folder_path: folderPath,
+      top_k: parseInt(document.getElementById('folderTopK').value, 10) || 8
+    })
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    document.getElementById('folderStatus').innerHTML = `<span style="color:#b91c1c;">Lỗi: ${data.error}</span>`;
+    return;
+  }
+  const dt = ((performance.now() - t0) / 1000).toFixed(2);
+  document.getElementById('folderStatus').innerHTML = `Hoàn tất trong <strong>${dt}s</strong> • Tìm thấy <strong>${data.hits.length}</strong> mẫu khớp nhất trong <code>${folderPath}</code>.`;
+  document.getElementById('folderResultPanel').style.display = 'block';
+  const tb = document.querySelector('#folderTable tbody');
+  tb.innerHTML = data.hits.map(h => `<tr>
+    <td><strong>#${h.rank}</strong></td>
+    <td><strong>${h.filename}</strong><div class="muted">${h.decoded_name}</div></td>
+    <td>${h.plain_label_vi}</td>
+    <td><span class="badge ${h.hybrid_score>=0.92?'b-ok':(h.hybrid_score>=0.80?'b-warn':'b-info')}">${(h.hybrid_score*100).toFixed(1)}%</span></td>
+    <td>${(h.global_cosine*100).toFixed(1)}%</td>
+    <td>${(h.first_deriv_corr*100).toFixed(1)}%</td>
+    <td>${(h.fingerprint_cosine*100).toFixed(1)}%</td>
+    <td>${h.optimal_shift_cm1 >= 0 ? '+' : ''}${h.optimal_shift_cm1}</td>
+    <td class="muted">${h.modality}</td>
+  </tr>`).join('') || '<tr><td colspan="9" class="muted">Không tìm thấy tệp .0/.1/.2/.JDX nào trong thư mục.</td></tr>';
+}
+
+function drawSignedTriplePlot(svgId, wn, c1, c2, c3, col1, col2, col3) {
+  const svg = document.getElementById(svgId);
+  const W = 1000, H = 300, padL = 46, padR = 16, padT = 16, padB = 34;
+  if (!wn || !wn.length) { svg.innerHTML = ''; return; }
+  const xMin = Math.min(...wn), xMax = Math.max(...wn);
+  const mapX = v => padL + (xMax - v) / Math.max(xMax - xMin, 1) * (W - padL - padR);
+  const yMax = Math.max(0.08, ...c1, ...c2, ...c3);
+  const yMin = Math.min(-0.05, ...c3);
+  const mapY = v => H - padB - ((v - yMin) / Math.max(yMax - yMin, 1e-4)) * (H - padT - padB);
+  const pathOf = arr => arr.map((v, i) => `${i===0?'M':'L'}${mapX(wn[i]).toFixed(1)},${mapY(v).toFixed(1)}`).join(' ');
+
+  let ticksSvg = '';
+  for (let t = 3600; t >= 600; t -= 400) {
+    if (t < xMin || t > xMax) continue;
+    const x = mapX(t);
+    ticksSvg += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${H-padB}" stroke="#e2e8f0" stroke-width="1"/>`;
+    ticksSvg += `<text x="${x}" y="${H-12}" font-size="11" text-anchor="middle" fill="#64748b">${t}</text>`;
+  }
+  const y0 = mapY(0);
+  svg.innerHTML = `
+    ${ticksSvg}
+    <line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W-padR}" y2="${y0.toFixed(1)}" stroke="#94a3b8" stroke-dasharray="3,3" />
+    <path d="${pathOf(c1)}" fill="none" stroke="${col1}" stroke-width="1.7" />
+    <path d="${pathOf(c2)}" fill="none" stroke="${col2}" stroke-width="1.4" stroke-dasharray="5,3" />
+    <path d="${pathOf(c3)}" fill="none" stroke="${col3}" stroke-width="1.7" />
+    <text x="${W/2}" y="${H-1}" font-size="11" text-anchor="middle" fill="#475569">Số sóng (cm⁻¹)</text>
+  `;
+}
+
 function exportCSV() {
   const header = [
-    'filename','decision_level','quality_grade','max_absorbance','co2_flatline','confidence',
-    'explained_r2','nonconformity_score','plain_label_vi','de_novo_family','cure_state','cure_pct',
+    'filename','decision_level','quality_grade','raw_snr','denoised','water_vapor','dispersive_distortion',
+    'negative_ghosts','ir_inactive','max_absorbance','co2_flatline','confidence','explained_r2',
+    'nonconformity_score','plain_label_vi','de_novo_family','cure_state','cure_pct',
     'wax_bloom','oxidation_alert','far_ir_signals','mineral_oh_signals','pp_iso','pet_cryst',
     'carbonyl_aging_index','abs_butadiene','components','residual_disposition','bom_status'
   ];
@@ -568,19 +1067,21 @@ function exportCSV() {
     const comps = d.components.map(c => `${c.material_label} ${Math.round(c.weight_fraction*100)}% (d=${c.shift_cm1})`).join(' + ');
     const vi = d.level3_material_vi || ax.de_novo_family_vi || '';
     rows.push([
-      `"${item.filename}"`, d.decision_level, fr.quality_grade || '', fr.max_raw_absorbance ?? '',
-      fr.straight_line_co2_edited ?? '', d.confidence, d.residual.explained_r2, d.nonconformity_score,
-      `"${vi}"`, `"${ax.de_novo_family}"`, ax.methacrylate_cure_state, ax.estimated_cure_conversion_pct ?? '',
-      ax.surface_wax_bloom, ax.oxidation_alert, `"${(mi.far_ir_signatures||[]).join('; ')}"`,
-      `"${(mi.mineral_oh_signatures||[]).join('; ')}"`, mi.pp_isotacticity_index ?? '',
-      mi.pet_crystallinity_index ?? '', mi.carbonyl_aging_index ?? '', mi.abs_butadiene_retention ?? '',
-      `"${comps}"`, d.residual.disposition, d.bom_status
+      `"${item.filename}"`, d.decision_level, fr.quality_grade || '', fr.raw_snr ?? '',
+      fr.denoised_applied ?? '', fr.water_vapor_interference ?? '', fr.dispersive_distortion ?? '',
+      `"${(fr.negative_ghost_peaks_cm1||[]).join(';')}"`, fr.ir_inactive_suspect ?? '',
+      fr.max_raw_absorbance ?? '', fr.straight_line_co2_edited ?? '', d.confidence, d.residual.explained_r2,
+      d.nonconformity_score, `"${vi}"`, `"${ax.de_novo_family}"`, ax.methacrylate_cure_state,
+      ax.estimated_cure_conversion_pct ?? '', ax.surface_wax_bloom, ax.oxidation_alert,
+      `"${(mi.far_ir_signatures||[]).join('; ')}"`, `"${(mi.mineral_oh_signatures||[]).join('; ')}"`,
+      mi.pp_isotacticity_index ?? '', mi.pet_crystallinity_index ?? '', mi.carbonyl_aging_index ?? '',
+      mi.abs_butadiene_retention ?? '', `"${comps}"`, d.residual.disposition, d.bom_status
     ].join(','));
   }
   const blob = new Blob([rows.join('\n')], {type: 'text/csv;charset=utf-8;'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'spectra_axiom_v04_qc_report.csv';
+  a.download = 'spectra_axiom_v05_qc_report.csv';
   a.click();
 }
 </script>
@@ -618,14 +1119,39 @@ def _infer_slot_from_filename(filename: str) -> tuple[str, str, str]:
     return clean_slot, "Custom QC Material", stem
 
 
+def _load_b64_spectrum(
+    item: dict,
+    *,
+    modality: str = "auto",
+    auto_denoise: bool = True,
+    suppress_water_vapor: bool = True,
+    micro_mode: bool = False,
+) -> tuple[str, Spectrum]:
+    fname = Path(str(item.get("filename", "sample.0"))).name
+    blob = base64.b64decode(item["content_b64"])
+    with tempfile.NamedTemporaryFile(suffix=Path(fname).suffix or ".0", delete=False) as tf:
+        tf.write(blob)
+        tmp_path = Path(tf.name)
+    try:
+        spec = load_opus_file(
+            tmp_path,
+            modality=modality,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
+        )
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    spec.metadata["file"] = fname
+    return fname, spec
+
+
 def _build_plot_payload(spec: Spectrum, decision_components, basis: list[ArchetypeAtom]) -> dict:
     """Create downsampled full-range plot curves (including Far-IR <650 & Mineral O-H >3700) + shift-aligned Stage 3 fit."""
-    # Full measured spectrum (400-4000 cm^-1)
     wn_full = spec.wavenumbers
     y_full = np.maximum(spec.corrected, 0.0)
     stride_full = max(1, wn_full.size // 440)
 
-    # Stage 3 fit on active basis grid
     grid = basis[0].wavenumbers
     obs_lo = max(float(grid[0]), spec.min_wn)
     obs_hi = min(float(grid[-1]), spec.max_wn)
@@ -676,7 +1202,7 @@ def create_server(
     port: int = 0,
     initial_basis: list[ArchetypeAtom] | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the local offline Spectra-Axiom v0.4 HTTP server."""
+    """Create the local offline Spectra-Axiom v0.5 HTTP server."""
     state: dict[str, list[ArchetypeAtom]] = {
         "basis": initial_basis if initial_basis is not None else build_default_physics_basis()
     }
@@ -773,15 +1299,7 @@ def create_server(
                     atoms: list[ArchetypeAtom] = []
                     audits: list[dict] = []
                     for item in req.get("files", []):
-                        fname = Path(str(item.get("filename", "ref.0"))).name
-                        blob = base64.b64decode(item["content_b64"])
-                        with tempfile.NamedTemporaryFile(suffix=Path(fname).suffix or ".0", delete=False) as tf:
-                            tf.write(blob)
-                            tmp_path = Path(tf.name)
-                        try:
-                            spec = load_opus_file(tmp_path, modality="auto", grid_step_cm1=UNMIX_GRID_STEP)
-                        finally:
-                            tmp_path.unlink(missing_ok=True)
+                        fname, spec = _load_b64_spectrum(item, modality="auto")
                         slot_id, fam, mat = _infer_slot_from_filename(fname)
                         fr = evaluate_measurement_forensics(spec)
                         l1 = evaluate_level1_rules(spec)
@@ -804,7 +1322,7 @@ def create_server(
                         raise ValueError("No valid reference spectra provided.")
                     state["basis"] = atoms
                     payload = {
-                        "version": "0.4",
+                        "version": "0.5",
                         "grid_min": UNMIX_GRID_MIN,
                         "grid_max": UNMIX_GRID_MAX,
                         "grid_step": UNMIX_GRID_STEP,
@@ -830,21 +1348,21 @@ def create_server(
             if self.path == "/api/analyze":
                 try:
                     req = json.loads(raw.decode("utf-8"))
-                    fname = Path(str(req.get("filename", "sample.0"))).name
-                    blob = base64.b64decode(req["content_b64"])
                     modality = str(req.get("modality", "auto"))
                     bom_str = str(req.get("bom", "")).strip()
                     bom_slots = [s.strip() for s in bom_str.split(",") if s.strip()] if bom_str else None
                     tilt = bool(req.get("harrick_tilt", False))
+                    micro_mode = bool(req.get("micro_mode", False))
+                    auto_denoise = bool(req.get("auto_denoise", True))
+                    suppress_wv = bool(req.get("suppress_water_vapor", True))
 
-                    with tempfile.NamedTemporaryFile(suffix=Path(fname).suffix or ".0", delete=False) as tf:
-                        tf.write(blob)
-                        tmp_path = Path(tf.name)
-                    try:
-                        spec = load_opus_file(tmp_path, modality=modality)
-                    finally:
-                        tmp_path.unlink(missing_ok=True)
-
+                    fname, spec = _load_b64_spectrum(
+                        req,
+                        modality=modality,
+                        auto_denoise=auto_denoise,
+                        suppress_water_vapor=suppress_wv,
+                        micro_mode=micro_mode,
+                    )
                     l1, dec = analyze_spectrum_full(
                         spec,
                         basis=state["basis"],
@@ -860,6 +1378,62 @@ def create_server(
                             "plot": _build_plot_payload(spec, dec.components, state["basis"]),
                         },
                     )
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/subtract":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    mod_a = str(req.get("modality_a", "auto"))
+                    mod_b = str(req.get("modality_b", "auto"))
+                    alpha_val = req.get("alpha", None)
+                    alpha = float(alpha_val) if alpha_val is not None else None
+                    harrick = bool(req.get("cross_crystal_harrick", True))
+
+                    name_a, spec_a = _load_b64_spectrum(req["sample"], modality=mod_a)
+                    name_b, spec_b = _load_b64_spectrum(req["reference"], modality=mod_b)
+                    res_spec, sub_rep = subtract_reference_spectrum(
+                        spec_a, spec_b, alpha=alpha, cross_crystal_harrick=harrick
+                    )
+                    res_l1, res_dec = analyze_spectrum_full(res_spec, basis=state["basis"])
+                    self._send_json(
+                        200,
+                        {
+                            "subtraction": asdict(sub_rep),
+                            "residual_analysis": {
+                                "filename": f"RESIDUAL({name_a} - {sub_rep.optimal_alpha:.2f}*{name_b})",
+                                "level1": asdict(res_l1),
+                                "decision": asdict(res_dec),
+                                "plot": _build_plot_payload(res_spec, res_dec.components, state["basis"]),
+                            },
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/compare":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    mod_a = str(req.get("modality_a", "auto"))
+                    mod_b = str(req.get("modality_b", "auto"))
+                    name_a, spec_a = _load_b64_spectrum(req["sample_a"], modality=mod_a)
+                    name_b, spec_b = _load_b64_spectrum(req["sample_b"], modality=mod_b)
+                    comp = compare_spectra(spec_a, spec_b, label_a=name_a, label_b=name_b)
+                    self._send_json(200, asdict(comp))
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/search_folder":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    folder_path = str(req.get("folder_path", "")).strip()
+                    top_k = int(req.get("top_k", 8))
+                    _, q_spec = _load_b64_spectrum(req["query"], modality="auto")
+                    hits = search_local_folder(q_spec, Path(folder_path), top_k=top_k)
+                    self._send_json(200, {"ok": True, "hits": [asdict(h) for h in hits]})
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return
@@ -890,7 +1464,7 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
     server = create_server(port=port, initial_basis=basis)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.4 Full-Spectrum Lab running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.5 Adversarial Failure-Analysis Lab running offline at {url} (Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -898,7 +1472,3 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
         pass
     finally:
         server.server_close()
-
-
-if __name__ == "__main__":
-    launch_gui()
