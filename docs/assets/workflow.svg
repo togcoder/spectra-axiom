@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Spectra-Axiom: luồng làm việc của kỹ sư QC</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <style>
+      .n{font-size:13px;font-weight:700;fill:#ffffff}
+      .t{font-size:14px;font-weight:600;fill:#0f172a}
+      .s{font-size:11.5px;fill:#475569}
+      .ln{stroke:#64748b;stroke-width:1.6;fill:none;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="960" height="300" rx="16" fill="#f8fafc"/>
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a">Luồng làm việc · từ mẫu lỗi đến báo cáo 8D</text>
+  <text x="32" y="62" class="s">Toàn bộ chạy trên máy QC, không gửi dữ liệu ra internet.</text>
+
+  <g transform="translate(32,96)">
+    <rect width="160" height="150" rx="12" fill="#ffffff" stroke="#0284c7"/>
+    <circle cx="26" cy="28" r="14" fill="#0284c7"/><text x="26" y="33" text-anchor="middle" class="n">1</text>
+    <text x="16" y="70" class="t">Đo mẫu</text>
+    <text x="16" y="92" class="s">Đo FTIR trên máy</text>
+    <text x="16" y="108" class="s">Bruker, lưu tệp .0</text>
+    <text x="16" y="124" class="s">(1 điểm hoặc 3–10 điểm)</text>
+  </g>
+  <g transform="translate(218,96)">
+    <rect width="160" height="150" rx="12" fill="#ffffff" stroke="#7c3aed"/>
+    <circle cx="26" cy="28" r="14" fill="#7c3aed"/><text x="26" y="33" text-anchor="middle" class="n">2</text>
+    <text x="16" y="70" class="t">Mở Green App</text>
+    <text x="16" y="92" class="s">Bấm đúp .exe, kéo</text>
+    <text x="16" y="108" class="s">thả tệp, chọn đầu đo</text>
+    <text x="16" y="124" class="s">Di, Ge, ZnSe, MCT…</text>
+  </g>
+  <g transform="translate(404,96)">
+    <rect width="160" height="150" rx="12" fill="#ffffff" stroke="#d97706"/>
+    <circle cx="26" cy="28" r="14" fill="#d97706"/><text x="26" y="33" text-anchor="middle" class="n">3</text>
+    <text x="16" y="70" class="t">Chọn chế độ</text>
+    <text x="16" y="92" class="s">Đơn mẫu, tách keo,</text>
+    <text x="16" y="108" class="s">so sánh, phục hồi KK,</text>
+    <text x="16" y="124" class="s">giải trộn MCR-ALS</text>
+  </g>
+  <g transform="translate(590,96)">
+    <rect width="160" height="150" rx="12" fill="#ffffff" stroke="#059669"/>
+    <circle cx="26" cy="28" r="14" fill="#059669"/><text x="26" y="33" text-anchor="middle" class="n">4</text>
+    <text x="16" y="70" class="t">Đọc kết quả</text>
+    <text x="16" y="92" class="s">Tên vật liệu song ngữ,</text>
+    <text x="16" y="108" class="s">nhóm chức, độ tin cậy,</text>
+    <text x="16" y="124" class="s">cảnh báo bẫy đo</text>
+  </g>
+  <g transform="translate(776,96)">
+    <rect width="152" height="150" rx="12" fill="#ffffff" stroke="#db2777"/>
+    <circle cx="26" cy="28" r="14" fill="#db2777"/><text x="26" y="33" text-anchor="middle" class="n">5</text>
+    <text x="16" y="70" class="t">Xuất 8D</text>
+    <text x="16" y="92" class="s">Một cú nhấp ra báo</text>
+    <text x="16" y="108" class="s">cáo A4, in thành PDF</text>
+    <text x="16" y="124" class="s">gửi khách hoặc NCC</text>
+  </g>
+  <path class="ln" d="M194 171H216"/><path class="ln" d="M380 171H402"/><path class="ln" d="M566 171H588"/><path class="ln" d="M752 171H774"/>
+  <text x="32" y="276" class="s">Nếu phổ có dấu hiệu méo (hơi nước, tinh thể ATR bẩn, Carbon Black, chưa chạm mẫu), bước 4 hiện cảnh báo thay vì đưa kết luận sai.</text>
+</svg>

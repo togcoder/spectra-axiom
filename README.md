@@ -1,3 +1,39 @@
+<div align="center">
+
+# Spectra-Axiom
+
+**Nhận dạng phổ FTIR Bruker OPUS (`.0`) bằng quy luật hóa lý, không cần thư viện phổ, chạy offline trên Windows 11 và xuất báo cáo 8D trong một cú nhấp.**
+
+![version](https://img.shields.io/badge/version-0.6.0-0284c7) ![python](https://img.shields.io/badge/python-%E2%89%A53.10-3776ab) ![platform](https://img.shields.io/badge/Windows%2011-.exe%20portable-7c3aed) ![offline](https://img.shields.io/badge/100%25-offline-059669)
+
+[Tải bản .exe](https://github.com/togcoder/spectra-axiom/releases) · [Chạy bằng Python](#2-chạy-bằng-python-trên-máy-phát-triển) · [Kiến trúc chi tiết](docs/architecture-synthesis.md) · [Các vòng tranh luận](debates/)
+
+</div>
+
+## Luồng làm việc
+
+![Luồng làm việc: đo mẫu, mở Green App, chọn chế độ, đọc kết quả, xuất 8D](docs/assets/workflow.svg)
+
+## Kiến trúc
+
+![Kiến trúc: đầu vào, lõi phân tích 4 tầng, công cụ lab, giao diện và đầu ra](docs/assets/architecture.svg)
+
+## Tính năng
+
+| Tab trong Green App | Làm gì | Mô-đun | Lệnh CLI |
+|---|---|---|---|
+| 1 · Đơn mẫu | Nhận dạng vật liệu toàn phổ `500–3800 cm⁻¹`, kèm cảnh báo bẫy đo | `opus_io` → `unmix` | `sample.0 --modality ge_atr` |
+| 2 · Tách keo | Trừ phổ keo hoặc nền: `R = A − α·B(ν + δ)` | `lab_tools` | `--subtract pure_glue.0` |
+| 3 · So sánh | Công thức `A vs B`, phân tầng chiều sâu `Ge vs Di`, trôi lô | `lab_tools` | `--compare bulk_di.0` |
+| 4 · Quét thư mục | Tìm phổ gần nhất trong thư mục chuẩn nội bộ | `lab_tools` | `--search-dir <thư mục>` |
+| 5 · Phục hồi KK | Sửa phổ méo pha trên mẫu đen, gốm, vi mẫu | `frontier_physics` | `--kk-recover` |
+| 6 · Giải trộn MCR-ALS | Tách 3–10 điểm đo thành phổ nguyên chất, không cần mẫu `B` | `frontier_physics` | `--mcr-als s1.0 s2.0 …` |
+| Tab 1, 2, 3, 5, 6 | Xuất báo cáo 8D khổ A4, đồ thị SVG, mã `SHA-256` của tệp gốc | `report_8d` | `--report-8d report.html` |
+
+> Phần dưới đây là README đầy đủ từ trước, giữ nguyên.
+
+---
+
 # Spectra-Axiom (`v0.6.0` — Frontier Spectral Physics: Inverse KK Phase Recovery, Blind Multi-Point MCR-ALS & 1-Click 8D Forensic Reports)
 
 **Library-free, law-driven FTIR spectral identification, proactive adversarial artifact interception, inverse Kramers–Kronig dispersion phase recovery, blind multi-point MCR-ALS unmixing without reference `B`, shift-aware glue subtraction (`A − α·B`), deep `A vs B` / `Ge vs Di` depth comparison, 100% offline company folder matching, and 1-click printable A4 8D Forensic QC Reports for Bruker OPUS (`.0`).**
