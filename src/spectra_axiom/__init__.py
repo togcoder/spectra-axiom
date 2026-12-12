@@ -1,6 +1,19 @@
-"""Spectra-Axiom: Library-free, law-driven FTIR spectral forensics & Frontier Physics Lab for Bruker OPUS (.0)."""
+"""Spectra-Axiom: Library-free, law-driven FTIR spectral forensics, Frontier Physics Lab & Stage 5 Epistemic Self-Falsification Engine."""
 
 from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
+from spectra_axiom.epistemic_engine import (
+    DEFAULT_CALIBRATION,
+    BandEvidence,
+    CandidateEvaluation,
+    EpistemicClaim,
+    ExpertProtocolReport,
+    FalsificationCheck,
+    NextExperimentStep,
+    NovelMolecularSketch,
+    ReliabilityCalibrationParams,
+    compute_calibrated_reliability,
+    evaluate_expert_protocol,
+)
 from spectra_axiom.forensics import (
     BasisPurityAudit,
     MaterialMicrostructure,
@@ -34,6 +47,12 @@ from spectra_axiom.opus_io import (
 )
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Finding, Level1Report, evaluate_level1_rules
+from spectra_axiom.spectroscopic_ontology import (
+    BandSpec,
+    SiblingDiscriminator,
+    SpeciesArchetype,
+    build_spectroscopic_ontology,
+)
 from spectra_axiom.unmix import (
     ArchetypeAtom,
     ConformalCalibrator,
@@ -80,6 +99,21 @@ __all__ = [
     "search_local_folder",
     "resolve_plain_label",
     "resolve_disposition_vi",
+    "BandSpec",
+    "SiblingDiscriminator",
+    "SpeciesArchetype",
+    "build_spectroscopic_ontology",
+    "DEFAULT_CALIBRATION",
+    "ReliabilityCalibrationParams",
+    "BandEvidence",
+    "CandidateEvaluation",
+    "FalsificationCheck",
+    "EpistemicClaim",
+    "NovelMolecularSketch",
+    "NextExperimentStep",
+    "ExpertProtocolReport",
+    "compute_calibrated_reliability",
+    "evaluate_expert_protocol",
     "ArchetypeAtom",
     "ConformalCalibrator",
     "HierarchicalDecision",
@@ -91,4 +125,4 @@ __all__ = [
     "load_basis_json",
     "save_basis_json",
 ]
-__version__ = "0.6.0"
+__version__ = "0.7.0"

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-axiom"
-version = "0.6.0"
-description = "Library-free, law-driven FTIR spectral forensics: KK dispersion recovery, blind multi-point MCR-ALS unmixing, glue subtraction, cross-crystal comparator, and 1-click A4 8D QC reports."
+version = "0.7.0"
+description = "Library-free, law-driven FTIR spectral forensics with Stage 5 Epistemic Self-Falsification, OOF Calibrated Abstention, KK dispersion recovery, blind MCR-ALS, and 1-click A4 8D QC reports."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI v0.6 (Frontier Spectral Physics: KK Phase Recovery, Blind Multi-Point MCR-ALS & 1-Click 8D Forensic QC Reports)."""
+"""Offline Windows 11 Portable Green App UI v0.7 (Stage 5 Epistemic Self-Falsification, Calibrated Abstention, KK Phase Recovery, Blind MCR-ALS & 1-Click 8D QC Reports)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.6 — Frontier Spectral Physics & 8D FTIR Forensics (Offline Green App)</title>
+<title>Spectra-Axiom v0.7 — Epistemic Self-Falsifying FTIR Lab & 8D Forensics (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -121,7 +121,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.6 Frontier Physics Lab</span> <span class="badge b-lab">100% Offline</span></h1>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.7 Epistemic Expert Lab</span> <span class="badge b-lab">100% Offline</span></h1>
     <span>Pháp y Quang học • Tách keo A−αB • So sánh Ge/Di • Quét kho nội bộ • Giải méo pha Kramers–Kronig • Tách mù đa điểm MCR-ALS • Báo cáo 8D A4</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -210,6 +210,32 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <span><strong style="color:#059669;">┅</strong> Khớp Stage 3 (Shift-Elastic Fit)</span>
           <span><strong style="color:#dc2626;">━</strong> Phần dư dương r_C (Tạp nhiễm mở)</span>
           <span><strong style="color:#94a3b8;">█</strong> Vùng mặt nạ (CO₂ / Diamond ATR)</span>
+        </div>
+      </div>
+
+      <!-- Stage 5 Expert Epistemic Protocol & 4-Way Self-Falsification Panel (v0.7) -->
+      <div class="axiom-box" id="epistemicPanel" style="display:none; border-left:4px solid #0f766e; background:#f0fdfa;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <span class="badge b-lab">Stage 5 • Giao thức Chuyên gia Tự kiểm chứng (v0.7)</span>
+            <span id="epTierBadge" style="margin-left:6px;"></span>
+            <span id="epRelBadge" style="margin-left:4px;"></span>
+            <span id="epSelfErrBadge" style="margin-left:4px;"></span>
+          </div>
+          <div id="epFragBadge"></div>
+        </div>
+        <div id="epVerdictLabel" style="font-size:15px; font-weight:700; color:#0f172a; margin-top:6px;">-</div>
+        <div id="epAbstainNote" class="muted" style="margin-top:3px;"></div>
+        <div id="epFalsificationGrid" class="axiom-grid" style="margin-top:8px;"></div>
+        <div class="grid2eq" style="margin-top:10px;">
+          <div class="forensics-box" style="background:#ffffff;">
+            <strong style="font-size:12.5px;">Đã loại vì Số đo (Popperian Elimination)</strong>
+            <ul id="epElimList" style="margin:6px 0 0 16px; padding:0; font-size:12px; line-height:1.45;"></ul>
+          </div>
+          <div class="forensics-box" style="background:#ffffff;">
+            <strong style="font-size:12.5px;">Vùng mù Đầu đo & Cần thử gì tiếp theo</strong>
+            <ul id="epNextList" style="margin:6px 0 0 16px; padding:0; font-size:12px; line-height:1.45;"></ul>
+          </div>
         </div>
       </div>
 
@@ -801,10 +827,10 @@ async function runDemo() {
 }
 
 function badgeClass(level) {
-  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN', 'IDENTICAL_MATCH'].includes(level)) return 'b-ok';
-  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'SIMILAR_FAMILY_DIFFERENT_FORMULA'].includes(level)) return 'b-warn';
-  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL'].includes(level)) return 'b-alert';
-  if (['DUAL_CRYSTAL_DEPTH_PROFILE'].includes(level)) return 'b-lab';
+  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN', 'IDENTICAL_MATCH', 'T4_EXACT_SPECIES', 'HIGH'].includes(level)) return 'b-ok';
+  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE'].includes(level)) return 'b-warn';
+  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL', 'FAIL', 'T0_ABSTAIN_INSUFFICIENT_EVIDENCE', 'ABSTAIN'].includes(level)) return 'b-alert';
+  if (['DUAL_CRYSTAL_DEPTH_PROFILE', 'T1_DE_NOVO_STRUCTURAL_SKETCH'].includes(level)) return 'b-lab';
   return 'b-info';
 }
 
@@ -828,12 +854,16 @@ function renderBatch() {
     const d = item.decision;
     const ax = d.axioms;
     const fr = d.forensics || {};
-    const labelVi = d.level3_material_vi || ax.de_novo_family_vi || ax.de_novo_family;
+    const ep = d.expert_protocol || null;
+    const labelVi = (ep && ep.verdict_label_vi) || d.level3_material_vi || ax.de_novo_family_vi || ax.de_novo_family;
+    const tierBadge = ep
+      ? `<span class="badge ${badgeClass(ep.verdict_tier)}">${ep.verdict_tier.split('_')[0]} (${Math.round(ep.calibrated_reliability*100)}%)</span>`
+      : `<span class="badge ${badgeClass(d.decision_level)}">${d.decision_level}</span>`;
     const tr = document.createElement('tr');
     tr.style.cursor = 'pointer';
     tr.onclick = () => renderItem(batchResults[idx]);
     tr.innerHTML = `<td><strong>${item.filename}</strong></td>
-      <td><span class="badge ${badgeClass(d.decision_level)}">${d.decision_level}</span></td>
+      <td>${tierBadge}</td>
       <td><span class="badge ${badgeClass(fr.quality_grade || 'PASS')}">${fr.quality_grade || 'PASS'}</span></td>
       <td>${fr.raw_snr ?? '-'}</td>
       <td>${d.residual.explained_r2.toFixed(3)}</td>
@@ -852,10 +882,11 @@ function renderItem(item) {
   const ax = d.axioms;
   const fr = d.forensics || {};
   const mi = d.microstructure || {};
+  const ep = d.expert_protocol || null;
 
   document.getElementById('sampleTitle').textContent = item.filename;
-  const mainVi = d.level3_material_vi || ax.de_novo_family_vi || '';
-  document.getElementById('samplePlainVi').textContent = mainVi ? `Nhận diện dễ hiểu: ${mainVi}` : '';
+  const mainVi = (ep && ep.verdict_label_vi) || d.level3_material_vi || ax.de_novo_family_vi || '';
+  document.getElementById('samplePlainVi').textContent = mainVi ? `Kết luận chuyên gia: ${mainVi}` : '';
 
   document.getElementById('sampleMeta').innerHTML =
     `<span>Đầu đo: <strong>${l1.modality}</strong></span>` +
@@ -866,9 +897,42 @@ function renderItem(item) {
     (d.far_ir_cutoff_warning ? `<span class="badge b-warn">Cảnh báo oxit vô cơ dưới 650 cm⁻¹</span>` : '');
 
   document.getElementById('headlineBadges').innerHTML =
+    (ep ? `<span class="badge ${badgeClass(ep.verdict_tier)}">${ep.verdict_tier} • P=${(ep.calibrated_reliability*100).toFixed(1)}%</span> ` : '') +
     `<span class="badge ${badgeClass(d.decision_level)}">${d.decision_level} (${Math.round(d.confidence*100)}%)</span> ` +
     `<span class="badge ${badgeClass(d.residual.disposition)}">${d.residual.disposition}</span> ` +
     (d.bom_status !== 'NOT_PROVIDED' ? `<span class="badge ${badgeClass(d.bom_status)}">${d.bom_status}</span>` : '');
+
+  // Stage 5 Expert Epistemic Protocol Panel
+  const epPanel = document.getElementById('epistemicPanel');
+  if (ep && epPanel) {
+    epPanel.style.display = 'block';
+    document.getElementById('epTierBadge').innerHTML = `<span class="badge ${badgeClass(ep.verdict_tier)}">${ep.verdict_tier}</span>`;
+    document.getElementById('epRelBadge').innerHTML = `<span class="badge ${badgeClass(ep.reliability_band)}">Tin cậy OOF: ${(ep.calibrated_reliability*100).toFixed(1)}% (${ep.reliability_band})</span>`;
+    document.getElementById('epSelfErrBadge').innerHTML = ep.self_error_detected
+      ? `<span class="badge b-alert">TỰ PHÁT HIỆN MÂU THUẪN NỘI TẠI</span>`
+      : `<span class="badge b-ok">Nhất quán đa tầng</span>`;
+    document.getElementById('epFragBadge').innerHTML = `<span class="badge ${ep.fragility_score >= 0.45 ? 'b-warn' : 'b-info'}">Fragility: ${ep.fragility_score.toFixed(2)}</span>`;
+    document.getElementById('epVerdictLabel').textContent = `${ep.verdict_label_vi} (${ep.verdict_label_en})`;
+    const sketchTxt = (ep.novel_sketch && ep.novel_sketch.sketch_summary_vi) ? ` Phác thảo hóa học: ${ep.novel_sketch.sketch_summary_vi}` : '';
+    document.getElementById('epAbstainNote').textContent = (ep.abstention_explanation_vi || ep.verdict_tier_vi || '') + (ep.should_abstain ? sketchTxt : '');
+
+    document.getElementById('epFalsificationGrid').innerHTML = (ep.falsification_checks || []).map(c =>
+      `<div class="kpi"><div class="k-lbl">${c.check_id}: ${c.title_vi}</div>` +
+      `<div class="k-val"><span class="badge ${badgeClass(c.status)}">${c.status}</span></div>` +
+      `<div class="k-sub">${c.detail_vi}</div></div>`
+    ).join('');
+
+    const elims = (ep.eliminated_competitors || []).slice(0, 5);
+    document.getElementById('epElimList').innerHTML = elims.length
+      ? elims.map(e => `<li><strong>${e.name_vi}:</strong> ${(e.reasons_vi && e.reasons_vi[0]) || ''}</li>`).join('')
+      : '<li>Không có đối thủ cận kề bị loại trừ đặc biệt.</li>';
+
+    const bs = (ep.blind_spots || []).slice(0, 3).map(b => `<li><span class="badge b-warn">VÙNG MÙ</span> <strong>${b.band_cm1} cm⁻¹:</strong> ${b.assignment_vi} — ${b.reason_vi}</li>`);
+    const nx = (ep.next_experiments || []).slice(0, 3).map(n => `<li><span class="badge b-lab">BƯỚC ${n.priority}</span> <strong>${n.action_vi}</strong> — ${n.rationale_vi}</li>`);
+    document.getElementById('epNextList').innerHTML = (bs.concat(nx)).join('') || '<li>Không cần bổ sung thí nghiệm tiếp theo.</li>';
+  } else if (epPanel) {
+    epPanel.style.display = 'none';
+  }
 
   // Stage 2.5 Axiom Lab Panel
   document.getElementById('deNovoFamilyVi').textContent = ax.de_novo_family_vi || ax.de_novo_family;
@@ -1718,7 +1782,7 @@ def create_server(
                         raise ValueError("No valid reference spectra provided.")
                     state["basis"] = atoms
                     payload = {
-                        "version": "0.6.0",
+                        "version": "0.7.0",
                         "grid_min": UNMIX_GRID_MIN,
                         "grid_max": UNMIX_GRID_MAX,
                         "grid_step": UNMIX_GRID_STEP,
@@ -1944,7 +2008,7 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
     server = create_server(port=port, initial_basis=basis)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.6 Frontier Physics Lab running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.7 Epistemic Expert Lab running offline at {url} (Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()

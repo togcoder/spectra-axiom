@@ -304,13 +304,15 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.6 Frontier Physics Lab" in body
+            assert b"v0.7 Epistemic Expert Lab" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
             assert len(items) == 3
             assert items[0]["decision"]["residual"]["explained_r2"] >= 0.85
             assert items[0]["decision"]["forensics"]["quality_grade"] == "PASS"
+            assert items[0]["decision"]["expert_protocol"] is not None
+            assert items[0]["decision"]["expert_protocol"]["verdict_tier"].startswith("T")
             assert any("Talc" in s for s in items[0]["decision"]["microstructure"]["mineral_oh_signatures"])
             assert any("617" in s or "PVC" in s for s in items[1]["decision"]["microstructure"]["far_ir_signatures"])
             assert items[2]["decision"]["axioms"]["methacrylate_cure_state"] == "UNCURED_MONOMER"
@@ -346,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.6.0"
+            assert built["basis_json"]["version"] == "0.7.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -871,5 +873,231 @@ def test_v06_8d_report_cli_and_gui_endpoints(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_v07_epistemic_t4_exact_and_diamond_vs_ge_blindspot() -> None:
+    # 1. Clean Polycarbonate reaches T4_EXACT_SPECIES with all 4 falsification checks passing
+    wn_pc, y_pc = make_synthetic_spectrum(
+        peaks=[
+            (2968.0, 0.26, 36.0),
+            (1774.0, 0.92, 22.0),
+            (1505.0, 0.72, 18.0),
+            (1226.0, 0.90, 34.0),
+            (1190.0, 0.74, 24.0),
+            (1162.0, 0.68, 22.0),
+            (1080.0, 0.42, 20.0),
+            (1014.0, 0.50, 18.0),
+            (830.0, 0.44, 18.0),
+        ],
+        wn_min=600.0,
+        noise_sigma=0.001,
+        seed=701,
+    )
+    sp_pc = condition_spectrum(wn_pc, y_pc, modality="diamond_atr")
+    _, dec_pc = analyze_spectrum_full(sp_pc)
+    ep_pc = dec_pc.expert_protocol
+    assert ep_pc is not None
+    assert ep_pc.verdict_tier == "T4_EXACT_SPECIES"
+    assert ep_pc.species_id == "polycarbonate_bpa"
+    assert ep_pc.calibrated_reliability >= 0.80
+    assert ep_pc.should_abstain is False
+    assert all(c.status == "PASS" for c in ep_pc.falsification_checks)
+    assert len(ep_pc.eliminated_competitors) >= 1
+
+    # 2. ABS measured on Diamond ATR vs Germanium ATR:
+    #    Diamond masks 2237 cm^-1 C≡N -> capped at T3 with blind spot & Ge ATR prescription;
+    #    Germanium reveals 2237 cm^-1 C≡N -> unlocks T4_EXACT_SPECIES with zero blind spots.
+    abs_peaks = [
+        (3026.0, 0.24, 26.0),
+        (2924.0, 0.48, 36.0),
+        (2237.0, 0.28, 12.0),
+        (1601.0, 0.20, 14.0),
+        (1494.0, 0.52, 16.0),
+        (1452.0, 0.46, 20.0),
+        (966.0, 0.42, 16.0),
+        (911.0, 0.26, 14.0),
+        (758.0, 0.62, 18.0),
+        (700.0, 0.90, 16.0),
+    ]
+    wn_abs, y_abs = make_synthetic_spectrum(peaks=abs_peaks, wn_min=600.0, noise_sigma=0.001, seed=702)
+    _, dec_di = analyze_spectrum_full(condition_spectrum(wn_abs, y_abs, modality="diamond_atr"))
+    _, dec_ge = analyze_spectrum_full(condition_spectrum(wn_abs, y_abs, modality="ge_atr"))
+
+    ep_di = dec_di.expert_protocol
+    ep_ge = dec_ge.expert_protocol
+    assert ep_di is not None and ep_ge is not None
+    assert ep_di.verdict_tier == "T3_POLYMER_FAMILY"
+    assert len(ep_di.blind_spots) >= 1
+    assert any("Ge" in s.action_vi or "Germanium" in s.action_en for s in ep_di.next_experiments)
+    assert ep_ge.verdict_tier == "T4_EXACT_SPECIES"
+    assert ep_ge.species_id == "abs_copolymer"
+    assert len(ep_ge.blind_spots) == 0
+    assert ep_ge.calibrated_reliability > ep_di.calibrated_reliability
+
+
+def test_v07_self_falsification_poisoned_nnls_and_hidden_silicone() -> None:
+    from copy import deepcopy
+    from spectra_axiom.epistemic_engine import evaluate_expert_protocol
+    from spectra_axiom.unmix import UnmixedComponent
+
+    # 1. Hidden 35% Silicone PDMS contaminant inside Polycarbonate:
+    #    F2 innovation-peak auditor must catch sharp 796 / 1260 cm^-1 bands and block T3/T4.
+    pc_sil_peaks = [
+        (2968.0, 0.28, 36.0),
+        (1774.0, 0.92, 22.0),
+        (1505.0, 0.72, 18.0),
+        (1260.0, 0.45, 11.0),  # Hidden Silicone Si-CH3
+        (1226.0, 0.88, 34.0),
+        (1190.0, 0.70, 24.0),
+        (1162.0, 0.64, 22.0),
+        (1014.0, 0.56, 20.0),
+        (830.0, 0.44, 18.0),
+        (796.0, 0.48, 16.0),   # Hidden Silicone Si-C / Si-O-Si
+    ]
+    wn_m, y_m = make_synthetic_spectrum(peaks=pc_sil_peaks, wn_min=600.0, noise_sigma=0.001, seed=703)
+    _, dec_m = analyze_spectrum_full(condition_spectrum(wn_m, y_m, modality="diamond_atr"))
+    ep_m = dec_m.expert_protocol
+    assert ep_m is not None
+    by_chk = {c.check_id: c for c in ep_m.falsification_checks}
+    assert by_chk["F2_UNEXPLAINED_INNOVATION"].status == "FAIL"
+    assert ep_m.verdict_tier not in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+    assert ep_m.calibrated_reliability <= 0.55
+
+    # 2. Poisoned wrong high-confidence Stage 3 NNLS verdict (fake PTFE on a real Polycarbonate spectrum):
+    #    F4 cross-engine arbitrator must catch the internal self-error and refuse to ratify it.
+    wn_pc, y_pc = make_synthetic_spectrum(
+        peaks=[
+            (2968.0, 0.26, 36.0),
+            (1774.0, 0.92, 22.0),
+            (1505.0, 0.72, 18.0),
+            (1226.0, 0.90, 34.0),
+            (1190.0, 0.74, 24.0),
+            (1162.0, 0.68, 22.0),
+            (1014.0, 0.50, 18.0),
+            (830.0, 0.44, 18.0),
+        ],
+        wn_min=600.0,
+        noise_sigma=0.001,
+        seed=704,
+    )
+    sp_pc = condition_spectrum(wn_pc, y_pc, modality="diamond_atr")
+    l1_pc, dec_pc = analyze_spectrum_full(sp_pc, enable_expert_protocol=False)
+    poisoned = deepcopy(dec_pc)
+    poisoned.decision_level = "LEVEL_3_SPECIFIC"
+    poisoned.confidence = 0.94
+    poisoned.level3_material = "PTFE (Polytetrafluoroethylene)"
+    poisoned.residual.explained_r2 = 0.91
+    poisoned.components = [
+        UnmixedComponent(
+            atom_id="poison_ptfe",
+            slot_id="fluoropolymer",
+            family_label="Fluoropolymer",
+            material_label="PTFE",
+            weight=1.0,
+            weight_fraction=0.95,
+            marginal_r2=0.91,
+            swap_margin=0.40,
+            shift_cm1=0.0,
+        )
+    ]
+    ep_poison = evaluate_expert_protocol(sp_pc, l1_pc, poisoned)
+    chk_p = {c.check_id: c for c in ep_poison.falsification_checks}
+    assert ep_poison.self_error_detected is True
+    assert chk_p["F4_CROSS_ENGINE_CONSISTENCY"].status == "FAIL"
+
+
+def test_v07_out_of_category_novel_sketch_and_abstention_t0() -> None:
+    # 1. Unseen out-of-ontology chemicals (Triphenyl Phosphate FR, POM Acetal, PPS) must never leak into T3/T4
+    unseen_cases = [
+        ("Triphenyl_Phosphate", [(3068.0, 0.14, 24.0), (1590.0, 0.52, 16.0), (1488.0, 0.78, 18.0), (1294.0, 0.72, 22.0), (1186.0, 0.90, 24.0), (960.0, 0.95, 28.0), (754.0, 0.56, 18.0), (688.0, 0.62, 16.0)]),
+        ("POM_Acetal", [(2980.0, 0.30, 32.0), (2922.0, 0.34, 30.0), (1470.0, 0.24, 22.0), (1236.0, 0.36, 20.0), (1092.0, 0.95, 34.0), (932.0, 0.90, 26.0), (900.0, 0.86, 24.0)]),
+        ("PPS", [(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)]),
+    ]
+    for idx, (_, peaks) in enumerate(unseen_cases):
+        wn, y = make_synthetic_spectrum(peaks=peaks, wn_min=600.0, noise_sigma=0.001, seed=710 + idx)
+        _, dec = analyze_spectrum_full(condition_spectrum(wn, y, modality="diamond_atr"))
+        ep = dec.expert_protocol
+        assert ep is not None
+        assert ep.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS", "T0_ABSTAIN_INSUFFICIENT_EVIDENCE")
+        assert ep.verdict_tier not in ("T3_POLYMER_FAMILY", "T4_EXACT_SPECIES")
+        assert ep.calibrated_reliability <= 0.52
+        assert ep.novel_sketch is not None and len(ep.novel_sketch.sketch_summary_vi) > 10
+
+    # 2. Flat IR-inactive metal and extreme low-SNR spectrum must hard-abstain at T0
+    wn_f, y_f = make_synthetic_spectrum(peaks=[], wn_min=650.0, noise_sigma=0.001, baseline_slope=0.0, seed=720)
+    _, dec_f = analyze_spectrum_full(condition_spectrum(wn_f, y_f - np.mean(y_f), modality="diamond_atr"))
+    assert dec_f.expert_protocol is not None
+    assert dec_f.expert_protocol.verdict_tier == "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+    assert dec_f.expert_protocol.should_abstain is True
+
+    wn_lo, y_lo = make_synthetic_spectrum(peaks=[(2954.0, 0.35, 40.0), (1456.0, 0.12, 22.0)], wn_min=650.0, noise_sigma=0.080, baseline_slope=0.0, seed=721)
+    _, dec_lo = analyze_spectrum_full(condition_spectrum(wn_lo, y_lo, modality="diamond_atr"))
+    assert dec_lo.expert_protocol is not None
+    assert dec_lo.expert_protocol.verdict_tier == "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+    assert dec_lo.expert_protocol.calibrated_reliability <= 0.15
+
+
+def test_v07_monotonic_calibration_and_8d_stage5_report(tmp_path: Path) -> None:
+    from dataclasses import asdict
+    from spectra_axiom.epistemic_engine import DEFAULT_CALIBRATION, compute_calibrated_reliability
+    from spectra_axiom.report_8d import Report8DMetadata, generate_8d_report_html
+
+    # Calibration monotonicity check: stronger evidence increases P(correct), unexplained penalty decreases P(correct)
+    assert DEFAULT_CALIBRATION.w_support >= 0.0
+    assert DEFAULT_CALIBRATION.w_margin >= 0.0
+    assert DEFAULT_CALIBRATION.w_mand_cov >= 0.0
+    assert DEFAULT_CALIBRATION.w_unexp_penalty <= 0.0
+
+    p_high = compute_calibrated_reliability(
+        {
+            "support_score": 0.90,
+            "competitor_margin": 0.35,
+            "mandatory_observed_frac": 1.0,
+            "falsifier_pass_frac": 1.0,
+            "stability": 0.95,
+            "max_unexplained_h": 0.0,
+            "nnls_agreement": 1.0,
+            "peak_coverage_ratio": 0.90,
+            "is_eliminated": 0.0,
+        }
+    )
+    p_low = compute_calibrated_reliability(
+        {
+            "support_score": 0.40,
+            "competitor_margin": 0.02,
+            "mandatory_observed_frac": 0.5,
+            "falsifier_pass_frac": 0.5,
+            "stability": 0.40,
+            "max_unexplained_h": 0.8,
+            "nnls_agreement": 0.0,
+            "peak_coverage_ratio": 0.35,
+            "is_eliminated": 0.0,
+        }
+    )
+    assert p_high > 0.85 and p_low < 0.25
+
+    # Single-mode 8D HTML report must include Section 4 Stage 5 Epistemic Protocol
+    wn, y = make_synthetic_spectrum(
+        peaks=[(2968.0, 0.26, 36.0), (1774.0, 0.92, 22.0), (1505.0, 0.72, 18.0), (1226.0, 0.90, 34.0), (1162.0, 0.68, 22.0), (1014.0, 0.50, 18.0), (830.0, 0.44, 18.0)],
+        wn_min=600.0,
+        seed=730,
+    )
+    sp = condition_spectrum(wn, y, modality="diamond_atr")
+    l1, dec = analyze_spectrum_full(sp)
+    payload = {
+        "filename": "Synthetic_PC_Check.0",
+        "level1": asdict(l1),
+        "decision": asdict(dec),
+        "plot": {"wn": sp.wavenumbers[::10].tolist(), "y": sp.corrected[::10].tolist(), "masks": []},
+    }
+    html = generate_8d_report_html(
+        mode="single",
+        payload=payload,
+        meta=Report8DMetadata(case_id="8D-V07-TEST", source_sha256="0" * 64),
+    )
+    assert "Stage 5" in html
+    assert "F1_MODUS_TOLLENS" in html
+    assert "T4_EXACT_SPECIES" in html
+
 
 

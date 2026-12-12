@@ -147,6 +147,30 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
             if mi.second_deriv_shoulders_cm1:
                 lines.append(f"    * 2nd-Deriv Shoulders (cm^-1): {', '.join(f'{v:.0f}' for v in mi.second_deriv_shoulders_cm1)}")
 
+    ep = getattr(decision, "expert_protocol", None)
+    if ep is not None:
+        lines.append("  Stage 5 Expert Epistemic Protocol (v0.7 Self-Falsification & Calibrated Abstention):")
+        lines.append(
+            f"    Verdict Tier:      [{ep.verdict_tier}] P(calibrated)={ep.calibrated_reliability*100:.1f}% ({ep.reliability_band}) | Fragility={ep.fragility_score:.2f}"
+            + (" | SELF-ERROR INTERCEPTED!" if ep.self_error_detected else "")
+        )
+        lines.append(f"    Expert Conclusion: {ep.verdict_label_vi}")
+        if ep.abstention_explanation_vi:
+            lines.append(f"    Scope / Abstain:   {ep.abstention_explanation_vi}")
+        lines.append("    4-Way Self-Falsification:")
+        for chk in ep.falsification_checks:
+            lines.append(f"      - [{chk.status:4s}] {chk.check_id}: {chk.detail_vi}")
+        if ep.eliminated_competitors:
+            elim_txt = "; ".join(f"{e['name_vi']} ({e['reasons_vi'][0]})" for e in ep.eliminated_competitors[:3])
+            lines.append(f"    Eliminated (Falsified): {elim_txt}")
+        if ep.blind_spots:
+            bs_txt = "; ".join(f"{b['band_cm1']} cm^-1 ({b['assignment_vi']})" for b in ep.blind_spots[:3])
+            lines.append(f"    Optical Blind Spots:    {bs_txt}")
+        if ep.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS"):
+            lines.append(f"    De Novo Sketch:         {ep.novel_sketch.sketch_summary_vi}")
+        if ep.next_experiments:
+            lines.append(f"    Next Lab Experiment:    {ep.next_experiments[0].action_vi}")
+
     active = [f for f in report.findings if f.status != "ABSENT"]
     lines.append("  Level 1 Functional Groups:")
     if not active:
@@ -356,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.6 Frontier Physics Lab (KK Recovery, Blind MCR-ALS, 8D Report) & Windows 11 Portable Green App.",
+        description="Library-free FTIR v0.7 Epistemic Self-Falsifying Expert Lab (Stage 5 Calibration, KK Recovery, Blind MCR-ALS, 8D Report) & Windows 11 Portable Green App.",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
@@ -389,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bom", help="Optional comma-separated post-hoc BOM slot IDs (e.g. polyolefin,silicate_mineral).")
     parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
     parser.add_argument("--no-shift", action="store_true", help="Disable +-6 cm^-1 shift-elastic component alignment.")
+    parser.add_argument("--no-perturbation-audit", action="store_true", help="Skip Stage 5 F3 perturbation/ablation fragility check for faster batch runs.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
     parser.add_argument("--gui", action="store_true", help="Launch offline Green App desktop window.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
@@ -535,6 +560,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_harrick_tilt=args.harrick_tilt,
         enable_shift_alignment=not args.no_shift,
         bom_expected_slots=bom_slots,
+        enable_perturbation_audit=not args.no_perturbation_audit,
     )
     if args.json:
         print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
