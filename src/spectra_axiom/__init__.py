@@ -2,6 +2,17 @@
 
 from spectra_axiom.opus_io import Spectrum, condition_spectrum, load_opus_file
 from spectra_axiom.rules_l1 import Level1Finding, Level1Report, evaluate_level1_rules
+from spectra_axiom.unmix import (
+    ArchetypeAtom,
+    HierarchicalDecision,
+    ResidualTriage,
+    UnmixedComponent,
+    analyze_spectrum_full,
+    build_basis_from_opus_files,
+    build_default_physics_basis,
+    load_basis_json,
+    save_basis_json,
+)
 
 __all__ = [
     "Spectrum",
@@ -10,5 +21,14 @@ __all__ = [
     "Level1Finding",
     "Level1Report",
     "evaluate_level1_rules",
+    "ArchetypeAtom",
+    "HierarchicalDecision",
+    "ResidualTriage",
+    "UnmixedComponent",
+    "analyze_spectrum_full",
+    "build_basis_from_opus_files",
+    "build_default_physics_basis",
+    "load_basis_json",
+    "save_basis_json",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -179,9 +179,10 @@ DEFAULT_L1_RULES: tuple[GroupRule, ...] = (
         bands=(
             BandSpec("cf_stretch_1", 1135.0, 1185.0, required=True, min_snr=6.0, min_rel_height=0.35, min_rel_prom=0.18, max_fwhm_cm1=80.0),
             BandSpec("cf_stretch_2", 1190.0, 1245.0, required=True, min_snr=6.0, min_rel_height=0.35, min_rel_prom=0.15, max_fwhm_cm1=85.0),
-            BandSpec("no_ester_co", 1705.0, 1765.0, required=False, min_snr=6.0, min_rel_height=0.20, min_rel_prom=0.12, veto=True),
+            BandSpec("veto_carbonyl_pc", 1700.0, 1790.0, required=False, min_snr=6.0, min_rel_height=0.15, min_rel_prom=0.08, veto=True),
+            BandSpec("veto_aromatic", 1485.0, 1525.0, required=False, min_snr=6.0, min_rel_height=0.15, min_rel_prom=0.08, max_fwhm_cm1=60.0, veto=True),
         ),
-        notes="Intense C-F stretching doublet (PTFE, FKM, Nafion) without strong ester carbonyl.",
+        notes="Intense C-F stretching doublet (PTFE, FKM, Nafion) without carbonate/ester carbonyl or aromatic ring.",
     ),
     GroupRule(
         group_id="siloxane_pdms",
@@ -199,11 +200,14 @@ DEFAULT_L1_RULES: tuple[GroupRule, ...] = (
         label="Inorganic Silicate / Silica / Talc / Mica / Glass (Si-O)",
         chemical_class="inorganic_silicate",
         bands=(
-            BandSpec("sio_main", 960.0, 1135.0, required=True, min_snr=6.0, min_rel_height=0.45, min_rel_prom=0.35),
+            BandSpec("sio_main", 960.0, 1135.0, required=True, min_snr=6.0, min_rel_height=0.55, min_rel_prom=0.45),
             BandSpec("veto_sich3", 1252.0, 1268.0, required=False, min_snr=6.0, min_rel_height=0.12, min_rel_prom=0.08, max_fwhm_cm1=30.0, veto=True),
             BandSpec("veto_hydroxyl_cellulose", 3200.0, 3550.0, required=False, min_snr=5.0, min_rel_height=0.15, min_rel_prom=0.12, min_fwhm_cm1=120.0, veto=True),
+            BandSpec("veto_carbonyl", 1695.0, 1790.0, required=False, min_snr=6.0, min_rel_height=0.20, min_rel_prom=0.12, veto=True),
+            BandSpec("veto_aromatic_1500", 1485.0, 1525.0, required=False, min_snr=6.0, min_rel_height=0.18, min_rel_prom=0.10, max_fwhm_cm1=55.0, veto=True),
+            BandSpec("veto_ch_strong", 2830.0, 2980.0, required=False, min_snr=6.0, min_rel_height=0.25, min_rel_prom=0.15, veto=True),
         ),
-        notes="Dominant Si-O stretch (960-1135 cm^-1) without sharp Si-CH3 (silicone) or broad cellulose O-H.",
+        notes="Dominant inorganic Si-O stretch (960-1135 cm^-1) without silicone Si-CH3, cellulose O-H, or dominant organic backbone.",
     ),
     GroupRule(
         group_id="carbonate_caco3",

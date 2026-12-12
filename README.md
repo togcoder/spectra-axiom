@@ -26,44 +26,53 @@ Khi đo ATR-FTIR hoặc micro-FTIR trên máy Bruker OPUS (`.0`) trong kiểm so
 
 ```text
 spectra-axiom/
+├── .github/workflows/
+│   └── build-win11-portable.yml                       # Tự động build file .exe portable Win 11 (GitHub Actions)
 ├── README.md                                          # Tổng quan mục tiêu và cách chạy
 ├── adr/
 │   ├── 0001-opus-ingestion-and-post-hoc-bom.md        # Quyết định nền tảng đọc .0 & BOM hậu kiểm
 │   └── 0002-windows-11-portable-green-app.md          # Quyết định đóng gói .exe di động Windows 11
 ├── debates/
 │   ├── 001-design-charter-and-architecture-tradeoffs.md # Vòng tranh luận #001 (5 trục kỹ thuật D1–D5)
-│   └── 002-green-app-portable-architecture.md         # Vòng tranh luận #002 (Đã chốt → ADR-0002)
+│   ├── 002-green-app-portable-architecture.md         # Vòng tranh luận #002 (Đã chốt → ADR-0002)
+│   ├── 003-ff-data-empirical-audit-and-l1-v02.md      # Vòng tranh luận #003 (Kiểm toán 247 phổ thực tế)
+│   └── 004-stage3-unmixing-and-win11-green-app.md     # Vòng tranh luận #004 (Kết quả Stage 3–4 & Win 11 .exe)
 ├── docs/
 │   └── architecture-synthesis.md                      # Tổng hợp 5 kiến trúc hàng đầu từ phiên nghiên cứu
 ├── src/spectra_axiom/
-│   ├── opus_io.py                                     # Giai đoạn 1: Đọc .0, tiền xử lý, chuẩn hóa %T, ước lượng nhiễu
-│   ├── rules_l1.py                                    # Giai đoạn 2: Luật nhóm chức Cấp 1 nhận biết mặt nạ phổ
-│   └── cli.py                                         # Giao diện dòng lệnh chạy thử (.0 hoặc --demo)
+│   ├── opus_io.py                                     # Stage 1: Đọc .0 OPUS & JCAMP-DX, chuẩn hóa %T, mặt nạ, arPLS
+│   ├── rules_l1.py                                    # Stage 2: 14 luật nhóm chức Cấp 1 (đỉnh cục bộ + FWHM + veto)
+│   ├── unmix.py                                       # Stage 3–4: NNLS giới hạn lớp, phần dư r_C, open-set & BOM hậu kiểm
+│   ├── gui_app.py                                     # Green App offline (giao diện kéo-thả .0 + đồ thị SVG trên Edge Win 11)
+│   └── cli.py                                         # Giao diện dòng lệnh & khởi chạy Green App
 ├── tests/
-│   └── test_stage1_and_l1.py                          # Bộ kiểm thử đơn vị cho tiền xử lý & luật Cấp 1
+│   └── test_stage1_and_l1.py                          # Bộ kiểm thử đơn vị cho Stage 1–4 & giao diện cục bộ
 └── pyproject.toml
 ```
 
 ## Chạy thử nhanh (Offline)
 
-Chạy kiểm thử trên phổ tổng hợp (khi chưa tải file `.0` thực tế):
+### 1. Chạy trên máy QC Windows 11 không có Python (Green App `.exe`)
+Tải tệp `spectra-axiom-win11-portable.exe` từ mục **Actions → Build Windows 11 Portable Green App (.exe) → Artifacts** (hoặc **Releases**), copy sang máy Windows 11 và **nhấn đúp để mở giao diện kéo-thả tệp `.0`** (chạy 100% cục bộ, không cần cài Python).
 
+### 2. Chạy bằng Python trên máy phát triển
+Mở giao diện Green App cục bộ:
 ```bash
-PYTHONPATH=src python3 -m spectra_axiom.cli --demo
+PYTHONPATH=src python3 -m spectra_axiom.cli --gui
 ```
 
-Chạy kiểm tra trực tiếp trên một file Bruker OPUS `.0` (khi đã cài `brukeropus` hoặc `opusFC`):
-
+Chạy kiểm thử nhanh trên phổ tổng hợp hoặc một tệp `.0` thực tế (có hỗ trợ BOM hậu kiểm):
 ```bash
-PYTHONPATH=src python3 -m spectra_axiom.cli path/to/sample.0 --modality diamond_atr
+PYTHONPATH=src python3 -m spectra_axiom.cli --demo
+PYTHONPATH=src python3 -m spectra_axiom.cli path/to/sample.0 --bom polyolefin,silicate_mineral
 ```
 
 Chạy bộ test đơn vị:
-
 ```bash
 PYTHONPATH=src pytest -q
 ```
 
 ## Quy trình tranh luận & phát triển liên tục
 
-Mỗi vòng trao đổi kỹ thuật mới sẽ được ghi nhận thành một file đánh số tăng dần trong `debates/` (`002-...`, `003-...`), các quyết định đã thống nhất sẽ chốt vào `adr/`, và thuật toán/kiểm thử sẽ được cập nhật trực tiếp trong `src/spectra_axiom/` và `tests/`.
+Mỗi vòng trao đổi kỹ thuật mới sẽ được ghi nhận thành một file đánh số tăng dần trong `debates/` (`001`, `002`, `003`, `004`...), các quyết định đã thống nhất sẽ chốt vào `adr/`, và thuật toán/kiểm thử sẽ được cập nhật trực tiếp trong `src/spectra_axiom/` và `tests/`.
+

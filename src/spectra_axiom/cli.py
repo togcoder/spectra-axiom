@@ -1,15 +1,21 @@
-"""Command-line interface for running Stage 1 + Stage 2 on Bruker OPUS (.0) files or synthetic QC demos."""
+"""Command-line & Green App entry point for Spectra-Axiom (Stage 1 -> Stage 4)."""
 
 from __future__ import annotations
 
 import argparse
-import json
 from dataclasses import asdict
+import json
+from pathlib import Path
 
 import numpy as np
 
 from spectra_axiom.opus_io import condition_spectrum, load_opus_file
-from spectra_axiom.rules_l1 import Level1Report, evaluate_level1_rules
+from spectra_axiom.rules_l1 import Level1Report
+from spectra_axiom.unmix import (
+    HierarchicalDecision,
+    analyze_spectrum_full,
+    load_basis_json,
+)
 
 
 def make_synthetic_spectrum(
@@ -35,28 +41,40 @@ def make_synthetic_spectrum(
     return wn, y
 
 
-def _format_report(title: str, report: Level1Report) -> str:
+def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision) -> str:
     lines = [
         f"=== {title} ===",
         f"Modality: {report.modality} | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
+        f"Decision: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Residual: {decision.residual.disposition}",
     ]
+    if decision.level3_material:
+        lines.append(f"  Level 3 Material: {decision.level3_material}")
+    if decision.level2_families:
+        lines.append(f"  Level 2 Families: {' + '.join(decision.level2_families)}")
+    if decision.abstention_reason:
+        lines.append(f"  Abstention/Alert: {decision.abstention_reason}")
+    if decision.far_ir_cutoff_warning:
+        lines.append("  Warning: Strong edge rise near low-wavenumber cutoff (possible far-IR metal oxide <650 cm^-1).")
+    if decision.bom_status != "NOT_PROVIDED":
+        lines.append(f"  Post-Hoc BOM: [{decision.bom_status}] {decision.bom_notes}")
+
     active = [f for f in report.findings if f.status != "ABSENT"]
+    lines.append("  Level 1 Functional Groups:")
     if not active:
-        lines.append("  No functional groups detected above threshold.")
-        return "\n".join(lines)
+        lines.append("    (none above threshold)")
     for f in active:
         peaks_str = ", ".join(f"{p:.1f}" for p in f.supporting_peaks_cm1) or "-"
         trunc_tag = " [TRUNCATED]" if f.truncated_verification else ""
         lines.append(
-            f"  - [{f.status}{trunc_tag}] {f.label} | conf={f.confidence:.2f} | peaks(cm^-1): {peaks_str}"
+            f"    - [{f.status}{trunc_tag}] {f.label} | conf={f.confidence:.2f} | peaks(cm^-1): {peaks_str}"
         )
         if f.unobservable_bands:
-            lines.append(f"      unobservable: {', '.join(f.unobservable_bands)}")
+            lines.append(f"        unobservable: {', '.join(f.unobservable_bands)}")
     return "\n".join(lines)
 
 
 def run_demo(as_json: bool = False) -> None:
-    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 & Stage 2 rules."""
+    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 4."""
     scenarios = [
         (
             "Demo 1: Cured Bisphenol-A Epoxy Adhesive (Diamond ATR)",
@@ -81,11 +99,11 @@ def run_demo(as_json: bool = False) -> None:
                 peaks=[
                     (2962.0, 0.09, 28.0),
                     (1435.0, 0.28, 70.0),
-                    (1260.0, 0.22, 16.0),
-                    (1080.0, 0.35, 55.0),
+                    (1260.0, 0.22, 14.0),
+                    (1080.0, 0.35, 50.0),
                     (1020.0, 0.38, 45.0),
-                    (875.0, 0.14, 14.0),
-                    (800.0, 0.26, 26.0),
+                    (875.0, 0.15, 14.0),
+                    (800.0, 0.28, 26.0),
                 ],
                 wn_min=750.0,
                 modality="micro_mct",
@@ -98,8 +116,8 @@ def run_demo(as_json: bool = False) -> None:
                 peaks=[
                     (3320.0, 0.16, 120.0),
                     (2930.0, 0.15, 45.0),
-                    (2350.0, 0.45, 28.0),  # CO2 artifact inside 2295-2395 cm^-1 mask
-                    (2270.0, 0.20, 22.0),  # Free isocyanate preserved outside CO2 mask
+                    (2350.0, 0.45, 28.0),
+                    (2270.0, 0.20, 22.0),
                     (1725.0, 0.25, 28.0),
                     (1660.0, 0.18, 30.0),
                     (1535.0, 0.21, 28.0),
@@ -115,17 +133,13 @@ def run_demo(as_json: bool = False) -> None:
 
     payload = []
     for title, cfg in scenarios:
-        wn, y = make_synthetic_spectrum(
-            cfg["peaks"],
-            wn_min=cfg["wn_min"],
-            seed=cfg["seed"],
-        )
+        wn, y = make_synthetic_spectrum(cfg["peaks"], wn_min=cfg["wn_min"], seed=cfg["seed"])
         spec = condition_spectrum(wn, y, modality=cfg["modality"])
-        report = evaluate_level1_rules(spec)
+        report, decision = analyze_spectrum_full(spec)
         if as_json:
-            payload.append({"scenario": title, "report": asdict(report)})
+            payload.append({"scenario": title, "level1": asdict(report), "decision": asdict(decision)})
         else:
-            print(_format_report(title, report))
+            print(_format_report(title, report, decision))
             print()
 
     if as_json:
@@ -135,32 +149,47 @@ def run_demo(as_json: bool = False) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR Stage 1 + Level 1 analyzer for Bruker OPUS (.0) files.",
+        description="Library-free FTIR Stage 1->4 analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
     )
-    parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) binary file.")
+    parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
         "--modality",
-        default="diamond_atr",
-        choices=("diamond_atr", "micro_mct", "transmission"),
+        default="auto",
+        choices=("auto", "diamond_atr", "micro_mct", "transmission"),
         help="Measurement modality determining hardware masks.",
     )
+    parser.add_argument("--basis", help="Optional local qc_basis.json path.")
+    parser.add_argument("--bom", help="Optional comma-separated post-hoc BOM slot IDs (e.g. polyolefin,silicate_mineral).")
+    parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
+    parser.add_argument("--gui", action="store_true", help="Launch offline Green App desktop window.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args(argv)
+
+    # Double-clicking the portable .exe with no arguments launches the Green App GUI automatically.
+    if args.gui or (not args.demo and not args.opus_file):
+        from spectra_axiom.gui_app import launch_gui
+
+        launch_gui(basis_path=args.basis)
+        return 0
 
     if args.demo:
         run_demo(as_json=args.json)
         return 0
 
-    if not args.opus_file:
-        parser.error("Provide an OPUS .0 file path or pass --demo.")
-
-    spec = load_opus_file(args.opus_file, modality=args.modality)
-    report = evaluate_level1_rules(spec)
+    basis = load_basis_json(args.basis) if args.basis else None
+    bom_slots = [s.strip() for s in args.bom.split(",") if s.strip()] if args.bom else None
+    spec = load_opus_file(Path(args.opus_file), modality=args.modality)
+    report, decision = analyze_spectrum_full(
+        spec,
+        basis=basis,
+        enable_harrick_tilt=args.harrick_tilt,
+        bom_expected_slots=bom_slots,
+    )
     if args.json:
-        print(json.dumps(asdict(report), indent=2))
+        print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2))
     else:
-        print(_format_report(args.opus_file, report))
+        print(_format_report(args.opus_file, report, decision))
     return 0
 
 

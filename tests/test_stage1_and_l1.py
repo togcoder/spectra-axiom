@@ -153,3 +153,90 @@ def test_jcamp_dx_saved_with_dot0_extension(tmp_path: Path) -> None:
     rep = evaluate_level1_rules(spec)
     by_id = {f.group_id: f for f in rep.findings}
     assert by_id["ester_carbonyl"].status == "PRESENT"
+
+
+def test_stage3_unmixing_mixture_and_posthoc_bom_and_basis_json(tmp_path: Path) -> None:
+    from spectra_axiom.unmix import (
+        analyze_spectrum_full,
+        build_default_physics_basis,
+        load_basis_json,
+        save_basis_json,
+    )
+
+    # Synthetic 2-component composite: PP + Silicate filler
+    wn, y = make_synthetic_spectrum(
+        peaks=[
+            (2954.0, 0.55, 45.0),
+            (2918.0, 0.48, 28.0),
+            (2838.0, 0.25, 20.0),
+            (1456.0, 0.20, 22.0),
+            (1376.0, 0.22, 14.0),
+            (1020.0, 0.60, 82.0),
+            (672.0, 0.16, 20.0),
+        ],
+        wn_min=650.0,
+        seed=21,
+    )
+    spec = condition_spectrum(wn, y, modality="micro_mct")
+    basis = build_default_physics_basis()
+    basis_path = tmp_path / "qc_basis.json"
+    save_basis_json(basis, basis_path)
+    reloaded = load_basis_json(basis_path)
+    assert len(reloaded) == len(basis)
+
+    _, dec_match = analyze_spectrum_full(
+        spec, basis=reloaded, bom_expected_slots=["polyolefin", "silicate_mineral"]
+    )
+    found_slots = {c.slot_id for c in dec_match.components}
+    assert "polyolefin" in found_slots
+    assert "silicate_mineral" in found_slots
+    assert dec_match.residual.explained_r2 >= 0.90
+    assert not dec_match.residual.open_set_flag
+    assert dec_match.bom_status == "BOM_CONSISTENT"
+
+    _, dec_mismatch = analyze_spectrum_full(
+        spec, basis=reloaded, bom_expected_slots=["polycarbonate"]
+    )
+    assert dec_mismatch.bom_status == "BOM_UNEXPECTED_MATERIAL"
+
+
+def test_stage4_open_set_aqueous_contaminant_flagged() -> None:
+    from spectra_axiom.unmix import analyze_spectrum_full
+
+    # Aqueous moisture spectrum (broad O-H 3360 + H-O-H 1640 cm^-1, absent from polymer basis)
+    wn, y = make_synthetic_spectrum(
+        peaks=[(3360.0, 0.80, 320.0), (1640.0, 0.35, 75.0)],
+        wn_min=650.0,
+        seed=22,
+    )
+    spec = condition_spectrum(wn, y, modality="micro_mct")
+    _, dec = analyze_spectrum_full(spec)
+    assert dec.residual.open_set_flag
+    assert dec.residual.disposition == "AQUEOUS_MOISTURE"
+    assert dec.decision_level == "OPEN_SET_ALERT"
+
+
+def test_gui_app_offline_http_endpoints() -> None:
+    import json
+    import threading
+    import urllib.request
+
+    from spectra_axiom.gui_app import create_server
+
+    server = create_server(port=0)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+            assert r.status == 200
+            assert b"Spectra-Axiom" in r.read()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
+            assert r.status == 200
+            items = json.loads(r.read().decode("utf-8"))
+            assert len(items) == 2
+            assert items[0]["decision"]["residual"]["explained_r2"] >= 0.85
+            assert len(items[0]["plot"]["wn"]) > 50
+    finally:
+        server.shutdown()
+        server.server_close()
