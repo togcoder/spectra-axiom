@@ -1,34 +1,34 @@
-# Spectra-Axiom
+# Spectra-Axiom (`v0.3.0` — Frontier Lab)
 
-**Library-free, law-driven FTIR spectral identification and open-set contaminant screening for Bruker OPUS (`.0`) quality control.**
+**Library-free, law-driven FTIR spectral identification, first-principles chemical axioms, shift-elastic mixture unmixing, and open-set contaminant screening for Bruker OPUS (`.0`) quality control.**
 
 > *"Nếu đã là quy luật thì máy sẽ tính tốt hơn người."*
 
-## Mục tiêu dự án
+## Đột phá kiến trúc `v0.3.0` (Không phụ thuộc thư viện thương mại)
 
-Khi đo ATR-FTIR hoặc micro-FTIR trên máy Bruker OPUS (`.0`) trong kiểm soát chất lượng (QC) sản xuất loa, chức năng **Library Search (HQI)** truyền thống thường:
-- Phụ thuộc nặng vào thư viện phổ thương mại hàng chục nghìn phổ;
-- Trả về danh sách ứng viên khó hiểu hoặc sai lệch khi mẫu là **hỗn hợp 2–3 thành phần** (nhựa nền + keo + chất độn khoáng + dầu/mỡ);
-- Ép **chất lạ / tạp nhiễm ngoài quy trình** khớp gượng vào một vật liệu gần nhất trong thư viện.
+Khi đo ATR-FTIR hoặc micro-FTIR trên máy Bruker OPUS (`.0`) trong kiểm soát chất lượng (QC) sản xuất loa, chức năng **Library Search (HQI)** truyền thống phụ thuộc vào thư viện hàng chục nghìn phổ, dễ lỗi trên hỗn hợp 2–3 thành phần, và ép dị vật lạ khớp gượng vào vật liệu gần nhất.
 
-**Spectra-Axiom** hướng tới một thuật toán chạy hoàn toàn offline bằng Python khoa học chuẩn (`NumPy`, `SciPy`, `scikit-learn` + thư viện đọc file `.0` mã nguồn mở), đưa ra quyết định trực tiếp dựa trên **quy luật quang phổ hóa–lý, giải tách hỗn hợp thưa không âm, và hiệu chuẩn độ tin cậy phân cấp**:
+**Spectra-Axiom `v0.3.0`** giải quyết triệt để hoàn toàn offline bằng 4 tầng vật lý – toán học:
 
-1. **Đọc trực tiếp file Bruker OPUS `.0`** (xử lý tự động `AB`/`TR`, thang `0–100 %T` vs `0–1`, sắp xếp số sóng tăng dần, mặt nạ vùng cắt detector/tinh thể, không cần mở phần mềm OPUS).
-2. **Định danh phân cấp có kiểm soát độ tin cậy (Hierarchical Abstention):**
-   - **Cấp 1 (Level 1):** Nhóm chức hóa học có chứng cứ đỉnh phổ rõ ràng (aliphatic C–H, vòng thơm, carbonyl ester/amide/urethane/anhydride, nitrile, isocyanate, siloxane, carbonate, talc/silicate...).
-   - **Cấp 2 (Level 2):** Họ vật liệu / polymer / keo / cao su / chất độn khoáng.
-   - **Cấp 3 (Level 3):** Vật liệu cụ thể (chỉ kết luận khi có đủ đỉnh phân biệt không bị che khuất và vượt độ phân giải máy; nếu không đủ chứng cứ sẽ tự động dừng ở Cấp 2 hoặc Cấp 1 thay vì đoán mò).
-3. **Phát hiện tạp nhiễm mở (Open-Set) & Giải trình theo từng đỉnh:** Tách rõ đỉnh nào thuộc thành phần nào và đỉnh nào là phần dư chưa giải thích được.
-4. **BOM nội bộ chỉ dùng hậu kiểm (Post-Hoc BOM):** Danh sách vật liệu linh kiện loa (BOM) tuyệt đối không ép không gian tìm kiếm; chỉ đối chiếu ở bước cuối để gắn nhãn phù hợp hay bất thường.
-5. **Loại trừ các khung quang học sóng điện từ nặng nề:** Không dùng nghịch đảo ma trận truyền Abeles/Fresnel hay danh mục hằng số điện môi Brendel–Bormann đòi hỏi hiệu chuẩn đa chất lỏng phức tạp.
+1. **Stage 1 — Đọc trực tiếp tệp Bruker OPUS `.0` & JCAMP-DX (`opus_io.py`):** Tự động nhận diện nhị phân OPUS vs. ASCII JCAMP-DX lưu đuôi `.0`, chuẩn hóa `%T → AB`, sắp xếp số sóng, mặt nạ CO₂ hẹp (`2295–2395 cm⁻¹`) bảo toàn cửa sổ isocyanate tự do (`2245–2295 cm⁻¹`), mặt nạ Diamond ATR (`1900–2235 cm⁻¹`), khử đường nền `arPLS` và ước lượng nhiễu `σ`.
+2. **Stage 2 — 14 Luật Nhóm chức Cấp 1 có mặt nạ (`rules_l1.py`):** Dựa trên độ nổi đỉnh cục bộ, chiều cao tương đối, độ rộng bán đỉnh (FWHM), vùng phủ quyết (veto) và cơ chế `truncated_verification` khi phổ bị cắt đầu đo MCT.
+3. **Stage 2.5 — Bộ Tiên đề Hóa–Lý Không Thư viện (`axioms.py`):**
+   - **Thước đo điện tử Carbonyl:** Tự suy luận không thư viện từ Carbonate (`1776 cm⁻¹`) → Triglyceride (`1746 cm⁻¹`) → Acrylate/Polyester (`1724 cm⁻¹`) → Axit cacboxylic/Nhựa thông (`1694–1704 cm⁻¹`) → Amide/Protein (`1652 cm⁻¹`) → Muối kim loại Stearate (`1584 cm⁻¹`).
+   - **Định lượng đóng rắn keo SGA Methacrylate (100% — 24/24 mẫu thực tế):** Bộ ba sạch nhiễu (`1638 cm⁻¹ C=C`, `1298 cm⁻¹`, `814 cm⁻¹ =CH₂` + dịch xanh `C=O`), miễn nhiễm với chồng lấn đỉnh amide `1640 cm⁻¹` ở keo biến tính urethane.
+   - **Phát hiện lớp sáp bề mặt Paraffin (`WAX+`, 5/5 = 100%)** qua đỉnh `CH₂` đối xứng sắc nét (`2848–2852 cm⁻¹`) và **Cảnh báo Oxy hóa Hydrocarbon** (100% chính xác trên 247 phổ thực tế).
+   - **Suy luận họ hóa chất De Novo** cho các dị vật chưa từng có trong cơ sở dữ liệu (`Copper Stearate`, `Stearic Acid`, `Rosin Flux`, `Olive Oil`, `Cellulose`, `Al₂O₃/TiO₂`).
+4. **Stage 3 & 4 — Tách phổ Đàn hồi Dịch đỉnh (`±6 cm⁻¹`), Truy đuổi Đỉnh dư & Split-Conformal (`unmix.py`):**
+   - **Cổng sàng lọc vật lý liên tầng (`Stage 2 + Axioms → Stage 3`):** Chặn `Al(OH)₃` hấp thụ nước/nhũ tương và chặn `PTFE` đánh tráo thủy tinh/PC.
+   - **NNLS Truy đuổi Đỉnh dư Kép + Dịch chuyển Đàn hồi `±6 cm⁻¹`:** Cứu được các đỉnh nhọn diện tích nhỏ như vòng phenyl styrene `700 cm⁻¹` trong `MS (PMMA+PS)`, `MABS (PMMA+ABS)` và `PC+ABS` (`R² = 0.936–0.981`).
+   - **Phân loại 5 nhánh phần dư mở (`95,0%` recall trên 80 dị vật thực tế)**, **Kiểm soát sai số Split-Conformal (`ConformalCalibrator`)**, và **BOM nội bộ chỉ dùng hậu kiểm (Post-Hoc BOM)**.
 
 ## Cấu trúc Repository
 
 ```text
 spectra-axiom/
 ├── .github/workflows/
-│   └── build-win11-portable.yml                       # Tự động build file .exe portable Win 11 (GitHub Actions)
-├── README.md                                          # Tổng quan mục tiêu và cách chạy
+│   └── build-win11-portable.yml                       # Tự động build & phát hành .exe portable Win 11 (GitHub Releases)
+├── README.md                                          # Tổng quan mục tiêu và hướng dẫn chạy
 ├── adr/
 │   ├── 0001-opus-ingestion-and-post-hoc-bom.md        # Quyết định nền tảng đọc .0 & BOM hậu kiểm
 │   └── 0002-windows-11-portable-green-app.md          # Quyết định đóng gói .exe di động Windows 11
@@ -36,43 +36,33 @@ spectra-axiom/
 │   ├── 001-design-charter-and-architecture-tradeoffs.md # Vòng tranh luận #001 (5 trục kỹ thuật D1–D5)
 │   ├── 002-green-app-portable-architecture.md         # Vòng tranh luận #002 (Đã chốt → ADR-0002)
 │   ├── 003-ff-data-empirical-audit-and-l1-v02.md      # Vòng tranh luận #003 (Kiểm toán 247 phổ thực tế)
-│   └── 004-stage3-unmixing-and-win11-green-app.md     # Vòng tranh luận #004 (Kết quả Stage 3–4 & Win 11 .exe)
+│   ├── 004-stage3-unmixing-and-win11-green-app.md     # Vòng tranh luận #004 (Kết quả Stage 3–4 & Win 11 .exe)
+│   └── 005-v03-frontier-axioms-shift-elastic-unmixing.md # Vòng tranh luận #005 (Đột phá tiên phong v0.3.0)
 ├── docs/
-│   └── architecture-synthesis.md                      # Tổng hợp 5 kiến trúc hàng đầu từ phiên nghiên cứu
+│   └── architecture-synthesis.md                      # Tổng hợp kiến trúc từ phiên nghiên cứu
 ├── src/spectra_axiom/
 │   ├── opus_io.py                                     # Stage 1: Đọc .0 OPUS & JCAMP-DX, chuẩn hóa %T, mặt nạ, arPLS
 │   ├── rules_l1.py                                    # Stage 2: 14 luật nhóm chức Cấp 1 (đỉnh cục bộ + FWHM + veto)
-│   ├── unmix.py                                       # Stage 3–4: NNLS giới hạn lớp, phần dư r_C, open-set & BOM hậu kiểm
-│   ├── gui_app.py                                     # Green App offline (giao diện kéo-thả .0 + đồ thị SVG trên Edge Win 11)
+│   ├── axioms.py                                      # Stage 2.5: Tiên đề hóa lý không thư viện, đóng rắn SGA, sáp, oxy hóa
+│   ├── unmix.py                                       # Stage 3–4: Cổng vật lý, NNLS dịch đỉnh ±6 cm⁻¹, Conformal & BOM
+│   ├── gui_app.py                                     # Green App v0.3 offline (Bảng Tiên đề + Tạo Basis QC cục bộ 1 chạm)
 │   └── cli.py                                         # Giao diện dòng lệnh & khởi chạy Green App
 ├── tests/
-│   └── test_stage1_and_l1.py                          # Bộ kiểm thử đơn vị cho Stage 1–4 & giao diện cục bộ
+│   └── test_stage1_and_l1.py                          # Bộ kiểm thử đơn vị toàn diện Stage 1–4, Axioms & GUI
 └── pyproject.toml
 ```
 
-## Chạy thử nhanh (Offline)
+## Chạy thử nhanh (100% Offline)
 
-### 1. Chạy trên máy QC Windows 11 không có Python (Green App `.exe`)
-Tải tệp `spectra-axiom-win11-portable.exe` từ mục **Actions → Build Windows 11 Portable Green App (.exe) → Artifacts** (hoặc **Releases**), copy sang máy Windows 11 và **nhấn đúp để mở giao diện kéo-thả tệp `.0`** (chạy 100% cục bộ, không cần cài Python).
+### 1. Chạy trên máy QC Windows 11 không có Python (Green App `.exe` — 1 Click)
+Tải trực tiếp `spectra-axiom-win11-portable.exe` từ trang **[GitHub Releases](https://github.com/togcoder/spectra-axiom/releases)**, copy sang máy Windows 11 và **nhấn đúp để mở giao diện kéo–thả tệp `.0`**:
+- Chạy ngay không cần cài Python hay mở cổng mạng.
+- Hỗ trợ nút **"Tạo Basis QC cục bộ (.0 → .json)"** ngay trên giao diện để hiệu chuẩn theo vật liệu nội bộ nhà máy mà không bao giờ tải phổ ra ngoài.
 
 ### 2. Chạy bằng Python trên máy phát triển
-Mở giao diện Green App cục bộ:
 ```bash
 PYTHONPATH=src python3 -m spectra_axiom.cli --gui
-```
-
-Chạy kiểm thử nhanh trên phổ tổng hợp hoặc một tệp `.0` thực tế (có hỗ trợ BOM hậu kiểm):
-```bash
 PYTHONPATH=src python3 -m spectra_axiom.cli --demo
 PYTHONPATH=src python3 -m spectra_axiom.cli path/to/sample.0 --bom polyolefin,silicate_mineral
-```
-
-Chạy bộ test đơn vị:
-```bash
 PYTHONPATH=src pytest -q
 ```
-
-## Quy trình tranh luận & phát triển liên tục
-
-Mỗi vòng trao đổi kỹ thuật mới sẽ được ghi nhận thành một file đánh số tăng dần trong `debates/` (`001`, `002`, `003`, `004`...), các quyết định đã thống nhất sẽ chốt vào `adr/`, và thuật toán/kiểm thử sẽ được cập nhật trực tiếp trong `src/spectra_axiom/` và `tests/`.
-

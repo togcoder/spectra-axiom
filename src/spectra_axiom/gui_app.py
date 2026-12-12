@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI (localhost HTTP server + Edge app-mode desktop window)."""
+"""Offline Windows 11 Portable Green App UI v0.3 (Frontier Lab Panel, Shift-Elastic Fit, Local Basis Builder)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,9 @@ from spectra_axiom.unmix import (
     ArchetypeAtom,
     UNMIX_GRID_MAX,
     UNMIX_GRID_MIN,
+    UNMIX_GRID_STEP,
+    _shift_column,
+    _standard_grid,
     analyze_spectrum_full,
     build_default_physics_basis,
     load_basis_json,
@@ -32,49 +35,62 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom — FTIR Green App (Offline)</title>
+<title>Spectra-Axiom v0.3 — Frontier FTIR Lab (Offline Green App)</title>
 <style>
   :root {
-    --bg: #f6f7fb; --card: #ffffff; --ink: #161b26; --muted: #5a6478;
-    --line: #dfe3ec; --accent: #4c3ce6; --ok: #15803d; --warn: #b45309; --alert: #b91c1c;
+    --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
+    --line: #dfe4ee; --accent: #4c3ce6; --ok: #15803d; --warn: #b45309; --alert: #b91c1c;
+    --lab: #0f766e;
   }
   * { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
   body { margin: 0; background: var(--bg); color: var(--ink); }
-  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: -0.2px; }
   header span { font-size: 12px; color: var(--muted); }
-  main { max-width: 1180px; margin: 20px auto; padding: 0 20px 40px; display: grid; gap: 16px; }
+  main { max-width: 1240px; margin: 18px auto; padding: 0 20px 44px; display: grid; gap: 16px; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .controls { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto; gap: 12px; align-items: end; }
+  .controls { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto auto; gap: 10px; align-items: end; }
   label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
   input[type=text], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
-  .dropzone { border: 2px dashed #b9c1d4; border-radius: 10px; padding: 24px; text-align: center; cursor: pointer; background: #fbfcff; transition: 0.15s; }
+  .dropzone { border: 2px dashed #b9c1d4; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; background: #fbfcff; transition: 0.15s; }
   .dropzone.drag { border-color: var(--accent); background: #f0eeff; }
-  .btn { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  .btn { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 13px; white-space: nowrap; }
   .btn.sec { background: #e8ecf4; color: var(--ink); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .btn.teal { background: var(--lab); color: #fff; }
+  .grid2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+  .axiom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-top: 10px; }
+  .kpi { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .kpi .k-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+  .kpi .k-val { font-size: 15px; font-weight: 700; margin-top: 2px; color: var(--ink); }
+  .kpi .k-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .b-ok { background: #dcfce7; color: var(--ok); }
   .b-warn { background: #fef3c7; color: var(--warn); }
   .b-alert { background: #fee2e2; color: var(--alert); }
   .b-info { background: #e0e7ff; color: var(--accent); }
+  .b-lab { background: #ccfbf1; color: var(--lab); }
+  .gauge-track { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 6px; }
+  .gauge-fill { height: 100%; background: var(--ok); transition: width 0.25s; }
+  .axiom-box { background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%); border: 1px solid #d7def5; border-radius: 10px; padding: 14px 16px; margin-top: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
-  svg { width: 100%; height: 290px; display: block; background: #fcfdff; border: 1px solid var(--line); border-radius: 8px; }
+  svg { width: 100%; height: 300px; display: block; background: #fcfdff; border: 1px solid var(--line); border-radius: 8px; }
   .muted { color: var(--muted); font-size: 12px; }
-  .row-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
-  @media (max-width: 820px) { .controls, .grid2 { grid-template-columns: 1fr; } }
+  .row-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; align-items: center; }
+  @media (max-width: 900px) { .controls, .grid2 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.2 Offline Green App</span></h1>
-    <span>Phân tích phổ Bruker OPUS (.0) / JCAMP-DX không phụ thuộc thư viện thương mại • 100% cục bộ</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.3 Frontier Lab</span> <span class="badge b-lab">100% Offline</span></h1>
+    <span>Tiên đề hóa lý không thư viện • Tách phổ đàn hồi dịch đỉnh (±6 cm⁻¹) • Giám sát đóng rắn SGA / Sáp / Oxy hóa • Bruker OPUS (.0)</span>
   </div>
-  <div style="display:flex; gap:8px;">
-    <button class="btn sec" onclick="runDemo()">Chạy mẫu Demo</button>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo v0.3</button>
+    <button class="btn teal" onclick="document.getElementById('buildBasisInput').click()">Tạo Basis QC cục bộ (.0 → .json)</button>
+    <input type="file" id="buildBasisInput" multiple style="display:none" />
     <button class="btn sec" onclick="exportCSV()" id="btnExport" disabled>Xuất CSV</button>
   </div>
 </header>
@@ -83,7 +99,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <section class="panel">
     <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
       <strong>Kéo & thả một hoặc nhiều tệp Bruker OPUS (<code>.0</code>, <code>.1</code>, <code>.JDX</code>) vào đây</strong>
-      <div class="muted" style="margin-top:4px;">Hoặc nhấn để chọn tệp từ máy QC • Dữ liệu chỉ xử lý nội bộ trên máy này</div>
+      <div class="muted" style="margin-top:4px;">Hoặc nhấn để chọn tệp từ máy QC • Mọi tính toán chạy hoàn toàn nội bộ, không gửi dữ liệu ra ngoài</div>
       <input type="file" id="fileInput" multiple style="display:none" />
     </div>
     <div class="controls" style="margin-top:14px;">
@@ -108,8 +124,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
         </select>
       </div>
       <div>
-        <button class="btn" onclick="document.getElementById('basisInput').click()">Nạp Basis cục bộ (.json)</button>
+        <button class="btn" onclick="document.getElementById('basisInput').click()">Nạp Basis (.json)</button>
         <input type="file" id="basisInput" accept=".json" style="display:none" />
+      </div>
+      <div>
+        <button class="btn sec" onclick="resetPhysicsBasis()">Về cơ sở vật lý</button>
       </div>
     </div>
     <div id="statusBar" class="row-meta">Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn (17 họ không cần thư viện)</strong></div>
@@ -125,21 +144,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div style="margin-top:14px;">
-      <svg id="specSvg" viewBox="0 0 1000 290"></svg>
+      <svg id="specSvg" viewBox="0 0 1000 300"></svg>
       <div class="row-meta">
         <span><strong style="color:#1e3a8a;">━</strong> Phổ đã khử nền (arPLS)</span>
-        <span><strong style="color:#059669;">┅</strong> Khớp Stage 3 (Unmixed Fit)</span>
+        <span><strong style="color:#059669;">┅</strong> Khớp Stage 3 (Shift-Elastic Fit)</span>
         <span><strong style="color:#dc2626;">━</strong> Phần dư dương r_C (Tạp nhiễm mở)</span>
         <span><strong style="color:#94a3b8;">█</strong> Vùng mặt nạ (CO₂ / Diamond ATR)</span>
       </div>
     </div>
 
+    <!-- Stage 2.5 First-Principles Spectroscopic Axiom Lab Panel -->
+    <div class="axiom-box" id="axiomPanel">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div>
+          <span class="badge b-lab">Stage 2.5 • Tiên đề Hóa lý Không Thư viện</span>
+          <strong id="deNovoFamily" style="font-size:15px; margin-left:8px;">-</strong>
+        </div>
+        <div id="processAlerts"></div>
+      </div>
+      <div id="deNovoExp" class="muted" style="margin-top:6px;"></div>
+      <div class="axiom-grid" id="axiomKpis"></div>
+      <div id="axiomSignals" class="row-meta" style="margin-top:8px;"></div>
+    </div>
+
     <div class="grid2" style="margin-top:16px;">
       <div>
-        <h3 style="margin:0 0 6px; font-size:14px;">Phân cấp Kết luận (Level 2 → Level 3 & Open-Set)</h3>
+        <h3 style="margin:0 0 6px; font-size:14px;">Phân tách Hỗn hợp Đàn hồi Dịch đỉnh (Stage 3–4)</h3>
         <div id="decisionSummary" style="font-size:13px; line-height:1.5;"></div>
         <table id="compTable">
-          <thead><tr><th>Thành phần</th><th>Họ vật liệu</th><th>Tỷ trọng</th><th>ΔR²</th><th>Swap</th></tr></thead>
+          <thead><tr><th>Thành phần</th><th>Tỷ trọng</th><th>Dịch δ</th><th>ΔR²</th><th>Cơ sở chọn</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -153,9 +186,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div id="batchContainer" style="margin-top:16px; display:none;">
-      <h3 style="margin:0 0 6px; font-size:14px;">Danh sách Lô đã phân tích (Nhấn để xem phổ)</h3>
+      <h3 style="margin:0 0 6px; font-size:14px;">Danh sách Lô đã phân tích (Nhấn dòng để xem chi tiết)</h3>
       <table id="batchTable">
-        <thead><tr><th>Tệp</th><th>Cấp kết luận</th><th>R²</th><th>Thành phần chính</th><th>Phần dư r_C</th><th>BOM hậu kiểm</th></tr></thead>
+        <thead><tr><th>Tệp</th><th>Cấp kết luận</th><th>R²</th><th>Thành phần / Suy luận De Novo</th><th>Trạng thái quy trình</th><th>Phần dư r_C</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -171,6 +204,17 @@ dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
 dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); handleFiles(e.dataTransfer.files); });
 document.getElementById('fileInput').addEventListener('change', e => handleFiles(e.target.files));
 document.getElementById('basisInput').addEventListener('change', e => uploadBasis(e.target.files[0]));
+document.getElementById('buildBasisInput').addEventListener('change', e => buildLocalBasis(e.target.files));
+
+async function fileToB64(file) {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin);
+}
 
 async function uploadBasis(file) {
   if (!file) return;
@@ -184,6 +228,38 @@ async function uploadBasis(file) {
     `Cơ sở đang dùng: <strong>${file.name} (${data.count} mẫu cơ sở cục bộ)</strong>`;
 }
 
+async function resetPhysicsBasis() {
+  const resp = await fetch('/api/reset_basis', { method: 'POST' });
+  const data = await resp.json();
+  if (resp.ok) {
+    document.getElementById('statusBar').innerHTML =
+      `Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn (${data.count} họ không cần thư viện)</strong>`;
+  }
+}
+
+async function buildLocalBasis(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const items = [];
+  for (const f of files) {
+    items.push({ filename: f.name, content_b64: await fileToB64(f) });
+  }
+  const resp = await fetch('/api/build_basis', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ files: items })
+  });
+  const data = await resp.json();
+  if (!resp.ok) { alert(data.error || 'Lỗi tạo basis cục bộ'); return; }
+  document.getElementById('statusBar').innerHTML =
+    `Cơ sở đang dùng: <strong>Basis QC nội bộ vừa tạo (${data.count} mẫu từ ${files.length} tệp .0 — đã tải về qc_basis.json)</strong>`;
+  const blob = new Blob([JSON.stringify(data.basis_json)], {type: 'application/json;charset=utf-8;'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'qc_basis.json';
+  a.click();
+}
+
 async function handleFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
@@ -192,16 +268,10 @@ async function handleFiles(fileList) {
   const tilt = document.getElementById('tiltSelect').value === 'true';
 
   for (const f of files) {
-    const buf = await f.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 8192) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-    }
     const resp = await fetch('/api/analyze', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ filename: f.name, content_b64: btoa(bin), modality, bom, harrick_tilt: tilt })
+      body: JSON.stringify({ filename: f.name, content_b64: await fileToB64(f), modality, bom, harrick_tilt: tilt })
     });
     const data = await resp.json();
     if (!resp.ok) { alert(`Lỗi đọc ${f.name}: ${data.error}`); continue; }
@@ -224,10 +294,21 @@ async function runDemo() {
 }
 
 function badgeClass(level) {
-  if (level === 'LEVEL_3_SPECIFIC' || level === 'BOM_CONSISTENT' || level === 'EXPLAINED') return 'b-ok';
-  if (level === 'LEVEL_2_FAMILY' || level === 'PROBABLE_TRUNCATED') return 'b-warn';
-  if (level === 'OPEN_SET_ALERT' || level === 'OPEN_SET_CONTAMINANT' || level === 'BOM_UNEXPECTED_MATERIAL') return 'b-alert';
+  if (level === 'LEVEL_3_SPECIFIC' || level === 'BOM_CONSISTENT' || level === 'EXPLAINED' || level === 'CURED_ACRYLATE') return 'b-ok';
+  if (level === 'LEVEL_2_FAMILY' || level === 'PROBABLE_TRUNCATED' || level === 'PARTIALLY_CURED') return 'b-warn';
+  if (level === 'OPEN_SET_ALERT' || level === 'OPEN_SET_CONTAMINANT' || level === 'BOM_UNEXPECTED_MATERIAL' || level === 'UNCURED_MONOMER') return 'b-alert';
   return 'b-info';
+}
+
+function summarizeProcess(ax) {
+  const tags = [];
+  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') {
+    tags.push(`${ax.methacrylate_cure_state} (${ax.estimated_cure_conversion_pct ?? '-'}%)`);
+  }
+  if (ax.surface_wax_bloom) tags.push('WAX BLOOM');
+  if (ax.oxidation_alert) tags.push('OXIDATION');
+  if (ax.free_isocyanate_alert) tags.push('FREE -N=C=O');
+  return tags.join(' • ') || ax.hydration_state;
 }
 
 function renderBatch() {
@@ -237,7 +318,8 @@ function renderBatch() {
   tbody.innerHTML = '';
   batchResults.forEach((item, idx) => {
     const d = item.decision;
-    const comps = d.components.map(c => `${c.material_label} (${Math.round(c.weight_fraction*100)}%)`).join(' + ') || '-';
+    const ax = d.axioms;
+    const comps = d.components.map(c => `${c.material_label} (${Math.round(c.weight_fraction*100)}%)`).join(' + ') || ax.de_novo_family;
     const tr = document.createElement('tr');
     tr.style.cursor = 'pointer';
     tr.onclick = () => renderItem(batchResults[idx]);
@@ -245,8 +327,8 @@ function renderBatch() {
       <td><span class="badge ${badgeClass(d.decision_level)}">${d.decision_level}</span></td>
       <td>${d.residual.explained_r2.toFixed(3)}</td>
       <td>${comps}</td>
-      <td>${d.residual.disposition}</td>
-      <td>${d.bom_status}</td>`;
+      <td>${summarizeProcess(ax)}</td>
+      <td>${d.residual.disposition}</td>`;
     tbody.appendChild(tr);
   });
 }
@@ -255,18 +337,54 @@ function renderItem(item) {
   document.getElementById('resultPanel').style.display = 'block';
   const d = item.decision;
   const l1 = item.level1;
+  const ax = d.axioms;
+
   document.getElementById('sampleTitle').textContent = item.filename;
   document.getElementById('sampleMeta').innerHTML =
     `<span>Đầu đo: <strong>${l1.modality}</strong></span>` +
     `<span>Dải số sóng: <strong>${l1.wavenumber_range_cm1[0]}–${l1.wavenumber_range_cm1[1]} cm⁻¹</strong></span>` +
     `<span>Nhiễu σ: <strong>${l1.sigma_noise}</strong></span>` +
     `<span>R² giải thích: <strong>${d.residual.explained_r2.toFixed(3)}</strong></span>` +
+    `<span>Điểm bất thường s: <strong>${d.nonconformity_score.toFixed(3)}</strong></span>` +
     (d.far_ir_cutoff_warning ? `<span class="badge b-warn">Cảnh báo oxit vô cơ dưới 650 cm⁻¹</span>` : '');
 
   document.getElementById('headlineBadges').innerHTML =
     `<span class="badge ${badgeClass(d.decision_level)}">${d.decision_level} (${Math.round(d.confidence*100)}%)</span> ` +
     `<span class="badge ${badgeClass(d.residual.disposition)}">${d.residual.disposition}</span> ` +
     (d.bom_status !== 'NOT_PROVIDED' ? `<span class="badge ${badgeClass(d.bom_status)}">${d.bom_status}</span>` : '');
+
+  // Stage 2.5 Axiom Lab Panel
+  document.getElementById('deNovoFamily').textContent = ax.de_novo_family;
+  document.getElementById('deNovoExp').textContent = ax.de_novo_explanation;
+
+  let alertBadges = '';
+  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') {
+    alertBadges += `<span class="badge ${badgeClass(ax.methacrylate_cure_state)}">SGA: ${ax.methacrylate_cure_state} (${ax.estimated_cure_conversion_pct ?? '-'}%)</span> `;
+  }
+  if (ax.surface_wax_bloom) alertBadges += `<span class="badge b-warn">CẢNH BÁO SÁP BỀ MẶT (WAX BLOOM)</span> `;
+  if (ax.oxidation_alert) alertBadges += `<span class="badge b-alert">CẢNH BÁO OXY HÓA HYDROCARBON</span> `;
+  if (ax.free_isocyanate_alert) alertBadges += `<span class="badge b-alert">ISOCYANATE TỰ DO (-N=C=O)</span> `;
+  document.getElementById('processAlerts').innerHTML = alertBadges || `<span class="badge b-ok">Không có cảnh báo quy trình</span>`;
+
+  let cureKpi = '';
+  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE' && ax.estimated_cure_conversion_pct !== null) {
+    const pct = ax.estimated_cure_conversion_pct;
+    const fillColor = pct >= 85 ? '#15803d' : (pct >= 45 ? '#d97706' : '#dc2626');
+    cureKpi = `<div class="kpi"><div class="k-lbl">Độ chuyển hóa keo SGA</div>
+      <div class="k-val">${pct.toFixed(1)}%</div>
+      <div class="gauge-track"><div class="gauge-fill" style="width:${pct}%; background:${fillColor};"></div></div>
+      <div class="k-sub">${ax.methacrylate_cure_state}</div></div>`;
+  }
+
+  document.getElementById('axiomKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Thước đo Carbonyl (C=O)</div><div class="k-val">${ax.carbonyl_peak_cm1 ? ax.carbonyl_peak_cm1 + ' cm⁻¹' : 'Không có'}</div><div class="k-sub">${ax.carbonyl_class}</div></div>
+    <div class="kpi"><div class="k-lbl">Mạch Alkyl (CH₂/CH₃ & 720)</div><div class="k-val">${ax.ch2_ch3_ratio !== null ? ax.ch2_ch3_ratio : '—'} / ${ax.methylene_rock_720.toFixed(2)}</div><div class="k-sub">${ax.cis_unsaturation_3004 ? 'Có nối đôi cis 3004 cm⁻¹' : 'Bão hòa / không cis-alkene'}</div></div>
+    <div class="kpi"><div class="k-lbl">Chỉ số Thơm & Hydrat hóa</div><div class="k-val">${ax.aromaticity_index.toFixed(2)} • ${ax.hydration_state}</div><div class="k-sub">${d.gated_out_slots.length ? 'Cổng khóa: ' + d.gated_out_slots.join(', ') : 'Không khóa cổng nào'}</div></div>
+    ${cureKpi}
+  `;
+  document.getElementById('axiomSignals').innerHTML = ax.diagnostic_signals.length
+    ? ax.diagnostic_signals.map(s => `<span class="badge b-info" style="font-weight:500;">${s}</span>`).join(' ')
+    : '<span class="muted">Không có tín hiệu ngoại lệ bổ sung.</span>';
 
   let html = '';
   if (d.level3_material) html += `<div><strong>Cấp 3 (Vật liệu):</strong> ${d.level3_material}</div>`;
@@ -278,9 +396,15 @@ function renderItem(item) {
   document.getElementById('decisionSummary').innerHTML = html;
 
   const ct = document.querySelector('#compTable tbody');
-  ct.innerHTML = d.components.length ? d.components.map(c =>
-    `<tr><td>${c.material_label}</td><td>${c.family_label}</td><td>${Math.round(c.weight_fraction*100)}%</td><td>${c.marginal_r2.toFixed(3)}</td><td>${c.swap_margin.toFixed(3)}</td></tr>`
-  ).join('') : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy.</td></tr>';
+  ct.innerHTML = d.components.length ? d.components.map(c => {
+    const sh = c.shift_cm1 === 0 ? '0' : (c.shift_cm1 > 0 ? `+${c.shift_cm1}` : `${c.shift_cm1}`);
+    const reason = c.peak_pursuit_reason || 'Global variance';
+    return `<tr><td><strong>${c.material_label}</strong><div class="muted">${c.family_label}</div></td>
+      <td>${Math.round(c.weight_fraction*100)}%</td>
+      <td>${sh} cm⁻¹</td>
+      <td>${c.marginal_r2.toFixed(3)}</td>
+      <td class="muted">${reason}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy.</td></tr>';
 
   const lt = document.querySelector('#l1Table tbody');
   const activeL1 = l1.findings.filter(f => f.status !== 'ABSENT');
@@ -293,14 +417,12 @@ function renderItem(item) {
 
 function drawPlot(plot) {
   const svg = document.getElementById('specSvg');
-  const W = 1000, H = 290, padL = 46, padR = 16, padT = 16, padB = 34;
+  const W = 1000, H = 300, padL = 46, padR = 16, padT = 16, padB = 34;
   const wn = plot.wn, y = plot.y, fit = plot.fit, res = plot.resid_pos;
   const xMin = 400, xMax = 4000;
-  // Standard FTIR axis: high wavenumber on left (4000 -> 400 cm^-1)
   const mapX = v => padL + (xMax - v) / (xMax - xMin) * (W - padL - padR);
   const yMax = Math.max(0.05, ...y, ...fit);
   const mapY = v => H - padB - (Math.max(0, v) / yMax) * (H - padT - padB);
-
   const pathOf = arr => arr.map((v, i) => `${i===0?'M':'L'}${mapX(wn[i]).toFixed(1)},${mapY(v).toFixed(1)}`).join(' ');
 
   let masksSvg = '';
@@ -327,20 +449,22 @@ function drawPlot(plot) {
 }
 
 function exportCSV() {
-  const header = ['filename','decision_level','confidence','explained_r2','components','residual_disposition','bom_status'];
+  const header = ['filename','decision_level','confidence','explained_r2','nonconformity_score','de_novo_family','cure_state','cure_pct','wax_bloom','oxidation_alert','components','residual_disposition','bom_status'];
   const rows = [header.join(',')];
   for (const item of batchResults) {
     const d = item.decision;
-    const comps = d.components.map(c => `${c.material_label} ${Math.round(c.weight_fraction*100)}%`).join(' + ');
+    const ax = d.axioms;
+    const comps = d.components.map(c => `${c.material_label} ${Math.round(c.weight_fraction*100)}% (d=${c.shift_cm1})`).join(' + ');
     rows.push([
-      `"${item.filename}"`, d.decision_level, d.confidence, d.residual.explained_r2,
-      `"${comps}"`, d.residual.disposition, d.bom_status
+      `"${item.filename}"`, d.decision_level, d.confidence, d.residual.explained_r2, d.nonconformity_score,
+      `"${ax.de_novo_family}"`, ax.methacrylate_cure_state, ax.estimated_cure_conversion_pct ?? '',
+      ax.surface_wax_bloom, ax.oxidation_alert, `"${comps}"`, d.residual.disposition, d.bom_status
     ].join(','));
   }
   const blob = new Blob([rows.join('\n')], {type: 'text/csv;charset=utf-8;'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'spectra_axiom_qc_report.csv';
+  a.download = 'spectra_axiom_v03_qc_report.csv';
   a.click();
 }
 </script>
@@ -349,8 +473,35 @@ function exportCSV() {
 """
 
 
+def _infer_slot_from_filename(filename: str) -> tuple[str, str, str]:
+    """Infer canonical physics-gate slot_id, family_label, and clean material_label from a pure QC filename."""
+    stem = Path(filename).stem
+    low = stem.lower()
+    mapping = [
+        (("ptfe", "teflon", "fluor"), "fluoropolymer", "Fluoropolymer", stem),
+        (("silicone", "pdms", "vmq"), "silicone_pdms", "Siloxane (PDMS)", stem),
+        (("caco3", "calcium_carb", "calcite"), "carbonate_caco3", "Carbonate Mineral", stem),
+        (("aloh", "al(oh)", "aluminum_hydroxide"), "alumina_hydroxide", "Metal Hydroxide", stem),
+        (("silica", "sio2", "talc", "mica", "glass"), "silicate_mineral", "Silicate Mineral", stem),
+        (("polycarbonate", "_pc(", "_pc_", "pc("), "polycarbonate", "Polycarbonate", stem),
+        (("pmma", "acrylic", "methacrylat"), "acrylic", "Acrylic / Methacrylate", stem),
+        (("polyamide", "nylon", "pa6", "pa12", "pa66"), "polyamide", "Polyamide (Nylon)", stem),
+        (("polyimide", "kapton", "pei", "upilex"), "polyimide", "Polyimide (PI/PEI)", stem),
+        (("pet", "pbt", "polyester"), "polyester", "Aromatic Polyester", stem),
+        (("tpu", "polyurethane", "pu("), "polyurethane", "Polyurethane", stem),
+        (("abs", "ps(", "polystyrene", "hips", "sps"), "styrenic", "Styrenic Polymer", stem),
+        (("epoxy", "phenolic"), "epoxy_phenolic", "Epoxy / Phenolic", stem),
+        (("pp(", "pe(", "polypropylene", "polyethylene", "olefin"), "polyolefin", "Polyolefin (PE/PP)", stem),
+    ]
+    for keys, slot_id, fam, mat in mapping:
+        if any(k in low for k in keys):
+            return slot_id, fam, mat
+    clean_slot = "".join(ch if ch.isalnum() else "_" for ch in low).strip("_")[:24] or "custom_qc"
+    return clean_slot, "Custom QC Material", stem
+
+
 def _build_plot_payload(spec: Spectrum, decision_components, basis: list[ArchetypeAtom]) -> dict:
-    """Create downsampled plot curves (<= 450 points) for instant SVG rendering."""
+    """Create downsampled plot curves (<= 450 points) applying shift-elastic alignment for accurate SVG display."""
     grid = basis[0].wavenumbers
     obs_lo = max(UNMIX_GRID_MIN, spec.min_wn)
     obs_hi = min(UNMIX_GRID_MAX, spec.max_wn)
@@ -370,10 +521,13 @@ def _build_plot_payload(spec: Spectrum, decision_components, basis: list[Archety
         col = atom.profile[active]
         cn = float(np.linalg.norm(col))
         if cn > 1e-8:
-            fit_norm += (col / cn) * comp.weight
+            col_n = col / cn
+            shift_steps = int(round(comp.shift_cm1 / UNMIX_GRID_STEP))
+            if shift_steps != 0:
+                col_n = _shift_column(col_n, shift_steps)
+            fit_norm += col_n * comp.weight
 
     resid_pos = np.maximum(y_norm - fit_norm, 0.0)
-    # Rescale back to absorbance units
     fit_abs = fit_norm * y_norm_val
     res_abs = resid_pos * y_norm_val
 
@@ -397,7 +551,7 @@ def create_server(
     port: int = 0,
     initial_basis: list[ArchetypeAtom] | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the local offline Spectra-Axiom HTTP server."""
+    """Create the local offline Spectra-Axiom v0.3 HTTP server."""
     state: dict[str, list[ArchetypeAtom]] = {
         "basis": initial_basis if initial_basis is not None else build_default_physics_basis()
     }
@@ -429,13 +583,18 @@ def create_server(
 
                 demos = [
                     (
-                        "Demo_PP_plus_Silicate_Filler.0",
+                        "Demo1_PP_plus_Silicate_Filler.0",
                         [(2954, 0.55, 45), (2918, 0.48, 28), (2838, 0.25, 20), (1456, 0.20, 22), (1376, 0.22, 14), (1020, 0.60, 80), (672, 0.16, 20)],
                         "micro_mct",
                     ),
                     (
-                        "Demo_Silicone_RTV_plus_CaCO3.0",
+                        "Demo2_Silicone_RTV_plus_CaCO3.0",
                         [(2962, 0.08, 24), (1425, 0.35, 110), (1260, 0.22, 14), (1080, 0.36, 40), (1016, 0.42, 50), (875, 0.18, 14), (798, 0.45, 26), (712, 0.08, 12)],
+                        "micro_mct",
+                    ),
+                    (
+                        "Demo3_Uncured_SGA_Methacrylate_Monomer.0",
+                        [(2954, 0.32, 34), (2924, 0.28, 26), (1720, 0.95, 24), (1638, 0.25, 15), (1450, 0.24, 22), (1298, 0.54, 18), (1160, 0.80, 38), (814, 0.14, 12)],
                         "micro_mct",
                     ),
                 ]
@@ -458,7 +617,12 @@ def create_server(
 
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length)
+            raw = self.rfile.read(length) if length > 0 else b""
+            if self.path == "/api/reset_basis":
+                state["basis"] = build_default_physics_basis()
+                self._send_json(200, {"ok": True, "count": len(state["basis"])})
+                return
+
             if self.path == "/api/load_basis":
                 try:
                     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
@@ -470,6 +634,57 @@ def create_server(
                         tmp_path.unlink(missing_ok=True)
                     state["basis"] = atoms
                     self._send_json(200, {"ok": True, "count": len(atoms)})
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if self.path == "/api/build_basis":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    grid = _standard_grid()
+                    atoms: list[ArchetypeAtom] = []
+                    for item in req.get("files", []):
+                        fname = Path(str(item.get("filename", "ref.0"))).name
+                        blob = base64.b64decode(item["content_b64"])
+                        with tempfile.NamedTemporaryFile(suffix=Path(fname).suffix or ".0", delete=False) as tf:
+                            tf.write(blob)
+                            tmp_path = Path(tf.name)
+                        try:
+                            spec = load_opus_file(tmp_path, modality="auto", grid_step_cm1=UNMIX_GRID_STEP)
+                        finally:
+                            tmp_path.unlink(missing_ok=True)
+                        slot_id, fam, mat = _infer_slot_from_filename(fname)
+                        prof = np.interp(grid, spec.wavenumbers, np.maximum(spec.corrected, 0.0), left=0.0, right=0.0)
+                        atoms.append(
+                            ArchetypeAtom(
+                                atom_id=f"qc_{Path(fname).stem}",
+                                slot_id=slot_id,
+                                family_label=fam,
+                                material_label=mat,
+                                wavenumbers=grid,
+                                profile=prof,
+                            )
+                        )
+                    if not atoms:
+                        raise ValueError("No valid reference spectra provided.")
+                    state["basis"] = atoms
+                    payload = {
+                        "version": "0.3",
+                        "grid_min": UNMIX_GRID_MIN,
+                        "grid_max": UNMIX_GRID_MAX,
+                        "grid_step": UNMIX_GRID_STEP,
+                        "atoms": [
+                            {
+                                "atom_id": a.atom_id,
+                                "slot_id": a.slot_id,
+                                "family_label": a.family_label,
+                                "material_label": a.material_label,
+                                "profile": [round(float(v), 5) for v in a.profile],
+                            }
+                            for a in atoms
+                        ],
+                    }
+                    self._send_json(200, {"ok": True, "count": len(atoms), "basis_json": payload})
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return
@@ -537,7 +752,7 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
     server = create_server(port=port, initial_basis=basis)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom Green App running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.3 Frontier Lab running offline at {url} (Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()

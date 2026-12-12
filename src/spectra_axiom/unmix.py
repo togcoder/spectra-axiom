@@ -1,20 +1,19 @@
-"""Stage 3 & Stage 4: Amplitude-invariant class-capped NNLS unmixing, open-set residual gate, 4-way triage, and post-hoc BOM."""
+"""Stage 3 & Stage 4 (v0.3): Physics-gated shift-elastic peak-pursuit NNLS, conformal calibration, 5-way residual triage, and post-hoc BOM."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 from scipy.optimize import nnls
 from scipy.signal import find_peaks
 
+from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
 from spectra_axiom.opus_io import Spectrum, load_opus_file
 from spectra_axiom.rules_l1 import Level1Report, evaluate_level1_rules
 
-# Standard unmixing wavenumber grid covering common MCT/ZnSe (650 cm^-1) to O-H/N-H (3700 cm^-1).
 UNMIX_GRID_MIN = 650.0
 UNMIX_GRID_MAX = 3700.0
 UNMIX_GRID_STEP = 2.0
@@ -29,12 +28,12 @@ class ArchetypeAtom:
     family_label: str
     material_label: str
     wavenumbers: np.ndarray
-    profile: np.ndarray  # Baseline-corrected non-negative profile on wavenumbers
+    profile: np.ndarray
 
 
 @dataclass
 class UnmixedComponent:
-    """One active chemical component identified by Stage 3 sparse NNLS."""
+    """One active chemical component identified by Stage 3 physics-gated shift-elastic NNLS."""
 
     atom_id: str
     slot_id: str
@@ -44,14 +43,16 @@ class UnmixedComponent:
     weight_fraction: float
     marginal_r2: float
     swap_margin: float
+    shift_cm1: float = 0.0
+    peak_pursuit_reason: str = ""
 
 
 @dataclass
 class ResidualTriage:
-    """Stage 4 four-way residual disposition on confident-only refit residual r_C."""
+    """Stage 4 five-way residual disposition on confident-only refit residual r_C."""
 
     open_set_flag: bool
-    disposition: str  # EXPLAINED | AQUEOUS_MOISTURE | BIOLOGICAL_PROTEIN_LIPID | OXIDATION_CARBONYL | UNKNOWN_CONTAMINANT
+    disposition: str  # EXPLAINED | AQUEOUS_MOISTURE | BIOLOGICAL_PROTEIN_LIPID | CELLULOSE_POLYSACCHARIDE | OXIDATION_CARBONYL | UNKNOWN_CONTAMINANT
     explained_r2: float
     unexplained_peak_ratio: float
     unexplained_peaks_cm1: list[float] = field(default_factory=list)
@@ -59,8 +60,33 @@ class ResidualTriage:
 
 
 @dataclass
+class ConformalCalibrator:
+    """Distribution-free Split-Conformal Risk Control calibrator over nonconformity scores."""
+
+    calibration_scores: list[float]
+    alpha: float = 0.05
+
+    @property
+    def quantile_threshold(self) -> float:
+        n = len(self.calibration_scores)
+        if n == 0:
+            return 0.35
+        arr = np.sort(np.asarray(self.calibration_scores, dtype=float))
+        idx = int(np.ceil((n + 1) * (1.0 - self.alpha))) - 1
+        idx = max(0, min(n - 1, idx))
+        return float(arr[idx])
+
+    def p_value(self, nonconformity_score: float) -> float:
+        n = len(self.calibration_scores)
+        if n == 0:
+            return 0.5
+        arr = np.asarray(self.calibration_scores, dtype=float)
+        return float((1 + int(np.sum(arr >= nonconformity_score))) / (n + 1))
+
+
+@dataclass
 class HierarchicalDecision:
-    """Complete Stage 1 -> Stage 4 hierarchical identification + strictly post-hoc BOM report."""
+    """Complete Stage 1 -> Stage 4 hierarchical identification, axioms, conformal score, and post-hoc BOM."""
 
     level1_summary: list[str]
     level2_families: list[str]
@@ -70,9 +96,13 @@ class HierarchicalDecision:
     abstention_reason: str | None
     components: list[UnmixedComponent]
     residual: ResidualTriage
+    axioms: AxiomDiagnostics
+    nonconformity_score: float
+    conformal_p_value: float | None
     harrick_tilt_c: float
     far_ir_cutoff_warning: bool
-    bom_status: str  # NOT_PROVIDED | BOM_CONSISTENT | BOM_UNEXPECTED_MATERIAL | OPEN_SET_CONTAMINANT
+    gated_out_slots: list[str] = field(default_factory=list)
+    bom_status: str = "NOT_PROVIDED"
     bom_notes: str = ""
 
 
@@ -117,14 +147,15 @@ def build_default_physics_basis() -> list[ArchetypeAtom]:
 
 
 def build_basis_from_opus_files(
-    entries: list[tuple[Path, str, str, str]],
+    entries: list[tuple[str | Path, str, str, str]],
     *,
     modality: str = "auto",
 ) -> list[ArchetypeAtom]:
     """Build a compact local QC basis from pure reference .0 files: (path, slot_id, family_label, material_label)."""
     grid = _standard_grid()
     atoms: list[ArchetypeAtom] = []
-    for path, slot_id, family_label, material_label in entries:
+    for raw_path, slot_id, family_label, material_label in entries:
+        path = Path(raw_path)
         spec = load_opus_file(path, modality=modality, grid_step_cm1=UNMIX_GRID_STEP)
         prof = np.interp(grid, spec.wavenumbers, np.maximum(spec.corrected, 0.0), left=0.0, right=0.0)
         atoms.append(
@@ -143,7 +174,7 @@ def build_basis_from_opus_files(
 def save_basis_json(atoms: list[ArchetypeAtom], out_path: str | Path) -> None:
     """Serialize a local QC basis to JSON for offline use in the portable Windows 11 Green App."""
     payload = {
-        "version": "0.2",
+        "version": "0.3",
         "grid_min": UNMIX_GRID_MIN,
         "grid_max": UNMIX_GRID_MAX,
         "grid_step": UNMIX_GRID_STEP,
@@ -188,7 +219,6 @@ def load_basis_json(path: str | Path) -> list[ArchetypeAtom]:
 
 
 def _detect_far_ir_cutoff_warning(spec: Spectrum, l1_report: Level1Report) -> bool:
-    """Flag pure inorganic metal-oxide-like cutoff behavior when absorbance rises near low-wn cutoff without organic L1 hits."""
     if len(l1_report.present_groups) > 0:
         return False
     wn = spec.wavenumbers
@@ -201,53 +231,179 @@ def _detect_far_ir_cutoff_warning(spec: Spectrum, l1_report: Level1Report) -> bo
     return edge_max >= 0.05 and edge_max > 2.5 * max(mid_max, 1e-4)
 
 
-def _solve_slot_capped_nnls(
+def _compute_physics_slot_gates(
+    spec: Spectrum,
+    l1_report: Level1Report,
+    axioms: AxiomDiagnostics,
+) -> set[str]:
+    """Cross-Stage Physics Gate (Stage 2 + Axioms -> Stage 3): veto physically contradicted slots before NNLS."""
+    blocked: set[str] = set()
+    l1_by_id = {f.group_id: f.status for f in l1_report.findings}
+    wn, y, valid, scale = spec.wavenumbers, spec.corrected, spec.valid_mask, spec.peak_scale
+
+    def bmax(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(np.max(y[m]) / scale) if np.any(m) else 0.0
+
+    # 1. Al(OH)3 cannot absorb free aqueous water, cellulose, or cosmetic/lipid ester emulsions
+    if axioms.hydration_state != "MINERAL_HYDROXYL":
+        if axioms.hydration_state == "AQUEOUS_LIQUID" or l1_by_id.get("polysaccharide_cellulose") == "PRESENT":
+            blocked.add("alumina_hydroxide")
+        if bmax(1625.0, 1660.0) >= 0.22 and bmax(3520.0, 3640.0) < 0.25:
+            blocked.add("alumina_hydroxide")
+        if l1_by_id.get("ester_carbonyl") == "PRESENT" and bmax(3520.0, 3640.0) < 0.25:
+            blocked.add("alumina_hydroxide")
+        if bmax(3380.0, 3630.0) < 0.14:
+            blocked.add("alumina_hydroxide")
+
+    # 2. PTFE requires genuine CF2 doublet support and cannot hijack aromatic polycarbonate, sulfone, or silicate glass
+    if l1_by_id.get("fluorocarbon_cf") == "ABSENT":
+        if (
+            axioms.carbonyl_class == "CARBONATE_ANHYDRIDE_IMIDE"
+            or l1_by_id.get("aromatic_ring") == "PRESENT"
+            or l1_by_id.get("silicate_inorganic") == "PRESENT"
+            or bmax(1195.0, 1225.0) < 0.12
+            or bmax(1140.0, 1165.0) < 0.12
+        ):
+            blocked.add("fluoropolymer")
+
+    # 3. Silicone (PDMS) requires a real local peak near 1260 cm^-1 Si-CH3 (unless masked)
+    if l1_by_id.get("siloxane_pdms") == "ABSENT" and bmax(1252.0, 1268.0) < 0.08:
+        blocked.add("silicone_pdms")
+
+    # 4. CaCO3 requires a real 875 cm^-1 v2 signal (unless masked/out of range)
+    if l1_by_id.get("carbonate_caco3") == "ABSENT" and bmax(868.0, 882.0) < 0.07:
+        blocked.add("carbonate_caco3")
+
+    # 5. Cellulose/Paper must not be hallucinated as inorganic silicate filler when broad O-H + 1160 glycosidic dominate
+    if l1_by_id.get("polysaccharide_cellulose") == "PRESENT" and bmax(1150.0, 1170.0) >= 0.15 and bmax(885.0, 908.0) >= 0.08:
+        blocked.add("silicate_mineral")
+
+    # 6. Polyolefin (PE/PP) must not absorb lipid/sebum/ester spectra with strong ester C=O (1735-1755) + cis=C-H 3004
+    if axioms.carbonyl_class == "ALIPHATIC_ESTER_TRIGLYCERIDE" and axioms.cis_unsaturation_3004:
+        blocked.add("polyolefin")
+
+    # 7. Polyamide (PA6) requires Amide II (1515-1575) alongside Amide I — blocks free water 1640 from matching PA6
+    if axioms.hydration_state == "AQUEOUS_LIQUID" or bmax(1515.0, 1575.0) < 0.06:
+        blocked.add("polyamide")
+
+    return blocked
+
+
+def _shift_column(col: np.ndarray, shift_steps: int) -> np.ndarray:
+    """Apply a bounded integer wavenumber shift (in grid steps) with zero-padding at boundaries."""
+    if shift_steps == 0:
+        return col
+    out = np.zeros_like(col)
+    if shift_steps > 0:
+        out[shift_steps:] = col[:-shift_steps]
+    else:
+        out[:shift_steps] = col[-shift_steps:]
+    nrm = float(np.linalg.norm(out))
+    return out / nrm if nrm > 1e-8 else col
+
+
+def _solve_physics_peak_pursuit_nnls(
+    wn_act: np.ndarray,
     y_norm: np.ndarray,
     D_norm: np.ndarray,
     slot_ids: list[str],
+    allowed_mask: np.ndarray,
     *,
     max_slots: int = 3,
-    min_delta_r2: float = 0.04,
-) -> tuple[list[int], np.ndarray, float]:
-    """Forward-stepwise class-capped NNLS enforcing <=1 active column per slot and <= max_slots total."""
+    min_delta_r2: float = 0.035,
+    peak_pursuit_min_delta_r2: float = 0.003,
+    peak_pursuit_min_height_ratio: float = 0.16,
+    peak_pursuit_min_drop: float = 0.38,
+) -> tuple[list[int], np.ndarray, float, dict[int, str]]:
+    """Dual-criterion class-capped NNLS: admits components by global dR^2 OR diagnostic residual peak elimination."""
     n_atoms = D_norm.shape[1]
+    y_max = float(max(np.max(y_norm), 1e-6))
     selected: list[int] = []
     used_slots: set[str] = set()
+    reasons: dict[int, str] = {}
     best_r2 = 0.0
     best_w = np.array([], dtype=float)
 
     for _ in range(max_slots):
-        cand_best_idx = -1
-        cand_best_r2 = best_r2
-        cand_best_w = best_w
+        fit_cur = D_norm[:, selected] @ best_w if selected else np.zeros_like(y_norm)
+        resid_pos = np.maximum(y_norm - fit_cur, 0.0)
+        raw_rpks, _ = find_peaks(
+            resid_pos,
+            height=peak_pursuit_min_height_ratio * y_max,
+            prominence=0.08 * y_max,
+            distance=4,
+        )
+        # Filter out ATR shift-ripples sitting directly beside already-modeled large peaks
+        rpks: list[int] = []
+        for idx in raw_rpks:
+            lo = max(0, int(idx) - 3)
+            hi = min(fit_cur.size, int(idx) + 4)
+            local_model = float(np.max(fit_cur[lo:hi]))
+            if local_model > 0 and float(resid_pos[idx]) < 0.32 * local_model:
+                continue
+            rpks.append(int(idx))
+
+        # Evaluate every physically allowed candidate atom
+        best_global = (-1, best_r2, best_w)
+        best_peak_cand = (-1, 0.0, best_r2, best_w, "")  # (idx, score, r2, w, reason)
 
         for j in range(n_atoms):
-            if j in selected or slot_ids[j] in used_slots:
+            if not allowed_mask[j] or j in selected or slot_ids[j] in used_slots:
                 continue
             cols = selected + [j]
             w, _ = nnls(D_norm[:, cols], y_norm)
             if w[-1] <= 1e-6:
                 continue
-            fit = D_norm[:, cols] @ w
-            r2 = float(1.0 - np.sum((y_norm - fit) ** 2))
-            if r2 > cand_best_r2:
-                cand_best_r2 = r2
-                cand_best_idx = j
-                cand_best_w = w
+            fit_new = D_norm[:, cols] @ w
+            r2_new = float(1.0 - np.sum((y_norm - fit_new) ** 2))
+            dr2 = r2_new - best_r2
 
-        if cand_best_idx < 0 or (cand_best_r2 - best_r2) < min_delta_r2:
+            if r2_new > best_global[1]:
+                best_global = (j, r2_new, w)
+
+            # Check diagnostic residual peak elimination across +-4 cm^-1 window (rescues sharp minor bands like PS 700 cm^-1)
+            if rpks and dr2 >= peak_pursuit_min_delta_r2:
+                resid_new = np.maximum(y_norm - fit_new, 0.0)
+                for pk_idx in rpks:
+                    lo = max(0, pk_idx - 2)
+                    hi = min(resid_new.size, pk_idx + 3)
+                    old_h = float(np.max(resid_pos[lo:hi]))
+                    new_h = float(np.max(resid_new[lo:hi]))
+                    drop_frac = (old_h - new_h) / max(old_h, 1e-8)
+                    if drop_frac >= peak_pursuit_min_drop:
+                        score = drop_frac * (old_h / y_max) + 0.5 * dr2
+                        if score > best_peak_cand[1]:
+                            reason = f"Eliminated {drop_frac*100:.0f}% of residual peak at {wn_act[pk_idx]:.0f} cm^-1"
+                            best_peak_cand = (j, score, r2_new, w, reason)
+
+        if best_global[0] >= 0 and (best_global[1] - best_r2) >= min_delta_r2:
+            chosen = best_global[0]
+            selected.append(chosen)
+            used_slots.add(slot_ids[chosen])
+            best_r2 = best_global[1]
+            best_w = best_global[2]
+            reasons[chosen] = "Global variance reduction"
+        elif best_peak_cand[0] >= 0:
+            chosen = best_peak_cand[0]
+            selected.append(chosen)
+            used_slots.add(slot_ids[chosen])
+            best_r2 = best_peak_cand[2]
+            best_w = best_peak_cand[3]
+            reasons[chosen] = best_peak_cand[4]
+        else:
             break
-        selected.append(cand_best_idx)
-        used_slots.add(slot_ids[cand_best_idx])
-        best_r2 = cand_best_r2
-        best_w = cand_best_w
 
-    # Pruning pass: drop any component whose non-refitted removal drops R^2 by < min_delta_r2 or weight frac < 0.08
+    # Pruning pass: keep component if EITHER global dR^2 >= min_delta_r2 & frac >= 0.08 OR peak-pursuit verified
     while len(selected) > 1:
         w_sum = float(np.sum(best_w))
         weakest_pos = -1
         weakest_drop = 1e9
-        for pos in range(len(selected)):
+        for pos, atom_idx in enumerate(selected):
+            if "residual peak" in reasons.get(atom_idx, ""):
+                # Verify peak-pursuit component still holds >= 0.04 weight fraction
+                if float(best_w[pos]) / max(w_sum, 1e-12) >= 0.04:
+                    continue
             w_other = best_w.copy()
             w_other[pos] = 0.0
             fit_other = D_norm[:, selected] @ w_other
@@ -264,7 +420,53 @@ def _solve_slot_capped_nnls(
         fit = D_norm[:, selected] @ best_w
         best_r2 = float(1.0 - np.sum((y_norm - fit) ** 2))
 
-    return selected, best_w, best_r2
+    return selected, best_w, best_r2, reasons
+
+
+def _optimize_micro_shifts(
+    y_norm: np.ndarray,
+    D_norm: np.ndarray,
+    selected: list[int],
+    *,
+    max_shift_steps: int = 3,
+    grid_step_cm1: float = UNMIX_GRID_STEP,
+) -> tuple[np.ndarray, np.ndarray, float, list[float]]:
+    """Coordinate-wise bounded micro-shift alignment (+-6 cm^-1) modeling blend H-bonding & ATR dispersion."""
+    if not selected:
+        return np.zeros((y_norm.size, 0)), np.array([], dtype=float), 0.0, []
+
+    shifts = [0 for _ in selected]
+    D_sel = D_norm[:, selected].copy()
+    w, _ = nnls(D_sel, y_norm)
+    best_r2 = float(1.0 - np.sum((y_norm - D_sel @ w) ** 2))
+
+    for pos, atom_idx in enumerate(selected):
+        base_col = D_norm[:, atom_idx]
+        best_step = 0
+        best_col = base_col
+        best_pos_score = best_r2
+        for st in range(-max_shift_steps, max_shift_steps + 1):
+            if st == 0:
+                continue
+            cand_col = _shift_column(base_col, st)
+            D_try = D_sel.copy()
+            D_try[:, pos] = cand_col
+            w_try, _ = nnls(D_try, y_norm)
+            r2_try = float(1.0 - np.sum((y_norm - D_try @ w_try) ** 2))
+            # Mild shift regularizer: require >= 0.004 R^2 gain per 2 cm^-1 shift step
+            penalized = r2_try - 0.004 * abs(st)
+            if penalized > best_pos_score:
+                best_pos_score = penalized
+                best_step = st
+                best_col = cand_col
+        if best_step != 0:
+            shifts[pos] = best_step
+            D_sel[:, pos] = best_col
+            w, _ = nnls(D_sel, y_norm)
+            best_r2 = float(1.0 - np.sum((y_norm - D_sel @ w) ** 2))
+
+    shift_cm1 = [round(s * grid_step_cm1, 1) for s in shifts]
+    return D_sel, w, best_r2, shift_cm1
 
 
 def _triage_residual(
@@ -272,19 +474,19 @@ def _triage_residual(
     y_norm: np.ndarray,
     fit_norm: np.ndarray,
     explained_r2: float,
+    axioms: AxiomDiagnostics,
     *,
-    open_set_r2_thresh: float = 0.80,
-    open_set_peak_thresh: float = 0.25,
+    open_set_r2_thresh: float = 0.82,
+    open_set_peak_thresh: float = 0.24,
 ) -> ResidualTriage:
-    """Confident-only residual triage with +-6 cm^-1 ATR shift-ripple guard and 4-way disposition."""
+    """Confident-only residual triage with +-6 cm^-1 ATR shift-ripple guard and 5-way disposition."""
     resid = y_norm - fit_norm
     resid_pos = np.maximum(resid, 0.0)
     y_max = float(max(np.max(y_norm), 1e-6))
 
-    pks, props = find_peaks(resid_pos, height=0.10 * y_max, prominence=0.08 * y_max, distance=4)
+    pks, _ = find_peaks(resid_pos, height=0.10 * y_max, prominence=0.08 * y_max, distance=4)
     true_pks: list[tuple[float, float]] = []
-    for i, idx in enumerate(pks):
-        # +-6 cm^-1 shift-ripple guard (rejects minor ATR dispersion shift derivatives adjacent to strong modeled bands)
+    for idx in pks:
         lo = max(0, idx - 3)
         hi = min(fit_norm.size, idx + 4)
         local_model = float(np.max(fit_norm[lo:hi]))
@@ -313,20 +515,25 @@ def _triage_residual(
             return False
         return float(np.max(resid_pos[m])) / y_max >= min_ratio
 
-    if _has_band(3150.0, 3580.0, 0.18) and _has_band(1615.0, 1665.0, 0.14) and not _has_band(1515.0, 1570.0, 0.12):
+    if axioms.hydration_state == "AQUEOUS_LIQUID" or (
+        _has_band(3150.0, 3580.0, 0.18) and _has_band(1615.0, 1665.0, 0.14) and not _has_band(1515.0, 1570.0, 0.12)
+    ):
         disp = "AQUEOUS_MOISTURE"
-        note = "Broad unexplained O-H (~3350 cm^-1) + H-O-H bend (~1640 cm^-1) indicates aqueous/moisture residue."
+        note = "Broad unexplained O-H (~3350-3420 cm^-1) + H-O-H bend (~1640 cm^-1) indicates aqueous/moisture residue."
+    elif _has_band(990.0, 1170.0, 0.22) and _has_band(3200.0, 3550.0, 0.15) and not _has_band(1700.0, 1765.0, 0.18):
+        disp = "CELLULOSE_POLYSACCHARIDE"
+        note = "Unexplained glycosidic C-O-C (~1030 cm^-1) + broad O-H (~3330 cm^-1) indicates cellulose/paper/starch/sugar."
     elif (_has_band(1620.0, 1680.0, 0.15) and _has_band(1515.0, 1570.0, 0.12)) or (
         _has_band(1735.0, 1758.0, 0.15) and _has_band(2845.0, 2935.0, 0.15)
     ):
         disp = "BIOLOGICAL_PROTEIN_LIPID"
         note = "Unexplained Amide I/II or triglyceride lipid bands indicate biological/food/skin contaminant."
-    elif _has_band(1695.0, 1765.0, 0.15):
+    elif _has_band(1690.0, 1765.0, 0.15):
         disp = "OXIDATION_CARBONYL"
-        note = "Unexplained carbonyl band (1700-1765 cm^-1) indicates surface oxidation, ester additive, or adhesive contaminant."
+        note = "Unexplained carbonyl band (1690-1765 cm^-1) indicates surface oxidation, carboxylic acid/flux, or ester contaminant."
     else:
         disp = "UNKNOWN_CONTAMINANT"
-        note = "Unexplained residual bands outside modeled material basis (possible foreign substance or unlisted additive)."
+        note = f"Unexplained residual bands outside modeled material basis (De novo hint: {axioms.de_novo_family})."
 
     return ResidualTriage(
         open_set_flag=True,
@@ -343,18 +550,21 @@ def analyze_spectrum_full(
     *,
     basis: list[ArchetypeAtom] | None = None,
     max_slots: int = 3,
-    min_delta_r2: float = 0.04,
+    min_delta_r2: float = 0.035,
     enable_harrick_tilt: bool = False,
-    open_set_r2_thresh: float = 0.80,
-    open_set_peak_thresh: float = 0.25,
+    enable_shift_alignment: bool = True,
+    open_set_r2_thresh: float = 0.82,
+    open_set_peak_thresh: float = 0.24,
+    calibrator: ConformalCalibrator | None = None,
     bom_expected_slots: list[str] | None = None,
 ) -> tuple[Level1Report, HierarchicalDecision]:
-    """Run complete Stage 2 -> Stage 3 -> Stage 4 pipeline with strictly post-hoc BOM tagging."""
+    """Run complete Stage 2 -> Stage 2.5 (Axioms) -> Stage 3 (Shift-Elastic NNLS) -> Stage 4 (Open-Set + Conformal + BOM)."""
     l1_report = evaluate_level1_rules(spec)
+    axioms = evaluate_spectroscopic_axioms(spec, l1_report)
     far_ir_warn = _detect_far_ir_cutoff_warning(spec, l1_report)
+    blocked_slots = _compute_physics_slot_gates(spec, l1_report, axioms)
     atoms = basis if basis is not None else build_default_physics_basis()
 
-    # Align spectrum & basis onto common observable channels inside [max(650, min_wn), min(3700, max_wn)].
     grid = atoms[0].wavenumbers
     obs_lo = max(UNMIX_GRID_MIN, spec.min_wn)
     obs_hi = min(UNMIX_GRID_MAX, spec.max_wn)
@@ -384,8 +594,12 @@ def analyze_spectrum_full(
             abstention_reason="Signal amplitude too weak for Stage 3 unmixing.",
             components=[],
             residual=triage,
+            axioms=axioms,
+            nonconformity_score=1.0,
+            conformal_p_value=calibrator.p_value(1.0) if calibrator else None,
             harrick_tilt_c=0.0,
             far_ir_cutoff_warning=far_ir_warn,
+            gated_out_slots=sorted(blocked_slots),
             bom_status="NOT_PROVIDED" if bom_expected_slots is None else "OPEN_SET_CONTAMINANT",
         )
         return l1_report, decision
@@ -393,64 +607,67 @@ def analyze_spectrum_full(
     y_norm = y_act / y_norm_val
     D_raw = np.column_stack([a.profile[active_ch] for a in atoms])
     slot_ids = [a.slot_id for a in atoms]
+    allowed_mask = np.array([sid not in blocked_slots for sid in slot_ids], dtype=bool)
 
     tilt_grid = (0.0,) if not enable_harrick_tilt else (-0.25, -0.12, 0.0, 0.12, 0.25)
-    best_overall: tuple[float, float, list[int], np.ndarray, np.ndarray] | None = None
+    best_overall: tuple[float, float, list[int], np.ndarray, np.ndarray, dict[int, str]] | None = None
 
     for c_tilt in tilt_grid:
-        if c_tilt == 0.0:
-            D_tilted = D_raw
-        else:
-            factor = np.exp(-c_tilt * (wn_act / 1000.0))[:, None]
-            D_tilted = D_raw * factor
+        D_tilted = D_raw if c_tilt == 0.0 else D_raw * np.exp(-c_tilt * (wn_act / 1000.0))[:, None]
         col_norms = np.linalg.norm(D_tilted, axis=0)
         valid_cols = col_norms > 1e-8
         D_norm = np.zeros_like(D_tilted)
         D_norm[:, valid_cols] = D_tilted[:, valid_cols] / col_norms[valid_cols]
 
-        sel, w, r2 = _solve_slot_capped_nnls(
+        sel, w, r2, reasons = _solve_physics_peak_pursuit_nnls(
+            wn_act,
             y_norm,
             D_norm,
             slot_ids,
+            allowed_mask & valid_cols,
             max_slots=max_slots,
             min_delta_r2=min_delta_r2,
         )
-        # Mild penalty on non-zero Harrick tilt so c=0 wins unless tilt clearly improves R^2
         penalized_r2 = r2 - 0.015 * abs(c_tilt)
         if best_overall is None or penalized_r2 > best_overall[0]:
-            best_overall = (penalized_r2, c_tilt, sel, w, D_norm)
+            best_overall = (penalized_r2, c_tilt, sel, w, D_norm, reasons)
 
     assert best_overall is not None
-    _, best_tilt, selected, weights, D_norm = best_overall
+    _, best_tilt, selected, weights, D_norm, reasons = best_overall
 
     if len(selected) == 0:
+        D_sel = np.zeros((y_norm.size, 0))
         fit_norm = np.zeros_like(y_norm)
         explained_r2 = 0.0
+        shift_cm1: list[float] = []
+    elif enable_shift_alignment:
+        D_sel, weights, explained_r2, shift_cm1 = _optimize_micro_shifts(y_norm, D_norm, selected)
+        fit_norm = D_sel @ weights
     else:
-        fit_norm = D_norm[:, selected] @ weights
+        D_sel = D_norm[:, selected]
+        fit_norm = D_sel @ weights
         explained_r2 = float(1.0 - np.sum((y_norm - fit_norm) ** 2))
+        shift_cm1 = [0.0 for _ in selected]
 
-    # Compute exact marginal R^2 (y_{-r} non-refitted drop) and swap test margin for each selected component.
+    # Compute exact marginal R^2 (y_{-r} non-refitted drop) and swap test margin
     components: list[UnmixedComponent] = []
     w_total = float(np.sum(weights)) if weights.size > 0 else 1.0
     for pos, atom_idx in enumerate(selected):
         atom = atoms[atom_idx]
         w_minus = weights.copy()
         w_minus[pos] = 0.0
-        fit_minus = D_norm[:, selected] @ w_minus
+        fit_minus = D_sel @ w_minus
         r2_minus = float(1.0 - np.sum((y_norm - fit_minus) ** 2))
         marg_r2 = max(0.0, explained_r2 - r2_minus)
 
-        # Swap test: best R^2 if we replace atom_idx with any atom from a DIFFERENT slot
         best_alt_r2 = r2_minus
         for alt_idx, alt_atom in enumerate(atoms):
-            if alt_atom.slot_id == atom.slot_id or alt_idx in selected:
+            if not allowed_mask[alt_idx] or alt_atom.slot_id == atom.slot_id or alt_idx in selected:
                 continue
-            alt_cols = selected.copy()
-            alt_cols[pos] = alt_idx
-            w_alt, _ = nnls(D_norm[:, alt_cols], y_norm)
-            fit_alt = D_norm[:, alt_cols] @ w_alt
-            r2_alt = float(1.0 - np.sum((y_norm - fit_alt) ** 2))
+            D_alt = D_sel.copy()
+            D_alt[:, pos] = D_norm[:, alt_idx]
+            w_alt, _ = nnls(D_alt, y_norm)
+            r2_alt = float(1.0 - np.sum((y_norm - D_alt @ w_alt) ** 2))
             if r2_alt > best_alt_r2:
                 best_alt_r2 = r2_alt
         swap_margin = explained_r2 - best_alt_r2
@@ -465,22 +682,28 @@ def analyze_spectrum_full(
                 weight_fraction=round(float(weights[pos]) / max(w_total, 1e-12), 3),
                 marginal_r2=round(marg_r2, 4),
                 swap_margin=round(swap_margin, 4),
+                shift_cm1=shift_cm1[pos],
+                peak_pursuit_reason=reasons.get(atom_idx, ""),
             )
         )
 
     components.sort(key=lambda c: c.weight_fraction, reverse=True)
 
-    # Stage 4A: Open-Set Residual Triage strictly on confident components
+    # Stage 4A: Open-Set Residual Triage
     triage = _triage_residual(
         wn_act,
         y_norm,
         fit_norm,
         explained_r2,
+        axioms,
         open_set_r2_thresh=open_set_r2_thresh,
         open_set_peak_thresh=open_set_peak_thresh,
     )
 
-    # Stage 4B: Hierarchical Abstention Policy (Level 3 -> Level 2 -> Level 1 / Open-Set)
+    nonconf = round(float((1.0 - explained_r2) + 0.5 * triage.unexplained_peak_ratio), 4)
+    conf_p = round(calibrator.p_value(nonconf), 4) if calibrator is not None else None
+
+    # Stage 4B: Hierarchical Abstention Policy
     l1_summary = [f"{f.label} ({f.status})" for f in l1_report.present_groups]
     l2_families = [f"{c.family_label} ({c.weight_fraction*100:.0f}%)" for c in components]
     top_swap = components[0].swap_margin if components else 0.0
@@ -490,31 +713,34 @@ def analyze_spectrum_full(
         dec_level = "OPEN_SET_ALERT"
         l3_mat = None
         conf = round(max(0.0, min(0.55, explained_r2 * 0.6)), 3)
-        abst_reason = f"Open-set residual triggered ({triage.disposition}; R^2={explained_r2:.3f}, max_unexp={triage.unexplained_peak_ratio:.2f})."
+        abst_reason = (
+            f"Open-set residual triggered ({triage.disposition}; R^2={explained_r2:.3f}, "
+            f"max_unexp={triage.unexplained_peak_ratio:.2f}). De novo axiom: {axioms.de_novo_family}."
+        )
     elif explained_r2 >= 0.88 and top_swap >= 0.025 and not any_trunc:
         dec_level = "LEVEL_3_SPECIFIC"
         l3_mat = " + ".join(f"{c.material_label} ({c.weight_fraction*100:.0f}%)" for c in components)
         conf = round(min(0.97, 0.65 + 0.30 * min(1.0, explained_r2) + 0.15 * min(0.2, top_swap)), 3)
         abst_reason = None
-    elif explained_r2 >= 0.80 and len(components) > 0:
+    elif explained_r2 >= 0.82 and len(components) > 0:
         dec_level = "LEVEL_2_FAMILY"
         l3_mat = None
         conf = round(min(0.84, 0.50 + 0.35 * explained_r2), 3)
-        reasons = []
+        reasons_list = []
         if explained_r2 < 0.88:
-            reasons.append(f"R^2={explained_r2:.3f} < 0.88")
+            reasons_list.append(f"R^2={explained_r2:.3f} < 0.88")
         if top_swap < 0.025:
-            reasons.append(f"swap_margin={top_swap:.3f} < 0.025 (similar family overlap)")
+            reasons_list.append(f"swap_margin={top_swap:.3f} < 0.025")
         if any_trunc:
-            reasons.append("Level 1 band verification truncated by detector cutoff/mask")
-        abst_reason = "Abstained from Level 3: " + "; ".join(reasons)
+            reasons_list.append("Level 1 band verification truncated by detector cutoff/mask")
+        abst_reason = "Abstained from Level 3: " + "; ".join(reasons_list)
     else:
         dec_level = "LEVEL_1_GROUPS_ONLY"
         l3_mat = None
         conf = round(max(0.0, min(0.50, explained_r2 * 0.5)), 3)
-        abst_reason = "Insufficient Stage 3 fit; report grounded Level 1 functional groups only."
+        abst_reason = f"Insufficient Stage 3 fit; rely on Level 1 & de novo axiom ({axioms.de_novo_family})."
 
-    # Strictly Post-Hoc BOM Tagging (never constrains Stage 3 solver)
+    # Strictly Post-Hoc BOM Tagging
     if bom_expected_slots is None:
         bom_status = "NOT_PROVIDED"
         bom_notes = ""
@@ -541,8 +767,12 @@ def analyze_spectrum_full(
         abstention_reason=abst_reason,
         components=components,
         residual=triage,
+        axioms=axioms,
+        nonconformity_score=nonconf,
+        conformal_p_value=conf_p,
         harrick_tilt_c=round(best_tilt, 3),
         far_ir_cutoff_warning=far_ir_warn,
+        gated_out_slots=sorted(blocked_slots),
         bom_status=bom_status,
         bom_notes=bom_notes,
     )

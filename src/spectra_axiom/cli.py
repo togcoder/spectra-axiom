@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom (Stage 1 -> Stage 4)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.3 (Stage 1 -> Stage 2.5 Axioms -> Stage 4)."""
 
 from __future__ import annotations
 
@@ -42,21 +42,54 @@ def make_synthetic_spectrum(
 
 
 def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision) -> str:
+    ax = decision.axioms
     lines = [
         f"=== {title} ===",
         f"Modality: {report.modality} | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
-        f"Decision: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Residual: {decision.residual.disposition}",
+        f"Decision: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Nonconformity s={decision.nonconformity_score:.3f} | Residual: {decision.residual.disposition}",
     ]
     if decision.level3_material:
         lines.append(f"  Level 3 Material: {decision.level3_material}")
     if decision.level2_families:
         lines.append(f"  Level 2 Families: {' + '.join(decision.level2_families)}")
+    if decision.components:
+        comp_strs = [
+            f"{c.material_label} {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
+            + (f"; {c.peak_pursuit_reason}" if "residual" in c.peak_pursuit_reason else "")
+            + ")"
+            for c in decision.components
+        ]
+        lines.append(f"  Unmixed Components: {', '.join(comp_strs)}")
     if decision.abstention_reason:
         lines.append(f"  Abstention/Alert: {decision.abstention_reason}")
     if decision.far_ir_cutoff_warning:
         lines.append("  Warning: Strong edge rise near low-wavenumber cutoff (possible far-IR metal oxide <650 cm^-1).")
     if decision.bom_status != "NOT_PROVIDED":
         lines.append(f"  Post-Hoc BOM: [{decision.bom_status}] {decision.bom_notes}")
+
+    lines.append(f"  Stage 2.5 First-Principles Axioms:")
+    lines.append(f"    De Novo Deduction: {ax.de_novo_family}")
+    lines.append(f"    Physical Basis:    {ax.de_novo_explanation}")
+    lines.append(
+        f"    Invariants:        C=O={ax.carbonyl_class} ({ax.carbonyl_peak_cm1 or '-'} cm^-1) | "
+        f"CH2/CH3={ax.ch2_ch3_ratio if ax.ch2_ch3_ratio is not None else '-'} | "
+        f"720-rock={ax.methylene_rock_720:.2f} | Arom={ax.aromaticity_index:.2f} | Hydr={ax.hydration_state}"
+    )
+    if ax.methacrylate_cure_state != "NOT_APPLICABLE":
+        lines.append(
+            f"    SGA Cure State:    {ax.methacrylate_cure_state} (est. conversion {ax.estimated_cure_conversion_pct}%)"
+        )
+    alerts = []
+    if ax.surface_wax_bloom:
+        alerts.append("SURFACE_PARAFFIN_WAX_BLOOM")
+    if ax.oxidation_alert:
+        alerts.append("HYDROCARBON_OXIDATION_ALERT")
+    if ax.free_isocyanate_alert:
+        alerts.append("FREE_ISOCYANATE_NCO")
+    if alerts:
+        lines.append(f"    Process Alerts:    {', '.join(alerts)}")
+    if decision.gated_out_slots:
+        lines.append(f"    Physics Gates:     Blocked slots [{', '.join(decision.gated_out_slots)}]")
 
     active = [f for f in report.findings if f.status != "ABSENT"]
     lines.append("  Level 1 Functional Groups:")
@@ -74,7 +107,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
 
 
 def run_demo(as_json: bool = False) -> None:
-    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 4."""
+    """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4."""
     scenarios = [
         (
             "Demo 1: Cured Bisphenol-A Epoxy Adhesive (Diamond ATR)",
@@ -111,21 +144,21 @@ def run_demo(as_json: bool = False) -> None:
             ),
         ),
         (
-            "Demo 3: Uncured PU with Free Isocyanate (2270 cm^-1) + Atmospheric CO2 (2350 cm^-1)",
+            "Demo 3: Uncured SGA Methacrylate Monomer (1638/1298/814 cm^-1 Cure Triad) + CO2 Mask",
             dict(
                 peaks=[
-                    (3320.0, 0.16, 120.0),
-                    (2930.0, 0.15, 45.0),
-                    (2350.0, 0.45, 28.0),
-                    (2270.0, 0.20, 22.0),
-                    (1725.0, 0.25, 28.0),
-                    (1660.0, 0.18, 30.0),
-                    (1535.0, 0.21, 28.0),
-                    (1455.0, 0.08, 24.0),
-                    (1220.0, 0.19, 35.0),
+                    (2954.0, 0.32, 34.0),
+                    (2924.0, 0.28, 26.0),
+                    (2350.0, 0.40, 26.0),
+                    (1720.0, 0.95, 24.0),
+                    (1638.0, 0.24, 15.0),
+                    (1450.0, 0.24, 22.0),
+                    (1298.0, 0.52, 18.0),
+                    (1160.0, 0.80, 38.0),
+                    (814.0, 0.14, 12.0),
                 ],
-                wn_min=450.0,
-                modality="transmission",
+                wn_min=650.0,
+                modality="micro_mct",
                 seed=303,
             ),
         ),
@@ -149,7 +182,7 @@ def run_demo(as_json: bool = False) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR Stage 1->4 analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
+        description="Library-free FTIR v0.3 Frontier Lab Analyzer & Windows 11 Portable Green App for Bruker OPUS (.0).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
@@ -161,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--basis", help="Optional local qc_basis.json path.")
     parser.add_argument("--bom", help="Optional comma-separated post-hoc BOM slot IDs (e.g. polyolefin,silicate_mineral).")
     parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
+    parser.add_argument("--no-shift", action="store_true", help="Disable +-6 cm^-1 shift-elastic component alignment.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
     parser.add_argument("--gui", action="store_true", help="Launch offline Green App desktop window.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
@@ -184,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
         spec,
         basis=basis,
         enable_harrick_tilt=args.harrick_tilt,
+        enable_shift_alignment=not args.no_shift,
         bom_expected_slots=bom_slots,
     )
     if args.json:
