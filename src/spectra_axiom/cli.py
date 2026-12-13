@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom v0.8 (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Solver & Stage 5.3 Corpus Hygiene Auditor)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.9 (38-Archetype Ontology, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs & MCP/REST Agent Protocol)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,11 @@ def _configure_utf8_stdio() -> None:
             except Exception:
                 pass
 
+from spectra_axiom.agent_protocol import (
+    batch_analyze_directory,
+    build_agent_envelope,
+    run_mcp_stdio_server,
+)
 from spectra_axiom.corpus_audit import (
     audit_corpus_directory,
     corpus_audit_to_dict,
@@ -39,6 +44,7 @@ from spectra_axiom.lab_tools import (
     search_local_folder,
     subtract_reference_spectrum,
 )
+from spectra_axiom.local_adaptation import analyze_with_lab_pack, load_lab_pack
 from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, condition_spectrum, load_opus_file
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
@@ -154,18 +160,25 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
 
     ep = getattr(decision, "expert_protocol", None)
     if ep is not None:
-        lines.append("  Stage 5 Expert Epistemic Protocol (v0.8 Composite Peeling, Self-Falsification & Smooth Calibration):")
+        lines.append("  Stage 5 Expert Epistemic Protocol (v0.9 38-Archetype, 3-Comp Orthogonal Peeling & Auto-KK Shadow):")
         lines.append(
             f"    Verdict Tier:      [{ep.verdict_tier}] P(calibrated)={ep.calibrated_reliability*100:.1f}% ({ep.reliability_band}) | Fragility={ep.fragility_score:.2f}"
             + (" | SELF-ERROR INTERCEPTED!" if ep.self_error_detected else "")
             + (" | MCT-650 PVC CUTOFF ALERT!" if getattr(ep, "plasticized_pvc_cutoff_alert", False) else "")
+            + (f" | AUTO-KK SHADOW (phi={ep.kk_phase_deg:+.1f} deg, neg_red={ep.kk_neg_reduction_pct:.1f}%)" if getattr(ep, "kk_shadow_recovered", False) else "")
         )
         lines.append(f"    Expert Conclusion: {ep.verdict_label_vi}")
         ch = getattr(ep, "composite_hypothesis", None)
         if ch is not None:
+            if getattr(ch, "components", None):
+                comp_label = " + ".join(str(c.get("name_vi") or c.get("species_id")) for c in ch.components)
+            else:
+                comp_label = f"{ch.primary_name_vi} + {ch.secondary_name_vi}"
+                if getattr(ch, "tertiary_name_vi", None):
+                    comp_label += f" + {ch.tertiary_name_vi}"
             lines.append(
-                f"    Composite Blend:   {ch.primary_name_vi} + {ch.secondary_name_vi} "
-                f"(joint peak coverage={ch.joint_peak_coverage*100:.0f}%, peeled peaks={ch.residual_peaks_explained})"
+                f"    Composite Blend ({getattr(ch, 'n_components', 2)}-comp): {comp_label} "
+                f"(joint peak coverage={ch.joint_peak_coverage*100:.0f}%, peeled peaks={len(ch.resolved_peaks_cm1)})"
             )
         if ep.abstention_explanation_vi:
             lines.append(f"    Scope / Abstain:   {ep.abstention_explanation_vi}")
@@ -392,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.8 Epistemic Self-Falsifying Lab (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Solver, Smooth Calibration, Stage 5.3 Corpus Auditor, KK, MCR-ALS, 8D Report).",
+        description="Library-free FTIR v0.9 Epistemic & Multi-Agent Lab (38-Archetype Ontology, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs, MCP Stdio & Local REST /api/v1).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
@@ -411,6 +424,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across .0/.1/.2/.jdx files.")
     parser.add_argument("--audit-dir", metavar="FOLDER", help="Stage 5.3 automated corpus label-hygiene, OOD, composite, duplicate & MCT-650 cutoff audit across a directory tree.")
     parser.add_argument("--audit-json", metavar="OUT_JSON", help="Optional JSON output path for --audit-dir.")
+    parser.add_argument("--batch-dir", metavar="FOLDER", help="Stage 6 headless folder batch analysis emitting fixed spectra-axiom.v1 JSON envelopes.")
+    parser.add_argument("--output-json", metavar="OUT_JSON", help="Output JSON path for --batch-dir or single-file --agent-json.")
+    parser.add_argument("--report-8d-dir", metavar="OUT_DIR", help="Optional directory to emit standalone A4 8D HTML reports during --batch-dir.")
+    parser.add_argument("--lab-pack", metavar="PACK_JSON", help="Stage 5.4 LocalLabPack JSON path (custom lab archetypes & offline calibration weights).")
+    parser.add_argument("--agent-json", action="store_true", help="Output fixed versioned spectra-axiom.v1 JSON envelope for single-file analysis.")
+    parser.add_argument("--serve-api", action="store_true", help="Stage 6 headless local HTTP REST server (/api/v1/*) without opening a browser window.")
+    parser.add_argument("--port", type=int, default=None, help="TCP port for --serve-api (default: 8765) or --gui (default: auto).")
+    parser.add_argument("--mcp-stdio", action="store_true", help="Stage 6 zero-dependency MCP JSON-RPC 2.0 stdio server for external AI agents.")
     parser.add_argument("--top-k", type=int, default=8, help="Number of top hits for --search-dir (default: 8).")
     parser.add_argument("--kk-recover", action="store_true", help="Run inverse Kramers-Kronig dispersion phase recovery before identification.")
     parser.add_argument("--phase-deg", type=float, default=None, help="Manual KK phase angle in degrees (-85..+85) for --kk-recover.")
@@ -433,15 +454,59 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args(argv)
 
+    lab_pack = load_lab_pack(args.lab_pack) if args.lab_pack else None
+
+    if args.mcp_stdio:
+        return run_mcp_stdio_server(default_lab_pack=lab_pack)
+
+    if args.serve_api:
+        from spectra_axiom.gui_app import serve_api_only
+
+        serve_api_only(
+            port=args.port if args.port is not None else 8765,
+            basis_path=args.basis,
+            lab_pack_path=args.lab_pack,
+        )
+        return 0
+
     # Double-clicking the portable .exe with no arguments launches the Green App GUI automatically.
-    if args.gui or (not args.demo and not args.opus_file and not args.mcr_als and not args.audit_dir):
+    if args.gui or (
+        not args.demo
+        and not args.opus_file
+        and not args.mcr_als
+        and not args.audit_dir
+        and not args.batch_dir
+    ):
         from spectra_axiom.gui_app import launch_gui
 
-        launch_gui(basis_path=args.basis)
+        launch_gui(basis_path=args.basis, port=args.port or 0, lab_pack_path=args.lab_pack)
         return 0
 
     if args.demo:
         run_demo(as_json=args.json)
+        return 0
+
+    if args.batch_dir:
+        basis_obj = load_basis_json(args.basis) if args.basis else None
+        batch_payload = batch_analyze_directory(
+            Path(args.batch_dir),
+            output_json=args.output_json,
+            report_8d_dir=args.report_8d_dir,
+            lab_pack=lab_pack,
+            basis=basis_obj,
+            modality=args.modality,
+            enable_perturbation_audit=not args.no_perturbation_audit,
+        )
+        if args.json or args.agent_json or not args.output_json:
+            print(json.dumps(batch_payload, indent=2, ensure_ascii=False))
+        else:
+            sm = batch_payload["summary"]
+            print(
+                f"[Batch Complete] {sm['succeeded']}/{sm['total_files']} succeeded | "
+                f"Actionable={sm['actionable_count']} ({sm['actionable_pct']}%) | "
+                f"Composites={sm['composite_blend_count']} | Auto-KK={sm['kk_shadow_recovered_count']} | "
+                f"Saved: {args.output_json}"
+            )
         return 0
 
     if args.audit_dir:
@@ -504,12 +569,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.kk_recover:
         rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=args.phase_deg)
-        rec_l1, rec_dec = analyze_spectrum_full(
+        rec_l1, rec_dec = analyze_with_lab_pack(
             rec_spec,
+            lab_pack,
             basis=basis,
             enable_harrick_tilt=args.harrick_tilt,
             enable_shift_alignment=not args.no_shift,
             bom_expected_slots=bom_slots,
+            enable_perturbation_audit=not args.no_perturbation_audit,
         )
         kk_payload = {
             "kk": asdict(kk_rep),
@@ -532,12 +599,14 @@ def main(argv: list[str] | None = None) -> int:
             suppress_water_vapor=not args.no_wv_suppress,
         )
         res_spec, sub_rep = subtract_reference_spectrum(spec, ref_spec, alpha=args.alpha)
-        res_l1, res_dec = analyze_spectrum_full(
+        res_l1, res_dec = analyze_with_lab_pack(
             res_spec,
+            lab_pack,
             basis=basis,
             enable_harrick_tilt=args.harrick_tilt,
             enable_shift_alignment=not args.no_shift,
             bom_expected_slots=bom_slots,
+            enable_perturbation_audit=not args.no_perturbation_audit,
         )
         sub_payload = {
             "subtraction": asdict(sub_rep),
@@ -586,15 +655,30 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_folder_hits(args.opus_file, args.search_dir, hits))
         return 0
 
-    report, decision = analyze_spectrum_full(
+    report, decision = analyze_with_lab_pack(
         spec,
+        lab_pack,
         basis=basis,
         enable_harrick_tilt=args.harrick_tilt,
         enable_shift_alignment=not args.no_shift,
         bom_expected_slots=bom_slots,
         enable_perturbation_audit=not args.no_perturbation_audit,
     )
-    if args.json:
+    if args.agent_json:
+        env = build_agent_envelope(
+            spec,
+            report,
+            decision,
+            sample_name=src_path.name,
+            file_path=src_path,
+            lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
+        )
+        if args.output_json:
+            out_p = Path(args.output_json)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(env, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(env, indent=2, ensure_ascii=False))
+    elif args.json:
         print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
     else:
         print(_format_report(args.opus_file, report, decision))

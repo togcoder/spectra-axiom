@@ -39,6 +39,8 @@ jobs:
             --hidden-import spectra_axiom.epistemic_engine `
             --hidden-import spectra_axiom.spectroscopic_ontology `
             --hidden-import spectra_axiom.corpus_audit `
+            --hidden-import spectra_axiom.local_adaptation `
+            --hidden-import spectra_axiom.agent_protocol `
             src/spectra_axiom/cli.py
 
       - name: Smoke test portable .exe (--demo) & compute SHA-256
