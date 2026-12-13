@@ -61,7 +61,7 @@ class SpeciesArchetype:
 
 
 def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
-    """Return the universal first-principles IR vibrational ontology (~27 industrial & OOD archetypes)."""
+    """Return the universal first-principles IR vibrational ontology (34 industrial & OOD archetypes)."""
     return [
         # --- 1. POLYCARBONATE ---
         SpeciesArchetype(
@@ -86,10 +86,16 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1070, 1090, 0.08, 0.8, "C-O-C skeletal (~1080 cm^-1)", "Liên kết khung C–O–C (~1080 cm⁻¹)"),
                 BandSpec(1182, 1204, 0.40, 1.5, "Central O-C-O band (~1192 cm^-1)", "Đỉnh trung tâm O–C–O (~1192 cm⁻¹)"),
                 BandSpec(1214, 1240, 0.40, 1.5, "Upper O-C-O band (~1226 cm^-1)", "Đỉnh trên O–C–O (~1226 cm⁻¹)"),
+                BandSpec(1278, 1300, 0.10, 0.6, "Aryl-C / carbonate shoulder (~1290 cm^-1)", "Vai khung BPA-PC (~1290 cm⁻¹)"),
+                BandSpec(1354, 1374, 0.08, 0.6, "Gem-dimethyl C(CH3)2 sym bend (~1364 cm^-1)", "Biến dạng C(CH₃)₂ (~1364 cm⁻¹)"),
+                BandSpec(1398, 1418, 0.08, 0.6, "Aromatic ring mode (~1408 cm^-1)", "Dao động vòng thơm (~1408 cm⁻¹)"),
+                BandSpec(878, 898, 0.08, 0.6, "Carbonate/CH skeletal (~888 cm^-1)", "Khung Carbonate (~888 cm⁻¹)"),
+                BandSpec(758, 778, 0.08, 0.6, "Carbonate O-C-O bend (~768 cm^-1)", "Biến dạng O–C–O (~768 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(3220, 3520, 0.28, 1.8, "Strong O-H/N-H absent in dry PC", "Đỉnh O–H / N–H mạnh bất thường với PC thuần"),
                 BandSpec(1525, 1565, 0.22, 1.8, "Amide II absent in PC", "Đỉnh Amide II không có ở PC thuần"),
+                BandSpec(1348, 1388, 0.35, 2.8, "Strong imide C-N-C (~1356-1378 cm^-1) indicates Polyimide/PEI rather than Polycarbonate", "Đỉnh C–N–C Imide mạnh (1356–1378 cm⁻¹) chỉ thị Polyimide/PEI chứ không phải PC"),
             ),
             siblings=(
                 SiblingDiscriminator(
@@ -130,8 +136,15 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             supporting_bands=(
                 BandSpec(1472, 1516, 0.30, 1.5, "Aromatic ring stretch (~1478-1502 cm^-1)", "Vòng thơm (~1478–1502 cm⁻¹)"),
-                BandSpec(718, 750, 0.12, 1.0, "Imide ring deformation (~725-745 cm^-1)", "Biến dạng vòng Imide (~725–745 cm⁻¹)"),
+                BandSpec(1586, 1626, 0.14, 1.0, "Aromatic ring C=C (~1598-1618 cm^-1)", "Vòng thơm C=C (~1598–1618 cm⁻¹)"),
+                BandSpec(1408, 1432, 0.12, 0.6, "Aromatic skeletal mode (~1420 cm^-1)", "Khung vòng thơm (~1420 cm⁻¹)"),
+                BandSpec(1276, 1304, 0.14, 0.8, "Imide/aryl-ether C-N/C-O (~1290 cm^-1)", "C–N / ether thơm (~1290 cm⁻¹)"),
                 BandSpec(1162, 1182, 0.12, 0.8, "Aromatic C-H in-plane (~1170 cm^-1)", "C–H thơm (~1170 cm⁻¹)"),
+                BandSpec(1070, 1128, 0.14, 1.0, "Imide/ether ring deformation (~1076-1118 cm^-1)", "Biến dạng vòng Imide/ether (1076–1118 cm⁻¹)"),
+                BandSpec(1004, 1024, 0.10, 0.6, "Para-aryl breathing (~1014 cm^-1)", "Vòng thơm para (~1014 cm⁻¹)"),
+                BandSpec(874, 894, 0.10, 0.6, "1,2,4-trisubstituted imide ring (~882 cm^-1)", "Vòng imide thế 1,2,4 (~882 cm⁻¹)"),
+                BandSpec(816, 858, 0.14, 1.0, "Para-aryl C-H out-of-plane (~822-848 cm^-1)", "C–H thơm ngoài mặt phẳng (822–848 cm⁻¹)"),
+                BandSpec(686, 752, 0.12, 1.0, "Imide ring deformation (~692-745 cm^-1)", "Biến dạng vòng Imide (~725–745 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(2840, 2945, 0.55, 1.5, "Dominant aliphatic CH2 chain unexpected in pure aromatic PI", "Mạch CH₂ béo quá mạnh bất thường với PI thơm thuần"),
@@ -147,13 +160,13 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 ),
             ),
         ),
-        # --- 3. AROMATIC POLYESTER (PET / PBT / PEN / LCP / PAR) ---
+        # --- 3. AROMATIC POLYESTER (PET / PBT / PEN / PAR) ---
         SpeciesArchetype(
             species_id="polyester_aromatic",
             family_id="polyester",
             subclass_id="aromatic_ester_polymer",
-            name_en="Aromatic Polyester (PET / PBT / PEN / LCP / PAR)",
-            name_vi="Nhựa Polyester Thơm (PET / PBT / PEN / LCP)",
+            name_en="Aromatic Polyester (PET / PBT / PEN / TPEE)",
+            name_vi="Nhựa Polyester Thơm (PET / PBT / PEN / TPEE)",
             family_en="Polyester (PET/PBT/PEN/LCP)",
             family_vi="Họ Polyester Thơm (PET/PBT/PEN/LCP)",
             subclass_en="Conjugated Aromatic Ester Polymer",
@@ -169,6 +182,9 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             supporting_bands=(
                 BandSpec(1402, 1418, 0.12, 1.5, "Aromatic skeletal ring (~1408 cm^-1)", "Khung vòng thơm (~1408 cm⁻¹)"),
                 BandSpec(1332, 1348, 0.10, 0.8, "Trans-glycol CH2 wag (~1340 cm^-1, PET)", "Đỉnh kết tinh trans-glycol (~1340 cm⁻¹)"),
+                BandSpec(1360, 1382, 0.08, 0.6, "Glycol CH2/CH3 bend (~1370 cm^-1)", "Biến dạng mạch glycol (~1370 cm⁻¹)"),
+                BandSpec(1158, 1182, 0.10, 0.7, "Terephthalate/ether-ester C-O (~1170 cm^-1)", "Liên kết C–O ester/TPEE (~1170 cm⁻¹)"),
+                BandSpec(950, 974, 0.08, 0.6, "Glycol skeletal stretch (~960 cm^-1)", "Khung mạch glycol (~960 cm⁻¹)"),
                 BandSpec(865, 882, 0.08, 0.7, "Aromatic C-H (~872 cm^-1)", "C–H thơm (~872 cm⁻¹)"),
             ),
             forbidden_if_pure=(
@@ -183,6 +199,14 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                     718, 772,
                     "Để tách cụ thể PET vs PBT vs PEN: kiểm tra 1340 cm⁻¹ (PET), 917 cm⁻¹ (PBT), 766 cm⁻¹ (PEN) hoặc đo DSC điểm nóng chảy.",
                     "To distinguish PET vs PBT vs PEN, check 1340 (PET), 917 (PBT), 766 (PEN) cm^-1 or run DSC melting point.",
+                ),
+                SiblingDiscriminator(
+                    "lcp_aromatic_polyester",
+                    "LCP shows dominant aryl-ester 1154-1202 cm^-1 doublet + strong 1504 & 1600 cm^-1 rings without aliphatic glycol CH2",
+                    "LCP có cặp đỉnh aryl-ester rất mạnh ở 1154–1202 cm⁻¹ cùng vòng thơm 1504 & 1600 cm⁻¹, hầu như không có CH₂ béo",
+                    1148, 1208,
+                    "Xác nhận tỷ lệ cặp 1158/1198 và 1504/1600 cm⁻¹ hoặc điểm chảy DSC > 280°C để tách LCP khỏi PET/PBT.",
+                    "Check 1158/1198 + 1504/1600 cm^-1 doublet or DSC melting > 280C to separate LCP from PET/PBT.",
                 ),
             ),
         ),
@@ -205,14 +229,21 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1435, 1468, 0.12, 1.2, "CH3/CH2 bending (~1448 cm^-1)", "Biến dạng CH₃/CH₂ (~1448 cm⁻¹)"),
             ),
             supporting_bands=(
-                BandSpec(1230, 1310, 0.20, 1.5, "C-C(=O)-O stretch (~1240-1300 cm^-1)", "Dao động C–C(=O)–O (1240–1300 cm⁻¹)"),
+                BandSpec(1230, 1332, 0.16, 1.4, "C-C(=O)-O / methacrylate ester (~1240-1322 cm^-1)", "Dao động C–C(=O)–O Acrylic (1240–1322 cm⁻¹)"),
+                BandSpec(1370, 1394, 0.10, 0.8, "Alpha-CH3 symmetric bend (~1380 cm^-1)", "Biến dạng đối xứng α-CH₃ (~1380 cm⁻¹)"),
+                BandSpec(1062, 1094, 0.10, 0.6, "Alkyl/hydroxy-methacrylate C-O (~1078 cm^-1)", "Liên kết C–O của methacrylate/HEMA (~1078 cm⁻¹)"),
+                BandSpec(1018, 1042, 0.08, 0.5, "Ester/alkyl C-O (~1028 cm^-1)", "C–O mạch nhánh (~1028 cm⁻¹)"),
+                BandSpec(934, 960, 0.08, 0.6, "Methacrylate C-C skeletal (~946 cm^-1)", "Khung C–C Methacrylate (~946 cm⁻¹)"),
                 BandSpec(1630, 1646, 0.08, 1.2, "Uncured methacrylate C=C (~1638 cm^-1)", "Liên kết đôi C=C monome chưa đóng rắn (~1638 cm⁻¹)"),
+                BandSpec(898, 922, 0.08, 0.8, "Uncured methacrylate =CH2 wag (~910 cm^-1)", "Dao động =CH₂ monome chưa đóng rắn (~910 cm⁻¹)"),
                 BandSpec(806, 824, 0.08, 1.0, "Methacrylate =CH2 twist (~814 cm^-1)", "Dao động =CH₂ monome (~814 cm⁻¹)"),
                 BandSpec(975, 1002, 0.08, 0.8, "O-CH3 / skeletal (~988 cm^-1)", "Khung O–CH₃ (~988 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(1522, 1560, 0.25, 2.0, "Strong Amide II suggests Polyurethane/Polyamide instead of pure acrylic", "Đỉnh Amide II mạnh gợi ý PU/Polyamide thay vì Acrylic thuần"),
                 BandSpec(1496, 1516, 0.38, 1.8, "Strong para-aryl 1504 cm^-1 suggests aromatic PC/Epoxy/PI rather than pure acrylic", "Vòng thơm 1504 cm⁻¹ mạnh bất thường với Acrylic thuần"),
+                BandSpec(736, 752, 0.12, 2.2, "Ortho-disubstituted aromatic 744 cm^-1 indicates Ortho-Phthalate plasticizer rather than pure aliphatic acrylic", "Đỉnh vòng thơm ortho 744 cm⁻¹ chỉ thị chất hóa dẻo Phthalate chứ không phải Acrylic béo thuần"),
+                BandSpec(1116, 1134, 0.16, 2.2, "Sharp 1122 cm^-1 ester doublet indicates phthalate/ester plasticizer rather than pure acrylic", "Đỉnh nhọn 1122 cm⁻¹ chỉ thị chất hóa dẻo Phthalate/Ester hơn là Acrylic thuần", max_fwhm=22.0, is_sharp=True),
             ),
             siblings=(
                 SiblingDiscriminator(
@@ -230,6 +261,14 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                     1140, 1185,
                     "So tỷ lệ cường độ 1150 / 1240 cm⁻¹ để phân biệt Acrylic với PVAc/EVA.",
                     "Compare 1150 / 1240 cm^-1 intensity ratio to separate Acrylic from PVAc/EVA.",
+                ),
+                SiblingDiscriminator(
+                    "phthalate_plasticizer",
+                    "Ortho-phthalate shows 1268-1284 + 1122 + sharp 1074 + 744 cm^-1 + 1580/1600 aromatic doublet absent in pure acrylic",
+                    "Chất hóa dẻo Phthalate có bộ đỉnh thơm 1268–1284 + 1122 + 1074 nhọn + 744 và cặp 1580/1600 cm⁻¹ mà Acrylic thuần không có",
+                    1064, 1084,
+                    "Kiểm tra bộ 1074 + 1122 + 744 cm⁻¹ và đo DTGS xuống 400 cm⁻¹ để loại trừ PVC hóa dẻo đậm.",
+                    "Verify 1074 + 1122 + 744 cm^-1 and run DTGS to 400 cm^-1 to rule out heavily plasticized PVC.",
                 ),
             ),
         ),
@@ -281,6 +320,9 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             supporting_bands=(
                 BandSpec(2910, 2934, 0.18, 1.2, "CH2 stretch (stronger in EVA)", "Mạch CH₂ (mạnh hơn ở EVA)"),
+                BandSpec(1112, 1136, 0.14, 1.0, "PVAc C-O / skeletal (~1124 cm^-1)", "Liên kết C–O của PVAc (~1124 cm⁻¹)"),
+                BandSpec(936, 956, 0.12, 1.0, "PVAc C-C skeletal (~946 cm^-1)", "Khung C–C đặc trưng PVAc (~946 cm⁻¹)"),
+                BandSpec(596, 616, 0.10, 0.8, "Acetate O-C=O bend (~604 cm^-1)", "Biến dạng O–C=O Acetate (~604 cm⁻¹)"),
                 BandSpec(716, 728, 0.08, 0.8, "Polyethylene CH2 rock (~720 cm^-1 in EVA)", "Lắc mạch CH₂ 720 cm⁻¹ (nếu là EVA)"),
             ),
             forbidden_if_pure=(
@@ -308,6 +350,10 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             supporting_bands=(
                 BandSpec(3270, 3380, 0.12, 1.8, "Urethane N-H stretch (~3325 cm^-1)", "Dao động N–H của Urethane (~3325 cm⁻¹)"),
                 BandSpec(1590, 1612, 0.10, 1.2, "Aromatic MDI/TDI ring (~1598 cm^-1)", "Vòng thơm gốc MDI/TDI (~1598 cm⁻¹)"),
+                BandSpec(1404, 1424, 0.10, 0.7, "MDI aromatic / isocyanurate ring (~1414 cm^-1)", "Vòng thơm MDI / isocyanurate (~1414 cm⁻¹)"),
+                BandSpec(1358, 1380, 0.10, 0.6, "Urethane CH3 / C-N (~1368 cm^-1)", "CH₃ / C–N của Urethane (~1368 cm⁻¹)"),
+                BandSpec(1300, 1348, 0.12, 0.8, "Urethane aromatic C-N / CH2 wag (~1310-1338 cm^-1)", "Liên kết C–N / CH₂ của Urethane (~1310–1338 cm⁻¹)"),
+                BandSpec(760, 782, 0.08, 0.5, "Urethane C=O/N-H out-of-plane (~770 cm^-1)", "Biến dạng Urethane (~770 cm⁻¹)"),
                 BandSpec(2245, 2285, 0.06, 1.0, "Unreacted free isocyanate -N=C=O (~2270 cm^-1)", "Nhóm Isocyanate tự do chưa đóng rắn (~2270 cm⁻¹)"),
             ),
             forbidden_if_pure=(),
@@ -409,10 +455,13 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             supporting_bands=(
                 BandSpec(1096, 1116, 0.30, 1.5, "Aryl-S / C-H in-plane (~1106 cm^-1)", "Liên kết Aryl–S (~1106 cm⁻¹)"),
-                BandSpec(706, 730, 0.18, 1.0, "C-S / ring bend (~718 cm^-1)", "Biến dạng C–S (~718 cm⁻¹)"),
+                BandSpec(1004, 1022, 0.14, 0.8, "Para-aryl ring in-plane (~1012 cm^-1)", "Vòng thơm para (~1012 cm⁻¹)"),
+                BandSpec(826, 884, 0.16, 1.0, "Para-aryl C-H out-of-plane (~834-872 cm^-1)", "C–H thơm thế para (~834–872 cm⁻¹)"),
+                BandSpec(682, 730, 0.14, 1.0, "C-S / ring bend (~690-718 cm^-1)", "Biến dạng C–S (~690–718 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(1700, 1785, 0.30, 2.0, "Strong C=O absent in pure PSU/PES", "C=O mạnh không có ở PSU/PES thuần"),
+                BandSpec(1640, 1672, 0.28, 3.0, "Diaryl ketone C=O (~1654 cm^-1) indicates PEEK/PEK rather than Polysulfone", "Đỉnh xeton thơm ~1654 cm⁻¹ chỉ thị PEEK/PEK chứ không phải Polysulfone"),
             ),
         ),
         # --- 11. POLYPHENYLENE ETHER / ALKYL-SUBSTITUTED PHENOLIC (PPO / PPE) ---
@@ -554,6 +603,10 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             supporting_bands=(
                 BandSpec(1446, 1460, 0.20, 1.2, "Aromatic/CH2 bend (~1452 cm^-1)", "Biến dạng vòng thơm/CH₂ (~1452 cm⁻¹)"),
                 BandSpec(1594, 1610, 0.10, 1.0, "Phenyl C=C (~1601 cm^-1)", "Vòng thơm (~1601 cm⁻¹)"),
+                BandSpec(3050, 3090, 0.08, 0.8, "Aromatic =C-H stretch (~3060 cm^-1)", "Dao động =C–H thơm (~3060 cm⁻¹)"),
+                BandSpec(1018, 1038, 0.08, 0.7, "Monosubstituted phenyl in-plane C-H (~1028 cm^-1)", "C–H vòng phenyl trong mặt phẳng (~1028 cm⁻¹)"),
+                BandSpec(1060, 1078, 0.06, 0.5, "Phenyl ring mode (~1069 cm^-1)", "Dao động vòng phenyl (~1069 cm⁻¹)"),
+                BandSpec(898, 914, 0.06, 0.5, "Phenyl C-H oop (~906 cm^-1)", "C–H vòng phenyl (~906 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(2228, 2248, 0.05, 3.0, "Nitrile C≡N (~2237 cm^-1) proves ABS/SAN rather than pure PS", "Đỉnh C≡N (~2237 cm⁻¹) chứng minh là ABS/SAN chứ không phải PS thuần"),
@@ -665,10 +718,11 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             subclass_vi="Polymer Vinyl chứa Clo",
             linked_basis_slots=("pvc_vinyl",),
             mandatory_bands=(
-                BandSpec(1420, 1442, 0.30, 2.2, "PVC CH2 deformation (~1428-1434 cm^-1)", "Biến dạng CH₂ đặc trưng PVC (~1430 cm⁻¹)"),
+                BandSpec(1420, 1442, 0.28, 2.4, "PVC alpha-Cl CH2 deformation (~1428-1434 cm^-1)", "Biến dạng CH₂ đặc trưng PVC (~1430 cm⁻¹)"),
                 BandSpec(1244, 1266, 0.35, 3.0, "Diagnostic CH-Cl wagging (~1254 cm^-1)", "Dao động lắc CH–Cl đặc trưng PVC (~1254 cm⁻¹)"),
-                BandSpec(605, 705, 0.22, 3.0, "C-Cl stretching doublet (~616 / 690 cm^-1)", "Liên kết C–Cl đặc trưng PVC (616 / 690 cm⁻¹)"),
-                BandSpec(954, 976, 0.16, 1.8, "Trans C-H rock (~966 cm^-1)", "Khung PVC (~966 cm⁻¹)"),
+                BandSpec(605, 645, 0.20, 2.6, "Lower C-Cl stretch (~616 cm^-1, below MCT 650 cm^-1 cutoff)", "Liên kết C–Cl nhánh dưới (~616 cm⁻¹, dưới ngưỡng cắt MCT 650 cm⁻¹)"),
+                BandSpec(678, 708, 0.14, 2.4, "Upper C-Cl stretch (~690 cm^-1, observable under MCT >=650)", "Liên kết C–Cl nhánh trên (~690 cm⁻¹, quan sát được trên MCT ≥ 650)"),
+                BandSpec(954, 976, 0.16, 2.0, "Trans C-H rock (~966 cm^-1)", "Khung PVC (~966 cm⁻¹)"),
             ),
             supporting_bands=(
                 BandSpec(1320, 1344, 0.18, 1.4, "CH-Cl bend (~1332 cm^-1)", "Biến dạng CH–Cl (~1332 cm⁻¹)"),
@@ -678,8 +732,17 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             forbidden_if_pure=(
                 BandSpec(3220, 3520, 0.35, 2.2, "Strong broad O-H suggests PVA/PVOH rather than PVC", "Đỉnh O–H rộng mạnh gợi ý PVA chứ không phải PVC"),
                 BandSpec(1766, 1786, 0.25, 2.0, "1776 cm^-1 C=O absent in PVC", "Đỉnh 1776 cm⁻¹ không có ở PVC"),
+                BandSpec(1715, 1746, 0.32, 1.6, "Strong ester C=O (~1730 cm^-1) indicates Plasticized PVC rather than rigid unplasticized PVC", "Đỉnh C=O Ester ~1730 cm⁻¹ mạnh chỉ thị PVC hóa dẻo hơn là PVC cứng thuần"),
             ),
             siblings=(
+                SiblingDiscriminator(
+                    "pvc_plasticized",
+                    "Rigid PVC lacks ester C=O (1725-1738 cm^-1); Plasticized PVC adds strong ester/phthalate C=O & C-O bands",
+                    "PVC cứng không có C=O Ester (~1730 cm⁻¹), trong khi PVC hóa dẻo có thêm đỉnh C=O và C–O chất hóa dẻo",
+                    1715, 1746,
+                    "Nếu đầu đo MCT cắt 650 cm⁻¹ che đỉnh C–Cl 616 cm⁻¹, đo lại trên DTGS xuống 400 cm⁻¹ hoặc lau nhẹ bằng hexane/methanol để lộ lõi PVC.",
+                    "If MCT 650 cm^-1 cutoff hides 616 cm^-1 C-Cl, re-measure on DTGS to 400 cm^-1 or wipe surface with hexane/methanol to expose PVC core.",
+                ),
                 SiblingDiscriminator(
                     "pva_pvoh",
                     "PVC has strong C-Cl (616/690 cm^-1) & 1254 cm^-1 CH-Cl with NO broad O-H; PVA has massive 3370 cm^-1 O-H + 1094 cm^-1 C-O",
@@ -807,7 +870,7 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             subclass_vi="Muối Khoáng Vô cơ Cacbonat",
             linked_basis_slots=("carbonate_caco3",),
             mandatory_bands=(
-                BandSpec(1385, 1465, 0.50, 3.0, "Broad CO3^2- asymmetric stretch (~1420 cm^-1)", "Dải rộng CO₃²⁻ bất đối xứng (~1420 cm⁻¹)"),
+                BandSpec(1385, 1492, 0.50, 3.0, "Broad CO3^2- asymmetric stretch (~1420-1482 cm^-1)", "Dải rộng CO₃²⁻ bất đối xứng (~1420–1482 cm⁻¹)"),
                 BandSpec(868, 884, 0.20, 3.5, "Sharp CO3^2- out-of-plane bend (~875 cm^-1)", "Đỉnh kim CO₃²⁻ ngoài mặt phẳng (~875 cm⁻¹)", max_fwhm=28.0, is_sharp=True),
                 BandSpec(706, 720, 0.08, 2.5, "Sharp calcite in-plane bend (~712 cm^-1)", "Đỉnh kim Calcite trong mặt phẳng (~712 cm⁻¹)", max_fwhm=24.0, is_sharp=True),
             ),
@@ -858,7 +921,7 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=("alumina_hydroxide",),
             mandatory_bands=(
                 BandSpec(3340, 3710, 0.45, 3.0, "Structured inorganic M-O-H stretch (3380-3698 cm^-1)", "Dao động O–H tinh thể Hydroxit kim loại (3380–3698 cm⁻¹)"),
-                BandSpec(950, 1080, 0.35, 2.5, "Al-O-H / M-O-H deformation (~970-1030 cm^-1)", "Biến dạng M–O–H (~970–1030 cm⁻¹)"),
+                BandSpec(950, 1038, 0.35, 2.5, "Al-O-H / M-O-H deformation (~970-1025 cm^-1)", "Biến dạng M–O–H (~970–1025 cm⁻¹)"),
             ),
             supporting_bands=(
                 BandSpec(650, 790, 0.20, 1.8, "Al-O / M-O lattice mode (~735 cm^-1)", "Dao động mạng Al–O (~735 cm⁻¹)"),
@@ -888,6 +951,10 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             supporting_bands=(
                 BandSpec(1148, 1172, 0.18, 1.5, "Asymmetric bridge C-O-C (~1160 cm^-1)", "Cầu glycoside C–O–C (~1160 cm⁻¹)"),
+                BandSpec(1100, 1126, 0.18, 1.2, "Cellulose glycosidic ring stretch (~1112 cm^-1)", "Vòng glycoside Cellulose (~1112 cm⁻¹)"),
+                BandSpec(1418, 1442, 0.12, 1.0, "Cellulose crystallinity CH2 scissoring (~1430 cm^-1)", "Đỉnh kết tinh CH₂ Cellulose (~1430 cm⁻¹)"),
+                BandSpec(1360, 1384, 0.12, 1.0, "Cellulose C-H deformation (~1372 cm^-1)", "Biến dạng C–H Cellulose (~1372 cm⁻¹)"),
+                BandSpec(1306, 1344, 0.10, 0.8, "Cellulose CH2 wag / O-H in-plane (~1316-1336 cm^-1)", "Dao động CH₂/O–H Cellulose (~1316–1336 cm⁻¹)"),
                 BandSpec(888, 908, 0.06, 1.5, "Beta-glycosidic linkage (~898 cm^-1)", "Liên kết beta-glycoside (~898 cm⁻¹)"),
                 BandSpec(1625, 1658, 0.08, 0.8, "Adsorbed moisture H-O-H (~1640 cm^-1)", "Ẩm hấp phụ trên sợi giấy (~1640 cm⁻¹)"),
             ),
@@ -961,8 +1028,8 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             subclass_vi="Polymer Sinh học Polypeptide",
             linked_basis_slots=(),
             mandatory_bands=(
-                BandSpec(3220, 3420, 0.25, 2.2, "Broad N-H / O-H stretch (~3290 cm^-1)", "Dải rộng N–H / O–H (~3290 cm⁻¹)"),
-                BandSpec(1635, 1672, 0.45, 3.0, "Broad Amide I (~1650 cm^-1)", "Amide I rộng đặc trưng Protein (~1650 cm⁻¹)", min_fwhm=32.0),
+                BandSpec(3220, 3420, 0.25, 2.2, "Broad N-H / O-H stretch (~3290 cm^-1)", "Dải rộng N–H / O–H (~3290 cm⁻¹)", min_fwhm=115.0),
+                BandSpec(1644, 1672, 0.45, 3.0, "Broad Amide I (~1650 cm^-1)", "Amide I rộng đặc trưng Protein (~1650 cm⁻¹)", min_fwhm=48.0),
                 BandSpec(1522, 1562, 0.28, 3.0, "Amide II (~1540 cm^-1)", "Amide II (~1540 cm⁻¹)"),
             ),
             supporting_bands=(
@@ -971,6 +1038,152 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             forbidden_if_pure=(
                 BandSpec(1715, 1785, 0.35, 2.0, "Dominant ester/urethane C=O suggests PU/synthetic polymer", "C=O mạnh gợi ý polymer tổng hợp PU/ester"),
+            ),
+        ),
+        # --- 31. PLASTICIZED PVC (FLEXIBLE PVC + ESTER/PHTHALATE PLASTICIZER) ---
+        SpeciesArchetype(
+            species_id="pvc_plasticized",
+            family_id="pvc_vinyl",
+            subclass_id="chlorinated_vinyl_polymer",
+            name_en="Plasticized Polyvinyl Chloride (Flexible PVC + Ester/Phthalate)",
+            name_vi="Nhựa PVC Hóa dẻo (PVC mềm + Chất hóa dẻo Ester/Phthalate)",
+            family_en="PVC (Polyvinyl Chloride)",
+            family_vi="Họ Nhựa PVC (PVC Hóa dẻo)",
+            subclass_en="Plasticized Chlorinated Vinyl Polymer",
+            subclass_vi="Polymer Vinyl chứa Clo có Chất hóa dẻo",
+            linked_basis_slots=("pvc_vinyl",),
+            mandatory_bands=(
+                BandSpec(1420, 1442, 0.22, 2.6, "PVC alpha-Cl CH2 deformation (~1428-1436 cm^-1)", "Biến dạng CH₂ đặc trưng PVC (~1430 cm⁻¹)"),
+                BandSpec(1244, 1276, 0.30, 3.0, "CH-Cl wagging + ester C-O overlap (~1254-1268 cm^-1)", "Dao động lắc CH–Cl / C–O (~1254–1268 cm⁻¹)"),
+                BandSpec(1715, 1744, 0.22, 2.8, "Ester/phthalate plasticizer C=O (~1726-1734 cm^-1)", "C=O Ester chất hóa dẻo (~1730 cm⁻¹)"),
+                BandSpec(605, 645, 0.16, 2.5, "Lower C-Cl stretch (~616 cm^-1, below MCT 650 cm^-1 cutoff)", "Liên kết C–Cl nhánh dưới (~616 cm⁻¹, bị cắt trên MCT 650)"),
+                BandSpec(678, 708, 0.14, 2.4, "Upper C-Cl stretch (~690-698 cm^-1, observable under MCT >=650)", "Liên kết C–Cl nhánh trên (~690–698 cm⁻¹, quan sát được trên MCT ≥ 650)"),
+                BandSpec(954, 976, 0.14, 2.2, "PVC trans C-H rock (~966 cm^-1)", "Khung PVC (~966 cm⁻¹)"),
+            ),
+            supporting_bands=(
+                BandSpec(1320, 1344, 0.14, 1.5, "PVC CH-Cl bend (~1330 cm^-1)", "Biến dạng CH–Cl đặc trưng PVC (~1330 cm⁻¹)"),
+                BandSpec(1112, 1212, 0.14, 1.2, "Plasticizer ester C-O (~1122-1196 cm^-1)", "C–O chất hóa dẻo (~1122–1196 cm⁻¹)"),
+                BandSpec(1064, 1110, 0.10, 1.0, "Phthalate 1074 / PVC C-C 1098 cm^-1", "Đỉnh Phthalate 1074 / khung PVC 1098 cm⁻¹"),
+                BandSpec(736, 754, 0.06, 1.0, "Ortho-phthalate aryl C-H (~744 cm^-1)", "Vòng thơm ortho chất hóa dẻo (~744 cm⁻¹)"),
+                BandSpec(1572, 1608, 0.03, 0.8, "Ortho-phthalate aromatic doublet (~1580/1600 cm^-1)", "Đỉnh đôi thơm Phthalate (~1580/1600 cm⁻¹)"),
+                BandSpec(2904, 2970, 0.20, 1.0, "Aliphatic CH/CH2 (~2914-2960 cm^-1)", "Mạch béo C–H (~2914–2960 cm⁻¹)"),
+            ),
+            forbidden_if_pure=(
+                BandSpec(3220, 3520, 0.35, 2.2, "Strong broad O-H suggests PVA/Cellulose rather than plasticized PVC", "Đỉnh O–H mạnh gợi ý PVA/Cellulose"),
+                BandSpec(1766, 1788, 0.25, 2.2, "1776 cm^-1 C=O absent in plasticized PVC", "Đỉnh 1776 cm⁻¹ không có ở PVC hóa dẻo"),
+                BandSpec(1522, 1562, 0.25, 2.2, "Amide II absent in plasticized PVC", "Đỉnh Amide II không thuộc PVC hóa dẻo"),
+            ),
+            siblings=(
+                SiblingDiscriminator(
+                    "phthalate_plasticizer",
+                    "Plasticized PVC retains mid-IR PVC backbone (1428/1330/1254/966/690 cm^-1); pure/migrated phthalate lacks 1428, 966, 690, and 616 cm^-1",
+                    "PVC hóa dẻo giữ các đỉnh khung PVC (1428/1330/1254/966/690 cm⁻¹); lớp Phthalate thuần/rỉ bề mặt không có 966 và 690 cm⁻¹",
+                    605, 645,
+                    "Nếu đầu đo MCT cắt 650 cm⁻¹ che đỉnh 616 cm⁻¹: đo lại bằng DTGS xuống 400 cm⁻¹ hoặc lau nhẹ bằng hexane/methanol để lộ lõi PVC.",
+                    "When MCT 650 cm^-1 cuts off 616 cm^-1 C-Cl, re-measure on DTGS down to 400 cm^-1 or wipe with hexane/methanol to expose core PVC.",
+                ),
+            ),
+        ),
+        # --- 32. ORTHO-PHTHALATE PLASTICIZER / MIGRATED ESTER OIL (DOP / DEHP / DINP / DBP) ---
+        SpeciesArchetype(
+            species_id="phthalate_plasticizer",
+            family_id="phthalate_plasticizer",
+            subclass_id="aromatic_ester_polymer",
+            name_en="Ortho-Phthalate Plasticizer / Migrated Ester Layer (DOP / DINP / DBP)",
+            name_vi="Chất hóa dẻo Ortho-Phthalate / Dầu Ester rỉ bề mặt (DOP / DINP / DBP)",
+            family_en="Ortho-Phthalate Plasticizer (DOP/DINP)",
+            family_vi="Họ Chất hóa dẻo Ortho-Phthalate (DOP / DINP)",
+            subclass_en="Ortho-Disubstituted Aromatic Diester Plasticizer",
+            subclass_vi="Diester Thơm thế Ortho (Chất hóa dẻo)",
+            linked_basis_slots=(),
+            mandatory_bands=(
+                BandSpec(1716, 1742, 0.45, 3.0, "Phthalate/ester plasticizer C=O (~1726-1734 cm^-1)", "C=O Ester chất hóa dẻo (~1726–1734 cm⁻¹)"),
+                BandSpec(1256, 1294, 0.30, 2.8, "Plasticizer C(=O)-O stretch (~1264-1286 cm^-1)", "Liên kết C(=O)–O chất hóa dẻo (1264–1286 cm⁻¹)"),
+                BandSpec(1116, 1134, 0.16, 2.8, "Sharp plasticizer C-O band (~1122 cm^-1)", "Đỉnh nhọn C–O đặc trưng chất hóa dẻo (~1122 cm⁻¹)", max_fwhm=24.0, is_sharp=True),
+                BandSpec(1064, 1084, 0.14, 2.8, "Sharp plasticizer ester band (~1074 cm^-1)", "Đỉnh nhọn đặc trưng chất hóa dẻo (~1074 cm⁻¹)", max_fwhm=24.0, is_sharp=True),
+                BandSpec(2845, 2975, 0.18, 2.5, "Aliphatic ester alkyl chain CH2/CH3 (~2860-2960 cm^-1)", "Mạch béo alkyl CH₂/CH₃ của chất hóa dẻo (~2860–2960 cm⁻¹)"),
+            ),
+            supporting_bands=(
+                BandSpec(736, 752, 0.05, 1.8, "Ortho-disubstituted benzene C-H wag (~744 cm^-1, DOP/DINP)", "Biến dạng vòng thơm thế ortho (~744 cm⁻¹, DOP/DINP)"),
+                BandSpec(1592, 1608, 0.015, 1.5, "Ortho-phthalate aromatic doublet upper (~1600 cm^-1)", "Nhánh trên cặp vòng thơm ortho (~1600 cm⁻¹)"),
+                BandSpec(1572, 1588, 0.015, 1.5, "Ortho-phthalate aromatic doublet lower (~1580 cm^-1)", "Nhánh dưới cặp vòng thơm ortho (~1580 cm⁻¹)"),
+                BandSpec(1148, 1184, 0.12, 1.0, "Branched alkyl ester C-O (~1162 cm^-1)", "C–O nhánh béo (~1162 cm⁻¹)"),
+                BandSpec(1018, 1048, 0.08, 0.8, "Ester/ortho-aryl in-plane (~1026-1038 cm^-1)", "Dao động khung ester/thơm (~1026–1038 cm⁻¹)"),
+                BandSpec(1370, 1390, 0.10, 0.8, "Branched alkyl CH3 sym bend (~1378 cm^-1)", "Nhánh CH₃ mạch hóa dẻo (~1378 cm⁻¹)"),
+                BandSpec(696, 712, 0.06, 0.8, "Ortho-aryl ring deformation (~704 cm^-1)", "Biến dạng vòng ortho (~704 cm⁻¹)"),
+            ),
+            forbidden_if_pure=(
+                BandSpec(1520, 1560, 0.25, 2.2, "Amide II absent in phthalate plasticizer", "Amide II không thuộc chất hóa dẻo Phthalate"),
+                BandSpec(1766, 1788, 0.25, 2.0, "1776 cm^-1 carbonate/imide C=O absent in phthalate", "Đỉnh 1776 cm⁻¹ không có ở Phthalate thuần"),
+            ),
+            siblings=(
+                SiblingDiscriminator(
+                    "pvc_plasticized",
+                    "Heavily plasticized PVC on MCT (>=650 cm^-1) hides 616 cm^-1 C-Cl behind surface phthalate; wipe with hexane/methanol or measure DTGS 400 cm^-1",
+                    "PVC hóa dẻo đậm đo trên MCT (≥ 650 cm⁻¹) dễ bị lớp Phthalate che lấp và cắt mù đỉnh C–Cl 616 cm⁻¹; cần đo DTGS 400 cm⁻¹ hoặc lau dung môi",
+                    605, 645,
+                    "Đo lại trên DTGS xuống 400 cm⁻¹ kiểm tra C–Cl 616 cm⁻¹ hoặc lau bề mặt bằng Hexane/Methanol để lộ nền nhựa PVC bên dưới.",
+                    "Re-measure on DTGS to 400 cm^-1 to check 616 cm^-1 C-Cl or wipe surface with hexane/methanol to reveal underlying PVC core.",
+                ),
+            ),
+        ),
+        # --- 33. LIQUID CRYSTAL POLYMER / ALL-AROMATIC POLYESTER (LCP — VECTRA / ZENITE) ---
+        SpeciesArchetype(
+            species_id="lcp_aromatic_polyester",
+            family_id="polyester",
+            subclass_id="aromatic_ester_polymer",
+            name_en="Liquid Crystal Polymer / All-Aromatic Polyester (LCP — HBA/HNA)",
+            name_vi="Nhựa Tinh thể lỏng Polyester Toàn Thơm (LCP — Vectra / Zenite)",
+            family_en="Polyester (LCP/PET/PBT)",
+            family_vi="Họ Polyester Thơm (LCP)",
+            subclass_en="All-Aromatic Liquid Crystalline Ester Polymer",
+            subclass_vi="Polymer Ester Toàn Thơm Tinh thể lỏng",
+            linked_basis_slots=("polyester",),
+            mandatory_bands=(
+                BandSpec(1724, 1752, 0.40, 3.0, "Aryl-aryl ester C=O stretch (~1736-1742 cm^-1)", "C=O Ester toàn thơm LCP (~1736–1742 cm⁻¹)"),
+                BandSpec(1146, 1210, 0.55, 3.0, "Dominant aryl-O ester doublet (~1154-1202 cm^-1)", "Cặp đỉnh C–O Ester thơm rất mạnh đặc trưng LCP (1154–1202 cm⁻¹)"),
+                BandSpec(1496, 1518, 0.24, 2.5, "Para-hydroxybenzoate aromatic ring (~1504-1508 cm^-1)", "Vòng thơm para-benzoate (~1506 cm⁻¹)"),
+                BandSpec(1590, 1614, 0.22, 2.5, "Conjugated aromatic ring C=C (~1600 cm^-1)", "Vòng thơm liên hợp C=C (~1600 cm⁻¹)"),
+            ),
+            supporting_bands=(
+                BandSpec(1238, 1274, 0.35, 1.5, "Aryl C(=O)-O stretch (~1256 cm^-1)", "C(=O)–O thơm (~1256 cm⁻¹)"),
+                BandSpec(1040, 1084, 0.25, 1.2, "Aryl-ester C-O (~1048-1072 cm^-1)", "C–O vòng thơm (~1048–1072 cm⁻¹)"),
+                BandSpec(1006, 1024, 0.20, 1.2, "Para-aryl in-plane (~1012-1016 cm^-1)", "Vòng thơm para (~1014 cm⁻¹)"),
+                BandSpec(1402, 1420, 0.10, 0.8, "Aromatic skeletal (~1412 cm^-1)", "Khung vòng thơm (~1412 cm⁻¹)"),
+                BandSpec(1284, 1306, 0.12, 0.8, "Aryl ester mode (~1296 cm^-1)", "Dao động ester thơm (~1296 cm⁻¹)"),
+                BandSpec(716, 768, 0.14, 1.0, "Aromatic C-H out-of-plane (~722-756 cm^-1)", "C–H thơm ngoài mặt phẳng (~722–756 cm⁻¹)"),
+            ),
+            forbidden_if_pure=(
+                BandSpec(1524, 1562, 0.25, 2.2, "Amide II absent in pure LCP", "Amide II không có ở LCP thuần"),
+                BandSpec(1766, 1788, 0.25, 2.0, "1776 cm^-1 carbonate/imide C=O absent in pure LCP", "Đỉnh 1776 cm⁻¹ không có ở LCP thuần"),
+                BandSpec(2840, 2945, 0.45, 2.2, "Strong aliphatic CH2 chain absent in all-aromatic LCP", "Mạch béo CH₂ mạnh không tồn tại ở LCP toàn thơm"),
+            ),
+        ),
+        # --- 34. ANHYDROUS ALUMINUM OXIDE / CORUNDUM CERAMIC (Al2O3) ---
+        SpeciesArchetype(
+            species_id="alumina_oxide",
+            family_id="alumina_oxide",
+            subclass_id="inorganic_silicate_oxide",
+            name_en="Anhydrous Aluminum Oxide / Alumina Ceramic (Al2O3)",
+            name_vi="Oxit Nhôm Khan / Gốm Alumina (Al₂O₃)",
+            family_en="Metal Oxide Ceramic (Al2O3)",
+            family_vi="Họ Oxit Kim loại Khan (Al₂O₃)",
+            subclass_en="Anhydrous Inorganic Metal Oxide",
+            subclass_vi="Oxit Kim loại Vô cơ Khan",
+            linked_basis_slots=(),
+            mandatory_bands=(
+                BandSpec(580, 820, 0.55, 3.5, "Broad Al-O lattice phonon band (~600-790 cm^-1, FWHM >= 65 cm^-1)", "Dải rộng dao động mạng Al–O (~600–790 cm⁻¹)", min_fwhm=65.0),
+            ),
+            supporting_bands=(
+                BandSpec(440, 580, 0.20, 1.5, "Far-IR Al-O octahedral mode (<580 cm^-1)", "Dao động mạng Al–O vùng xa (<580 cm⁻¹)"),
+            ),
+            forbidden_if_pure=(
+                BandSpec(3300, 3710, 0.22, 3.0, "Strong M-O-H band indicates hydrated Al(OH)3 (ATH) rather than anhydrous Al2O3", "Đỉnh O–H mạnh chỉ thị Al(OH)₃ (ATH) ngậm nước chứ không phải Al₂O₃ khan"),
+                BandSpec(2840, 2970, 0.20, 2.8, "Organic C-H absent in pure Al2O3", "Liên kết C–H hữu cơ không có ở Al₂O₃ thuần"),
+                BandSpec(1685, 1785, 0.18, 2.8, "Carbonyl C=O absent in pure Al2O3", "C=O không có ở Al₂O₃ thuần"),
+                BandSpec(965, 1135, 0.45, 3.0, "Dominant Si-O-Si band indicates Silicate/Silica rather than Al2O3", "Dải Si–O–Si mạnh chỉ thị Silicat/Silica chứ không phải Al₂O₃"),
+                BandSpec(868, 884, 0.18, 2.5, "Sharp 875 cm^-1 CO3^2- indicates CaCO3 rather than Al2O3", "Đỉnh nhọn 875 cm⁻¹ chỉ thị CaCO₃ chứ không phải Al₂O₃"),
+                BandSpec(1450, 1620, 0.25, 2.8, "Organic aromatic/CH2 band absent in pure Al2O3", "Đỉnh hữu cơ 1450–1620 cm⁻¹ không có ở Al₂O₃ thuần"),
             ),
         ),
     ]

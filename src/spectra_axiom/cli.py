@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom v0.5 (Adversarial Failure-Analysis Lab & Cross-Crystal Workbench)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.8 (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Solver & Stage 5.3 Corpus Hygiene Auditor)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,11 @@ def _configure_utf8_stdio() -> None:
             except Exception:
                 pass
 
+from spectra_axiom.corpus_audit import (
+    audit_corpus_directory,
+    corpus_audit_to_dict,
+    format_corpus_audit_report,
+)
 from spectra_axiom.frontier_physics import (
     KKRecoveryReport,
     MCRUnmixReport,
@@ -149,12 +154,19 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
 
     ep = getattr(decision, "expert_protocol", None)
     if ep is not None:
-        lines.append("  Stage 5 Expert Epistemic Protocol (v0.7 Self-Falsification & Calibrated Abstention):")
+        lines.append("  Stage 5 Expert Epistemic Protocol (v0.8 Composite Peeling, Self-Falsification & Smooth Calibration):")
         lines.append(
             f"    Verdict Tier:      [{ep.verdict_tier}] P(calibrated)={ep.calibrated_reliability*100:.1f}% ({ep.reliability_band}) | Fragility={ep.fragility_score:.2f}"
             + (" | SELF-ERROR INTERCEPTED!" if ep.self_error_detected else "")
+            + (" | MCT-650 PVC CUTOFF ALERT!" if getattr(ep, "plasticized_pvc_cutoff_alert", False) else "")
         )
         lines.append(f"    Expert Conclusion: {ep.verdict_label_vi}")
+        ch = getattr(ep, "composite_hypothesis", None)
+        if ch is not None:
+            lines.append(
+                f"    Composite Blend:   {ch.primary_name_vi} + {ch.secondary_name_vi} "
+                f"(joint peak coverage={ch.joint_peak_coverage*100:.0f}%, peeled peaks={ch.residual_peaks_explained})"
+            )
         if ep.abstention_explanation_vi:
             lines.append(f"    Scope / Abstain:   {ep.abstention_explanation_vi}")
         lines.append("    4-Way Self-Falsification:")
@@ -380,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.7 Epistemic Self-Falsifying Expert Lab (Stage 5 Calibration, KK Recovery, Blind MCR-ALS, 8D Report) & Windows 11 Portable Green App.",
+        description="Library-free FTIR v0.8 Epistemic Self-Falsifying Lab (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Solver, Smooth Calibration, Stage 5.3 Corpus Auditor, KK, MCR-ALS, 8D Report).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(
@@ -397,6 +409,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--alpha", type=float, default=None, help="Manual subtraction factor alpha for --subtract (omit for auto).")
     parser.add_argument("--compare", metavar="REF_FILE", help="Deep A-vs-B / Ge-vs-Di formula & batch-drift comparison against REF_FILE.")
     parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across .0/.1/.2/.jdx files.")
+    parser.add_argument("--audit-dir", metavar="FOLDER", help="Stage 5.3 automated corpus label-hygiene, OOD, composite, duplicate & MCT-650 cutoff audit across a directory tree.")
+    parser.add_argument("--audit-json", metavar="OUT_JSON", help="Optional JSON output path for --audit-dir.")
     parser.add_argument("--top-k", type=int, default=8, help="Number of top hits for --search-dir (default: 8).")
     parser.add_argument("--kk-recover", action="store_true", help="Run inverse Kramers-Kronig dispersion phase recovery before identification.")
     parser.add_argument("--phase-deg", type=float, default=None, help="Manual KK phase angle in degrees (-85..+85) for --kk-recover.")
@@ -420,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     # Double-clicking the portable .exe with no arguments launches the Green App GUI automatically.
-    if args.gui or (not args.demo and not args.opus_file and not args.mcr_als):
+    if args.gui or (not args.demo and not args.opus_file and not args.mcr_als and not args.audit_dir):
         from spectra_axiom.gui_app import launch_gui
 
         launch_gui(basis_path=args.basis)
@@ -428,6 +442,24 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.demo:
         run_demo(as_json=args.json)
+        return 0
+
+    if args.audit_dir:
+        audit_rep = audit_corpus_directory(
+            Path(args.audit_dir),
+            enable_perturbation_audit=not args.no_perturbation_audit,
+        )
+        audit_dict = corpus_audit_to_dict(audit_rep)
+        if args.audit_json:
+            out_json = Path(args.audit_json)
+            out_json.parent.mkdir(parents=True, exist_ok=True)
+            out_json.write_text(json.dumps(audit_dict, indent=2, ensure_ascii=False), encoding="utf-8")
+        if args.json:
+            print(json.dumps(audit_dict, indent=2, ensure_ascii=False))
+        else:
+            print(format_corpus_audit_report(audit_rep))
+            if args.audit_json:
+                print(f"\n[Corpus Audit] Saved structured JSON report to: {args.audit_json}")
         return 0
 
     basis = load_basis_json(args.basis) if args.basis else None
