@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI v0.8 (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Diagnostics, Smooth OOF Calibration, Stage 5.3 Corpus Hygiene Auditor & 8D QC Reports)."""
+"""Offline Windows 11 Portable Green App UI & Local Agent REST API v0.9 (38-Archetype Ontology, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs & /api/v1/*)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,12 @@ import webbrowser
 
 import numpy as np
 
+from spectra_axiom.agent_protocol import (
+    ENGINE_VERSION,
+    SCHEMA_VERSION,
+    batch_analyze_directory,
+    build_agent_envelope,
+)
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
 from spectra_axiom.corpus_audit import audit_corpus_directory, corpus_audit_to_dict
 from spectra_axiom.forensics import audit_basis_candidate, evaluate_measurement_forensics
@@ -28,6 +34,15 @@ from spectra_axiom.lab_tools import (
     compare_spectra,
     search_local_folder,
     subtract_reference_spectrum,
+)
+from spectra_axiom.local_adaptation import (
+    LocalLabPack,
+    analyze_with_lab_pack,
+    build_archetype_from_spectra,
+    lab_pack_to_dict,
+    load_lab_pack,
+    merge_ontology_with_pack,
+    save_lab_pack,
 )
 from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, load_opus_file
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
@@ -49,7 +64,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.8 — Epistemic Self-Falsifying FTIR Lab, Composite Peeling & Corpus Auditor (Offline Green App)</title>
+<title>Spectra-Axiom v0.9 — 38-Archetype Epistemic FTIR Lab, 3-Comp Peeling, Auto-KK &amp; Agent API (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -122,8 +137,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.8 Epistemic &amp; Composite Lab</span> <span class="badge b-lab">100% Offline</span></h1>
-    <span>Pháp y Quang học • Tách Tổ hợp 2 Thành phần • PVC Hóa dẻo MCT-650 • Kiểm toán Vệ sinh Kho • Tách keo A−αB • So sánh Ge/Di • Giải méo KK • MCR-ALS • Báo cáo 8D</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.9 Epistemic &amp; Agent Lab</span> <span class="badge b-lab">100% Offline • /api/v1</span></h1>
+    <span>38 Hình mẫu Nguyên lý Đầu • Tách Tổ hợp 3 Cấu tử • Auto-KK Shadow • PVC MCT-650 • Gói Thích nghi Nội bộ • Kiểm toán Kho • MCP/REST Agent • Báo cáo 8D</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo</button>
@@ -914,7 +929,7 @@ function renderItem(item) {
     `<span class="badge ${badgeClass(d.residual.disposition)}">${d.residual.disposition}</span> ` +
     (d.bom_status !== 'NOT_PROVIDED' ? `<span class="badge ${badgeClass(d.bom_status)}">${d.bom_status}</span>` : '');
 
-  // Stage 5 Expert Epistemic Protocol Panel (v0.8)
+  // Stage 5 Expert Epistemic Protocol Panel (v0.9)
   const epPanel = document.getElementById('epistemicPanel');
   if (ep && epPanel) {
     epPanel.style.display = 'block';
@@ -926,13 +941,21 @@ function renderItem(item) {
     if (ep.plasticized_pvc_cutoff_alert) {
       errHtml += ` <span class="badge b-alert">CẢNH BÁO CẮT MCT 650 cm⁻¹ (PVC HÓA DẺO)</span>`;
     }
+    if (ep.kk_shadow_recovered) {
+      errHtml += ` <span class="badge b-lab">AUTO-KK SHADOW (φ=${(ep.kk_phase_deg||0)>=0?'+':''}${(ep.kk_phase_deg||0).toFixed(1)}°, triệt ${(ep.kk_neg_reduction_pct||0).toFixed(0)}% âm)</span>`;
+    }
     document.getElementById('epSelfErrBadge').innerHTML = errHtml;
     document.getElementById('epFragBadge').innerHTML = `<span class="badge ${ep.fragility_score >= 0.45 ? 'b-warn' : 'b-info'}">Fragility: ${ep.fragility_score.toFixed(2)}</span>`;
     document.getElementById('epVerdictLabel').textContent = `${ep.verdict_label_vi} (${ep.verdict_label_en})`;
     const ch = ep.composite_hypothesis;
-    const compTxt = ch
-      ? ` [Tách phổ tổ hợp Stage 5.2: ${ch.primary_name_vi} + ${ch.secondary_name_vi} • phủ đỉnh chung ${Math.round(ch.joint_peak_coverage*100)}% • triệt tiêu ${ch.residual_peaks_explained} đỉnh dư]`
-      : '';
+    let compTxt = '';
+    if (ch) {
+      const cNames = (ch.components && ch.components.length)
+        ? ch.components.map(c => c.name_vi || c.species_id).join(' + ')
+        : (ch.primary_name_vi + ' + ' + ch.secondary_name_vi + (ch.tertiary_name_vi ? ' + ' + ch.tertiary_name_vi : ''));
+      const nPeeled = (ch.resolved_peaks_cm1 || []).length;
+      compTxt = ` [Tách phổ tổ hợp ${ch.n_components || 2} cấu tử (Stage 5.2B): ${cNames} • phủ đỉnh chung ${Math.round(ch.joint_peak_coverage*100)}% • triệt tiêu ${nPeeled} đỉnh dư]`;
+    }
     const sketchTxt = (ep.novel_sketch && ep.novel_sketch.sketch_summary_vi) ? ` Phác thảo hóa học: ${ep.novel_sketch.sketch_summary_vi}` : '';
     document.getElementById('epAbstainNote').textContent = (ep.abstention_explanation_vi || ep.verdict_tier_vi || '') + compTxt + (ep.should_abstain ? sketchTxt : '');
 
@@ -1719,11 +1742,23 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 0,
     initial_basis: list[ArchetypeAtom] | None = None,
+    lab_pack: LocalLabPack | None = None,
+    lab_pack_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the local offline Spectra-Axiom v0.5 HTTP server."""
-    state: dict[str, list[ArchetypeAtom]] = {
-        "basis": initial_basis if initial_basis is not None else build_default_physics_basis()
+    """Create the local offline Spectra-Axiom v0.9 HTTP server (Green App UI + /api/v1/* Agent REST API)."""
+    init_pack = lab_pack
+    if init_pack is None and lab_pack_path:
+        init_pack = load_lab_pack(lab_pack_path)
+    state: dict[str, object] = {
+        "basis": initial_basis if initial_basis is not None else build_default_physics_basis(),
+        "lab_pack": init_pack,
+        "lab_pack_path": Path(lab_pack_path) if lab_pack_path else None,
     }
+
+    def _active_pack(req_pack_path: str | None = None) -> LocalLabPack | None:
+        if req_pack_path:
+            return load_lab_pack(req_pack_path)
+        return state["lab_pack"]  # type: ignore[return-value]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -1745,6 +1780,29 @@ def create_server(
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            if self.path == "/api/v1/health":
+                lp = _active_pack()
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "schema_version": SCHEMA_VERSION,
+                        "engine_version": ENGINE_VERSION,
+                        "archetype_count": len(merge_ontology_with_pack(lp)),
+                        "lab_pack": lp.lab_name if lp is not None else None,
+                        "custom_archetypes": [a.species_id for a in lp.custom_archetypes] if lp is not None else [],
+                        "endpoints": [
+                            "GET /api/v1/health",
+                            "POST /api/v1/analyze",
+                            "POST /api/v1/batch",
+                            "POST /api/v1/audit",
+                            "POST /api/v1/subtract",
+                            "POST /api/v1/kk_recover",
+                            "POST /api/v1/custom_archetype",
+                        ],
+                    },
+                )
                 return
             if self.path == "/api/demo":
                 from spectra_axiom.cli import make_synthetic_spectrum
@@ -1771,16 +1829,18 @@ def create_server(
                     ),
                 ]
                 out = []
+                lp = _active_pack()
+                cur_basis = state["basis"]  # type: ignore[assignment]
                 for name, pks, mod, wmin in demos:
                     wn, y = make_synthetic_spectrum(pks, wn_min=wmin, seed=7)
                     spec = condition_spectrum(wn, y, modality=mod)
-                    l1, dec = analyze_spectrum_full(spec, basis=state["basis"])
+                    l1, dec = analyze_with_lab_pack(spec, lp, basis=cur_basis)
                     out.append(
                         {
                             "filename": name,
                             "level1": asdict(l1),
                             "decision": asdict(dec),
-                            "plot": _build_plot_payload(spec, dec.components, state["basis"]),
+                            "plot": _build_plot_payload(spec, dec.components, cur_basis),
                         }
                     )
                 self._send_json(200, out)
@@ -1790,9 +1850,233 @@ def create_server(
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b""
+            cur_basis: list[ArchetypeAtom] = state["basis"]  # type: ignore[assignment]
+
+            # ---------------- Stage 6 Versioned Agent REST API (/api/v1/*) ----------------
+            if self.path == "/api/v1/analyze":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    modality = str(req.get("modality", "auto"))
+                    lp = _active_pack(req.get("lab_pack_path"))
+                    enable_pert = bool(req.get("enable_perturbation_audit", True))
+                    fp_arg = req.get("file_path")
+                    if fp_arg:
+                        fp = Path(str(fp_arg))
+                        fname = fp.name
+                        spec = load_opus_file(fp, modality=modality)
+                    elif req.get("content_b64"):
+                        fp = None
+                        fname, spec = _load_b64_spectrum(req, modality=modality)
+                    else:
+                        raise ValueError("Provide either 'file_path' or ('filename' + 'content_b64').")
+                    l1, dec = analyze_with_lab_pack(
+                        spec, lp, basis=cur_basis, enable_perturbation_audit=enable_pert
+                    )
+                    env = build_agent_envelope(
+                        spec,
+                        l1,
+                        dec,
+                        sample_name=fname,
+                        file_path=fp,
+                        lab_pack_name=lp.lab_name if lp is not None else None,
+                    )
+                    self._send_json(200, env)
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/batch":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    folder_path = str(req.get("folder_path", "")).strip()
+                    if not folder_path:
+                        raise ValueError("Missing 'folder_path'.")
+                    lp = _active_pack(req.get("lab_pack_path"))
+                    res = batch_analyze_directory(
+                        Path(folder_path),
+                        output_json=req.get("output_json"),
+                        report_8d_dir=req.get("report_8d_dir"),
+                        lab_pack=lp,
+                        basis=cur_basis,
+                        modality=str(req.get("modality", "auto")),
+                        recursive=bool(req.get("recursive", True)),
+                        enable_perturbation_audit=bool(req.get("enable_perturbation_audit", True)),
+                    )
+                    self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/audit":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    folder_path = str(req.get("folder_path", "")).strip()
+                    if not folder_path:
+                        raise ValueError("Missing 'folder_path'.")
+                    rep = audit_corpus_directory(
+                        Path(folder_path),
+                        duplicate_cosine_threshold=float(req.get("duplicate_cosine_threshold", 0.9995)),
+                        enable_perturbation_audit=bool(req.get("enable_perturbation_audit", True)),
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "audit": corpus_audit_to_dict(rep),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/subtract":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    mod_a = str(req.get("modality_a", req.get("modality", "auto")))
+                    mod_b = str(req.get("modality_b", req.get("modality", "auto")))
+                    lp = _active_pack(req.get("lab_pack_path"))
+                    alpha_val = req.get("alpha", None)
+                    alpha = float(alpha_val) if alpha_val is not None else None
+                    if req.get("mixture_path") and req.get("reference_path"):
+                        p_a = Path(str(req["mixture_path"]))
+                        p_b = Path(str(req["reference_path"]))
+                        name_a, spec_a = p_a.name, load_opus_file(p_a, modality=mod_a)
+                        name_b, spec_b = p_b.name, load_opus_file(p_b, modality=mod_b)
+                    elif req.get("sample") and req.get("reference"):
+                        name_a, spec_a = _load_b64_spectrum(req["sample"], modality=mod_a)
+                        name_b, spec_b = _load_b64_spectrum(req["reference"], modality=mod_b)
+                    else:
+                        raise ValueError("Provide ('mixture_path' + 'reference_path') or ('sample' + 'reference').")
+                    res_spec, sub_rep = subtract_reference_spectrum(spec_a, spec_b, alpha=alpha)
+                    res_l1, res_dec = analyze_with_lab_pack(res_spec, lp, basis=cur_basis)
+                    env = build_agent_envelope(
+                        res_spec,
+                        res_l1,
+                        res_dec,
+                        sample_name=f"residual({name_a} - {name_b})",
+                        lab_pack_name=lp.lab_name if lp is not None else None,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "subtraction": {
+                                "optimal_alpha": round(float(sub_rep.optimal_alpha), 4),
+                                "optimal_shift_cm1": round(float(sub_rep.optimal_shift_cm1), 2),
+                                "removed_variance_pct": round(float(sub_rep.removed_variance_pct), 2),
+                                "over_subtraction_warning": bool(sub_rep.over_subtraction_warning),
+                                "residual_snr": round(float(sub_rep.residual_snr), 2),
+                                "summary_vi": sub_rep.summary_vi,
+                                "top_residual_peaks_cm1": sub_rep.top_residual_peaks_cm1,
+                            },
+                            "residual_analysis": env,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/kk_recover":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    mod = str(req.get("modality", "auto"))
+                    lp = _active_pack(req.get("lab_pack_path"))
+                    phi_val = req.get("phase_deg", None)
+                    manual_phi = float(phi_val) if phi_val is not None else None
+                    if req.get("file_path"):
+                        fp = Path(str(req["file_path"]))
+                        fname, spec = fp.name, load_opus_file(fp, modality=mod)
+                    elif req.get("sample"):
+                        fname, spec = _load_b64_spectrum(req["sample"], modality=mod)
+                    else:
+                        raise ValueError("Provide 'file_path' or 'sample'.")
+                    rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=manual_phi)
+                    rec_l1, rec_dec = analyze_with_lab_pack(rec_spec, lp, basis=cur_basis)
+                    env = build_agent_envelope(
+                        rec_spec,
+                        rec_l1,
+                        rec_dec,
+                        sample_name=f"kk_recovered({fname})",
+                        lab_pack_name=lp.lab_name if lp is not None else None,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "kk_recovery": {
+                                "applied": bool(kk_rep.applied),
+                                "optimal_phase_deg": round(float(kk_rep.optimal_phase_deg), 2),
+                                "before_neg_energy_ratio": round(float(kk_rep.before_neg_energy_ratio), 4),
+                                "after_neg_energy_ratio": round(float(kk_rep.after_neg_energy_ratio), 4),
+                                "negative_dip_reduction_pct": round(float(kk_rep.negative_dip_reduction_pct), 2),
+                                "peak_shift_restored_cm1": round(float(kk_rep.peak_shift_restored_cm1), 2),
+                                "summary_vi": kk_rep.summary_vi,
+                            },
+                            "recovered_analysis": env,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/custom_archetype":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    species_id = str(req.get("species_id", "")).strip()
+                    family_id = str(req.get("family_id", "")).strip()
+                    if not species_id or not family_id:
+                        raise ValueError("Both 'species_id' and 'family_id' are required.")
+                    specs: list[Spectrum] = []
+                    for fp_str in req.get("file_paths") or []:
+                        specs.append(load_opus_file(Path(str(fp_str)), modality=str(req.get("modality", "auto"))))
+                    for item in req.get("files") or []:
+                        _, sp = _load_b64_spectrum(item, modality=str(req.get("modality", "auto")))
+                        specs.append(sp)
+                    if not specs:
+                        raise ValueError("Provide at least one reference spectrum in 'file_paths' or 'files'.")
+                    arch = build_archetype_from_spectra(
+                        specs,
+                        species_id=species_id,
+                        family_id=family_id,
+                        name_vi=str(req.get("name_vi", species_id)),
+                        name_en=str(req.get("name_en", species_id)),
+                        family_vi=str(req.get("family_vi", req.get("name_vi", family_id))),
+                        family_en=str(req.get("family_en", req.get("name_en", family_id))),
+                    )
+                    lp = _active_pack()
+                    if lp is None:
+                        lp = LocalLabPack(lab_name=str(req.get("lab_name", "Local QC Laboratory")))
+                    lp.custom_archetypes = [a for a in lp.custom_archetypes if a.species_id != arch.species_id]
+                    lp.custom_archetypes.append(arch)
+                    state["lab_pack"] = lp
+                    saved_path = req.get("save_to_pack") or (
+                        str(state["lab_pack_path"]) if state["lab_pack_path"] else None
+                    )
+                    if saved_path:
+                        save_lab_pack(lp, saved_path)
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "ok": True,
+                            "species_id": arch.species_id,
+                            "family_id": arch.family_id,
+                            "mandatory_bands": len(arch.mandatory_bands),
+                            "supporting_bands": len(arch.supporting_bands),
+                            "total_archetypes": len(merge_ontology_with_pack(lp)),
+                            "saved_pack_path": saved_path,
+                            "lab_pack": lab_pack_to_dict(lp),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            # ---------------- Existing Interactive Green App Routes (/api/*) ----------------
             if self.path == "/api/reset_basis":
                 state["basis"] = build_default_physics_basis()
-                self._send_json(200, {"ok": True, "count": len(state["basis"])})
+                self._send_json(200, {"ok": True, "count": len(state["basis"])})  # type: ignore[arg-type]
                 return
 
             if self.path == "/api/load_basis":
@@ -1840,7 +2124,7 @@ def create_server(
                         raise ValueError("No valid reference spectra provided.")
                     state["basis"] = atoms
                     payload = {
-                        "version": "0.8.0",
+                        "version": ENGINE_VERSION,
                         "grid_min": UNMIX_GRID_MIN,
                         "grid_max": UNMIX_GRID_MAX,
                         "grid_step": UNMIX_GRID_STEP,
@@ -1881,9 +2165,10 @@ def create_server(
                         suppress_water_vapor=suppress_wv,
                         micro_mode=micro_mode,
                     )
-                    l1, dec = analyze_spectrum_full(
+                    l1, dec = analyze_with_lab_pack(
                         spec,
-                        basis=state["basis"],
+                        _active_pack(),
+                        basis=cur_basis,
                         enable_harrick_tilt=tilt,
                         bom_expected_slots=bom_slots,
                     )
@@ -1894,7 +2179,7 @@ def create_server(
                             "source_sha256": spec.metadata.get("source_sha256", ""),
                             "level1": asdict(l1),
                             "decision": asdict(dec),
-                            "plot": _build_plot_payload(spec, dec.components, state["basis"]),
+                            "plot": _build_plot_payload(spec, dec.components, cur_basis),
                         },
                     )
                 except Exception as exc:
@@ -1915,7 +2200,7 @@ def create_server(
                     res_spec, sub_rep = subtract_reference_spectrum(
                         spec_a, spec_b, alpha=alpha, cross_crystal_harrick=harrick
                     )
-                    res_l1, res_dec = analyze_spectrum_full(res_spec, basis=state["basis"])
+                    res_l1, res_dec = analyze_with_lab_pack(res_spec, _active_pack(), basis=cur_basis)
                     self._send_json(
                         200,
                         {
@@ -1926,7 +2211,7 @@ def create_server(
                                 "source_sha256": spec_a.metadata.get("source_sha256", ""),
                                 "level1": asdict(res_l1),
                                 "decision": asdict(res_dec),
-                                "plot": _build_plot_payload(res_spec, res_dec.components, state["basis"]),
+                                "plot": _build_plot_payload(res_spec, res_dec.components, cur_basis),
                             },
                         },
                     )
@@ -1980,7 +2265,7 @@ def create_server(
                     manual_phi = float(phi_val) if phi_val is not None else None
                     fname, spec = _load_b64_spectrum(req["sample"], modality=str(req.get("modality", "auto")))
                     rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=manual_phi)
-                    rec_l1, rec_dec = analyze_spectrum_full(rec_spec, basis=state["basis"])
+                    rec_l1, rec_dec = analyze_with_lab_pack(rec_spec, _active_pack(), basis=cur_basis)
                     self._send_json(
                         200,
                         {
@@ -1991,7 +2276,7 @@ def create_server(
                                 "source_sha256": spec.metadata.get("source_sha256", ""),
                                 "level1": asdict(rec_l1),
                                 "decision": asdict(rec_dec),
-                                "plot": _build_plot_payload(rec_spec, rec_dec.components, state["basis"]),
+                                "plot": _build_plot_payload(rec_spec, rec_dec.components, cur_basis),
                             },
                         },
                     )
@@ -2017,7 +2302,7 @@ def create_server(
                         spots.append(sp)
                         labels.append(fn)
                     _, mcr_rep = blind_mcr_als_unmix(
-                        spots, labels=labels, n_components=n_comp, basis=state["basis"]
+                        spots, labels=labels, n_components=n_comp, basis=cur_basis
                     )
                     out = asdict(mcr_rep)
                     out["source_sha256"] = first_sha
@@ -2072,14 +2357,41 @@ def _open_windows_app_window(url: str) -> None:
     webbrowser.open(url)
 
 
-def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
-    """Start the offline Green App desktop window and serve until closed."""
+def launch_gui(
+    basis_path: str | Path | None = None,
+    port: int = 0,
+    lab_pack_path: str | Path | None = None,
+) -> None:
+    """Start the offline Green App desktop window (with /api/v1/* active) and serve until closed."""
     basis = load_basis_json(basis_path) if basis_path else None
-    server = create_server(port=port, initial_basis=basis)
+    server = create_server(port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.8 Epistemic & Composite Lab running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.9 Epistemic & Agent Lab running offline at {url} (REST API: {url}api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def serve_api_only(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    basis_path: str | Path | None = None,
+    lab_pack_path: str | Path | None = None,
+) -> None:
+    """Run headless local REST API server (/api/v1/*) without launching a browser window."""
+    basis = load_basis_json(basis_path) if basis_path else None
+    server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
+    actual_port = server.server_address[1]
+    print(
+        f"Spectra-Axiom v0.9 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
+        f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

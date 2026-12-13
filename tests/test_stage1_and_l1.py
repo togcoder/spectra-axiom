@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.8 Epistemic" in body
+            assert b"v0.9 Epistemic" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.8.0"
+            assert built["basis_json"]["version"] == "0.9.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -958,10 +958,17 @@ def test_v07_self_falsification_poisoned_nnls_and_hidden_silicone() -> None:
     _, dec_m = analyze_spectrum_full(condition_spectrum(wn_m, y_m, modality="diamond_atr"))
     ep_m = dec_m.expert_protocol
     assert ep_m is not None
-    by_chk = {c.check_id: c for c in ep_m.falsification_checks}
-    assert by_chk["F2_UNEXPLAINED_INNOVATION"].status == "FAIL"
+    # Single-species PC verdict must NEVER be allowed when 35% silicone PDMS is hidden inside:
+    # either F2 blocks it into T2, or Stage 5.2B resolves it as a verified T3_COMPOSITE_BLEND naming silicone_pdms.
     assert ep_m.verdict_tier not in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
-    assert ep_m.calibrated_reliability <= 0.55
+    if ep_m.verdict_tier == "T3_COMPOSITE_BLEND":
+        assert ep_m.composite_hypothesis is not None
+        fams = {c["family_id"] for c in ep_m.composite_hypothesis.components}
+        assert "polycarbonate" in fams and "silicone_pdms" in fams
+    else:
+        by_chk = {c.check_id: c for c in ep_m.falsification_checks}
+        assert by_chk["F2_UNEXPLAINED_INNOVATION"].status == "FAIL"
+        assert ep_m.calibrated_reliability <= 0.55
 
     # 2. Poisoned wrong high-confidence Stage 3 NNLS verdict (fake PTFE on a real Polycarbonate spectrum):
     #    F4 cross-engine arbitrator must catch the internal self-error and refuse to ratify it.
@@ -1344,6 +1351,392 @@ def test_v08_corpus_hygiene_auditor_cli_and_gui(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_v09_expanded_ontology_38_archetypes_and_new_species() -> None:
+    from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
+
+    ont = build_spectroscopic_ontology()
+    assert len(ont) == 38
+    assert len({a.family_id for a in ont}) == 26
+
+    # 1. Uncured UV Acrylate Oligomer (vinyl =CH2 at 1636/1408/810 + ester 1724/1188)
+    wn_uv, y_uv = make_synthetic_spectrum(
+        peaks=[
+            (2954.0, 0.32, 34.0),
+            (2924.0, 0.28, 30.0),
+            (1724.0, 0.95, 24.0),
+            (1636.0, 0.34, 14.0),
+            (1408.0, 0.42, 16.0),
+            (1296.0, 0.38, 18.0),
+            (1188.0, 0.86, 32.0),
+            (984.0, 0.28, 18.0),
+            (810.0, 0.48, 14.0),
+        ],
+        wn_min=600.0,
+        noise_sigma=0.001,
+        seed=901,
+    )
+    _, dec_uv = analyze_spectrum_full(condition_spectrum(wn_uv, y_uv, modality="diamond_atr"))
+    ep_uv = dec_uv.expert_protocol
+    assert ep_uv is not None
+    assert ep_uv.family_id == "acrylic"
+    assert ep_uv.species_id == "acrylate_uncured_oligomer"
+    assert ep_uv.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+
+    # 2. Kaolin Clay (3694/3620 Al-OH + 1030/1006 Si-O + 914 Al-OH bend + 536 Si-O-Al)
+    wn_k, y_k = make_synthetic_spectrum(
+        peaks=[
+            (3694.0, 0.54, 14.0),
+            (3652.0, 0.18, 14.0),
+            (3620.0, 0.48, 14.0),
+            (1114.0, 0.40, 26.0),
+            (1030.0, 0.92, 32.0),
+            (1006.0, 0.88, 28.0),
+            (914.0, 0.62, 18.0),
+            (790.0, 0.20, 18.0),
+            (536.0, 0.56, 26.0),
+        ],
+        wn_min=450.0,
+        noise_sigma=0.001,
+        seed=902,
+    )
+    _, dec_k = analyze_spectrum_full(condition_spectrum(wn_k, y_k, modality="diamond_atr"))
+    ep_k = dec_k.expert_protocol
+    assert ep_k is not None
+    assert ep_k.family_id == "silicate_mineral"
+    assert ep_k.species_id == "kaolin_clay"
+    assert ep_k.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+
+    # 3. Organic Carboxylate Salt (1596 COO- asym + 1412 COO- sym + aliphatic CH)
+    wn_c, y_c = make_synthetic_spectrum(
+        peaks=[
+            (2924.0, 0.52, 30.0),
+            (2854.0, 0.36, 24.0),
+            (1596.0, 0.96, 28.0),
+            (1456.0, 0.34, 22.0),
+            (1412.0, 0.72, 26.0),
+            (1310.0, 0.24, 22.0),
+        ],
+        wn_min=600.0,
+        noise_sigma=0.001,
+        seed=903,
+    )
+    _, dec_c = analyze_spectrum_full(condition_spectrum(wn_c, y_c, modality="diamond_atr"))
+    ep_c = dec_c.expert_protocol
+    assert ep_c is not None
+    assert ep_c.family_id == "metal_carboxylate"
+    assert ep_c.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+
+
+def test_v09_auto_kk_shadow_recovery_capped_at_t3() -> None:
+    from scipy.signal import hilbert
+
+    # Clean PMMA/Acrylic spectrum rotated by +48 deg Kramers-Kronig dispersion (simulating Carbon-Black specular ATR)
+    wn, y_clean = make_synthetic_spectrum(
+        peaks=[
+            (2994.0, 0.20, 28.0),
+            (2952.0, 0.36, 30.0),
+            (1728.0, 0.96, 22.0),
+            (1450.0, 0.34, 24.0),
+            (1388.0, 0.18, 16.0),
+            (1240.0, 0.44, 28.0),
+            (1192.0, 0.52, 26.0),
+            (1148.0, 0.88, 32.0),
+            (988.0, 0.22, 18.0),
+            (842.0, 0.14, 16.0),
+            (750.0, 0.08, 16.0),
+        ],
+        wn_min=600.0,
+        noise_sigma=0.001,
+        baseline_slope=0.01,
+        seed=910,
+    )
+    clean_sp = condition_spectrum(wn, y_clean, modality="diamond_atr")
+    y0 = clean_sp.corrected.copy()
+    pad = min(256, max(32, y0.size // 4))
+    h_y = np.imag(hilbert(np.pad(y0, pad, mode="reflect"))[pad : pad + y0.size])
+    rad = np.deg2rad(48.0)
+    y_disp = np.cos(rad) * y0 - np.sin(rad) * h_y
+    disp_sp = condition_spectrum(clean_sp.wavenumbers, y_disp, modality="diamond_atr")
+
+    _, dec = analyze_spectrum_full(disp_sp)
+    ep = dec.expert_protocol
+    assert ep is not None
+    assert ep.kk_shadow_recovered is True
+    assert ep.verdict_tier == "T3_POLYMER_FAMILY"  # Strictly capped below T4_EXACT_SPECIES
+    assert ep.family_id == "acrylic"
+    assert ep.calibrated_reliability <= 0.91
+    assert any("Ge" in s.action_vi or "Germanium" in s.action_en for s in ep.next_experiments)
+
+
+def test_v09_three_component_orthogonal_peeling_and_ood_guard() -> None:
+    # 3-component mineral-filled polymer: Polypropylene + CaCO3 + Kaolin Clay
+    triple_peaks = [
+        (3695.0, 0.34, 14.0),  # Kaolin inner-surface Al-OH
+        (3620.0, 0.28, 14.0),  # Kaolin inner Al-OH
+        (2954.0, 0.72, 34.0),  # PP CH3
+        (2918.0, 0.66, 26.0),  # PP CH2
+        (2838.0, 0.36, 22.0),  # PP CH2
+        (1456.0, 0.44, 22.0),  # PP CH2/CH3
+        (1424.0, 0.88, 72.0),  # CaCO3 broad CO3
+        (1376.0, 0.48, 16.0),  # PP CH3 sym
+        (1030.0, 0.92, 42.0),  # Kaolin Si-O
+        (998.0, 0.22, 14.0),   # PP iso
+        (973.0, 0.26, 14.0),   # PP iso
+        (914.0, 0.46, 16.0),   # Kaolin Al-OH bend
+        (875.0, 0.56, 12.0),   # CaCO3 sharp CO3 bend
+        (712.0, 0.24, 10.0),   # CaCO3 sharp in-plane bend
+    ]
+    wn, y = make_synthetic_spectrum(peaks=triple_peaks, wn_min=600.0, noise_sigma=0.001, seed=920)
+    _, dec = analyze_spectrum_full(condition_spectrum(wn, y, modality="diamond_atr"))
+    ep = dec.expert_protocol
+    assert ep is not None
+    assert ep.verdict_tier == "T3_COMPOSITE_BLEND"
+    assert ep.composite_hypothesis is not None
+    assert ep.composite_hypothesis.n_components == 3
+    fams = {c["family_id"] for c in ep.composite_hypothesis.components}
+    assert fams == {"polyolefin", "carbonate_caco3", "silicate_mineral"}
+
+
+def test_v09_local_adaptation_pack_custom_archetype_and_offline_calibration(tmp_path: Path) -> None:
+    from spectra_axiom.local_adaptation import (
+        LocalLabPack,
+        analyze_with_lab_pack,
+        build_archetype_from_spectra,
+        calibrate_reliability_offline,
+        load_lab_pack,
+        merge_ontology_with_pack,
+        save_lab_pack,
+    )
+
+    # 1. PPS is strictly OOD in the default 38-archetype ontology
+    pps_peaks = [
+        (3065.0, 0.14, 22.0),
+        (1572.0, 0.44, 16.0),
+        (1472.0, 0.88, 18.0),
+        (1386.0, 0.48, 16.0),
+        (1092.0, 0.92, 20.0),
+        (1074.0, 0.76, 18.0),
+        (1008.0, 0.62, 16.0),
+        (814.0, 0.96, 18.0),
+    ]
+    pps_specs = [
+        condition_spectrum(*make_synthetic_spectrum(peaks=pps_peaks, wn_min=600.0, noise_sigma=0.001, seed=930 + i), modality="diamond_atr")
+        for i in range(3)
+    ]
+    _, dec_before = analyze_spectrum_full(pps_specs[0])
+    assert dec_before.expert_protocol is not None
+    assert dec_before.expert_protocol.verdict_tier not in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
+
+    # 2. Register PPS locally into a portable LocalLabPack JSON and verify recognition after reload
+    arch = build_archetype_from_spectra(
+        pps_specs,
+        species_id="pps_factory_custom",
+        family_id="pps_custom",
+        name_vi="Nhựa kỹ thuật PPS (Nội bộ)",
+        name_en="Polyphenylene Sulfide (Custom Lab)",
+    )
+    assert len(arch.mandatory_bands) >= 2
+    pack = LocalLabPack(lab_name="Unit Test Factory Lab", custom_archetypes=[arch])
+    pack_path = tmp_path / "local_lab_pack.json"
+    save_lab_pack(pack, pack_path)
+    reloaded = load_lab_pack(pack_path)
+    assert len(merge_ontology_with_pack(reloaded)) == 39
+
+    _, dec_after = analyze_with_lab_pack(pps_specs[0], reloaded)
+    ep_after = dec_after.expert_protocol
+    assert ep_after is not None
+    assert ep_after.family_id == "pps_custom"
+    assert ep_after.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+
+    # 3. Offline sign-constrained OOF recalibration on 6 labeled spectra (with LOFO negatives)
+    pc_sp = condition_spectrum(
+        *make_synthetic_spectrum(
+            [(2968.0, 0.26, 36.0), (1774.0, 0.92, 22.0), (1505.0, 0.72, 18.0), (1226.0, 0.90, 34.0), (1162.0, 0.68, 22.0), (1014.0, 0.50, 18.0), (830.0, 0.44, 18.0)],
+            wn_min=600.0, seed=935,
+        ),
+        modality="diamond_atr",
+    )
+    pet_sp = condition_spectrum(
+        *make_synthetic_spectrum(
+            [(2966.0, 0.16, 36.0), (1716.0, 0.94, 22.0), (1505.0, 0.24, 16.0), (1408.0, 0.36, 16.0), (1244.0, 0.92, 34.0), (1096.0, 0.84, 30.0), (1018.0, 0.48, 16.0), (872.0, 0.34, 16.0), (724.0, 0.86, 18.0)],
+            wn_min=600.0, seed=936,
+        ),
+        modality="diamond_atr",
+    )
+    ps_sp = condition_spectrum(
+        *make_synthetic_spectrum(
+            [(3026.0, 0.28, 22.0), (2924.0, 0.34, 30.0), (1601.0, 0.26, 14.0), (1493.0, 0.58, 16.0), (1452.0, 0.52, 18.0), (756.0, 0.72, 18.0), (698.0, 0.95, 16.0)],
+            wn_min=600.0, seed=937,
+        ),
+        modality="diamond_atr",
+    )
+    labeled = [
+        (pc_sp, "polycarbonate"),
+        (pet_sp, "polyester"),
+        (ps_sp, "styrenic"),
+        (pps_specs[0], None),
+        (pps_specs[1], None),
+        (pps_specs[2], None),
+    ]
+    cal_params, cal_metrics = calibrate_reliability_offline(labeled, n_folds=3, include_lofo_negatives=True)
+    assert cal_params.w_support >= 0.0
+    assert cal_params.w_unexp_penalty <= 0.0
+    assert cal_params.w_eliminated <= 0.0
+    assert 0.0 <= cal_metrics["ece"] <= 1.0
+    assert 0.0 <= cal_metrics["brier"] <= 1.0
+
+
+def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -> None:
+    import io
+    from spectra_axiom.agent_protocol import SCHEMA_VERSION, run_mcp_stdio_server
+    from spectra_axiom.cli import main as cli_main
+    from spectra_axiom.gui_app import create_server
+
+    def write_jdx(path: Path, title: str, wn_arr: np.ndarray, y_arr: np.ndarray) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        idx = np.argsort(wn_arr)
+        w_s, y_s = wn_arr[idx], y_arr[idx]
+        lines = [
+            f"##TITLE={title}",
+            "##JCAMP-DX=5.01",
+            "##YUNITS=ABSORBANCE",
+            f"##FIRSTX={w_s[0]:.2f}",
+            f"##LASTX={w_s[-1]:.2f}",
+            "##XFACTOR=1.0",
+            "##YFACTOR=1.0",
+            "##XYDATA=(X++(Y..Y))",
+        ]
+        for i in range(0, w_s.size, 6):
+            vals = " ".join(f"{v:.5f}" for v in y_s[i : i + 6])
+            lines.append(f"{w_s[i]:.2f} {vals}")
+        lines.append("##END=")
+        path.write_text("\n".join(lines), encoding="latin-1")
+
+    samples_dir = tmp_path / "samples"
+    wn_pc, y_pc = make_synthetic_spectrum(
+        [(2968.0, 0.26, 36.0), (1774.0, 0.92, 22.0), (1505.0, 0.72, 18.0), (1226.0, 0.90, 34.0), (1162.0, 0.68, 22.0), (1014.0, 0.50, 18.0), (830.0, 0.44, 18.0)],
+        wn_min=600.0, seed=941,
+    )
+    wn_pet, y_pet = make_synthetic_spectrum(
+        [(2966.0, 0.16, 36.0), (1716.0, 0.94, 22.0), (1505.0, 0.24, 16.0), (1408.0, 0.36, 16.0), (1244.0, 0.92, 34.0), (1096.0, 0.84, 30.0), (1018.0, 0.48, 16.0), (872.0, 0.34, 16.0), (724.0, 0.86, 18.0)],
+        wn_min=600.0, seed=942,
+    )
+    f_pc = samples_dir / "PC" / "sample_pc.0"
+    f_pet = samples_dir / "PET" / "sample_pet.0"
+    write_jdx(f_pc, "sample_pc", wn_pc, y_pc)
+    write_jdx(f_pet, "sample_pet", wn_pet, y_pet)
+
+    # 1. Headless CLI --batch-dir + --output-json + --report-8d-dir
+    batch_json = tmp_path / "batch_out.json"
+    html_dir = tmp_path / "reports_8d"
+    assert cli_main([
+        "--batch-dir", str(samples_dir),
+        "--output-json", str(batch_json),
+        "--report-8d-dir", str(html_dir),
+    ]) == 0
+    batch_data = json.loads(batch_json.read_text(encoding="utf-8"))
+    assert batch_data["schema_version"] == SCHEMA_VERSION
+    assert batch_data["summary"]["succeeded"] == 2
+    assert len(list(html_dir.glob("*.html"))) == 2
+
+    # 2. Single-file CLI --agent-json
+    single_json = tmp_path / "single_agent.json"
+    assert cli_main([str(f_pc), "--agent-json", "--output-json", str(single_json)]) == 0
+    single_env = json.loads(single_json.read_text(encoding="utf-8"))
+    assert single_env["schema_version"] == SCHEMA_VERSION
+    assert single_env["verdict"]["family_id"] == "polycarbonate"
+    assert single_env["forensics"]["quality_grade"] == "PASS"
+
+    # 3. Pure-stdlib MCP JSON-RPC 2.0 stdio server (both newline-JSON and Content-Length framing)
+    mcp_reqs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "analyze_spectrum", "arguments": {"file_path": str(f_pc)}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "compare_spectra", "arguments": {"path_a": str(f_pc), "path_b": str(f_pet)}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "subtract_reference", "arguments": {"mixture_path": str(f_pc), "reference_path": str(f_pet)}}},
+        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "kk_recover_spectrum", "arguments": {"file_path": str(f_pc)}}},
+        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "audit_corpus_folder", "arguments": {"folder_path": str(samples_dir)}}},
+    ]
+    in_buf = io.BytesIO(b"\n".join(json.dumps(r).encode("utf-8") for r in mcp_reqs) + b"\n")
+    out_buf = io.BytesIO()
+    assert run_mcp_stdio_server(in_stream=in_buf, out_stream=out_buf) == 0
+    mcp_resps = [json.loads(line) for line in out_buf.getvalue().decode("utf-8").splitlines() if line.strip()]
+    assert len(mcp_resps) == 7
+    assert mcp_resps[0]["result"]["serverInfo"]["schemaVersion"] == SCHEMA_VERSION
+    assert len(mcp_resps[1]["result"]["tools"]) == 6
+    assert mcp_resps[2]["result"]["isError"] is False
+    assert mcp_resps[2]["result"]["structuredContent"]["verdict"]["family_id"] == "polycarbonate"
+    assert mcp_resps[3]["result"]["isError"] is False
+    assert "hybrid_score" in mcp_resps[3]["result"]["structuredContent"]["comparison"]
+    assert mcp_resps[4]["result"]["isError"] is False
+    assert "optimal_alpha" in mcp_resps[4]["result"]["structuredContent"]["subtraction"]
+    assert mcp_resps[5]["result"]["isError"] is False
+    assert mcp_resps[6]["result"]["isError"] is False
+
+    # 4. Live Local Agent REST API (/api/v1/health, /analyze, /batch, /audit, /subtract, /kk_recover, /custom_archetype)
+    server = create_server(port=0)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=10) as r:
+            health = json.loads(r.read().decode("utf-8"))
+            assert health["status"] == "ok"
+            assert health["schema_version"] == SCHEMA_VERSION
+            assert health["archetype_count"] == 38
+
+        def post_v1(path: str, body: dict) -> dict:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                assert resp.status == 200
+                return json.loads(resp.read().decode("utf-8"))
+
+        an = post_v1("/api/v1/analyze", {"file_path": str(f_pc)})
+        assert an["schema_version"] == SCHEMA_VERSION and an["verdict"]["family_id"] == "polycarbonate"
+
+        ba = post_v1("/api/v1/batch", {"folder_path": str(samples_dir)})
+        assert ba["summary"]["succeeded"] == 2
+
+        au = post_v1("/api/v1/audit", {"folder_path": str(samples_dir)})
+        assert au["audit"]["total_scanned"] == 2
+
+        su = post_v1("/api/v1/subtract", {"mixture_path": str(f_pc), "reference_path": str(f_pet)})
+        assert "optimal_alpha" in su["subtraction"]
+
+        kk = post_v1("/api/v1/kk_recover", {"file_path": str(f_pc)})
+        assert kk["kk_recovery"]["applied"] is False
+
+        # Register custom PPS archetype via REST /api/v1/custom_archetype
+        f_pps = tmp_path / "custom_pps.0"
+        wn_pps, y_pps = make_synthetic_spectrum(
+            [(3065.0, 0.14, 22.0), (1572.0, 0.44, 16.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.96, 18.0)],
+            wn_min=600.0, seed=943,
+        )
+        write_jdx(f_pps, "custom_pps", wn_pps, y_pps)
+        pack_save = tmp_path / "rest_pack.json"
+        cu = post_v1("/api/v1/custom_archetype", {
+            "species_id": "pps_rest_custom",
+            "family_id": "pps_rest",
+            "name_vi": "PPS Nội bộ",
+            "name_en": "Custom PPS",
+            "file_paths": [str(f_pps)],
+            "save_to_pack": str(pack_save),
+        })
+        assert cu["ok"] is True and cu["total_archetypes"] == 39 and pack_save.is_file()
+
+        an_pps = post_v1("/api/v1/analyze", {"file_path": str(f_pps)})
+        assert an_pps["verdict"]["family_id"] == "pps_rest"
+    finally:
+        server.shutdown()
+        server.server_close()
+
 
 
 

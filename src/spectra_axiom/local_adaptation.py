@@ -1,0 +1,576 @@
+"""Stage 5.4 — Local Adaptive Ontology & Offline Calibration Pack (`local_lab_pack.json`).
+
+Enables QC laboratories to register factory-specific polymers, adhesives, or additives
+directly from local reference FTIR spectra (without editing source code) and optionally
+recalibrate the smooth monotonic logistic reliability model offline via stratified OOF
+L-BFGS-B optimization.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+from scipy.optimize import minimize
+from scipy.signal import find_peaks, peak_widths
+
+from spectra_axiom.epistemic_engine import (
+    DEFAULT_CALIBRATION,
+    ExpertProtocolReport,
+    ReliabilityCalibrationParams,
+    compute_calibrated_reliability,
+    evaluate_expert_protocol,
+)
+from spectra_axiom.opus_io import Spectrum
+from spectra_axiom.spectroscopic_ontology import (
+    BandSpec,
+    SiblingDiscriminator,
+    SpeciesArchetype,
+    build_spectroscopic_ontology,
+)
+from spectra_axiom.unmix import (
+    ArchetypeAtom,
+    HierarchicalDecision,
+    analyze_spectrum_full,
+    build_default_physics_basis,
+)
+from spectra_axiom.rules_l1 import Level1Report
+
+
+LAB_PACK_VERSION = "1.0"
+
+
+@dataclass
+class LocalLabPack:
+    """Portable JSON pack storing custom lab species archetypes and offline calibration weights."""
+
+    pack_version: str = LAB_PACK_VERSION
+    lab_name: str = "Local QC Laboratory"
+    created_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    notes: str = ""
+    custom_archetypes: list[SpeciesArchetype] = field(default_factory=list)
+    calibration_params: ReliabilityCalibrationParams | None = None
+    calibration_metrics: dict[str, float] = field(default_factory=dict)
+
+
+def _band_to_dict(b: BandSpec) -> dict[str, Any]:
+    return {
+        "lo": float(b.lo),
+        "hi": float(b.hi),
+        "min_rel_h": float(b.min_rel_h),
+        "weight": float(b.weight),
+        "assignment_en": b.assignment_en,
+        "assignment_vi": b.assignment_vi,
+        "max_fwhm": float(b.max_fwhm) if b.max_fwhm is not None else None,
+        "min_fwhm": float(b.min_fwhm) if b.min_fwhm is not None else None,
+        "is_sharp": bool(b.is_sharp),
+    }
+
+
+def _band_from_dict(d: dict[str, Any]) -> BandSpec:
+    return BandSpec(
+        lo=float(d["lo"]),
+        hi=float(d["hi"]),
+        min_rel_h=float(d.get("min_rel_h", 0.12)),
+        weight=float(d.get("weight", 2.0)),
+        assignment_en=str(d.get("assignment_en", "Characteristic band")),
+        assignment_vi=str(d.get("assignment_vi", "Đỉnh đặc trưng")),
+        max_fwhm=float(d["max_fwhm"]) if d.get("max_fwhm") is not None else None,
+        min_fwhm=float(d["min_fwhm"]) if d.get("min_fwhm") is not None else None,
+        is_sharp=bool(d.get("is_sharp", False)),
+    )
+
+
+def _sibling_to_dict(s: SiblingDiscriminator) -> dict[str, Any]:
+    return asdict(s)
+
+
+def _sibling_from_dict(d: dict[str, Any]) -> SiblingDiscriminator:
+    return SiblingDiscriminator(
+        other_species_id=str(d["other_species_id"]),
+        key_difference_en=str(d.get("key_difference_en", "")),
+        key_difference_vi=str(d.get("key_difference_vi", "")),
+        diagnostic_band_lo=float(d["diagnostic_band_lo"]),
+        diagnostic_band_hi=float(d["diagnostic_band_hi"]),
+        confirm_action_vi=str(d.get("confirm_action_vi", "")),
+        confirm_action_en=str(d.get("confirm_action_en", "")),
+    )
+
+
+def archetype_to_dict(arch: SpeciesArchetype) -> dict[str, Any]:
+    """Serialize a SpeciesArchetype dataclass to a JSON-safe dictionary."""
+    return {
+        "species_id": arch.species_id,
+        "family_id": arch.family_id,
+        "subclass_id": arch.subclass_id,
+        "name_en": arch.name_en,
+        "name_vi": arch.name_vi,
+        "family_en": arch.family_en,
+        "family_vi": arch.family_vi,
+        "subclass_en": arch.subclass_en,
+        "subclass_vi": arch.subclass_vi,
+        "linked_basis_slots": list(arch.linked_basis_slots),
+        "mandatory_bands": [_band_to_dict(b) for b in arch.mandatory_bands],
+        "supporting_bands": [_band_to_dict(b) for b in arch.supporting_bands],
+        "forbidden_if_pure": [_band_to_dict(b) for b in arch.forbidden_if_pure],
+        "siblings": [_sibling_to_dict(s) for s in arch.siblings],
+    }
+
+
+def archetype_from_dict(d: dict[str, Any]) -> SpeciesArchetype:
+    """Deserialize and validate a SpeciesArchetype dictionary."""
+    required = ("species_id", "family_id", "subclass_id", "name_en", "name_vi", "mandatory_bands")
+    for k in required:
+        if k not in d:
+            raise ValueError(f"Custom archetype missing required field '{k}'")
+    mandatory = tuple(_band_from_dict(b) for b in d["mandatory_bands"])
+    if not mandatory:
+        raise ValueError(f"Custom archetype '{d['species_id']}' must define at least one mandatory band.")
+    return SpeciesArchetype(
+        species_id=str(d["species_id"]),
+        family_id=str(d["family_id"]),
+        subclass_id=str(d["subclass_id"]),
+        name_en=str(d["name_en"]),
+        name_vi=str(d["name_vi"]),
+        family_en=str(d.get("family_en", d["name_en"])),
+        family_vi=str(d.get("family_vi", d["name_vi"])),
+        subclass_en=str(d.get("subclass_en", d["subclass_id"])),
+        subclass_vi=str(d.get("subclass_vi", d["subclass_id"])),
+        linked_basis_slots=tuple(str(x) for x in d.get("linked_basis_slots", ())),
+        mandatory_bands=mandatory,
+        supporting_bands=tuple(_band_from_dict(b) for b in d.get("supporting_bands", ())),
+        forbidden_if_pure=tuple(_band_from_dict(b) for b in d.get("forbidden_if_pure", ())),
+        siblings=tuple(_sibling_from_dict(s) for s in d.get("siblings", ())),
+    )
+
+
+def lab_pack_to_dict(pack: LocalLabPack) -> dict[str, Any]:
+    """Serialize a LocalLabPack to a JSON-safe dictionary."""
+    return {
+        "pack_version": pack.pack_version,
+        "lab_name": pack.lab_name,
+        "created_utc": pack.created_utc,
+        "notes": pack.notes,
+        "custom_archetypes": [archetype_to_dict(a) for a in pack.custom_archetypes],
+        "calibration_params": asdict(pack.calibration_params) if pack.calibration_params is not None else None,
+        "calibration_metrics": dict(pack.calibration_metrics),
+    }
+
+
+def lab_pack_from_dict(data: dict[str, Any]) -> LocalLabPack:
+    """Deserialize and validate a LocalLabPack dictionary."""
+    cal_raw = data.get("calibration_params")
+    cal_params: ReliabilityCalibrationParams | None = None
+    if isinstance(cal_raw, dict):
+        valid_fields = {f for f in asdict(DEFAULT_CALIBRATION).keys()}
+        kwargs = {k: float(v) for k, v in cal_raw.items() if k in valid_fields}
+        cal_params = ReliabilityCalibrationParams(**kwargs)
+    return LocalLabPack(
+        pack_version=str(data.get("pack_version", LAB_PACK_VERSION)),
+        lab_name=str(data.get("lab_name", "Local QC Laboratory")),
+        created_utc=str(data.get("created_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))),
+        notes=str(data.get("notes", "")),
+        custom_archetypes=[archetype_from_dict(a) for a in data.get("custom_archetypes", [])],
+        calibration_params=cal_params,
+        calibration_metrics={str(k): float(v) for k, v in data.get("calibration_metrics", {}).items()},
+    )
+
+
+def save_lab_pack(pack: LocalLabPack, path: str | Path) -> Path:
+    """Persist a LocalLabPack to JSON."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(lab_pack_to_dict(pack), indent=2, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def load_lab_pack(path: str | Path) -> LocalLabPack:
+    """Load and validate a LocalLabPack JSON file."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Lab pack JSON must be a top-level object.")
+    return lab_pack_from_dict(raw)
+
+
+def merge_ontology_with_pack(
+    lab_pack: LocalLabPack | None,
+    base_ontology: Sequence[SpeciesArchetype] | None = None,
+) -> list[SpeciesArchetype]:
+    """Merge built-in first-principles ontology with custom lab archetypes (replacing matching species_id)."""
+    base = list(base_ontology) if base_ontology is not None else build_spectroscopic_ontology()
+    if lab_pack is None or not lab_pack.custom_archetypes:
+        return base
+    by_id: dict[str, int] = {a.species_id: i for i, a in enumerate(base)}
+    merged = list(base)
+    for custom in lab_pack.custom_archetypes:
+        if custom.species_id in by_id:
+            merged[by_id[custom.species_id]] = custom
+        else:
+            by_id[custom.species_id] = len(merged)
+            merged.append(custom)
+    return merged
+
+
+def build_archetype_from_spectra(
+    spectra: Sequence[Spectrum],
+    *,
+    species_id: str,
+    family_id: str,
+    name_en: str,
+    name_vi: str,
+    subclass_id: str = "custom_lab_material",
+    family_en: str | None = None,
+    family_vi: str | None = None,
+    subclass_en: str = "Custom Lab Reference Material",
+    subclass_vi: str = "Vật liệu chuẩn nội bộ phòng thí nghiệm",
+    n_mandatory: int = 4,
+    n_supporting: int = 5,
+    band_half_width_cm1: float = 14.0,
+    forbidden_bands: Sequence[BandSpec] = (),
+) -> SpeciesArchetype:
+    """Distill 1+ verified local reference spectra into a physics-structured SpeciesArchetype.
+
+    Extracts reproducible prominent peaks (excluding masked CO2/diamond zones), clusters peaks
+    within +/-16 cm^-1 across replicates, and promotes the most consistent intense peaks into
+    mandatory_bands and secondary reproducible peaks into supporting_bands.
+    """
+    if not spectra:
+        raise ValueError("At least one reference Spectrum is required to build a custom archetype.")
+
+    per_spec_peaks: list[list[tuple[float, float, float]]] = []
+    for sp in spectra:
+        wn = sp.wavenumbers
+        y = np.where(sp.valid_mask, np.maximum(sp.corrected, 0.0), 0.0)
+        sc = max(sp.peak_scale, float(np.max(y)) if y.size else 1.0, 1e-8)
+        dx = float(np.median(np.diff(wn))) if wn.size > 1 else 2.0
+        dist = max(2, int(round(16.0 / max(dx, 0.5))))
+        pks, props = find_peaks(
+            y,
+            height=max(0.10 * sc, 4.0 * sp.sigma_noise),
+            prominence=max(0.05 * sc, 2.5 * sp.sigma_noise),
+            distance=dist,
+        )
+        widths = peak_widths(y, pks, rel_height=0.5)[0] * dx if pks.size else np.array([])
+        plist: list[tuple[float, float, float]] = []
+        for idx_i, p_idx in enumerate(pks):
+            if not sp.valid_mask[p_idx]:
+                continue
+            p_wn = float(wn[p_idx])
+            if 2280.0 <= p_wn <= 2410.0:
+                continue  # Never anchor an archetype on atmospheric CO2
+            plist.append((p_wn, float(y[p_idx] / sc), float(widths[idx_i])))
+        plist.sort(key=lambda t: t[1], reverse=True)
+        per_spec_peaks.append(plist[:14])
+
+    # Cluster peaks across replicates within +/-16 cm^-1
+    clusters: list[list[tuple[int, float, float, float]]] = []
+    for s_idx, plist in enumerate(per_spec_peaks):
+        for p_wn, p_h, p_w in plist:
+            placed = False
+            for cl in clusters:
+                mean_wn = float(np.mean([x[1] for x in cl]))
+                if abs(p_wn - mean_wn) <= 16.0 and all(x[0] != s_idx for x in cl):
+                    cl.append((s_idx, p_wn, p_h, p_w))
+                    placed = True
+                    break
+            if not placed:
+                clusters.append([(s_idx, p_wn, p_h, p_w)])
+
+    n_spec = len(spectra)
+    min_req_count = max(1, int(np.ceil(0.60 * n_spec)))
+    consensus: list[tuple[float, float, float, int]] = []
+    for cl in clusters:
+        if len(cl) >= min_req_count:
+            mean_wn = float(np.mean([x[1] for x in cl]))
+            min_h = float(np.min([x[2] for x in cl]))
+            mean_h = float(np.mean([x[2] for x in cl]))
+            mean_w = float(np.mean([x[3] for x in cl]))
+            consensus.append((mean_wn, mean_h, min_h, mean_w))
+
+    if not consensus:
+        raise ValueError("Could not extract reproducible peaks from the provided reference spectra.")
+
+    # Prefer strong fingerprint + diagnostic peaks (down-weight generic CH2 2840-2960 slightly for mandatory slots)
+    def _rank_key(item: tuple[float, float, float, float]) -> float:
+        wn_c, mean_h, _, _ = item
+        generic_ch = 0.72 if (2835.0 <= wn_c <= 2965.0 or 1440.0 <= wn_c <= 1472.0) else 1.0
+        return mean_h * generic_ch
+
+    consensus.sort(key=_rank_key, reverse=True)
+    mand_n = max(2, min(n_mandatory, len(consensus)))
+    mand_specs: list[BandSpec] = []
+    for rank_i, (wn_c, mean_h, min_h, mean_w) in enumerate(consensus[:mand_n]):
+        lo = round(max(400.0, wn_c - band_half_width_cm1), 1)
+        hi = round(min(4000.0, wn_c + band_half_width_cm1), 1)
+        min_rel = round(max(0.08, min(0.55, 0.50 * min_h)), 2)
+        weight = 3.2 if rank_i < 2 else 2.6 if rank_i == 2 else 2.2
+        is_sharp = mean_w <= 22.0 and mean_h >= 0.25
+        mand_specs.append(
+            BandSpec(
+                lo=lo,
+                hi=hi,
+                min_rel_h=min_rel,
+                weight=weight,
+                assignment_en=f"Reference diagnostic band (~{wn_c:.0f} cm^-1)",
+                assignment_vi=f"Đỉnh chuẩn đặc trưng (~{wn_c:.0f} cm⁻¹)",
+                max_fwhm=round(max(26.0, mean_w * 1.8), 1) if is_sharp else None,
+                is_sharp=is_sharp,
+            )
+        )
+
+    supp_specs: list[BandSpec] = []
+    for wn_c, mean_h, min_h, _ in consensus[mand_n : mand_n + n_supporting]:
+        lo = round(max(400.0, wn_c - band_half_width_cm1), 1)
+        hi = round(min(4000.0, wn_c + band_half_width_cm1), 1)
+        min_rel = round(max(0.06, min(0.35, 0.45 * min_h)), 2)
+        supp_specs.append(
+            BandSpec(
+                lo=lo,
+                hi=hi,
+                min_rel_h=min_rel,
+                weight=1.1,
+                assignment_en=f"Reference supporting band (~{wn_c:.0f} cm^-1)",
+                assignment_vi=f"Đỉnh phụ trợ chuẩn (~{wn_c:.0f} cm⁻¹)",
+            )
+        )
+
+    return SpeciesArchetype(
+        species_id=species_id,
+        family_id=family_id,
+        subclass_id=subclass_id,
+        name_en=name_en,
+        name_vi=name_vi,
+        family_en=family_en or name_en,
+        family_vi=family_vi or name_vi,
+        subclass_en=subclass_en,
+        subclass_vi=subclass_vi,
+        linked_basis_slots=(),
+        mandatory_bands=tuple(mand_specs),
+        supporting_bands=tuple(supp_specs),
+        forbidden_if_pure=tuple(forbidden_bands),
+        siblings=(),
+    )
+
+
+def _feature_vector(feats: dict[str, float]) -> np.ndarray:
+    return np.array([
+        1.0,
+        float(feats.get("support_score", 0.0)),
+        float(feats.get("competitor_margin", 0.0)),
+        float(feats.get("mandatory_observed_frac", 0.0)),
+        float(feats.get("falsifier_pass_frac", 0.0)),
+        float(feats.get("stability", 0.0)),
+        float(feats.get("max_unexplained_h", 0.0)),
+        float(feats.get("nnls_agreement", 0.0)),
+        float(feats.get("peak_coverage_ratio", 0.0)),
+        float(feats.get("is_eliminated", 0.0)),
+        float(feats.get("f2_failed", 0.0)),
+        float(feats.get("f3_failed", 0.0)),
+        float(feats.get("composite_resolved", 0.0)),
+    ], dtype=float)
+
+
+def _weights_to_params(w: np.ndarray) -> ReliabilityCalibrationParams:
+    return ReliabilityCalibrationParams(
+        intercept=round(float(w[0]), 4),
+        w_support=round(float(w[1]), 4),
+        w_margin=round(float(w[2]), 4),
+        w_mand_cov=round(float(w[3]), 4),
+        w_falsifier_pass=round(float(w[4]), 4),
+        w_stability=round(float(w[5]), 4),
+        w_unexp_penalty=round(float(w[6]), 4),
+        w_nnls_agree=round(float(w[7]), 4),
+        w_peak_cov=round(float(w[8]), 4),
+        w_eliminated=round(float(w[9]), 4),
+        w_f2_failed=round(float(w[10]), 4),
+        w_f3_failed=round(float(w[11]), 4),
+        w_composite_resolved=round(float(w[12]), 4),
+        temperature=1.0,
+    )
+
+
+def _fit_monotonic_logistic(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.001) -> np.ndarray:
+    """Fit sign-constrained smooth monotonic logistic reliability weights via L-BFGS-B."""
+    # Sign bounds enforcing physical monotonicity:
+    # [intercept, +support, +margin, +mand_cov, +falsifier, +stability, -unexp, +nnls, +peak_cov, -elim, -f2, -f3, comp]
+    bounds = [
+        (-25.0, 5.0),
+        (0.0, 12.0),
+        (0.0, 10.0),
+        (0.0, 12.0),
+        (0.0, 12.0),
+        (0.0, 10.0),
+        (-10.0, 0.0),
+        (0.0, 8.0),
+        (0.0, 8.0),
+        (-10.0, 0.0),
+        (-12.0, 0.0),
+        (-10.0, 0.0),
+        (-4.0, 2.0),
+    ]
+    w0 = np.array([
+        DEFAULT_CALIBRATION.intercept,
+        DEFAULT_CALIBRATION.w_support,
+        DEFAULT_CALIBRATION.w_margin,
+        DEFAULT_CALIBRATION.w_mand_cov,
+        DEFAULT_CALIBRATION.w_falsifier_pass,
+        DEFAULT_CALIBRATION.w_stability,
+        DEFAULT_CALIBRATION.w_unexp_penalty,
+        DEFAULT_CALIBRATION.w_nnls_agree,
+        DEFAULT_CALIBRATION.w_peak_cov,
+        DEFAULT_CALIBRATION.w_eliminated,
+        DEFAULT_CALIBRATION.w_f2_failed,
+        DEFAULT_CALIBRATION.w_f3_failed,
+        DEFAULT_CALIBRATION.w_composite_resolved,
+    ], dtype=float)
+
+    def _loss_and_grad(w: np.ndarray) -> tuple[float, np.ndarray]:
+        z = np.clip(X @ w, -30.0, 30.0)
+        p = 1.0 / (1.0 + np.exp(-z))
+        eps = 1e-12
+        nll = -float(np.mean(y * np.log(p + eps) + (1.0 - y) * np.log(1.0 - p + eps)))
+        reg = 0.5 * l2_reg * float(np.sum(w[1:] ** 2))
+        diff = (p - y) / len(y)
+        grad = X.T @ diff
+        grad[1:] += l2_reg * w[1:]
+        return nll + reg, grad
+
+    res = minimize(_loss_and_grad, w0, jac=True, method="L-BFGS-B", bounds=bounds)
+    return res.x
+
+
+def _compute_cal_metrics(probs: np.ndarray, y: np.ndarray) -> dict[str, float]:
+    brier = float(np.mean((probs - y) ** 2))
+    ece = 0.0
+    for b in range(10):
+        lo, hi = b / 10.0, (b + 1) / 10.0
+        m = (probs >= lo) & (probs < hi if b < 9 else probs <= hi)
+        if np.any(m):
+            ece += float(np.mean(m)) * abs(float(np.mean(probs[m])) - float(np.mean(y[m])))
+    pos = probs[y >= 0.5]
+    neg = probs[y < 0.5]
+    if pos.size > 0 and neg.size > 0:
+        auroc = float(np.mean((pos[:, None] > neg[None, :]) + 0.5 * (pos[:, None] == neg[None, :])))
+    else:
+        auroc = float("nan")
+    return {
+        "n_samples": float(len(y)),
+        "ece": round(ece, 4),
+        "brier": round(brier, 4),
+        "auroc": round(auroc, 4) if np.isfinite(auroc) else 0.0,
+    }
+
+
+def calibrate_reliability_offline(
+    labeled_spectra: Sequence[tuple[Spectrum, str | None]],
+    *,
+    ontology: Sequence[SpeciesArchetype] | None = None,
+    basis: Sequence[ArchetypeAtom] | None = None,
+    l2_reg: float = 0.001,
+    n_folds: int = 5,
+    include_lofo_negatives: bool = True,
+) -> tuple[ReliabilityCalibrationParams, dict[str, float]]:
+    """Recalibrate smooth monotonic logistic reliability offline on local labeled spectra.
+
+    Parameters
+    ----------
+    labeled_spectra:
+        Sequence of ``(Spectrum, expected_family_id)`` pairs (pass ``None`` for known OOD samples).
+    include_lofo_negatives:
+        When True, synthesizes Leave-One-Family-Out negative examples for every in-distribution
+        sample so the calibrator explicitly learns calibrated abstention for unseen chemistries.
+    """
+    if len(labeled_spectra) < 6:
+        raise ValueError("Offline recalibration requires at least 6 labeled spectra.")
+
+    ont = list(ontology) if ontology is not None else build_spectroscopic_ontology()
+    phys_basis = list(basis) if basis is not None else build_default_physics_basis()
+
+    rows_X: list[np.ndarray] = []
+    rows_y: list[float] = []
+    for sp, exp_fam in labeled_spectra:
+        l1, dec = analyze_spectrum_full(sp, basis=phys_basis)
+        ep = evaluate_expert_protocol(sp, l1, dec, ontology=ont)
+        is_actionable = ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
+        if exp_fam is None:
+            target = 0.0
+        else:
+            pred_fams = (ep.family_id or "").split("+")
+            target = 1.0 if (is_actionable and exp_fam in pred_fams) else 0.0
+        rows_X.append(_feature_vector(ep.calibration_features))
+        rows_y.append(target)
+
+        if include_lofo_negatives and exp_fam is not None:
+            sub_ont = [a for a in ont if a.family_id != exp_fam]
+            if sub_ont:
+                ep_lofo = evaluate_expert_protocol(sp, l1, dec, ontology=sub_ont)
+                rows_X.append(_feature_vector(ep_lofo.calibration_features))
+                rows_y.append(0.0)
+
+    X = np.vstack(rows_X)
+    y = np.asarray(rows_y, dtype=float)
+    if np.sum(y == 1.0) < 2 or np.sum(y == 0.0) < 2:
+        raise ValueError("Calibration dataset must contain at least 2 positive and 2 negative outcomes.")
+
+    # Stratified K-fold OOF evaluation
+    k = max(2, min(n_folds, int(np.sum(y == 1.0)), int(np.sum(y == 0.0))))
+    pos_idx = np.where(y == 1.0)[0]
+    neg_idx = np.where(y == 0.0)[0]
+    fold_ids = np.zeros(len(y), dtype=int)
+    for i, idx in enumerate(pos_idx):
+        fold_ids[idx] = i % k
+    for i, idx in enumerate(neg_idx):
+        fold_ids[idx] = i % k
+
+    oof_probs = np.zeros(len(y), dtype=float)
+    for f in range(k):
+        tr = fold_ids != f
+        te = fold_ids == f
+        w_f = _fit_monotonic_logistic(X[tr], y[tr], l2_reg=l2_reg)
+        z_te = np.clip(X[te] @ w_f, -30.0, 30.0)
+        oof_probs[te] = 1.0 / (1.0 + np.exp(-z_te))
+
+    metrics = _compute_cal_metrics(oof_probs, y)
+    w_full = _fit_monotonic_logistic(X, y, l2_reg=l2_reg)
+    params = _weights_to_params(w_full)
+    return params, metrics
+
+
+def analyze_with_lab_pack(
+    spec: Spectrum,
+    lab_pack: LocalLabPack | None,
+    *,
+    basis: Sequence[ArchetypeAtom] | None = None,
+    enable_harrick_tilt: bool = False,
+    enable_shift_alignment: bool = True,
+    bom_expected_slots: Sequence[str] | None = None,
+    enable_perturbation_audit: bool = True,
+) -> tuple[Level1Report, HierarchicalDecision]:
+    """Run full Stage 1-5 analysis using a LocalLabPack's merged ontology and calibration parameters."""
+    phys_basis = list(basis) if basis is not None else build_default_physics_basis()
+    l1, dec = analyze_spectrum_full(
+        spec,
+        basis=phys_basis,
+        enable_harrick_tilt=enable_harrick_tilt,
+        enable_shift_alignment=enable_shift_alignment,
+        bom_expected_slots=bom_expected_slots,
+        enable_expert_protocol=(lab_pack is None),
+        enable_perturbation_audit=enable_perturbation_audit,
+    )
+    if lab_pack is None:
+        return l1, dec
+    ont = merge_ontology_with_pack(lab_pack)
+    cal = lab_pack.calibration_params if lab_pack.calibration_params is not None else DEFAULT_CALIBRATION
+    dec.expert_protocol = evaluate_expert_protocol(
+        spec,
+        l1,
+        dec,
+        ontology=ont,
+        calibration_params=cal,
+        enable_perturbation_audit=enable_perturbation_audit,
+    )
+    return l1, dec

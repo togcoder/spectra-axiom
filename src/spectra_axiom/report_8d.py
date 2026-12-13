@@ -226,17 +226,34 @@ def generate_8d_report_html(
                 if ep.get("plasticized_pvc_cutoff_alert")
                 else ""
             )
-            ch = ep.get("composite_hypothesis")
-            comp_banner = (
-                f'<p class="info-line"><strong>Tách phổ Tổ hợp 2 thành phần (Stage 5.2 Peeling):</strong> '
-                f'{_esc(ch.get("primary_name_vi"))} + {_esc(ch.get("secondary_name_vi"))} '
-                f'(phủ đỉnh chung {ch.get("joint_peak_coverage", 0)*100:.0f}%, triệt tiêu {ch.get("residual_peaks_explained", 0)} đỉnh dư).</p>'
-                if ch
+            kk_banner = (
+                f'<p class="info-line"><strong>TỰ ĐỘNG GIẢI MÉO PHA KRAMERS–KRONIG (AUTO-KK SHADOW):</strong> '
+                f'Đã tự động xoay pha Hilbert φ = {ep.get("kk_phase_deg", 0):+.1f}°, triệt tiêu {ep.get("kk_neg_reduction_pct", 0):.1f}% cánh âm tán sắc. '
+                f'Trần kết luận khóa ở T3_POLYMER_FAMILY — khuyến nghị đo xác nhận bằng tinh thể Ge ATR (n=4.0).</p>'
+                if ep.get("kk_shadow_recovered")
                 else ""
             )
+            ch = ep.get("composite_hypothesis")
+            if ch:
+                n_comp = int(ch.get("n_components", 2))
+                comps_list = ch.get("components") or []
+                if comps_list:
+                    comp_names = " + ".join(str(c.get("name_vi") or c.get("species_id")) for c in comps_list)
+                else:
+                    comp_names = f'{ch.get("primary_name_vi")} + {ch.get("secondary_name_vi")}'
+                    if ch.get("tertiary_name_vi"):
+                        comp_names += f' + {ch.get("tertiary_name_vi")}'
+                resolved_pks = ch.get("resolved_peaks_cm1") or []
+                comp_banner = (
+                    f'<p class="info-line"><strong>Tách phổ Tổ hợp {n_comp} thành phần (Stage 5.2B Orthogonal Peeling):</strong> '
+                    f'{_esc(comp_names)} '
+                    f'(phủ đỉnh chung {ch.get("joint_peak_coverage", 0)*100:.0f}%, triệt tiêu {len(resolved_pks)} đỉnh dư).</p>'
+                )
+            else:
+                comp_banner = ""
             body_sections.append(
                 f"""<section class="sec">
-                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.8)</h2>
+                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.9)</h2>
                 <div class="verdict">
                   <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(ep.get('verdict_label_vi'))}</div>
                   <div class="v-sub">
@@ -245,7 +262,7 @@ def generate_8d_report_html(
                     Từ chối chốt hẹp: <strong>{'CÓ' if ep.get('should_abstain') else 'Không'}</strong>
                   </div>
                 </div>
-                {self_err_banner}{pvc_cut_banner}{comp_banner}
+                {self_err_banner}{pvc_cut_banner}{kk_banner}{comp_banner}
                 {f'<p class="note"><strong>Phạm vi & Giải thích:</strong> {_esc(ep.get("abstention_explanation_vi"))}</p>' if ep.get("abstention_explanation_vi") else ''}
                 <table><thead><tr><th>Tầng Tự phản chứng</th><th>Trạng thái</th><th>Chứng cứ Vật lý</th></tr></thead><tbody>{chk_rows}</tbody></table>
                 <div class="two-col">
