@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.7 Epistemic Expert Lab" in body
+            assert b"v0.8 Epistemic" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.7.0"
+            assert built["basis_json"]["version"] == "0.8.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -1098,6 +1098,252 @@ def test_v07_monotonic_calibration_and_8d_stage5_report(tmp_path: Path) -> None:
     assert "Stage 5" in html
     assert "F1_MODUS_TOLLENS" in html
     assert "T4_EXACT_SPECIES" in html
+
+
+def test_v08_stage52_composite_peeling_and_ood_safety() -> None:
+    # 1. Verified 2-component composite blend (Polycarbonate + PET):
+    #    Single-species PC leaves strong 1716 + 724 + 1096 cm^-1 aromatic ester peaks unexplained;
+    #    Stage 5.2 residual peeling resolves the verified blend into T3_COMPOSITE_BLEND.
+    pc_pet_peaks = [
+        (2968.0, 0.24, 36.0),
+        (1774.0, 0.88, 22.0),
+        (1716.0, 0.72, 22.0),
+        (1505.0, 0.68, 18.0),
+        (1408.0, 0.28, 16.0),
+        (1226.0, 0.92, 34.0),
+        (1190.0, 0.68, 24.0),
+        (1162.0, 0.62, 22.0),
+        (1096.0, 0.54, 26.0),
+        (1016.0, 0.54, 18.0),
+        (872.0, 0.24, 16.0),
+        (830.0, 0.44, 18.0),
+        (724.0, 0.66, 18.0),
+    ]
+    wn, y = make_synthetic_spectrum(peaks=pc_pet_peaks, wn_min=600.0, noise_sigma=0.001, seed=801)
+    _, dec = analyze_spectrum_full(condition_spectrum(wn, y, modality="diamond_atr"))
+    ep = dec.expert_protocol
+    assert ep is not None
+    assert ep.verdict_tier == "T3_COMPOSITE_BLEND"
+    assert ep.composite_hypothesis is not None
+    fams = {ep.composite_hypothesis.primary_family_id, ep.composite_hypothesis.secondary_family_id}
+    assert fams == {"polycarbonate", "polyester"}
+    assert ep.calibrated_reliability >= 0.58
+
+    # 2. Unseen OOD chemistries (PPS, POM, Polyurea, Sulfonamide, Phosphate_ester, PEEK)
+    #    must NEVER leak into T3_COMPOSITE_BLEND, T3_POLYMER_FAMILY, or T4_EXACT_SPECIES.
+    ood_cases = [
+        ("PPS", [(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)]),
+        ("POM", [(2980.0, 0.30, 32.0), (2922.0, 0.34, 30.0), (1470.0, 0.24, 22.0), (1236.0, 0.36, 20.0), (1092.0, 0.95, 34.0), (932.0, 0.90, 26.0), (900.0, 0.86, 24.0)]),
+        ("Aromatic_Polyurea", [(3315.0, 0.40, 90.0), (2925.0, 0.32, 34.0), (2868.0, 0.28, 30.0), (1642.0, 0.84, 24.0), (1598.0, 0.56, 18.0), (1548.0, 0.76, 26.0), (1510.0, 0.62, 18.0), (1225.0, 0.50, 24.0), (1102.0, 0.88, 36.0), (816.0, 0.38, 18.0)]),
+        ("Sulfonamide", [(3280.0, 0.34, 65.0), (1596.0, 0.36, 18.0), (1332.0, 0.92, 22.0), (1160.0, 0.96, 24.0), (1094.0, 0.54, 18.0), (818.0, 0.48, 18.0)]),
+        ("Phosphate_ester", [(3068.0, 0.14, 24.0), (1590.0, 0.52, 16.0), (1488.0, 0.78, 18.0), (1294.0, 0.72, 22.0), (1186.0, 0.90, 24.0), (960.0, 0.95, 28.0), (754.0, 0.56, 18.0), (688.0, 0.62, 16.0)]),
+        ("PEEK", [(3062.0, 0.14, 26.0), (1652.0, 0.78, 22.0), (1594.0, 0.88, 20.0), (1490.0, 0.92, 20.0), (1306.0, 0.46, 22.0), (1222.0, 0.95, 32.0), (1186.0, 0.74, 22.0), (926.0, 0.52, 20.0), (836.0, 0.62, 20.0)]),
+    ]
+    for i, (_, peaks) in enumerate(ood_cases):
+        wn_o, y_o = make_synthetic_spectrum(peaks=peaks, wn_min=600.0, noise_sigma=0.001, seed=810 + i)
+        _, dec_o = analyze_spectrum_full(condition_spectrum(wn_o, y_o, modality="diamond_atr"))
+        ep_o = dec_o.expert_protocol
+        assert ep_o is not None
+        assert ep_o.verdict_tier not in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
+
+
+def test_v08_plasticized_pvc_full_vs_mct650_cutoff() -> None:
+    # Regime 1: Moderately plasticized PVC (both 616 & 690 cm^-1 C-Cl + 1254 CH-Cl + 1724/1274/1122 ester)
+    pvc_mod_peaks = [
+        (2958.0, 0.36, 36.0),
+        (2926.0, 0.42, 34.0),
+        (2858.0, 0.24, 30.0),
+        (1724.0, 0.82, 24.0),
+        (1580.0, 0.14, 16.0),
+        (1427.0, 0.48, 22.0),
+        (1332.0, 0.26, 22.0),
+        (1274.0, 0.68, 24.0),
+        (1254.0, 0.58, 22.0),
+        (1122.0, 0.46, 15.0),
+        (1074.0, 0.38, 15.0),
+        (962.0, 0.32, 24.0),
+        (744.0, 0.30, 16.0),
+        (690.0, 0.44, 24.0),
+        (616.0, 0.62, 26.0),
+    ]
+    # Full DTGS range (400-4000 cm^-1): 616 cm^-1 observable -> no cutoff alert
+    wn_full, y_full = make_synthetic_spectrum(peaks=pvc_mod_peaks, wn_min=400.0, noise_sigma=0.001, seed=820)
+    _, dec_full = analyze_spectrum_full(condition_spectrum(wn_full, y_full, modality="diamond_atr"))
+    ep_full = dec_full.expert_protocol
+    assert ep_full is not None
+    assert ep_full.family_id == "pvc_vinyl"
+    assert ep_full.plasticized_pvc_cutoff_alert is False
+
+    # Simulated MCT >= 650 cm^-1 cutoff on Regime 1: 616 cm^-1 clipped -> cutoff alert + DTGS prescription
+    wn_mct, y_mct = make_synthetic_spectrum(peaks=pvc_mod_peaks, wn_min=650.0, noise_sigma=0.001, seed=821)
+    _, dec_mct = analyze_spectrum_full(condition_spectrum(wn_mct, y_mct, modality="micro_mct"))
+    ep_mct = dec_mct.expert_protocol
+    assert ep_mct is not None
+    assert ep_mct.family_id == "pvc_vinyl"
+    assert ep_mct.plasticized_pvc_cutoff_alert is True
+    assert any("605" in b["band_cm1"] for b in ep_mct.blind_spots)
+    assert any("DTGS" in s.action_en for s in ep_mct.next_experiments)
+
+    # Regime 2: Heavily phthalate-plasticized PVC on MCT >= 650 cm^-1 (C-Cl buried / clipped)
+    pvc_heavy_peaks = [
+        (2958.0, 0.42, 38.0),
+        (2928.0, 0.38, 34.0),
+        (2862.0, 0.24, 30.0),
+        (1724.0, 0.96, 22.0),
+        (1600.0, 0.16, 16.0),
+        (1580.0, 0.18, 16.0),
+        (1462.0, 0.30, 24.0),
+        (1380.0, 0.20, 18.0),
+        (1274.0, 0.92, 24.0),
+        (1122.0, 0.62, 14.0),
+        (1074.0, 0.56, 14.0),
+        (744.0, 0.42, 16.0),
+    ]
+    wn_h, y_h = make_synthetic_spectrum(peaks=pvc_heavy_peaks, wn_min=650.0, noise_sigma=0.001, seed=822)
+    _, dec_h = analyze_spectrum_full(condition_spectrum(wn_h, y_h, modality="micro_mct"))
+    ep_h = dec_h.expert_protocol
+    assert ep_h is not None
+    assert ep_h.verdict_tier == "T3_POLYMER_FAMILY"  # T4 vetoed due to MCT-650 C-Cl blind spot
+    assert ep_h.family_id == "phthalate_plasticizer"
+    assert ep_h.plasticized_pvc_cutoff_alert is True
+    assert any("605" in b["band_cm1"] for b in ep_h.blind_spots)
+    assert any("DTGS" in s.action_en for s in ep_h.next_experiments)
+
+
+def test_v08_smooth_calibration_weights_and_no_cliff() -> None:
+    from spectra_axiom.epistemic_engine import DEFAULT_CALIBRATION, compute_calibrated_reliability
+
+    # Verify all v0.8 smooth penalty weights obey physical sign constraints
+    assert DEFAULT_CALIBRATION.w_eliminated <= 0.0
+    assert DEFAULT_CALIBRATION.w_f2_failed <= 0.0
+    assert DEFAULT_CALIBRATION.w_f3_failed <= 0.0
+    assert DEFAULT_CALIBRATION.w_composite_resolved <= 0.0
+
+    base_feats = {
+        "support_score": 0.85,
+        "competitor_margin": 0.25,
+        "mandatory_observed_frac": 1.0,
+        "falsifier_pass_frac": 1.0,
+        "stability": 0.90,
+        "max_unexplained_h": 0.0,
+        "nnls_agreement": 1.0,
+        "peak_coverage_ratio": 0.85,
+        "is_eliminated": 0.0,
+        "f2_failed": 0.0,
+        "f3_failed": 0.0,
+        "composite_resolved": 0.0,
+    }
+    p_clean = compute_calibrated_reliability(base_feats)
+    p_f2 = compute_calibrated_reliability({**base_feats, "f2_failed": 1.0, "falsifier_pass_frac": 0.75, "max_unexplained_h": 0.45})
+    p_f3 = compute_calibrated_reliability({**base_feats, "f3_failed": 1.0, "falsifier_pass_frac": 0.75, "stability": 0.45})
+    assert p_clean > p_f2 > 0.02
+    assert p_clean > p_f3 > 0.02
+
+
+def test_v08_corpus_hygiene_auditor_cli_and_gui(tmp_path: Path) -> None:
+    from spectra_axiom.cli import main as cli_main
+    from spectra_axiom.corpus_audit import audit_corpus_directory
+    from spectra_axiom.gui_app import create_server
+
+    def write_jdx(path: Path, title: str, wn_arr: np.ndarray, y_arr: np.ndarray) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        idx = np.argsort(wn_arr)
+        w_s, y_s = wn_arr[idx], y_arr[idx]
+        lines = [
+            f"##TITLE={title}",
+            "##JCAMP-DX=5.01",
+            "##YUNITS=ABSORBANCE",
+            f"##FIRSTX={w_s[0]:.2f}",
+            f"##LASTX={w_s[-1]:.2f}",
+            "##XFACTOR=1.0",
+            "##YFACTOR=1.0",
+            "##XYDATA=(X++(Y..Y))",
+        ]
+        for i in range(0, w_s.size, 6):
+            vals = " ".join(f"{v:.5f}" for v in y_s[i : i + 6])
+            lines.append(f"{w_s[i]:.2f} {vals}")
+        lines.append("##END=")
+        path.write_text("\n".join(lines), encoding="latin-1")
+
+    # 1. Clean PET + exact duplicate PET
+    wn_pet, y_pet = make_synthetic_spectrum(
+        peaks=[(2966.0, 0.16, 36.0), (1716.0, 0.94, 22.0), (1505.0, 0.24, 16.0), (1408.0, 0.36, 16.0), (1244.0, 0.92, 34.0), (1096.0, 0.84, 30.0), (1018.0, 0.48, 16.0), (872.0, 0.34, 16.0), (724.0, 0.86, 18.0)],
+        wn_min=600.0, noise_sigma=0.001, seed=830,
+    )
+    write_jdx(tmp_path / "PET" / "clean_pet.0", "clean_pet", wn_pet, y_pet)
+    write_jdx(tmp_path / "PET" / "dup_pet.0", "dup_pet", wn_pet, y_pet)
+
+    # 2. Pure PS misfiled inside PET folder -> LABEL_CONFLICT
+    wn_ps, y_ps = make_synthetic_spectrum(
+        peaks=[(3026.0, 0.28, 22.0), (2924.0, 0.34, 30.0), (1601.0, 0.26, 14.0), (1493.0, 0.58, 16.0), (1452.0, 0.52, 18.0), (1028.0, 0.22, 16.0), (756.0, 0.72, 18.0), (698.0, 0.95, 16.0)],
+        wn_min=600.0, noise_sigma=0.001, seed=831,
+    )
+    write_jdx(tmp_path / "PET" / "misfiled_ps.0", "misfiled_ps", wn_ps, y_ps)
+
+    # 3. OOD PPS misfiled inside PET folder -> OOD_IN_PURE_FOLDER
+    wn_pps, y_pps = make_synthetic_spectrum(
+        peaks=[(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)],
+        wn_min=600.0, noise_sigma=0.001, seed=832,
+    )
+    write_jdx(tmp_path / "PET" / "misfiled_pps.0", "misfiled_pps", wn_pps, y_pps)
+
+    # 4. PC+PET composite inside PC folder -> COMPOSITE_IN_PURE_FOLDER
+    wn_bl, y_bl = make_synthetic_spectrum(
+        peaks=[(2968.0, 0.24, 36.0), (1774.0, 0.88, 22.0), (1716.0, 0.72, 22.0), (1505.0, 0.68, 18.0), (1408.0, 0.28, 16.0), (1226.0, 0.92, 34.0), (1190.0, 0.68, 24.0), (1162.0, 0.62, 22.0), (1096.0, 0.54, 26.0), (1016.0, 0.54, 18.0), (872.0, 0.24, 16.0), (830.0, 0.44, 18.0), (724.0, 0.66, 18.0)],
+        wn_min=600.0, noise_sigma=0.001, seed=833,
+    )
+    write_jdx(tmp_path / "PC" / "blend_pc_pet.0", "blend_pc_pet", wn_bl, y_bl)
+
+    # 5. Heavily plasticized PVC on MCT >= 650 cm^-1 -> DETECTOR_CUTOFF_RISK
+    wn_pvc, y_pvc = make_synthetic_spectrum(
+        peaks=[(2958.0, 0.42, 38.0), (2928.0, 0.38, 34.0), (1724.0, 0.96, 22.0), (1600.0, 0.16, 16.0), (1580.0, 0.18, 16.0), (1462.0, 0.30, 24.0), (1274.0, 0.92, 24.0), (1122.0, 0.62, 14.0), (1074.0, 0.56, 14.0), (744.0, 0.42, 16.0)],
+        wn_min=650.0, noise_sigma=0.001, seed=834,
+    )
+    write_jdx(tmp_path / "PVC" / "mct_plasticized.0", "mct_plasticized", wn_pvc, y_pvc)
+
+    # 6. Flat IR-inactive corrupt spectrum -> QUALITY_REJECT
+    wn_fl, y_fl = make_synthetic_spectrum(peaks=[], wn_min=650.0, noise_sigma=0.001, baseline_slope=0.0, seed=835)
+    write_jdx(tmp_path / "PP" / "flat_corrupt.0", "flat_corrupt", wn_fl, y_fl - np.mean(y_fl))
+
+    rep = audit_corpus_directory(tmp_path)
+    assert rep.total_scanned == 7
+    found_types = set(rep.issue_counts.keys())
+    assert {
+        "LABEL_CONFLICT",
+        "OOD_IN_PURE_FOLDER",
+        "COMPOSITE_IN_PURE_FOLDER",
+        "DUPLICATE_SPECTRUM",
+        "DETECTOR_CUTOFF_RISK",
+        "QUALITY_REJECT",
+    }.issubset(found_types)
+
+    # Test CLI --audit-dir and --audit-json
+    out_json = tmp_path / "audit_out.json"
+    assert cli_main(["--audit-dir", str(tmp_path), "--audit-json", str(out_json)]) == 0
+    saved = json.loads(out_json.read_text(encoding="utf-8"))
+    assert saved["total_scanned"] == 7
+    assert "LABEL_CONFLICT" in saved["issue_counts"]
+
+    # Test live GUI /api/audit_folder endpoint
+    server = create_server(port=0)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/audit_folder",
+            data=json.dumps({"folder_path": str(tmp_path)}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as r:
+            assert r.status == 200
+            api_out = json.loads(r.read().decode("utf-8"))
+            assert api_out["total_scanned"] == 7
+            assert "LABEL_CONFLICT" in api_out["issue_counts"]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 

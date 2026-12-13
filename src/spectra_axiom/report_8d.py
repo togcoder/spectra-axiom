@@ -220,9 +220,23 @@ def generate_8d_report_html(
                 if ep.get("self_error_detected")
                 else ""
             )
+            pvc_cut_banner = (
+                '<p class="alert-line"><strong>CẢNH BÁO GIỚI HẠN ĐẦU DÒ MCT ≥ 650 cm⁻¹ (PVC HÓA DẺO):</strong> '
+                'Vùng C–Cl đặc trưng (605–645 cm⁻¹) bị cắt ngoài dải đo. Khuyến nghị đo bổ sung DTGS xuống 400 cm⁻¹ hoặc lau bề mặt bằng hexane/methanol để lộ lõi PVC.</p>'
+                if ep.get("plasticized_pvc_cutoff_alert")
+                else ""
+            )
+            ch = ep.get("composite_hypothesis")
+            comp_banner = (
+                f'<p class="info-line"><strong>Tách phổ Tổ hợp 2 thành phần (Stage 5.2 Peeling):</strong> '
+                f'{_esc(ch.get("primary_name_vi"))} + {_esc(ch.get("secondary_name_vi"))} '
+                f'(phủ đỉnh chung {ch.get("joint_peak_coverage", 0)*100:.0f}%, triệt tiêu {ch.get("residual_peaks_explained", 0)} đỉnh dư).</p>'
+                if ch
+                else ""
+            )
             body_sections.append(
                 f"""<section class="sec">
-                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Hiệu chuẩn Tin cậy (Stage 5 — v0.7)</h2>
+                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.8)</h2>
                 <div class="verdict">
                   <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(ep.get('verdict_label_vi'))}</div>
                   <div class="v-sub">
@@ -231,7 +245,7 @@ def generate_8d_report_html(
                     Từ chối chốt hẹp: <strong>{'CÓ' if ep.get('should_abstain') else 'Không'}</strong>
                   </div>
                 </div>
-                {self_err_banner}
+                {self_err_banner}{pvc_cut_banner}{comp_banner}
                 {f'<p class="note"><strong>Phạm vi & Giải thích:</strong> {_esc(ep.get("abstention_explanation_vi"))}</p>' if ep.get("abstention_explanation_vi") else ''}
                 <table><thead><tr><th>Tầng Tự phản chứng</th><th>Trạng thái</th><th>Chứng cứ Vật lý</th></tr></thead><tbody>{chk_rows}</tbody></table>
                 <div class="two-col">
@@ -400,7 +414,7 @@ def generate_8d_report_html(
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
-<title>{_esc(m.case_id)} — Spectra-Axiom v0.6 8D Forensic FTIR Report</title>
+<title>{_esc(m.case_id)} — Spectra-Axiom v0.8 8D Forensic FTIR Report</title>
 <style>
   @page {{ size: A4; margin: 13mm; }}
   * {{ box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }}
@@ -444,14 +458,14 @@ def generate_8d_report_html(
 </head>
 <body>
 <div class="toolbar">
-  <span><strong>Spectra-Axiom v0.6.0</strong> — Hồ sơ Báo cáo 8D Ngoại tuyến (100% Offline, Vector SVG)</span>
+  <span><strong>Spectra-Axiom v0.8.0</strong> — Hồ sơ Báo cáo 8D Ngoại tuyến (100% Offline, Vector SVG)</span>
   <button onclick="window.print()">In / Lưu thành PDF (A4)</button>
 </div>
 <div class="page">
   <div class="hdr">
     <div>
       <h1>{_esc(report_title)}</h1>
-      <div class="sub">Spectra-Axiom v0.7.0 • Động cơ Hóa–Lý Không Thư viện & Giao thức Tự kiểm chứng 4 tầng (100% Offline)</div>
+      <div class="sub">Spectra-Axiom v0.8.0 • Động cơ Hóa–Lý Không Thư viện, Tách phổ Tổ hợp & Giao thức Tự kiểm chứng (100% Offline)</div>
     </div>
     <div style="text-align:right; font-size:11.5px;">
       <div><strong>Mã 8D:</strong> {_esc(m.case_id)}</div>
@@ -479,7 +493,7 @@ def generate_8d_report_html(
   </div>
 
   <div class="footer">
-    <span>Generated offline by Spectra-Axiom v0.7.0 (Stage 5 Self-Falsifying Physics Engine)</span>
+    <span>Generated offline by Spectra-Axiom v0.8.0 (Stage 5.2 Composite Peeling & Self-Falsifying Physics Engine)</span>
     <span>Provenance SHA-256: {_esc(m.source_sha256[:16] if m.source_sha256 else 'N/A')}</span>
   </div>
 </div>

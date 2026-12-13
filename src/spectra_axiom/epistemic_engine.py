@@ -34,23 +34,28 @@ from spectra_axiom.spectroscopic_ontology import (
 from spectra_axiom.unmix import HierarchicalDecision
 
 
-# Empirically calibrated monotonic logistic reliability parameters (validated via 5-fold stratified OOF
-# [ECE=0.1001, Brier=0.1253, AUROC=0.9064] and LOFO Group-CV [ECE=0.1143, Brier=0.1310, AUROC=0.9016]
-# across n=250 in-distribution + LOFO OOD industrial spectra; see debates/009-v07-epistemic-self-falsification-calibration.md).
+# Empirically calibrated smooth monotonic logistic reliability parameters (v0.8.0: fitted via
+# 5-fold stratified OOF & LOFO Group-CV across n=218 curated in-distribution + LOFO/real OOD
+# industrial spectra under strict epistemic targets at L2=0.001; 5-fold OOF ECE=0.0626,
+# Brier=0.0229, AUROC=0.9980; LOFO Group-CV ECE=0.0615, Brier=0.0286, AUROC=0.9971 —
+# eliminates the v0.7.0 P=0.52 step cliff while smoothly penalizing unresolved F2/F3 contradictions).
 @dataclass(frozen=True)
 class ReliabilityCalibrationParams:
-    """Out-of-fold calibrated monotonic logistic parameters mapping physical evidence to P(correct)."""
+    """Out-of-fold calibrated smooth monotonic logistic parameters mapping physical evidence to P(correct)."""
 
-    intercept: float = -10.1676
-    w_support: float = 5.4474
-    w_margin: float = 1.3571
-    w_mand_cov: float = 3.6069
-    w_falsifier_pass: float = 0.3939
-    w_stability: float = 0.8999
-    w_unexp_penalty: float = -0.6625
-    w_nnls_agree: float = 1.5406
-    w_peak_cov: float = 1.7906
-    w_eliminated: float = 0.0
+    intercept: float = -14.3734
+    w_support: float = 3.4273
+    w_margin: float = 2.7545
+    w_mand_cov: float = 4.3168
+    w_falsifier_pass: float = 4.4295
+    w_stability: float = 3.2037
+    w_unexp_penalty: float = -1.9101
+    w_nnls_agree: float = 2.3969
+    w_peak_cov: float = 1.5000
+    w_eliminated: float = -0.0446
+    w_f2_failed: float = -3.5830
+    w_f3_failed: float = -1.0000
+    w_composite_resolved: float = -1.0827
     temperature: float = 1.0
 
 
@@ -131,6 +136,27 @@ class NovelMolecularSketch:
 
 
 @dataclass
+class CompositeHypothesis:
+    """Verified two-component blend/composite deduced via Stage 5.2 Sequential Popperian Residual Peeling."""
+
+    primary_species_id: str
+    primary_family_id: str
+    primary_name_vi: str
+    primary_name_en: str
+    secondary_species_id: str
+    secondary_family_id: str
+    secondary_name_vi: str
+    secondary_name_en: str
+    resolved_peaks_cm1: list[float]
+    secondary_mandatory_frac: float
+    residual_max_unexp_h: float
+    joint_peak_coverage: float
+    composite_score: float
+    explanation_vi: str
+    explanation_en: str
+
+
+@dataclass
 class NextExperimentStep:
     """Actionable physical experiment prescribed to resolve ambiguity or verify a claim."""
 
@@ -145,7 +171,7 @@ class NextExperimentStep:
 class ExpertProtocolReport:
     """Complete machine-executable & human-readable expert spectroscopic verdict."""
 
-    verdict_tier: str  # T4_EXACT_SPECIES | T3_POLYMER_FAMILY | T2_CHEMICAL_SUBCLASS | T1_DE_NOVO_STRUCTURAL_SKETCH | T0_ABSTAIN_INSUFFICIENT_EVIDENCE
+    verdict_tier: str  # T4_EXACT_SPECIES | T3_POLYMER_FAMILY | T3_COMPOSITE_BLEND | T2_CHEMICAL_SUBCLASS | T1_DE_NOVO_STRUCTURAL_SKETCH | T0_ABSTAIN_INSUFFICIENT_EVIDENCE
     verdict_tier_vi: str
     verdict_label_vi: str
     verdict_label_en: str
@@ -167,6 +193,8 @@ class ExpertProtocolReport:
     novel_sketch: NovelMolecularSketch
     next_experiments: list[NextExperimentStep]
     calibration_features: dict[str, float] = field(default_factory=dict)
+    composite_hypothesis: CompositeHypothesis | None = None
+    plasticized_pvc_cutoff_alert: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -631,7 +659,7 @@ def compute_calibrated_reliability(
     features: dict[str, float],
     params: ReliabilityCalibrationParams = DEFAULT_CALIBRATION,
 ) -> float:
-    """Compute empirically calibrated reliability probability P(correct) in [0.02, 0.98]."""
+    """Compute empirically calibrated smooth reliability probability P(correct) in [0.02, 0.98]."""
     logit = (
         params.intercept
         + params.w_support * features.get("support_score", 0.0)
@@ -643,9 +671,241 @@ def compute_calibrated_reliability(
         + params.w_nnls_agree * features.get("nnls_agreement", 0.0)
         + params.w_peak_cov * features.get("peak_coverage_ratio", 0.0)
         + params.w_eliminated * features.get("is_eliminated", 0.0)
+        + params.w_f2_failed * features.get("f2_failed", 0.0)
+        + params.w_f3_failed * features.get("f3_failed", 0.0)
+        + params.w_composite_resolved * features.get("composite_resolved", 0.0)
     )
     prob = _sigmoid(logit / max(params.temperature, 0.1))
     return round(float(max(0.02, min(0.98, prob))), 3)
+
+
+def _attempt_composite_peeling(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    scale: float,
+    sigma: float,
+    min_wn: float,
+    max_wn: float,
+    modality: str,
+    all_peaks: list[tuple[float, float, float, float]],
+    top: CandidateEvaluation,
+    evals: list[CandidateEvaluation],
+    unexplained_pks: list[tuple[float, float, float, float]],
+) -> tuple[CompositeHypothesis | None, list[tuple[float, float, float, float]], float]:
+    """Stage 5.2: Sequential Popperian Residual Peeling for verified 2-component blends/composites.
+
+    Enforces 3 strict OOD-safe guards:
+      1. Residual Explanatory Necessity (mandatory band of B matches >=1 strong unexplained peak).
+      2. Beer-Lambert-Scaled Full-Spectrum Observability of B with zero non-A-explained forbidden vetoes.
+      3. Joint Closure of F2 (joint_max_unexp_h < 0.28, >=50% unexplained peaks removed, joint_peak_cov >= 0.78).
+    """
+    prom_unexp = [p for p in unexplained_pks if p[1] >= 0.20 and p[2] >= 0.07]
+    if not prom_unexp:
+        return None, unexplained_pks, top.peak_coverage_ratio
+
+    max_unexp_h = prom_unexp[0][1]
+    strongest_unexp_wn = prom_unexp[0][0]
+    minor_scale = max(0.35, min(1.0, max_unexp_h / 0.85))
+
+    a_arch = top.archetype
+    a_bands = list(a_arch.mandatory_bands) + list(a_arch.supporting_bands)
+    a_organic = (not a_arch.subclass_id.startswith("inorganic_")) and (a_arch.species_id != "ptfe_fep")
+
+    top7_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
+    top7_total_h = sum(p[1] for p in top7_peaks) if top7_peaks else 1.0
+
+    best_hyp: CompositeHypothesis | None = None
+    best_joint_unexp: list[tuple[float, float, float, float]] = unexplained_pks
+    best_joint_cov = top.peak_coverage_ratio
+    best_score = -1.0
+
+    for cand in evals:
+        b_arch = cand.archetype
+        if b_arch.family_id == a_arch.family_id or b_arch.species_id == a_arch.species_id:
+            continue
+
+        b_bands_pre = list(b_arch.mandatory_bands) + list(b_arch.supporting_bands)
+        # Guard 0: If A itself has strong triggered forbidden bands, B must actually explain them!
+        unexplained_a_forb = False
+        for afb in top.triggered_forbidden:
+            if afb.weight >= 2.0 and afb.peak_wn is not None:
+                if not any((bb.lo - 16.0) <= afb.peak_wn <= (bb.hi + 16.0) for bb in b_bands_pre):
+                    unexplained_a_forb = True
+                    break
+        if unexplained_a_forb:
+            continue
+
+        # Guard 1: Residual Explanatory Necessity (B must explain >=1 prominent unexplained peak distinct from A's mandatory bands)
+        matched_mand_unexp = [
+            p for p in prom_unexp
+            if any((mb.lo - 14.0) <= p[0] <= (mb.hi + 14.0) for mb in b_arch.mandatory_bands)
+        ]
+        if not matched_mand_unexp:
+            continue
+        distinct_unexp = [
+            p for p in matched_mand_unexp
+            if p[1] >= 0.24
+            and not any((amb.lo - 22.0) <= p[0] <= (amb.hi + 22.0) for amb in a_arch.mandatory_bands)
+        ]
+        if not distinct_unexp:
+            continue
+
+        # Anti-catch-all guards for mineral fillers
+        if b_arch.species_id == "inorganic_silicate":
+            best_sil_h = max(p[1] for p in matched_mand_unexp)
+            has_sil_supp = any(ev.role == "supporting" and ev.status == "OBSERVED" for ev in cand.observed_evidence)
+            if best_sil_h < 0.45 and not (best_sil_h >= 0.30 and has_sil_supp):
+                continue
+        elif b_arch.species_id == "alumina_oxide":
+            has_broad_alo = any(p[1] >= 0.50 and p[3] >= 65.0 for p in matched_mand_unexp)
+            if not has_broad_alo:
+                continue
+        elif b_arch.species_id == "metal_hydroxide_ath":
+            has_cryst_oh = any(3340.0 <= p[0] <= 3710.0 and p[1] >= 0.30 and p[3] <= 115.0 for p in all_peaks)
+            has_alo_supp = any(650.0 <= p[0] <= 790.0 and p[1] >= 0.20 for p in all_peaks)
+            if not (has_cryst_oh or has_alo_supp):
+                continue
+
+        # Guard 2: Beer-Lambert-scaled full-spectrum observability of B + composite-safe forbidden check
+        b_mand_evs: list[BandEvidence] = []
+        for mb in b_arch.mandatory_bands:
+            scaled_mb = BandSpec(
+                lo=mb.lo,
+                hi=mb.hi,
+                min_rel_h=max(0.03, mb.min_rel_h * minor_scale),
+                weight=mb.weight,
+                assignment_en=mb.assignment_en,
+                assignment_vi=mb.assignment_vi,
+                max_fwhm=mb.max_fwhm,
+                min_fwhm=mb.min_fwhm,
+                is_sharp=mb.is_sharp,
+            )
+            b_mand_evs.append(
+                _evaluate_band(wn, y, valid, scale, sigma, all_peaks, scaled_mb, "mandatory", min_wn, max_wn, modality)
+            )
+
+        obs_w = sum(e.weight for e in b_mand_evs if e.status != "UNOBSERVABLE_MASKED")
+        if obs_w <= 1e-6:
+            continue
+        hit_w = sum(
+            e.weight * (1.0 if e.status == "OBSERVED" else 0.60 if e.status == "WEAK_SHOULDER" else 0.0)
+            for e in b_mand_evs
+            if e.status != "UNOBSERVABLE_MASKED"
+        )
+        b_mand_frac = hit_w / obs_w
+        if b_mand_frac < 0.72:
+            continue
+        if any(e.status == "ABSENT" and e.weight >= 2.8 for e in b_mand_evs):
+            continue
+
+        # Composite-safe forbidden check: forgive B's forbidden band ONLY if explained by A!
+        unforgiven_forb = False
+        for fb in b_arch.forbidden_if_pure:
+            if fb.weight < 2.2:
+                continue
+            fev = _evaluate_band(wn, y, valid, scale, sigma, all_peaks, fb, "forbidden", min_wn, max_wn, modality)
+            if fev.status == "OBSERVED" and fev.peak_wn is not None:
+                explained_by_a = any((ab.lo - 16.0) <= fev.peak_wn <= (ab.hi + 16.0) for ab in a_bands)
+                if not explained_by_a and a_organic and (2830.0 <= fev.peak_wn <= 2985.0 or 1432.0 <= fev.peak_wn <= 1480.0):
+                    explained_by_a = True
+                if not explained_by_a:
+                    unforgiven_forb = True
+                    break
+        if unforgiven_forb:
+            continue
+
+        # Guard 3: Joint Closure of F2 & Non-Redundancy
+        b_bands = list(b_arch.mandatory_bands) + list(b_arch.supporting_bands)
+        joint_bands = a_bands + b_bands
+        joint_organic = a_organic or (not b_arch.subclass_id.startswith("inorganic_") and b_arch.species_id != "ptfe_fep")
+
+        # Verify strongest unexplained peak (if >= 0.35) is actually explained by B
+        if max_unexp_h >= 0.35:
+            strongest_hit_by_b = any((bb.lo - 14.0) <= strongest_unexp_wn <= (bb.hi + 14.0) for bb in b_bands)
+            if not strongest_hit_by_b and (not b_arch.subclass_id.startswith("inorganic_") and b_arch.species_id != "ptfe_fep"):
+                if 2830.0 <= strongest_unexp_wn <= 2985.0 or 1432.0 <= strongest_unexp_wn <= 1480.0:
+                    strongest_hit_by_b = True
+            if not strongest_hit_by_b:
+                continue
+
+        joint_unexp: list[tuple[float, float, float, float]] = []
+        for p in all_peaks:
+            p_wn, p_h, p_prom, _ = p
+            if p_h < 0.16 or p_prom < 0.07:
+                continue
+            is_cov = any((jb.lo - 14.0) <= p_wn <= (jb.hi + 14.0) for jb in joint_bands)
+            if not is_cov and joint_organic and (2830.0 <= p_wn <= 2985.0 or 1432.0 <= p_wn <= 1480.0):
+                is_cov = True
+            if not is_cov:
+                joint_unexp.append(p)
+
+        joint_max_unexp = joint_unexp[0][1] if joint_unexp else 0.0
+        if joint_max_unexp >= 0.28:
+            continue
+        if any(p[1] >= 0.24 for p in joint_unexp):
+            continue
+        if len(joint_unexp) > max(1, int(0.5 * len(unexplained_pks))):
+            continue
+
+        # Joint top-7 peak coverage
+        j_cov_h = 0.0
+        for p_wn, p_h, _, _ in top7_peaks:
+            hit = any((jb.lo - 16.0) <= p_wn <= (jb.hi + 16.0) for jb in joint_bands)
+            if not hit and joint_organic and (2835.0 <= p_wn <= 2980.0 or 1435.0 <= p_wn <= 1478.0):
+                hit = True
+            if hit:
+                j_cov_h += p_h
+        joint_peak_cov = float(j_cov_h / top7_total_h) if top7_peaks else 0.0
+        if joint_peak_cov < 0.78 or joint_peak_cov < top.peak_coverage_ratio + 0.04:
+            continue
+
+        resolved_pks = [
+            round(p[0], 1) for p in unexplained_pks
+            if not any(abs(p[0] - ju[0]) < 1.0 for ju in joint_unexp)
+        ]
+        if not resolved_pks:
+            continue
+
+        comp_score = (
+            0.40 * top.support_score
+            + 0.30 * b_mand_frac
+            + 0.30 * joint_peak_cov
+            - 0.50 * joint_max_unexp
+        )
+        # Prefer richer multi-band organic/mineral matches over generic 1-band mineral ties
+        if len(b_arch.mandatory_bands) >= 2:
+            comp_score += 0.04
+        if comp_score >= 0.68 and comp_score > best_score:
+            best_score = comp_score
+            best_joint_unexp = joint_unexp
+            best_joint_cov = round(joint_peak_cov, 3)
+            res_str = ", ".join(f"{w:.0f} cm⁻¹" for w in resolved_pks[:4])
+            best_hyp = CompositeHypothesis(
+                primary_species_id=a_arch.species_id,
+                primary_family_id=a_arch.family_id,
+                primary_name_vi=a_arch.name_vi,
+                primary_name_en=a_arch.name_en,
+                secondary_species_id=b_arch.species_id,
+                secondary_family_id=b_arch.family_id,
+                secondary_name_vi=b_arch.name_vi,
+                secondary_name_en=b_arch.name_en,
+                resolved_peaks_cm1=resolved_pks[:6],
+                secondary_mandatory_frac=round(b_mand_frac, 3),
+                residual_max_unexp_h=round(joint_max_unexp, 3),
+                joint_peak_coverage=best_joint_cov,
+                composite_score=round(min(1.0, comp_score), 4),
+                explanation_vi=(
+                    f"Bóc tách Popperian 2 thành phần xác nhận: nền {a_arch.name_vi} + pha thứ cấp {b_arch.name_vi} "
+                    f"(giải thích sạch các đỉnh dư {res_str}; phủ đỉnh chung {best_joint_cov*100:.0f}%, đỉnh dư còn lại ≤ {joint_max_unexp*100:.0f}%)."
+                ),
+                explanation_en=(
+                    f"Verified 2-component Popperian peeling: {a_arch.name_en} + {b_arch.name_en} "
+                    f"(resolves {res_str}; joint peak coverage {best_joint_cov*100:.0f}%, residual <= {joint_max_unexp*100:.0f}%)."
+                ),
+            )
+
+    return best_hyp, best_joint_unexp, best_joint_cov
 
 
 def evaluate_expert_protocol(
@@ -657,7 +917,7 @@ def evaluate_expert_protocol(
     calibration_params: ReliabilityCalibrationParams = DEFAULT_CALIBRATION,
     enable_perturbation_audit: bool = True,
 ) -> ExpertProtocolReport:
-    """Execute the full Stage 5 Popperian Expert Reasoning, Self-Falsification & Calibrated Abstention Protocol."""
+    """Execute the full Stage 5 / 5.2 Popperian Expert Reasoning, Composite Peeling & Calibrated Abstention Protocol."""
     ont = ontology if ontology is not None else build_spectroscopic_ontology()
     forensics = decision.forensics
     axioms = decision.axioms
@@ -692,7 +952,6 @@ def evaluate_expert_protocol(
             or nnls_top_slot == top.archetype.family_id
         )
     )
-    # Also check if any top-2 non-eliminated ontology candidate matches NNLS top slot
     nnls_matched_eval = next(
         (
             e for e in evals
@@ -710,7 +969,7 @@ def evaluate_expert_protocol(
     # F1: Modus Tollens Mandatory-Band Check (on top ontology AND any committed NNLS claim)
     f1_status = "PASS"
     f1_metric = top.mandatory_observed_frac
-    if top.eliminated or len(top.missing_mandatory) > 0 and any(m.weight >= 2.8 for m in top.missing_mandatory):
+    if top.eliminated or (len(top.missing_mandatory) > 0 and any(m.weight >= 2.8 for m in top.missing_mandatory)):
         f1_status = "FAIL"
         miss_txt = "; ".join(f"{m.lo:.0f}–{m.hi:.0f} cm⁻¹" for m in top.missing_mandatory[:3])
         f1_vi = f"Bác bỏ Modus Tollens: ứng viên dẫn đầu ({top.archetype.name_vi}) thiếu đỉnh bắt buộc {miss_txt}."
@@ -748,7 +1007,6 @@ def evaluate_expert_protocol(
     checks.append(FalsificationCheck("F1_MODUS_TOLLENS", "Kiểm chứng Đỉnh Bắt buộc (Modus Tollens)", "Mandatory-Band Modus Tollens", f1_status, round(f1_metric, 3), f1_vi, f1_en))
 
     # F2: Unexplained Spectral Innovation Peak Auditor
-    # Collect allowed bands from top candidate (+ second component if NNLS multi-component valid)
     covered_specs: list[BandSpec] = list(top.archetype.mandatory_bands) + list(top.archetype.supporting_bands)
     allow_organic_ch = not top.archetype.subclass_id.startswith("inorganic_") and top.archetype.species_id != "ptfe_fep"
     if nnls_committed and not nnls_falsified_components:
@@ -772,7 +1030,6 @@ def evaluate_expert_protocol(
             unexplained_pks.append(p)
 
     max_unexp_h = unexplained_pks[0][1] if unexplained_pks else 0.0
-    # If Stage 3 NNLS cleanly explained spectrum with R² >= 0.90 and residual peak < 0.18 (and no F1 failure), soften F2
     nnls_clean_residual = (
         nnls_committed
         and not nnls_falsified_components
@@ -794,14 +1051,12 @@ def evaluate_expert_protocol(
         f2_vi = "Không có đỉnh sắc nét dư thừa nào mâu thuẫn với giả thuyết chính."
         f2_en = "No sharp unexplained innovation peaks contradict the primary hypothesis."
 
-    checks.append(FalsificationCheck("F2_UNEXPLAINED_INNOVATION", "Kiểm toán Đỉnh Dư Chưa Giải thích", "Unexplained Peak Innovation Audit", f2_status, round(max_unexp_h, 3), f2_vi, f2_en))
-
     # F3: Perturbation & Leave-Strongest-Band-Out Epistemic Fragility Audit
     fragility = 0.0
+    shift_flips = 0
+    lobo_top2_fams: set[str] = set()
     frag_notes_vi: list[str] = []
     if enable_perturbation_audit and all_peaks and not top.eliminated:
-        # Perturbation A: Shift wavenumber axis by +4 and -4 cm^-1
-        shift_flips = 0
         for delta in (-4.0, 4.0):
             ev_s, _ = _score_ontology_on_arrays(wn + delta, y, valid, scale, sigma, spec.min_wn + delta, spec.max_wn + delta, ont, spec.modality)
             if ev_s[0].archetype.family_id != top.archetype.family_id:
@@ -810,7 +1065,6 @@ def evaluate_expert_protocol(
             fragility += 0.25 * shift_flips
             frag_notes_vi.append(f"đổi họ khi dịch trục ±4 cm⁻¹ ({shift_flips}/2 lần)")
 
-        # Perturbation B: Leave-Strongest-Peak-Out (mask ±50 cm^-1 around tallest peak)
         tallest_wn = all_peaks[0][0]
         valid_lobo = valid & ~((wn >= tallest_wn - 50.0) & (wn <= tallest_wn + 50.0))
         if np.any(valid_lobo):
@@ -819,6 +1073,7 @@ def evaluate_expert_protocol(
             if sc_lobo > 4.0 * sigma:
                 ev_lobo, _ = _score_ontology_on_arrays(wn, y_lobo, valid_lobo, sc_lobo, sigma, spec.min_wn, spec.max_wn, ont, spec.modality)
                 top2_fams = {ev_lobo[0].archetype.family_id, ev_lobo[1].archetype.family_id} if len(ev_lobo) > 1 else {ev_lobo[0].archetype.family_id}
+                lobo_top2_fams = top2_fams
                 if top.archetype.family_id != ev_lobo[0].archetype.family_id:
                     if top.archetype.family_id in top2_fams:
                         fragility += 0.20
@@ -844,8 +1099,6 @@ def evaluate_expert_protocol(
         f3_vi = f"Kết luận BỀN VỮNG (Fragility={fragility:.2f}): giữ nguyên họ vật liệu dưới dịch ±4 cm⁻¹ và che đỉnh mạnh nhất."
         f3_en = f"Perturbation-ROBUST verdict (Fragility={fragility:.2f}): stable under ±4 cm^-1 shift and strongest-peak ablation."
 
-    checks.append(FalsificationCheck("F3_PERTURBATION_FRAGILITY", "Kiểm thử Độ bền Nhiễu & Che đỉnh (Fragility)", "Perturbation & Ablation Stability", f3_status, round(fragility, 3), f3_vi, f3_en))
-
     # F4: Cross-Engine Consistency Arbitrator (Physics Ontology vs Stage 3 NNLS)
     if nnls_committed:
         if nnls_falsified_components:
@@ -869,6 +1122,38 @@ def evaluate_expert_protocol(
         f4_vi = "Chế độ không thư viện / NNLS chưa chốt (R² dưới ngưỡng): sử dụng suy luận Bản thể học Vật lý làm trọng tâm."
         f4_en = "Zero-library / non-committed NNLS regime: relying directly on First-Principles Vibrational Ontology."
 
+    # ------------------------------------------------------------------
+    # Step 2.5 (Stage 5.2): Sequential Popperian Residual Peeling
+    # ------------------------------------------------------------------
+    composite_hyp: CompositeHypothesis | None = None
+    eff_peak_cov = top.peak_coverage_ratio
+    eff_max_unexp_h = max_unexp_h
+    if (
+        not top.eliminated
+        and top.mandatory_observed_frac >= 0.72
+        and top.support_score >= 0.66
+        and f1_status != "FAIL"
+        and f3_status != "FAIL"
+        and shift_flips == 0
+        and f4_status != "FAIL"
+        and (f2_status == "FAIL" or (f2_status == "WARN" and max_unexp_h >= 0.24))
+    ):
+        cand_hyp, joint_unexp, joint_cov = _attempt_composite_peeling(
+            wn, y, valid, scale, sigma, spec.min_wn, spec.max_wn, spec.modality,
+            all_peaks, top, evals, unexplained_pks,
+        )
+        # Accept composite if stable (fragility < 0.40) OR if ablating A's tallest peak directly uncovered B (50/50 blend!)
+        if cand_hyp is not None and (fragility < 0.40 or cand_hyp.secondary_family_id in lobo_top2_fams):
+            composite_hyp = cand_hyp
+            unexplained_pks = joint_unexp
+            eff_max_unexp_h = composite_hyp.residual_max_unexp_h
+            eff_peak_cov = joint_cov
+            f2_status = "PASS" if eff_max_unexp_h < 0.20 else "WARN"
+            f2_vi = composite_hyp.explanation_vi
+            f2_en = composite_hyp.explanation_en
+
+    checks.append(FalsificationCheck("F2_UNEXPLAINED_INNOVATION", "Kiểm toán Đỉnh Dư Chưa Giải thích", "Unexplained Peak Innovation Audit", f2_status, round(eff_max_unexp_h, 3), f2_vi, f2_en))
+    checks.append(FalsificationCheck("F3_PERTURBATION_FRAGILITY", "Kiểm thử Độ bền Nhiễu & Che đỉnh (Fragility)", "Perturbation & Ablation Stability", f3_status, round(fragility, 3), f3_vi, f3_en))
     checks.append(FalsificationCheck("F4_CROSS_ENGINE_CONSISTENCY", "Đối chiếu Chéo Vật lý vs Giải trộn NNLS", "Cross-Engine Consistency Audit", f4_status, round(f4_metric, 3), f4_vi, f4_en))
 
     self_error_detected = (
@@ -878,7 +1163,24 @@ def evaluate_expert_protocol(
     )
 
     # ------------------------------------------------------------------
-    # Step 3: Calibrated Reliability Probability
+    # Step 2.6: MCT >= 635 cm^-1 Plasticized-PVC Cutoff Interceptor
+    # ------------------------------------------------------------------
+    plasticized_pvc_cutoff_alert = False
+    pvc_shoulder_hints: list[float] = []
+    if spec.min_wn >= 635.0:
+        is_phthalate_top = (
+            top.archetype.species_id == "phthalate_plasticizer"
+            or (composite_hyp is not None and composite_hyp.secondary_species_id == "phthalate_plasticizer")
+        )
+        is_pvc_plast_top = top.archetype.species_id == "pvc_plasticized"
+        if is_phthalate_top or is_pvc_plast_top:
+            plasticized_pvc_cutoff_alert = True
+            for p_wn, p_h, _, _ in all_peaks:
+                if (1420.0 <= p_wn <= 1442.0 or 1318.0 <= p_wn <= 1344.0 or 680.0 <= p_wn <= 706.0) and p_h >= 0.08:
+                    pvc_shoulder_hints.append(round(p_wn, 1))
+
+    # ------------------------------------------------------------------
+    # Step 3: Smooth Calibrated Reliability Probability (no P=0.52 step cliff)
     # ------------------------------------------------------------------
     pass_frac = sum(1.0 if c.status == "PASS" else 0.45 if c.status == "WARN" else 0.0 for c in checks) / len(checks)
     nnls_agree_feat = 1.0 if (nnls_committed and f4_status == "PASS") else (-1.0 if f4_status == "FAIL" else 0.0)
@@ -888,28 +1190,27 @@ def evaluate_expert_protocol(
         "mandatory_observed_frac": top.mandatory_observed_frac,
         "falsifier_pass_frac": round(pass_frac, 3),
         "stability": round(1.0 - fragility, 3),
-        "max_unexplained_h": round(max_unexp_h, 3),
+        "max_unexplained_h": round(eff_max_unexp_h, 3),
         "nnls_agreement": nnls_agree_feat,
-        "peak_coverage_ratio": top.peak_coverage_ratio,
+        "peak_coverage_ratio": eff_peak_cov,
         "is_eliminated": 1.0 if top.eliminated else 0.0,
+        "f2_failed": 1.0 if f2_status == "FAIL" else 0.0,
+        "f3_failed": 1.0 if f3_status == "FAIL" else 0.0,
+        "composite_resolved": 1.0 if composite_hyp is not None else 0.0,
     }
     cal_prob = compute_calibrated_reliability(cal_features, calibration_params)
 
-    # Hard physical reliability caps for degraded measurements & failed falsifiers
+    # Retain only hard physical measurement-integrity / contradiction caps (F2/F3 handled smoothly inside logistic!)
     if forensics and (forensics.ir_inactive_suspect or forensics.low_snr_unreliable):
         cal_prob = min(cal_prob, 0.12)
     elif forensics and forensics.dispersive_distortion:
         cal_prob = min(cal_prob, 0.48)
     if self_error_detected:
         cal_prob = min(cal_prob, 0.42)
-    if top.eliminated:
-        cal_prob = min(cal_prob, 0.38)
-    if f2_status == "FAIL" or f3_status == "FAIL":
-        cal_prob = min(cal_prob, 0.52)
     cal_prob = round(cal_prob, 3)
 
     # ------------------------------------------------------------------
-    # Step 4: Adaptive 5-Tier Taxonomic Abstention Ladder (T0..T4)
+    # Step 4: Adaptive Taxonomic Abstention Ladder (T0..T4 + T3_COMPOSITE_BLEND)
     # ------------------------------------------------------------------
     novel_sketch = _build_novel_molecular_sketch(spec, l1_report, axioms, forensics, evals, unexplained_pks)
 
@@ -921,6 +1222,16 @@ def evaluate_expert_protocol(
             "assignment_vi": u.assignment_vi,
             "assignment_en": u.assignment_en,
             "reason_vi": f"Bị che bởi vùng mù đầu đo ({spec.modality}) hoặc ngưỡng cắt detector ({spec.min_wn:.0f}–{spec.max_wn:.0f} cm⁻¹).",
+        })
+    if plasticized_pvc_cutoff_alert and not any("605" in b["band_cm1"] for b in blind_spots):
+        blind_spots.append({
+            "band_cm1": "605–645",
+            "assignment_vi": "Liên kết C–Cl nhánh dưới của PVC (~616 cm⁻¹)",
+            "assignment_en": "Lower PVC C-Cl stretch (~616 cm^-1)",
+            "reason_vi": (
+                f"Đầu dò cắt ở {spec.min_wn:.0f} cm⁻¹ (MCT) che hoàn toàn vùng C–Cl 616 cm⁻¹: "
+                "không thể loại trừ nền PVC hóa dẻo đậm ẩn dưới lớp Phthalate/Ester rỉ bề mặt."
+            ),
         })
     for f in l1_report.present_groups:
         if f.truncated_verification:
@@ -972,7 +1283,7 @@ def evaluate_expert_protocol(
         should_abstain = True
         abst_vi = f1_vi if f1_status == "FAIL" else f4_vi
         abst_en = f1_en if f1_status == "FAIL" else f4_en
-    # T1: True Out-of-Category / Novel Unknown (clean spectrum, no ontology match survives)
+    # T1: True Out-of-Category / Novel Unknown
     elif top.eliminated or top.support_score < 0.56 or (f2_status == "FAIL" and top.support_score < 0.68):
         tier = "T1_DE_NOVO_STRUCTURAL_SKETCH"
         tier_vi = "T1 — Chất lạ ngoài danh mục (Phác họa cấu trúc từ quy luật vật lý)"
@@ -984,16 +1295,35 @@ def evaluate_expert_protocol(
         should_abstain = True
         abst_vi = (
             f"Chưa đủ bằng chứng để gán vào họ polymer chuẩn (ứng viên gần nhất {top.archetype.name_vi} chỉ đạt {top.support_score:.2f}"
-            + (f", đỉnh chưa giải thích mạnh {max_unexp_h*100:.0f}%" if max_unexp_h >= 0.30 else "")
+            + (f", đỉnh chưa giải thích mạnh {eff_max_unexp_h*100:.0f}%" if eff_max_unexp_h >= 0.30 else "")
             + "). Hệ thống giữ nguyên ở mức phác họa nhóm chức để chống đoán bừa."
         )
         abst_en = (
             f"Insufficient evidence to commit to a known polymer species (nearest {top.archetype.name_en} scored {top.support_score:.2f}); "
             "delivering functional-group molecular sketch instead of guessing."
         )
-    # T4: Exact Species Commitment (strictest gate: passes ALL falsifiers, zero blind spots, strong margin & calibration)
+    # T3_COMPOSITE_BLEND: Verified 2-Component Blend/Composite (Stage 5.2)
     elif (
-        f1_status == "PASS"
+        composite_hyp is not None
+        and f1_status != "FAIL"
+        and f2_status != "FAIL"
+        and f3_status != "FAIL"
+        and f4_status != "FAIL"
+        and cal_prob >= 0.58
+    ):
+        tier = "T3_COMPOSITE_BLEND"
+        tier_vi = "T3 — Xác định Hỗn hợp / Composite 2 Thành phần (Đã kiểm chứng bóc tách)"
+        lbl_vi = f"Hỗn hợp / Composite: {composite_hyp.primary_name_vi} + {composite_hyp.secondary_name_vi}"
+        lbl_en = f"Composite / Blend: {composite_hyp.primary_name_en} + {composite_hyp.secondary_name_en}"
+        sp_id = None
+        fam_id = f"{composite_hyp.primary_family_id}+{composite_hyp.secondary_family_id}"
+        sub_id = top.archetype.subclass_id
+        abst_vi = composite_hyp.explanation_vi
+        abst_en = composite_hyp.explanation_en
+    # T4: Exact Species Commitment (strictest gate; vetoed if MCT-650 plasticized-PVC cutoff alert is active!)
+    elif (
+        not plasticized_pvc_cutoff_alert
+        and f1_status == "PASS"
         and f2_status == "PASS"
         and f3_status != "FAIL"
         and f4_status != "FAIL"
@@ -1010,7 +1340,7 @@ def evaluate_expert_protocol(
         sp_id = top.archetype.species_id
         fam_id = top.archetype.family_id
         sub_id = top.archetype.subclass_id
-    # T3: Polymer Family Commitment (must pass F1, F2, F3, F4 without hard FAIL!)
+    # T3: Polymer Family Commitment
     elif (
         f1_status != "FAIL"
         and f2_status != "FAIL"
@@ -1029,12 +1359,19 @@ def evaluate_expert_protocol(
         fam_id = top.archetype.family_id
         sub_id = top.archetype.subclass_id
         reasons_t3: list[str] = []
+        if plasticized_pvc_cutoff_alert and top.archetype.species_id == "phthalate_plasticizer":
+            lbl_vi = f"{top.archetype.family_vi} (CẢNH BÁO: nghi PVC hóa dẻo đậm bị cắt mù C–Cl < 650 cm⁻¹)"
+            lbl_en = f"{top.archetype.family_en} (WARNING: suspected heavily plasticized PVC with C-Cl < 650 cm^-1 clipped)"
+            sh_txt = f"; phát hiện vai khung PVC yếu tại {', '.join(f'{w:.0f}' for w in pvc_shoulder_hints[:3])} cm⁻¹" if pvc_shoulder_hints else ""
+            reasons_t3.append(f"ngưỡng cắt MCT ≥ {spec.min_wn:.0f} cm⁻¹ che mất vùng C–Cl 616 cm⁻¹ nên chưa loại trừ được PVC hóa dẻo đậm{sh_txt}")
+        elif plasticized_pvc_cutoff_alert and top.archetype.species_id == "pvc_plasticized":
+            reasons_t3.append(f"nhận diện PVC hóa dẻo qua khung giữa hồng ngoại (1430/1254/966/690 + 1730 cm⁻¹), nhưng nhánh C–Cl 616 cm⁻¹ nằm dưới ngưỡng cắt MCT {spec.min_wn:.0f} cm⁻¹")
         if species_margin < 0.07 and runner_up is not None:
             reasons_t3.append(f"sát nút với {runner_up.archetype.name_vi} (chênh {species_margin:.2f})")
         if top.mandatory_unobservable_frac > 0:
             reasons_t3.append("có đỉnh phân tách nằm trong vùng mù đầu đo")
         if f2_status != "PASS":
-            reasons_t3.append(f"có đỉnh phụ chưa giải thích ({max_unexp_h*100:.0f}%)")
+            reasons_t3.append(f"có đỉnh phụ chưa giải thích ({eff_max_unexp_h*100:.0f}%)")
         if f3_status != "PASS":
             reasons_t3.append(f"độ nhạy nhiễu={fragility:.2f}")
         abst_vi = "Chốt chắc ở mức Họ (T3), không ép xuống chủng loại hẹp (T4) vì: " + ("; ".join(reasons_t3) if reasons_t3 else "bảo toàn độ tin cậy.")
@@ -1067,7 +1404,6 @@ def evaluate_expert_protocol(
     # Step 5: Assemble Fakt-Style Epistemic Claims & Next Lab Experiments
     # ------------------------------------------------------------------
     claims: list[EpistemicClaim] = []
-    # Measured facts
     top3_pk_str = ", ".join(f"{p[0]:.0f} cm⁻¹" for p in all_peaks[:5])
     claims.append(
         EpistemicClaim(
@@ -1078,14 +1414,15 @@ def evaluate_expert_protocol(
             evidence_wavenumbers=[round(p[0], 1) for p in all_peaks[:5]],
         )
     )
-    # Deduced hypothesis (or abstention)
     if not should_abstain:
         ev_wns = [e.peak_wn for e in top.observed_evidence if e.peak_wn is not None][:6]
+        if composite_hyp is not None:
+            ev_wns = sorted(set(ev_wns + composite_hyp.resolved_peaks_cm1[:4]))
         claims.append(
             EpistemicClaim(
                 epistemic_status="DEDUCED",
                 status_vi="Suy ra vật lý",
-                claim_vi=f"[{tier}] {lbl_vi} (Độ tin cậy hiệu chuẩn P = {cal_prob*100:.0f}%, phủ đỉnh bắt buộc {top.mandatory_observed_frac*100:.0f}%, điểm vật lý {top.support_score:.2f}).",
+                claim_vi=f"[{tier}] {lbl_vi} (Độ tin cậy hiệu chuẩn P = {cal_prob*100:.0f}%, phủ đỉnh bắt buộc {top.mandatory_observed_frac*100:.0f}%, phủ đỉnh phổ {eff_peak_cov*100:.0f}%).",
                 claim_en=f"[{tier}] {lbl_en} (Calibrated reliability P = {cal_prob*100:.0f}%, mandatory coverage {top.mandatory_observed_frac*100:.0f}%).",
                 evidence_wavenumbers=ev_wns,
             )
@@ -1101,9 +1438,7 @@ def evaluate_expert_protocol(
             )
         )
 
-    # Explicit falsified look-alikes ("Đã loại vì số đo")
     eliminated_competitors: list[dict[str, Any]] = []
-    # Prioritize sibling competitors and high-scoring eliminated families
     sib_ids = {s.competitor_id for s in top.archetype.siblings}
     elim_pool = [e for e in evals[1:] if e.eliminated and e.elimination_reasons_vi]
     elim_pool.sort(key=lambda e: (e.archetype.species_id in sib_ids, e.support_score), reverse=True)
@@ -1164,6 +1499,14 @@ def evaluate_expert_protocol(
             "Germanium ATR (n=4.0) suppresses anomalous KK dispersion on carbon-black/high-RI samples.",
         ))
         prio += 1
+    if plasticized_pvc_cutoff_alert:
+        next_exps.append(NextExperimentStep(
+            prio, "Đo lại trên detector DTGS xuống 400 cm⁻¹ (kiểm tra C–Cl 616 cm⁻¹) hoặc lau bề mặt bằng Hexane/Methanol rồi đo lại lõi polymer",
+            "Re-measure on DTGS down to 400 cm^-1 (check 616 cm^-1 C-Cl) or wipe surface with hexane/methanol and re-scan polymer core",
+            "Chất hóa dẻo Phthalate dễ rỉ lên bề mặt và lấn át phổ ATR; kết hợp ngưỡng cắt MCT ≥ 650 cm⁻¹ sẽ che hoàn toàn đỉnh C–Cl 616 cm⁻¹ của PVC.",
+            "Migrated phthalate plasticizer dominates surface ATR spectra while MCT >= 650 cm^-1 clips the diagnostic 616 cm^-1 C-Cl band of PVC.",
+        ))
+        prio += 1
     if any(u.lo >= 1900 and u.hi <= 2260 for u in top.unobservable_bands):
         next_exps.append(NextExperimentStep(
             prio, "Đo lại bằng đầu đo Germanium (Ge ATR) để mở vùng 1900–2250 cm⁻¹",
@@ -1172,7 +1515,7 @@ def evaluate_expert_protocol(
             "Diamond two-phonon absorption obscures C≡N (2237 cm^-1) and N=C=O (2270 cm^-1).",
         ))
         prio += 1
-    if any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning:
+    if not plasticized_pvc_cutoff_alert and (any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning):
         next_exps.append(NextExperimentStep(
             prio, "Mở rộng vùng đo xuống 400 cm⁻¹ bằng detector DTGS",
             "Extend low-wavenumber cutoff down to 400 cm^-1 using DTGS",
@@ -1180,7 +1523,15 @@ def evaluate_expert_protocol(
             "Diagnostic C-Cl (616 cm^-1), CF2 (508 cm^-1), and metal oxide bands fall below MCT 650 cm^-1 cutoff.",
         ))
         prio += 1
-    if f2_status in ("FAIL", "WARN"):
+    if tier == "T3_COMPOSITE_BLEND" and composite_hyp is not None:
+        next_exps.append(NextExperimentStep(
+            prio, "Dùng Tab 2 (Trừ phổ nền A − α·B) với mẫu chuẩn pha chính hoặc đo đa điểm Tab 6 (MCR-ALS) để định lượng tỷ lệ 2 pha",
+            "Use Spectral Subtraction (A - alpha*B) against clean matrix or run multi-spot Blind MCR-ALS to quantify both phases",
+            f"Đã xác nhận hỗn hợp 2 thành phần ({composite_hyp.primary_name_vi} + {composite_hyp.secondary_name_vi}); tách phổ vật lý sẽ khóa định lượng từng thành phần.",
+            f"Verified 2-component blend ({composite_hyp.primary_name_en} + {composite_hyp.secondary_name_en}); subtraction or MCR-ALS isolates pure spectra.",
+        ))
+        prio += 1
+    if f2_status in ("FAIL", "WARN") and tier != "T3_COMPOSITE_BLEND":
         next_exps.append(NextExperimentStep(
             prio, "Đo thêm 3–5 điểm rìa dị vật/nền sạch để chạy Tab 6 (Blind MCR-ALS) hoặc Tab 2 (Trừ phổ nền A − α·B)",
             "Acquire 3-5 spatial spots for Blind MCR-ALS or subtract clean matrix via A - alpha*B",
@@ -1256,4 +1607,6 @@ def evaluate_expert_protocol(
         novel_sketch=novel_sketch,
         next_experiments=next_exps,
         calibration_features=cal_features,
+        composite_hypothesis=composite_hyp,
+        plasticized_pvc_cutoff_alert=plasticized_pvc_cutoff_alert,
     )

@@ -1,4 +1,4 @@
-"""Offline Windows 11 Portable Green App UI v0.7 (Stage 5 Epistemic Self-Falsification, Calibrated Abstention, KK Phase Recovery, Blind MCR-ALS & 1-Click 8D QC Reports)."""
+"""Offline Windows 11 Portable Green App UI v0.8 (Stage 5.2 Composite Peeling, Plasticized-PVC MCT-650 Diagnostics, Smooth OOF Calibration, Stage 5.3 Corpus Hygiene Auditor & 8D QC Reports)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import webbrowser
 import numpy as np
 
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
+from spectra_axiom.corpus_audit import audit_corpus_directory, corpus_audit_to_dict
 from spectra_axiom.forensics import audit_basis_candidate, evaluate_measurement_forensics
 from spectra_axiom.frontier_physics import (
     blind_mcr_als_unmix,
@@ -48,7 +49,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.7 — Epistemic Self-Falsifying FTIR Lab & 8D Forensics (Offline Green App)</title>
+<title>Spectra-Axiom v0.8 — Epistemic Self-Falsifying FTIR Lab, Composite Peeling & Corpus Auditor (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -121,8 +122,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.7 Epistemic Expert Lab</span> <span class="badge b-lab">100% Offline</span></h1>
-    <span>Pháp y Quang học • Tách keo A−αB • So sánh Ge/Di • Quét kho nội bộ • Giải méo pha Kramers–Kronig • Tách mù đa điểm MCR-ALS • Báo cáo 8D A4</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.8 Epistemic &amp; Composite Lab</span> <span class="badge b-lab">100% Offline</span></h1>
+    <span>Pháp y Quang học • Tách Tổ hợp 2 Thành phần • PVC Hóa dẻo MCT-650 • Kiểm toán Vệ sinh Kho • Tách keo A−αB • So sánh Ge/Di • Giải méo KK • MCR-ALS • Báo cáo 8D</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo</button>
@@ -485,11 +486,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
               <option value="25">Top 25 mẫu</option>
             </select>
             <button class="btn" onclick="runFolderSearch()" id="btnRunFolder" disabled>Quét Thư mục trên ổ cứng</button>
+            <button class="btn teal" onclick="runFolderAudit()" id="btnAuditFolder">Kiểm toán Vệ sinh Kho (v0.8)</button>
           </div>
-          <div class="muted" style="margin-top:6px;">Mẹo: Copy đường dẫn thư mục trong Windows Explorer rồi dán vào ô trên.</div>
+          <div class="muted" style="margin-top:6px;">Mẹo: Copy đường dẫn thư mục trong Windows Explorer rồi dán vào ô trên. Nút "Kiểm toán Vệ sinh Kho" không cần chọn mẫu Query — tự động bắt tệp gán sai thư mục, OOD, hỗn hợp, trùng lặp và lỗi cắt MCT 650 cm⁻¹.</div>
         </div>
       </div>
       <div id="folderStatus" class="row-meta" style="margin-top:8px;"></div>
+    </section>
+
+    <section class="panel" id="folderAuditPanel" style="display:none;">
+      <div id="folderAuditSummary" class="verdict-box" style="background:#f0fdfa; border-color:#99f6e4;"></div>
+      <div class="axiom-grid" id="folderAuditKpis"></div>
+      <h3 style="margin:12px 0 6px; font-size:14px;">Danh sách Cảnh báo Vệ sinh Kho phổ (Stage 5.3 Auditor)</h3>
+      <table id="folderAuditTable">
+        <thead><tr><th>Mức độ</th><th>Loại lỗi</th><th>Tệp mẫu</th><th>Thư mục (Kỳ vọng)</th><th>Kết luận Vật lý</th><th>Giải thích &amp; Đề xuất</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </section>
 
     <section class="panel" id="folderResultPanel" style="display:none;">
@@ -828,9 +840,9 @@ async function runDemo() {
 
 function badgeClass(level) {
   if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN', 'IDENTICAL_MATCH', 'T4_EXACT_SPECIES', 'HIGH'].includes(level)) return 'b-ok';
-  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE'].includes(level)) return 'b-warn';
+  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE', 'MEDIUM'].includes(level)) return 'b-warn';
   if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL', 'FAIL', 'T0_ABSTAIN_INSUFFICIENT_EVIDENCE', 'ABSTAIN'].includes(level)) return 'b-alert';
-  if (['DUAL_CRYSTAL_DEPTH_PROFILE', 'T1_DE_NOVO_STRUCTURAL_SKETCH'].includes(level)) return 'b-lab';
+  if (['DUAL_CRYSTAL_DEPTH_PROFILE', 'T1_DE_NOVO_STRUCTURAL_SKETCH', 'T3_COMPOSITE_BLEND'].includes(level)) return 'b-lab';
   return 'b-info';
 }
 
@@ -902,19 +914,27 @@ function renderItem(item) {
     `<span class="badge ${badgeClass(d.residual.disposition)}">${d.residual.disposition}</span> ` +
     (d.bom_status !== 'NOT_PROVIDED' ? `<span class="badge ${badgeClass(d.bom_status)}">${d.bom_status}</span>` : '');
 
-  // Stage 5 Expert Epistemic Protocol Panel
+  // Stage 5 Expert Epistemic Protocol Panel (v0.8)
   const epPanel = document.getElementById('epistemicPanel');
   if (ep && epPanel) {
     epPanel.style.display = 'block';
     document.getElementById('epTierBadge').innerHTML = `<span class="badge ${badgeClass(ep.verdict_tier)}">${ep.verdict_tier}</span>`;
     document.getElementById('epRelBadge').innerHTML = `<span class="badge ${badgeClass(ep.reliability_band)}">Tin cậy OOF: ${(ep.calibrated_reliability*100).toFixed(1)}% (${ep.reliability_band})</span>`;
-    document.getElementById('epSelfErrBadge').innerHTML = ep.self_error_detected
+    let errHtml = ep.self_error_detected
       ? `<span class="badge b-alert">TỰ PHÁT HIỆN MÂU THUẪN NỘI TẠI</span>`
       : `<span class="badge b-ok">Nhất quán đa tầng</span>`;
+    if (ep.plasticized_pvc_cutoff_alert) {
+      errHtml += ` <span class="badge b-alert">CẢNH BÁO CẮT MCT 650 cm⁻¹ (PVC HÓA DẺO)</span>`;
+    }
+    document.getElementById('epSelfErrBadge').innerHTML = errHtml;
     document.getElementById('epFragBadge').innerHTML = `<span class="badge ${ep.fragility_score >= 0.45 ? 'b-warn' : 'b-info'}">Fragility: ${ep.fragility_score.toFixed(2)}</span>`;
     document.getElementById('epVerdictLabel').textContent = `${ep.verdict_label_vi} (${ep.verdict_label_en})`;
+    const ch = ep.composite_hypothesis;
+    const compTxt = ch
+      ? ` [Tách phổ tổ hợp Stage 5.2: ${ch.primary_name_vi} + ${ch.secondary_name_vi} • phủ đỉnh chung ${Math.round(ch.joint_peak_coverage*100)}% • triệt tiêu ${ch.residual_peaks_explained} đỉnh dư]`
+      : '';
     const sketchTxt = (ep.novel_sketch && ep.novel_sketch.sketch_summary_vi) ? ` Phác thảo hóa học: ${ep.novel_sketch.sketch_summary_vi}` : '';
-    document.getElementById('epAbstainNote').textContent = (ep.abstention_explanation_vi || ep.verdict_tier_vi || '') + (ep.should_abstain ? sketchTxt : '');
+    document.getElementById('epAbstainNote').textContent = (ep.abstention_explanation_vi || ep.verdict_tier_vi || '') + compTxt + (ep.should_abstain ? sketchTxt : '');
 
     document.getElementById('epFalsificationGrid').innerHTML = (ep.falsification_checks || []).map(c =>
       `<div class="kpi"><div class="k-lbl">${c.check_id}: ${c.title_vi}</div>` +
@@ -1252,6 +1272,44 @@ async function runFolderSearch() {
     <td>${h.optimal_shift_cm1 >= 0 ? '+' : ''}${h.optimal_shift_cm1}</td>
     <td class="muted">${h.modality}</td>
   </tr>`).join('') || '<tr><td colspan="9" class="muted">Không tìm thấy tệp .0/.1/.2/.JDX nào trong thư mục.</td></tr>';
+}
+
+async function runFolderAudit() {
+  const folderPath = document.getElementById('folderPathInput').value.trim();
+  if (!folderPath) { alert('Vui lòng nhập đường dẫn thư mục kho phổ cần kiểm toán vệ sinh.'); return; }
+  document.getElementById('folderStatus').innerHTML = 'Đang chạy Stage 5.3 Kiểm toán Vệ sinh Kho phổ (tự động bắt gán sai nhãn, OOD, hỗn hợp, trùng lặp và cắt MCT 650 cm⁻¹)...';
+  const t0 = performance.now();
+  const resp = await fetch('/api/audit_folder', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ folder_path: folderPath })
+  });
+  const rep = await resp.json();
+  if (!resp.ok) {
+    document.getElementById('folderStatus').innerHTML = `<span style="color:#b91c1c;">Lỗi kiểm toán: ${rep.error}</span>`;
+    return;
+  }
+  const dt = ((performance.now() - t0) / 1000).toFixed(2);
+  document.getElementById('folderStatus').innerHTML = `Kiểm toán hoàn tất trong <strong>${dt}s</strong> trên <strong>${rep.total_scanned}</strong> tệp phổ.`;
+  document.getElementById('folderAuditPanel').style.display = 'block';
+  document.getElementById('folderAuditSummary').textContent = rep.summary_vi;
+  const ic = rep.issue_counts || {};
+  document.getElementById('folderAuditKpis').innerHTML = `
+    <div class="kpi"><div class="k-lbl">Tổng số tệp quét</div><div class="k-val">${rep.total_scanned}</div><div class="k-sub">${rep.clean_count} sạch • ${rep.flagged_sample_count} cần rà soát</div></div>
+    <div class="kpi"><div class="k-lbl">Mâu thuẫn nhãn (LABEL_CONFLICT)</div><div class="k-val">${ic.LABEL_CONFLICT || 0}</div><div class="k-sub">Tệp bị xếp sai thư mục họ nhựa</div></div>
+    <div class="kpi"><div class="k-lbl">OOD / Hỗn hợp trong thư mục đơn</div><div class="k-val">${(ic.OOD_IN_PURE_FOLDER || 0) + (ic.COMPOSITE_IN_PURE_FOLDER || 0)}</div><div class="k-sub">OOD: ${ic.OOD_IN_PURE_FOLDER || 0} • Blend: ${ic.COMPOSITE_IN_PURE_FOLDER || 0}</div></div>
+    <div class="kpi"><div class="k-lbl">Trùng lặp / Cắt MCT / Lỗi T0</div><div class="k-val">${(ic.DUPLICATE_SPECTRUM || 0) + (ic.DETECTOR_CUTOFF_RISK || 0) + (ic.QUALITY_REJECT || 0)}</div><div class="k-sub">Dup: ${ic.DUPLICATE_SPECTRUM || 0} • MCT: ${ic.DETECTOR_CUTOFF_RISK || 0} • T0: ${ic.QUALITY_REJECT || 0}</div></div>
+  `;
+  const tb = document.querySelector('#folderAuditTable tbody');
+  const fds = rep.findings || [];
+  tb.innerHTML = fds.map(f => `<tr>
+    <td><span class="badge ${badgeClass(f.severity)}">${f.severity}</span></td>
+    <td><strong>${f.issue_type}</strong></td>
+    <td><strong>${f.sample_name}</strong></td>
+    <td>${f.folder_label}<div class="muted">Kỳ vọng: ${f.expected_family || '—'}</div></td>
+    <td><span class="badge ${badgeClass(f.predicted_tier)}">${f.predicted_tier}</span><div class="muted">${f.predicted_family || '—'} (P=${(f.calibrated_reliability*100).toFixed(0)}%)</div></td>
+    <td><div>${f.explanation_vi}</div><div class="muted" style="margin-top:3px;"><strong>Đề xuất:</strong> ${f.recommended_action_vi}</div></td>
+  </tr>`).join('') || '<tr><td colspan="6" class="muted">Kho phổ hoàn toàn sạch — không phát hiện bất thường nào.</td></tr>';
 }
 
 function drawSignedTriplePlot(svgId, wn, c1, c2, c3, col1, col2, col3) {
@@ -1782,7 +1840,7 @@ def create_server(
                         raise ValueError("No valid reference spectra provided.")
                     state["basis"] = atoms
                     payload = {
-                        "version": "0.7.0",
+                        "version": "0.8.0",
                         "grid_min": UNMIX_GRID_MIN,
                         "grid_max": UNMIX_GRID_MAX,
                         "grid_step": UNMIX_GRID_STEP,
@@ -1903,6 +1961,18 @@ def create_server(
                     self._send_json(400, {"error": str(exc)})
                 return
 
+            if self.path == "/api/audit_folder":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    folder_path = str(req.get("folder_path", "")).strip()
+                    if not folder_path:
+                        raise ValueError("Missing folder_path.")
+                    rep = audit_corpus_directory(Path(folder_path))
+                    self._send_json(200, corpus_audit_to_dict(rep))
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
             if self.path == "/api/kk_recover":
                 try:
                     req = json.loads(raw.decode("utf-8"))
@@ -2008,7 +2078,7 @@ def launch_gui(basis_path: str | Path | None = None, port: int = 0) -> None:
     server = create_server(port=port, initial_basis=basis)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.7 Epistemic Expert Lab running offline at {url} (Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.8 Epistemic & Composite Lab running offline at {url} (Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()

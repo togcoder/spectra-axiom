@@ -1,10 +1,20 @@
-"""Spectra-Axiom: Library-free, law-driven FTIR spectral forensics, Frontier Physics Lab & Stage 5 Epistemic Self-Falsification Engine."""
+"""Spectra-Axiom: Library-free, law-driven FTIR spectral forensics, Stage 5.2 Composite Peeling, Smooth OOF Calibration & Stage 5.3 Corpus Hygiene Auditor."""
 
 from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
+from spectra_axiom.corpus_audit import (
+    CorpusAuditFinding,
+    CorpusAuditReport,
+    audit_corpus_directory,
+    audit_corpus_spectra,
+    corpus_audit_to_dict,
+    format_corpus_audit_report,
+    infer_expected_family_from_folder,
+)
 from spectra_axiom.epistemic_engine import (
     DEFAULT_CALIBRATION,
     BandEvidence,
     CandidateEvaluation,
+    CompositeHypothesis,
     EpistemicClaim,
     ExpertProtocolReport,
     FalsificationCheck,
@@ -107,6 +117,7 @@ __all__ = [
     "ReliabilityCalibrationParams",
     "BandEvidence",
     "CandidateEvaluation",
+    "CompositeHypothesis",
     "FalsificationCheck",
     "EpistemicClaim",
     "NovelMolecularSketch",
@@ -114,6 +125,13 @@ __all__ = [
     "ExpertProtocolReport",
     "compute_calibrated_reliability",
     "evaluate_expert_protocol",
+    "CorpusAuditFinding",
+    "CorpusAuditReport",
+    "infer_expected_family_from_folder",
+    "audit_corpus_spectra",
+    "audit_corpus_directory",
+    "corpus_audit_to_dict",
+    "format_corpus_audit_report",
     "ArchetypeAtom",
     "ConformalCalibrator",
     "HierarchicalDecision",
@@ -125,4 +143,4 @@ __all__ = [
     "load_basis_json",
     "save_basis_json",
 ]
-__version__ = "0.7.0"
+__version__ = "0.8.0"
