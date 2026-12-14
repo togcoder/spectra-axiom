@@ -1,59 +1,65 @@
-# Spectra-Axiom (`v0.10.0` — Unified Epistemic Authority & First-Principles Inorganic Vibrational Spectroscopy Engine)
+# Spectra-Axiom (`v1.0.0` — Maxwell–Wilson–Popper: Lõi Vật lý C11/WebAssembly, Vi cắt lớp 3D, Siêu phổ FPA & Suy luận De Novo)
 
-**Library-free, law-driven FTIR spectral forensics with a 50-archetype (33 organic + 17 inorganic) / 31-family first-principles vibrational ontology, zero-split-brain Unified Stage-5 Epistemic Authority (`T0–T4` + 2/3-component `T3_COMPOSITE_BLEND`), MCT `650 cm⁻¹` oxyanion & plasticized-PVC cutoff guards, automatic Kramers–Kronig shadow recovery capped at `T3`, mixture-aware 4-way adversarial self-falsification (`F1–F4`), smooth sign-constrained OOF reliability calibration, offline factory adaptation packs (`LocalLabPack`), Stage 5.3 corpus hygiene auditing, headless batch processing, local `/api/v1/*` REST API, and a zero-dependency MCP JSON-RPC 2.0 stdio server for Bruker OPUS (`.0`).**
+**Hệ thống pháp y phổ FTIR không cần thư viện, dựa trên quy luật vật lý–hóa học nguyên lý đầu tiên: hợp nhất một lõi C11 không phụ thuộc biên dịch đa mục tiêu (`.so` / `.dll` / CLI nhị phân OPUS `< 100 KB` / WebAssembly chạy trực tiếp trên trình duyệt ngoại tuyến), nghịch đảo hằng số quang học Maxwell–Fresnel $(n, k, \varepsilon', \varepsilon'', \operatorname{Im}(-1/\varepsilon))$ chống dịch đỉnh Reststrahlen, Vi cắt lớp 3D không phá hủy bằng ma trận Abeles $2\times 2$, hình ảnh siêu phổ FPA `64×64` tăng tốc OpenMP, suy luận cấu trúc phân tử De Novo Wilson–GF kèm giả thuyết SMILES cho chất ngoại miền, cùng đầy đủ Thẩm quyền Nhận thức Thống nhất `50` loài / `31` họ (`0` split-brain), `7` Tab Green App, `12` tuyến REST `/api/v1/*` và `9` công cụ MCP JSON-RPC 2.0.**
 
-> *"Nếu đã là quy luật thì máy sẽ tính tốt hơn người — không bao giờ mâu thuẫn giữa các tầng kết luận (Cellulose hay khoáng vô cơ không bao giờ bị ép gọi là nhựa), và khi đầu dò cắt mù vùng xa hoặc thiếu bằng chứng, máy phải tự biết dừng đúng bậc, giải thích vì sao và kê đơn phép đo kiểm chứng chính xác."*
-
----
-
-## Đột phá kiến trúc `v0.10.0` (Stage 5.1C / Thống nhất Thẩm quyền & Quang phổ Vô cơ)
-
-### 1. Thống nhất Thẩm quyền Nhận thức (`Zero Split-Brain Authority` — `unmix.py`, `epistemic_engine.py`, `gui_app.py`, `cli.py`, `report_8d.py`)
-- **Xóa bỏ triệt để mâu thuẫn Cấp 2 vs Cấp 5:** Trước đây khi gặp Cellulose, khoáng vô cơ hoặc chất lạ ngoài danh mục (OOD), Stage 5 nhận diện đúng (ví dụ Cellulose `98%`) nhưng Stage 3 NNLS vẫn để sót nhãn họ nhựa giả trong `level2_families`. Từ `v0.10.0`, Stage 5 là nguồn thẩm quyền duy nhất: mọi thành phần NNLS mâu thuẫn bị loại bỏ, `level2_families` được đối soát trực tiếp từ Stage 5 (và rỗng `[]` khi Stage 5 từ chối tại `T0/T1/T2`), đạt **`0/247 (0.0%)` xung đột split-brain** trên toàn kho thực tế và **`0/25`** trên tập chuẩn vô cơ/Cellulose.
-- **Nhãn vật liệu trung tính & tương thích ngược hoàn toàn:** Giữ nguyên enum máy `verdict_tier = "T3_POLYMER_FAMILY"` và `SCHEMA_VERSION = "spectra-axiom.v1"`, nhưng toàn bộ chuỗi hiển thị tiếng Việt tự động điều chỉnh theo đúng bản chất vật liệu (tuyệt đối không gắn chữ `"Nhựa"` cho Cellulose, khoáng vô cơ, oxit, muối hay protein).
-- **Kiểm chứng chéo `F1`/`F4` nhận thức hỗn hợp đa thành phần:** Trong hỗn hợp NNLS có `≥ 2` thành phần hoạt động (`weight_fraction ≥ 0.22`), các đỉnh `forbidden_if_pure` của bột độn vô cơ (như `C–H` của nhựa nền đi cùng) được giải thích hợp lệ bởi thành phần đồng hiện diện thay vì bác bỏ oan, trong khi bẫy NNLS đầu độc vẫn bị chặn `40/40 (100.0%)`.
-
-### 2. Động cơ Quang phổ Dao động Vô cơ Nguyên lý Đầu tiên (`38 → 50` Loài / `26 → 31` Họ)
-- **Mở rộng `12` loài & `5` họ vô cơ mới xuyên suốt Cấp 1 → Cấp 2.5 → Cấp 5 → Kiểm toán Kho:**
-  - **Sunfat vô cơ (`inorganic_sulfate`):** Bari Sunfat (`BaSO₄` Barite — `ν₃` bộ ba `1184/1116/1076`, `ν₁ 982`, `ν₄ 636/608 cm⁻¹`) và Thạch cao (`CaSO₄·2H₂O` Gypsum — `3545/3405`, `1621`, `1116`, bắt buộc `ν₄ 669 cm⁻¹`, cấm `Al–O 712–775 cm⁻¹`).
-  - **Phốt phát vô cơ (`inorganic_phosphate`):** Canxi Phốt phát / Apatite (`PO₄³⁻ ν₃ 1036`, `ν₄` đôi `602/564 cm⁻¹`).
-  - **Silicat phân lớp & tinh thể (`silicate_mineral`):** Talc (`Mg–OH 3676`, `1016`, `669 cm⁻¹`) và Thạch anh tinh thể `α-SiO₂` (`1082`, đôi `798/778`, `694 cm⁻¹`), bổ sung cùng `kaolin_clay` (`3694/3620/914 cm⁻¹`) và `inorganic_silicate`.
-  - **Cacbonat biến thể (`carbonate_caco3`):** Dolomite (`CaMg(CO₃)₂` — `ν₄ 728 cm⁻¹` tách khỏi Calcite `712 cm⁻¹`) và Hydromagnesite / Aragonite (`1480/1422`, `854`, `704 cm⁻¹`).
-  - **Hydroxit, Bicarbonat, Nitrat & Oxit kim loại:** Brucite `Mg(OH)₂` MDH (`3698 + 445 cm⁻¹`), Natri Bicarbonat `NaHCO₃` (`inorganic_bicarbonate`), Muối Nitrat `NO₃⁻` (`inorganic_nitrate`, `1382 + 836 cm⁻¹`), Titan Dioxit `TiO₂` và Sắt Oxit / Ferrite `Fe₂O₃/Fe₃O₄` (`inorganic_oxide`, tương thích đối xứng với `alumina_oxide`).
-- **Bảo vệ Vùng Cắt Đầu dò MCT `650 cm⁻¹` & Bóc tách Hỗn hợp Vô cơ:** Tự động loại trừ oxyanion (`PO₄³⁻`, `SO₄²⁻`) khi ngưỡng cắt MCT che mất `≥ 50%` trọng số đỉnh bắt buộc và chỉ còn `≤ 1` dải đơn lẻ; yêu cầu quan sát đủ cặp `ν₃ + ν₄` trước khi bóc tách sunfat/phốt phát làm pha thứ cấp trên nhựa/PTFE, và chặn muối tan nước (`NaHCO₃`, `NO₃⁻`) khỏi nhánh bóc tách phụ gia polymer.
-
-### 3. Hệ sinh thái Stage 5.1B / 5.2B / 5.4 & Stage 6 Đa Agent (Kế thừa & Đồng bộ `v0.10.0`)
-- **Auto-KK Shadow Recovery:** Tự phục hồi phổ tán sắc Carbon Black (`#212` → `T3_POLYMER_FAMILY acrylic`, `P = 0.906`, trần cứng `T3`, khuyến nghị đo kiểm chứng `Ge ATR`).
-- **Bóc tách 2–3 Thành phần Trực giao (`A + B + C`):** Giải tách hỗn hợp hữu cơ–hữu cơ và nhựa–khoáng vô cơ (`PP + BaSO₄`, `PP + Talc`, `PP + Silicate`, `15` ca 2 pha + `1` ca 3 pha trên kho thực) với `0.0%` rò rỉ `T3_COMPOSITE_BLEND` trên LOFO.
-- **Thích nghi Ngoại tuyến (`LocalLabPack`) & Giao tiếp Đa Agent (`spectra-axiom.v1`):** Headless Batch CLI (`--batch-dir`, `--report-8d-dir`), Local Agent REST API `7` endpoint (`/api/v1/*`, `--serve-api`), và máy chủ MCP JSON-RPC 2.0 `0` phụ thuộc ngoài (`--mcp-stdio`, `6` công cụ).
+> *"Vượt khỏi giới hạn Python bằng một lõi C11/WASM không phụ thuộc; vượt khỏi phổ hấp thụ 1D phẳng bằng phương trình Maxwell–Fresnel và ma trận Abeles 3D; vượt khỏi danh mục khép kín bằng giải tích dao động Wilson–GF — nhưng tuyệt đối giữ nguyên kỷ luật tự bác bỏ Popperian: không bao giờ đánh đồng giả thuyết de novo với bằng chứng chuẩn hay ép chất vô cơ/Cellulose mang nhãn nhựa."*
 
 ---
 
-## Bảng Tiến hóa Kiểm chứng Thực nghiệm (`v0.6.0 → v0.7.0 → v0.8.0 → v0.9.0 → v0.10.0`, Không Thư viện)
+## Đột phá Kiến trúc `v1.0.0` (Maxwell–Wilson–Popper Frontier)
 
-| Chỉ tiêu Kiểm chứng (`247` phổ công nghiệp thực tế) | `v0.7.0` | `v0.8.0` | `v0.9.0` | **`v0.10.0`** |
+### 1. Một Lõi C11 Không Phụ thuộc — Bốn Đầu ra Triển khai (`native/spectra_axiom_core.{h,c}`, `native/spectra_axiom_cli.c`)
+- **Tăng tốc trực tiếp Python (`ctypes`, ABI `10000`) & dự phòng NumPy/SciPy liền mạch:** `libspectra_axiom_core.so` (`49.6 KB` trên Linux) và `spectra_axiom_core.dll` (liên kết tĩnh `libgcc`, **0 phụ thuộc `libgomp-1.dll`** trên Windows 11 sạch).
+- **Trình thực thi CLI không cần Python tích hợp giải mã nhị phân Bruker OPUS `.0` + JCAMP-DX thuần C11:** `spectra-axiom-native` (`68.0 KB` trên Linux) và `spectra-axiom-native-win64.exe` (Windows tĩnh). Đã kiểm chứng giải mã + nghịch đảo quang học **`247/247 (100.0%)`** tệp công nghiệp thực tế trong **`1.188 giây`** (`4.812 ms/tệp`, sai lệch biên số sóng tối đa $\le 1.81\text{ cm}^{-1}$).
+- **Zero-Install Air-Gapped WebAssembly Forensic Studio (`web/spectra-axiom-studio.html` → `spectra-axiom-studio-offline.html`):** Biên dịch cùng mã nguồn C11 sang `wasm32` (`-nostdlib -fno-builtin`, `0` cảnh báo) và đóng gói thành một tệp HTML duy nhất chạy 100% cục bộ trên trình duyệt, kéo-thả tệp `.0` trực tiếp không cần cài đặt hay mạng Internet.
+
+### 2. Nghịch đảo Hằng số Quang học Maxwell–Fresnel Chính xác (`maxwell_tomography.py`, C11 `sa_fresnel_kk_invert`)
+- Sử dụng thuật toán **Bertie–Eysel / Yamamoto–Ishida Complex Reflection-Phase Kramers–Kronig** kết hợp đồng nhất thức giải tích chính xác tại $\theta = 45^\circ$ ($r_p(45^\circ) \equiv r_s(45^\circ)^2 \implies R_s = (-1 + \sqrt{1 + 8 R_{\text{unpol}}})/2$), khôi phục trọn bộ $n(\nu), k(\nu), \varepsilon'(\nu), \varepsilon''(\nu)$ và hàm tổn hao phonon dọc $\operatorname{Im}(-1/\varepsilon(\nu))$.
+- **Chữa lệch đỉnh tán sắc Reststrahlen vô cơ:** Hội tụ trong `1` vòng lặp (`A_mae = 0.000000`), xử lý cả dải siêu mạnh có $n(\nu) < 1.0$ vượt góc tới hạn $n_c$:
+  - Diamond Strong (`S = 0.35`): ATR dịch `-70.45 cm⁻¹` $\to$ khôi phục chính xác **`0.00 cm⁻¹`** sai số đỉnh.
+  - Ge Reststrahlen (`S = 0.90`): ATR dịch `-49.32 cm⁻¹` $\to$ khôi phục chính xác **`0.00 cm⁻¹`** sai số đỉnh.
+  - Diamond Reststrahlen cực mạnh (`S = 0.90`): ATR dịch `-154.99 cm⁻¹` $\to$ đưa về cách đỉnh TO thực `+14.09 cm⁻¹`.
+- **Hiệu năng:** **`0.249 ms`** ở `N = 1024` (**`12.43×`** nhanh hơn Python); quét toàn bộ **`247` phổ thực tế trong `170.34 ms`** (phát hiện `217/247` phổ dịch $\ge 5\text{ cm}^{-1}$, `198/247` phổ dịch $\ge 10\text{ cm}^{-1}$, `70/247` phổ mang dấu hiệu Reststrahlen).
+
+### 3. Vi cắt lớp 3D Không phá hủy (3D Virtual Microtome) & Siêu phổ FPA `64×64`
+- **Ma trận truyền sóng phức $2\times 2$ Abeles (`run_virtual_microtome_dual_crystal` & `run_single_crystal_chromatic_tomography`):**
+  - Dual-Crystal (`Ge + Diamond`) đo bề dày lớp phủ `Silicone` trên nền `PC` qua 5 mốc `[0.12, 0.25, 0.50, 1.00, 2.00] µm`: sai số tuyệt đối trung bình **MAE = `0.00000 µm`**, $R^2 = 1.00000$, phân biệt chính xác `OVERLAYER_SURFACE` vs `HOMOGENEOUS_BULK` vs `BURIED_SUBLAYER`.
+  - Single-Crystal Chromatic (chỉ cần 1 tinh thể Kim cương): độ dày thực `0.55 µm` $\to$ ước lượng **`0.5781 µm`** (`OVERLAYER_SURFACE`).
+- **Hình ảnh Hóa học Siêu phổ FPA `64×64` (`analyze_hyperspectral_fpa`):** Giải `4,096` điểm ảnh × `512` số sóng × `6` pha trong **`6.32 ms`** (**`647,910` điểm ảnh/giây**, **`34.95×`** nhanh hơn Python NNLS), đạt trung bình $R^2 = 0.9785$ và khoanh vùng chính xác **`56` điểm nóng bất thường ngoại miền (`OOD_ANOMALY`)**.
+
+### 4. Suy luận Cấu trúc De Novo Wilson–GF (`denovo_physics.py`) — Cách ly An toàn khỏi Bản thể học Đóng
+- **Giải phân tích đa dao động tử giả Voigt (C11 damped Levenberg–Marquardt):** **`1.15 ms`** trên PEEK (`N = 1024`) so với SciPy `58.84 ms` (**`51.26×`** nhanh hơn).
+- Tính trực tiếp hằng số lực liên kết Hooke $k_{\text{eff}}$ (N/m), năng lượng liên kết hydro Badger–Bauer $-\Delta H_{\text{HB}}$ (kJ/mol), đối xứng thế vòng thơm và chấm điểm giả thuyết cấu trúc SMILES bằng mô phỏng thuận (Analysis-by-Synthesis).
+- **Kiểm chứng trên 6 phân tử ngoại miền chưa có trong 50 loài Stage 5:** Đạt **`6/6 (100.0%)` Top-1** (PEEK `0.9611`, PPS `0.9707`, POM `0.9790`, Polyurea `0.9565`, Triphenyl Phosphate `0.9806`, Sulfonamide `0.9779`; Voigt $R^2 \ge 0.99995$), mọi kết quả đều mang tem bất biến `DE_NOVO_HYPOTHESIS_UNVERIFIED_IN_ONTOLOGY`.
+
+---
+
+## Bảng Kiểm chứng Hiệu năng & Hồi quy (`v0.7.0 → v0.10.0 → v1.0.0`)
+
+### 1. Kiểm chứng Hiệu năng Lõi C11 vs Python (`v1.0.0`)
+
+| Tác vụ Vật lý `v1.0.0` | Lõi C11 Native | Nhánh Python/SciPy | Tăng tốc | Độ chính xác Thực nghiệm |
+| :--- | :---: | :---: | :---: | :--- |
+| Nghịch đảo Maxwell–Fresnel KK (`N = 1024`) | **`0.249 ms`** | `3.093 ms` | **`12.43×`** | `A_mae = 0.000000`, `0.00 cm⁻¹` sai số (`S=0.35` Di / `S=0.90` Ge) |
+| Vi cắt lớp 3D Dual-Crystal Abeles (`5` độ dày) | **`37.7–40.9 ms`** | — | Lõi C11 | **MAE = `0.00000 µm`**, `100%` phân loại 3 chế độ địa tầng |
+| Siêu phổ FPA `64×64` (`4,096 px × 512 wn × 6` pha) | **`6.32 ms`** (`647,911 px/s`) | `220.96 ms` (`18,537 px/s`) | **`34.95×`** | `mean R² = 0.9785`, phát hiện `56` điểm nóng OOD |
+| Giải phân tích Voigt LM (`PEEK`, `N = 1024`) | **`1.15 ms`** | `58.84 ms` | **`51.26×`** | **`6/6 (100.0%)` Top-1** phân tử OOD, Voigt $R^2 \ge 0.99995$ |
+| Trình đọc OPUS/JCAMP độc lập (`247` tệp thực) | **`1.188 s`** (`4.81 ms/tệp`) | — | 0 Python | **`247/247 (100.0%)`** đọc sạch (`max Δν ≤ 1.81 cm⁻¹`) |
+
+### 2. Kiểm định `0` Suy giảm trên Kho `247` Phổ Công nghiệp Thực tế (`exact_match_excl_version = true`)
+
+| Chỉ tiêu Kiểm chứng (`247` phổ thực tế, Không Thư viện) | `v0.7.0` | `v0.9.0` | `v0.10.0` | **`v1.0.0`** |
 | :--- | :---: | :---: | :---: | :---: |
-| Quy mô Bản thể học Nguyên lý Đầu tiên | `34` / `23` | `34` / `23` | `38` / `26` | **`50` loài / `31` họ** (`17` vô cơ) |
-| Chuẩn Vô cơ + Cellulose (`25` mẫu DTGS/MCT + `2` hỗn hợp) | — | — | Chưa phủ đủ | **`25/25 PASS`** (`24/25` hạng 1) + **`2/2` blend** |
-| Kết luận hành động được — Toàn kho `247` (`T3 + T3C + T4`) | `100/247 (40.5%)` | `161/247 (65.2%)` | `174/247 (70.4%)` | **`176/247 (71.3%)`** (`T4=83, T3=77, T3C=16`) |
-| Xung đột Split-Brain Cấp 2 trên `247` phổ thực | Có (Cellulose/vô cơ) | Có (Cellulose/vô cơ) | Có (Cellulose/vô cơ) | **`0/247 (0.0%)`** |
-| Tập Thuần Sạch đã hiệu đính nhãn (`n = 108`) | — | `87/87 (100.0%)` @ `80.6%` | `91/91 (100.0%)` @ `84.3%` | **`91/91 (100.0%)`** @ **`84.3%` cov** (`0` lỗi) |
-| Tập ánh xạ thư mục thô (`n = 125`) | `57/125 (45.6%)` | `98/125` (`90.8%`) | `93/102 (91.2%)` | **`93/102 (91.2%)`** |
-| An toàn Ngoài Danh mục — LOFO (`n = 108`) | `122/125 (97.6%)` | `105/108 (97.2%)` | `104/108 (96.3%)` | **`104/108 (96.3%)`** (**`0` T4, `0` T3C, `0` vô cơ**) |
-| An toàn OOD Tổng hợp (`n = 6`) & Thực (`#39, #40`) | `6/6` | `6/6` + `2/2` | `6/6` + `2/2` | **`6/6` + `2/2` (`0.0%` rò rỉ, `L2=[]`)** |
-| Chặn Lỗi NNLS Đầu độc (`F4`, `n = 40`) | `40/40 (100%)` | `40/40 (100.0%)` | `40/40 (100.0%)` | **`40/40 (100.0%)`** |
-| Hiệu chuẩn Xác suất (`ECE / Brier / AUROC`, `n = 218`) | `0.1001 / 0.1253 / 0.9064` | `0.0626 / 0.0229 / 0.9980` | `0.0675 / 0.0265 / 0.9971` | **`0.0693 / 0.0278 / 0.9971`** |
-| Kiểm toán Vệ sinh Kho (`247` phổ) | — | `203` sạch / `44` cờ | `212` sạch / `35` cờ (`38` lỗi) | **`217` sạch / `30` cờ (`30` phát hiện)** |
-| Kiểm thử đơn vị & tương thích mã hóa Windows (`cp1252`) | `22` tests | `27` tests | `32/32` passed | **`35/35` passed + `CP1252_SMOKE_OK`** |
-
----
-
-## Nền tảng Vật lý Quang phổ & Hệ sinh thái 6 Tab (`v0.1 – v0.10`)
-
-- **Giải bài toán PVC Hóa dẻo MCT `650 cm⁻¹`:** Đánh chặn vùng mù `C–Cl` (`605–645 cm⁻¹`), khóa an toàn tại `T3` khi phát hiện phthalate rỉ bề mặt, khuyến nghị đo DTGS xuống `400 cm⁻¹` hoặc rửa bề mặt bằng dung môi.
-- **Stage 5.3 Kiểm toán Vệ sinh Kho Phổ (`corpus_audit.py`, CLI `--audit-dir`, GUI Tab 4):** Tự động phát hiện `6` loại sai sót trên thư mục chuẩn nội bộ (`LABEL_CONFLICT`, `OOD_IN_PURE_FOLDER`, `COMPOSITE_IN_PURE_FOLDER`, `DUPLICATE_SPECTRUM`, `QUALITY_REJECT`, `DETECTOR_CUTOFF_RISK`) — hỗ trợ đầy đủ cả polymer lẫn `17` loài khoáng/muối/oxit vô cơ (`217` sạch / `30` cờ trên kho `247` phổ).
-- **Phục hồi Pha Tán sắc Kramers–Kronig Nghịch đảo & Giải trộn Mù Đa điểm MCR-ALS (`frontier_physics.py`):** Quét pha Hilbert liên tục `φ ∈ [-65°, +65°]` (`0/217` báo động giả trên phổ sạch) và tách mù SIMPLISMA+NNLS không cần mẫu chuẩn `B` (`R² ≥ 0.9999`, `LOF ≤ 0.63%`).
-- **Báo cáo Pháp y 8D Chuẩn A4 (`report_8d.py`) & 6 Tab Green App (`gui_app.py`):** Zero-CDN HTML/Print-to-PDF kèm đồ thị SVG vector, dấu vân tay `SHA-256`, thẩm quyền thống nhất Stage 5, banner Auto-KK Shadow, bảng bóc tách `2–3` thành phần, `5` hồ sơ đầu đo (`Di / Ge / ZnSe / Micro-MCT / Truyền qua`), tách keo `A − α·B`, và so sánh `Ge vs Di`.
+| Quy mô Bản thể học Nguyên lý Đầu tiên | `34` / `23` | `38` / `26` | `50` / `31` | **`50` loài / `31` họ** (`17` vô cơ) |
+| Chuẩn Vô cơ + Cellulose (`25` mẫu DTGS/MCT + `2` hỗn hợp) | — | — | `25/25 PASS` + `2/2` | **`25/25 PASS`** (`24/25` hạng 1) + **`2/2` blend** |
+| Kết luận hành động được — Toàn kho `247` (`T3 + T3C + T4`) | `100/247 (40.5%)` | `174/247 (70.4%)` | `176/247 (71.3%)` | **`176/247 (71.3%)`** (`T4=83, T3=77, T3C=16`) |
+| Xung đột Split-Brain Cấp 2 trên `247` phổ thực | Có | Có | `0/247 (0.0%)` | **`0/247 (0.0%)`** |
+| Tập Thuần Sạch đã hiệu đính nhãn (`n = 108`) | — | `91/91 (100.0%)` | `91/91 (100.0%)` | **`91/91 (100.0%)`** @ **`84.3%` cov** (`0` lỗi) |
+| An toàn Ngoài Danh mục — LOFO (`n = 108`) | `122/125 (97.6%)` | `104/108 (96.3%)` | `104/108 (96.3%)` | **`104/108 (96.3%)`** (**`0` T4, `0` T3C**) |
+| An toàn OOD Tổng hợp (`n = 6`) & Chặn NNLS Đầu độc (`n = 40`) | `6/6` · `40/40` | `6/6` · `40/40` | `6/6` · `40/40` | **`0/6` rò rỉ · `40/40 (100.0%)` bị chặn** |
+| Hiệu chuẩn Xác suất (`ECE / Brier / AUROC`, `n = 218`) | `0.1001 / 0.1253 / 0.9064` | `0.0675 / 0.0265 / 0.9971` | `0.0693 / 0.0278 / 0.9971` | **`0.0693 / 0.0278 / 0.9971`** |
+| Kiểm toán Vệ sinh Kho (`247` phổ) | — | `212` sạch / `35` cờ | `217` sạch / `30` cờ | **`217` sạch / `30` cờ (`30` phát hiện)** |
+| Kiểm thử đơn vị & tương thích Windows (`cp1252`) | `22` tests | `32/32` passed | `35/35` passed | **`46/46` passed + `CP1252_V100_SMOKE_OK`** |
 
 ---
 
@@ -62,92 +68,80 @@
 ```text
 spectra-axiom/
 ├── .github/workflows/
-│   └── build-win11-portable.yml                                 # Tự động build & phát hành .exe portable Win 11 (GitHub Releases)
-├── README.md                                                    # Tổng quan kiến trúc, số liệu kiểm chứng & hướng dẫn sử dụng
+│   └── build-win11-portable.yml         # CI/CD 3 tác vụ: Linux/WASM + Win11 (.dll/.exe) + GitHub Release
+├── native/
+│   ├── spectra_axiom_core.h             # Giao diện ABI C11 (SA_ABI_VERSION = 10000)
+│   ├── spectra_axiom_core.c             # Lõi C11/WASM không phụ thuộc (FFT/KK, Fresnel, Abeles, Voigt LM, FPA OpenMP)
+│   ├── spectra_axiom_cli.c              # Trình CLI độc lập không Python kèm bộ đọc OPUS .0 / JCAMP-DX thuần C11
+│   └── embed_wasm_studio.py             # Đóng gói spectra-axiom-core.wasm vào HTML ngoại tuyến 1 tệp
+├── web/
+│   └── spectra-axiom-studio.html        # Trình duyệt WASM Forensic Studio (kéo-thả .0, đồ thị n/k/LO-TO, không cần cài)
 ├── adr/
-│   ├── 0001-opus-ingestion-and-post-hoc-bom.md                  # Đọc OPUS .0 & BOM hậu kiểm
-│   ├── 0002-windows-11-portable-green-app.md                    # Đóng gói .exe di động Windows 11
-│   ├── 0003-epistemic-self-falsification-and-calibrated-abstention.md # Stage 5, thang T0–T4 & hiệu chuẩn OOF (v0.7.0)
-│   ├── 0004-composite-epistemic-peeling-and-corpus-hygiene.md   # Stage 5.2 bóc tách hỗn hợp, PVC MCT-650 & kiểm toán kho (v0.8.0)
-│   ├── 0005-orthogonal-three-component-peeling-local-adaptation-and-agent-protocol.md # Stage 5.1B/5.2B/5.4 & Stage 6 MCP/REST (v0.9.0)
-│   └── 0006-unified-epistemic-authority-and-inorganic-vibrational-ontology.md # Thống nhất thẩm quyền Stage 5 & 50 loài vô cơ (v0.10.0)
+│   ├── 0001..0006-*.md                  # Các quyết định kiến trúc v0.1 – v0.10
+│   └── 0007-polyglot-c11-wasm-maxwell-tomography-and-denovo-physics.md  # ADR v1.0.0
 ├── debates/
-│   ├── 001-design-charter-and-architecture-tradeoffs.md         # Vòng tranh luận #001
-│   ├── 002-green-app-portable-architecture.md                   # Vòng tranh luận #002
-│   ├── 003-ff-data-empirical-audit-and-l1-v02.md                # Vòng tranh luận #003
-│   ├── 004-stage3-unmixing-and-win11-green-app.md               # Vòng tranh luận #004
-│   ├── 005-v03-frontier-axioms-shift-elastic-unmixing.md        # Vòng tranh luận #005
-│   ├── 006-v04-full-spectrum-forensics-bilingual-lab.md         # Vòng tranh luận #006
-│   ├── 007-v05-adversarial-failure-analysis-workbench.md        # Vòng tranh luận #007
-│   ├── 008-v06-frontier-kk-mcr-als-8d-report.md                 # Vòng tranh luận #008
-│   ├── 009-v07-epistemic-self-falsification-calibration.md      # Vòng tranh luận #009
-│   ├── 010-v08-composite-peeling-plasticized-pvc-corpus-audit.md# Vòng tranh luận #010
-│   ├── 011-v09-three-component-peeling-auto-kk-local-adaptation-mcp.md # Vòng tranh luận #011 (v0.9.0)
-│   └── 012-v010-unified-epistemic-authority-inorganic-spectroscopy.md # Vòng tranh luận #012 (v0.10.0)
-├── docs/
-│   └── architecture-synthesis.md                                # Tổng hợp kiến trúc nghiên cứu
+│   ├── 001..012-*.md                    # Các vòng tranh luận #001 – #012
+│   └── 013-v100-maxwell-wilson-popper-native-c11-wasm-tomography.md     # Vòng tranh luận #013 (v1.0.0)
 ├── src/spectra_axiom/
-│   ├── opus_io.py                                               # Stage 1: OPUS/JCAMP-DX, 5 đầu đo, Harrick, SG denoise, diệt hơi nước
-│   ├── forensics.py                                             # Stage 1.5: Pháp y bẫy đo, bóng âm ATR, KK/Carbon Black, kim loại, vi cấu trúc
-│   ├── rules_l1.py                                              # Stage 2: 17 luật nhóm chức Cấp 1 (gồm sunfat, phốt phát, nitrat vô cơ)
-│   ├── axioms.py                                                # Stage 2.5: Tiên đề hóa lý không thư viện (hữu cơ & vô cơ)
-│   ├── unmix.py                                                 # Stage 3–4 + Đối soát Thẩm quyền Stage 5 (Zero Split-Brain)
-│   ├── spectroscopic_ontology.py                                # Stage 5.1C (v0.10): Bản thể học 50 loài (33 hữu cơ + 17 vô cơ) / 31 họ
-│   ├── epistemic_engine.py                                      # Stage 5.2C (v0.10): Auto-KK, Bóc tách 3 pha, F1–F4 hỗn hợp, bảo vệ MCT oxyanion
-│   ├── corpus_audit.py                                          # Stage 5.3: Kiểm toán vệ sinh kho phổ (polymer & vô cơ, 6 loại lỗi)
-│   ├── local_adaptation.py                                      # Stage 5.4: LocalLabPack JSON, đăng ký chuẩn cục bộ & hiệu chuẩn OOF ngoại tuyến
-│   ├── agent_protocol.py                                        # Stage 6: Envelope spectra-axiom.v1 (engine 0.10.0), Batch & MCP Stdio
-│   ├── frontier_physics.py                                      # Phục hồi pha KK nghịch đảo & Giải trộn mù đa điểm MCR-ALS
-│   ├── report_8d.py                                             # Báo cáo Pháp y 8D A4 (SVG + SHA-256 + Stage 5 v0.10)
-│   ├── lab_tools.py                                             # Tách keo A-αB, So sánh A vs B / Ge vs Di, Quét thư mục nội bộ
-│   ├── nomenclature.py                                          # Tầng danh pháp song ngữ Việt–Anh (hữu cơ & vô cơ)
-│   ├── gui_app.py                                               # Green App v0.10.0 6 Tab + Local Agent REST API (/api/v1/*)
-│   └── cli.py                                                   # CLI v0.10 (--batch-dir, --agent-json, --lab-pack, --serve-api, --mcp-stdio, --gui)
+│   ├── native_bridge.py                 # Cầu nối ctypes tới .so/.dll + dự phòng NumPy/SciPy liền mạch
+│   ├── maxwell_tomography.py            # Nghịch đảo quang học Maxwell–Fresnel, Vi cắt lớp 3D Abeles & FPA 64×64
+│   ├── denovo_physics.py                # Giải phân tích Voigt, hằng số lực Wilson-GF, Badger–Bauer & SMILES De Novo
+│   ├── spectroscopic_ontology.py        # Bản thể học đóng 50 loài (33 hữu cơ + 17 vô cơ) / 31 họ
+│   ├── epistemic_engine.py              # Stage 5 Thống nhất Thẩm quyền, Auto-KK, Bóc tách 3 pha, F1–F4, MCT guard
+│   ├── corpus_audit.py                  # Stage 5.3 Kiểm toán vệ sinh kho phổ (6 loại lỗi)
+│   ├── local_adaptation.py              # Stage 5.4 LocalLabPack & hiệu chuẩn OOF ngoại tuyến
+│   ├── agent_protocol.py                # Stage 6 Envelope spectra-axiom.v1 (engine 1.0.0), Batch & 9 công cụ MCP Stdio
+│   ├── opus_io.py / forensics.py / rules_l1.py / axioms.py / unmix.py / frontier_physics.py / report_8d.py / lab_tools.py / nomenclature.py
+│   ├── gui_app.py                       # Green App v1.0.0 7 Tab + 12 tuyến Local Agent REST API (/api/v1/*)
+│   └── cli.py                           # CLI v1.0.0 (--optical-invert, --denovo, --microtome-demo, --fpa-demo, --serve-api, --mcp-stdio, --gui)
 ├── tests/
-│   └── test_stage1_and_l1.py                                    # 35 kiểm thử đơn vị & kiểm thử đối kháng vật lý–vô cơ–nhận thức–MCP/REST
-└── pyproject.toml
+│   ├── test_stage1_and_l1.py            # 36 kiểm thử nền tảng, vô cơ, nhận thức, GUI, REST & MCP
+│   └── test_v100_frontier.py            # 10 kiểm thử frontier v1.0.0 (C11, Maxwell, Microtome, FPA, De Novo, REST/MCP)
+└── pyproject.toml                       # version = "1.0.0"
 ```
 
 ---
 
-## Hướng dẫn Chạy Nhanh (100% Offline)
+## Hướng dẫn Triển khai & Chạy Nhanh (100% Offline)
 
-### 1. Chạy trên máy QC Windows 11 không cần Python (Green App `.exe` — 1 Click)
-Tải trực tiếp `spectra-axiom-win11-portable.exe` (và `SHA256SUMS.txt`) từ trang **[GitHub Releases](https://github.com/togcoder/spectra-axiom/releases)**:
-- **Nhấn đúp** để mở giao diện 6 Tab offline (REST `/api/v1/*` hoạt động song song ngay trên localhost).
-- Hoặc gọi cùng tệp `.exe` từ PowerShell / AI Agent mà không cần cài Python:
+### 1. Không cài đặt — Trình duyệt WebAssembly Air-Gapped (Mọi hệ điều hành)
+Tải `spectra-axiom-studio-offline.html` từ **[GitHub Releases](https://github.com/togcoder/spectra-axiom/releases)** và mở trực tiếp bằng Chrome/Edge/Firefox (không cần máy chủ, không cần Internet, không cần Python) để kéo-thả tệp `.0`, nghịch đảo quang học $(n, k, \operatorname{Im}(-1/\varepsilon))$ và chạy mô phỏng Vi cắt lớp 3D ngay trong trình duyệt.
+
+### 2. Trình dòng lệnh C11 Siêu nhẹ (`< 100 KB`, 0 Python)
+Tải `spectra-axiom-native-win64.exe` (Windows) hoặc `spectra-axiom-native-linux-x64` (Linux) từ Releases:
+```bash
+# Kiểm thử tự thân Maxwell–Fresnel + Vi cắt lớp 3D + Voigt LM
+./spectra-axiom-native --demo
+
+# Đọc trực tiếp tệp nhị phân Bruker OPUS .0 và xuất JSON hằng số quang học thực
+./spectra-axiom-native --optical-invert sample.0
+
+# Đo thông lượng siêu phổ mảng tiêu cự FPA 64x64
+./spectra-axiom-native --bench-fpa 64
+```
+
+### 3. Windows 11 Green App Đầy đủ 7 Tab + REST API + MCP (`spectra-axiom-win11-portable.exe`)
+Tải `spectra-axiom-win11-portable.exe` (đã nhúng sẵn `spectra_axiom_core.dll` không phụ thuộc DLL ngoài) và `SHA256SUMS.txt`:
+- **Nhấn đúp** để mở giao diện 7 Tab offline (Tab 7 hỗ trợ Nghịch đảo Quang học, Vi cắt lớp 3D, Siêu phổ FPA và Suy luận De Novo; REST `/api/v1/*` hoạt động song song trên localhost).
+- Hoặc gọi từ PowerShell / AI Agent:
   ```powershell
-  # Chạy lô toàn bộ thư mục .0 -> JSON chuẩn spectra-axiom.v1 + Báo cáo 8D HTML từng mẫu
   .\spectra-axiom-win11-portable.exe --batch-dir D:\QC_Samples --output-json results.json --report-8d-dir D:\Reports8D
-
-  # Khởi động Local Agent REST API không giao diện tại cổng 8765 (nạp kèm gói chuẩn nhà máy)
+  .\spectra-axiom-win11-portable.exe sample.0 --optical-invert --crystal diamond --n-inf 1.49 --denovo
+  .\spectra-axiom-win11-portable.exe --microtome-demo
+  .\spectra-axiom-win11-portable.exe --fpa-demo
   .\spectra-axiom-win11-portable.exe --serve-api --port 8765 --lab-pack D:\local_lab_pack.json
-
-  # Khởi động máy chủ MCP JSON-RPC 2.0 qua stdio để kết nối trực tiếp với AI Agent
   .\spectra-axiom-win11-portable.exe --mcp-stdio --lab-pack D:\local_lab_pack.json
   ```
 
-### 2. Chạy bằng Python trên máy phát triển hoặc hệ thống đa Agent
+### 4. Biên dịch cục bộ & Chạy từ Mã nguồn Python (`46/46` tests)
 ```bash
-# Giao diện 6 Tab + REST API /api/v1/*
-PYTHONPATH=src python3 -m spectra_axiom.cli --gui
+# Biên dịch lõi C11 (Linux)
+gcc -O3 -Wall -Wextra -fopenmp -shared -fPIC native/spectra_axiom_core.c -lm -o /tmp/libspectra_axiom_core.so
+gcc -O3 -Wall -Wextra -fopenmp native/spectra_axiom_cli.c native/spectra_axiom_core.c -lm -o /tmp/spectra-axiom-native
 
-# Chạy lô headless + xuất báo cáo 8D + JSON chuẩn spectra-axiom.v1
-PYTHONPATH=src python3 -m spectra_axiom.cli --batch-dir /path/to/samples --output-json batch.json --report-8d-dir ./reports_8d
+# Chạy toàn bộ 46 bài kiểm thử với lõi C11 kích hoạt
+PYTHONPATH=src SPECTRA_AXIOM_NATIVE_LIB=/tmp/libspectra_axiom_core.so pytest -q
 
-# Phân tích 1 tệp xuất JSON chuẩn cho Agent (kèm LocalLabPack nếu có)
-PYTHONPATH=src python3 -m spectra_axiom.cli sample.0 --agent-json --lab-pack local_lab_pack.json --output-json verdict.json
-
-# Khởi động Local Agent REST API (GET /api/v1/health; POST /analyze, /batch, /audit, /subtract, /kk_recover, /custom_archetype)
-PYTHONPATH=src python3 -m spectra_axiom.cli --serve-api --port 8765
-
-# Khởi động máy chủ MCP JSON-RPC 2.0 qua stdio (6 công cụ)
-PYTHONPATH=src python3 -m spectra_axiom.cli --mcp-stdio
-
-# Các chế độ chuyên sâu khác & Bộ kiểm thử 35 bài
-PYTHONPATH=src python3 -m spectra_axiom.cli --demo
-PYTHONPATH=src python3 -m spectra_axiom.cli --audit-dir /path/to/company_standards --audit-json audit_report.json
-PYTHONPATH=src python3 -m spectra_axiom.cli carbon_black.0 --kk-recover --report-8d report_kk.html
-PYTHONPATH=src python3 -m spectra_axiom.cli --mcr-als spot1.0 spot2.0 spot3.0 --n-components 2 --report-8d report_mcr.html
-PYTHONPATH=src pytest -q
+# Khởi động Green App 7 Tab + 12 tuyến REST API /api/v1/*
+PYTHONPATH=src SPECTRA_AXIOM_NATIVE_LIB=/tmp/libspectra_axiom_core.so python3 -m spectra_axiom.cli --gui
 ```

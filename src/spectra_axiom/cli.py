@@ -48,6 +48,15 @@ from spectra_axiom.local_adaptation import analyze_with_lab_pack, load_lab_pack
 from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, condition_spectrum, load_opus_file
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
+from spectra_axiom.denovo_physics import infer_denovo_structure
+from spectra_axiom.maxwell_tomography import (
+    analyze_hyperspectral_fpa,
+    generate_synthetic_fpa_cube,
+    invert_atr_optical_constants,
+    make_lorentz_optical_constants,
+    run_virtual_microtome_dual_crystal,
+)
+from spectra_axiom.native_bridge import c_fresnel_2layer_forward, native_backend_info
 from spectra_axiom.unmix import (
     HierarchicalDecision,
     analyze_spectrum_full,
@@ -449,6 +458,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--harrick-tilt", action="store_true", help="Enable 1-parameter Harrick ATR layered-film tilt.")
     parser.add_argument("--no-shift", action="store_true", help="Disable +-6 cm^-1 shift-elastic component alignment.")
     parser.add_argument("--no-perturbation-audit", action="store_true", help="Skip Stage 5 F3 perturbation/ablation fragility check for faster batch runs.")
+    parser.add_argument("--optical-invert", action="store_true", help="v1.0.0 Exact Bertie-Eysel Maxwell-Fresnel optical constant inversion (n, k, LO/TO).")
+    parser.add_argument("--crystal", default="diamond", help="ATR crystal for --optical-invert (diamond, ge, znse, si).")
+    parser.add_argument("--n-inf", type=float, default=1.50, help="High-frequency refractive index n_inf for --optical-invert (default: 1.50).")
+    parser.add_argument("--denovo", action="store_true", help="v1.0.0 Wilson-GF Voigt deconvolution & Analysis-by-Synthesis De Novo structure inference.")
+    parser.add_argument("--microtome-demo", action="store_true", help="v1.0.0 Run 2x2 Abeles 3D Virtual Microtome depth tomography demonstration.")
+    parser.add_argument("--fpa-demo", action="store_true", help="v1.0.0 Run 64x64 (4,096-pixel) OpenMP FPA hyperspectral chemical imaging benchmark.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
     parser.add_argument("--gui", action="store_true", help="Launch offline Green App desktop window.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
@@ -467,6 +482,29 @@ def main(argv: list[str] | None = None) -> int:
             basis_path=args.basis,
             lab_pack_path=args.lab_pack,
         )
+        return 0
+
+    if args.microtome_demo:
+        wn_m = np.linspace(400.0, 4000.0, 512)
+        na, ka = make_lorentz_optical_constants(wn_m, 1.41, [(1260.0, 18.0, 0.03), (1022.0, 46.0, 0.12), (798.0, 26.0, 0.08)])
+        nb, kb = make_lorentz_optical_constants(wn_m, 1.58, [(1774.0, 24.0, 0.06), (1505.0, 20.0, 0.04), (1226.0, 38.0, 0.11)])
+        og, _ = c_fresnel_2layer_forward(wn_m, na, ka, nb, kb, 0.35, 4.00, 45.0)
+        od, _ = c_fresnel_2layer_forward(wn_m, na, ka, nb, kb, 0.35, 2.417, 45.0)
+        tomo = run_virtual_microtome_dual_crystal(wn_m, og, od, (na, ka), (nb, kb), "Silicone (PDMS)", "Polycarbonate (PC)")
+        if args.json:
+            print(json.dumps({"native_backend": native_backend_info(), "tomography": tomo.to_dict()}, indent=2, ensure_ascii=False))
+        else:
+            print(f"[3D Virtual Microtome | {tomo.backend}] {tomo.stratigraphy_class} | d={tomo.overlayer_thickness_um:.3f} um | R2_Ge={tomo.r2_ge:.4f}, R2_Di={tomo.r2_di:.4f} | {tomo.elapsed_ms:.2f} ms")
+            print(tomo.physical_interpretation)
+        return 0
+
+    if args.fpa_demo:
+        cube, wn_f, bas_f, sp_f = generate_synthetic_fpa_cube(side=64, n_wn=512)
+        fpa = analyze_hyperspectral_fpa(cube, wn_f, bas_f, sp_f)
+        if args.json:
+            print(json.dumps(fpa.to_summary_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(f"[FPA 64x64 Hyperspectral | {fpa.backend}] 4,096 pixels solved in {fpa.elapsed_ms:.2f} ms ({fpa.throughput_pixels_per_sec:,.0f} px/s) | mean_R2={fpa.mean_r2:.4f} | OOD_hotspots={fpa.ood_hotspot_count}")
         return 0
 
     # Double-clicking the portable .exe with no arguments launches the Green App GUI automatically.
@@ -653,6 +691,37 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps([asdict(h) for h in hits], indent=2, ensure_ascii=False))
         else:
             print(_format_folder_hits(args.opus_file, args.search_dir, hits))
+        return 0
+
+    if args.optical_invert:
+        raw_y = spec.raw_absorbance if spec.raw_absorbance is not None else spec.absorbance
+        opt = invert_atr_optical_constants(
+            spec.wavenumbers,
+            raw_y,
+            crystal=args.crystal,
+            n_inf=args.n_inf,
+        )
+        if args.json or args.agent_json:
+            print(json.dumps({"sample": src_path.name, "optical_constants": opt.to_summary_dict()}, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"[Maxwell-Fresnel Optical Inversion | {opt.backend}] {src_path.name} ({opt.crystal_name}, n_inf={opt.n_inf:.2f})\n"
+                f"  ATR peak={opt.atr_peak_cm1:.1f} cm^-1 -> True TO k(nu)={opt.true_to_peak_cm1:.1f} cm^-1 (dispersion shift {opt.dispersion_shift_cm1:+.1f} cm^-1)\n"
+                f"  LO phonon Im(-1/eps)={opt.lo_phonon_peak_cm1:.1f} cm^-1 (LO-TO split={opt.lo_to_splitting_cm1:.1f} cm^-1) | Reststrahlen={opt.reststrahlen_detected}\n"
+                f"  n in [{opt.n_min:.3f}, {opt.n_max:.3f}], k_max={opt.k_max:.3f}, recon_MAE={opt.recon_mae:.5f}, {opt.iterations} iters in {opt.elapsed_ms:.2f} ms"
+            )
+        return 0
+
+    if args.denovo:
+        dn = infer_denovo_structure(spec.wavenumbers, spec.absorbance)
+        if args.json or args.agent_json:
+            print(json.dumps({"sample": src_path.name, "denovo_physics": dn.to_dict()}, indent=2, ensure_ascii=False))
+        else:
+            print(f"[Wilson-GF De Novo Structure Inference | {dn.voigt_backend}] {src_path.name} | Voigt R2={dn.voigt_r2:.4f} ({dn.elapsed_ms:.2f} ms)")
+            print(f"  Status: {dn.epistemic_status}")
+            print(f"  Aromatic symmetry: {dn.aromatic_substitution_symmetry} | k_CO={dn.carbonyl_k_nm} N/m | -dH_HB={dn.hbond_enthalpy_kj_mol:.1f} kJ/mol | Heteroatoms={dn.detected_heteroatom_motifs}")
+            for h in dn.top_hypotheses:
+                print(f"  #{h.rank} {h.chemical_class} | score={h.synthesis_score:.3f} (cos={h.forward_cosine:.3f}, recall={h.peak_recall:.2f}) | SMILES={h.repeat_unit_smiles}")
         return 0
 
     report, decision = analyze_with_lab_pack(
