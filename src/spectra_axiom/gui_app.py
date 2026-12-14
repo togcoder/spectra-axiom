@@ -64,7 +64,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.9 — 38-Archetype Epistemic FTIR Lab, 3-Comp Peeling, Auto-KK &amp; Agent API (Offline Green App)</title>
+<title>Spectra-Axiom v0.10 — 50-Archetype Organic/Inorganic Epistemic FTIR Lab, Unified Authority, 3-Comp Peeling &amp; Agent API (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -137,8 +137,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.9 Epistemic &amp; Agent Lab</span> <span class="badge b-lab">100% Offline • /api/v1</span></h1>
-    <span>38 Hình mẫu Nguyên lý Đầu • Tách Tổ hợp 3 Cấu tử • Auto-KK Shadow • PVC MCT-650 • Gói Thích nghi Nội bộ • Kiểm toán Kho • MCP/REST Agent • Báo cáo 8D</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v0.10 Epistemic &amp; Agent Lab</span> <span class="badge b-lab">100% Offline • /api/v1</span></h1>
+    <span>50 Hình mẫu Nguyên lý Đầu (Hữu cơ &amp; Vô cơ) • Thống nhất Quyền lực Stage 5 • Tách Tổ hợp 3 Cấu tử • Auto-KK Shadow • PVC MCT-650 • Gói Thích nghi Nội bộ • MCP/REST • 8D</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo</button>
@@ -1071,11 +1071,12 @@ function renderItem(item) {
     ? `<ul class="compact">${microItems.map(x => `<li>${x}</li>`).join('')}</ul>`
     : `<div class="muted" style="margin-top:6px;">Không có đỉnh vô cơ Far-IR / Hydroxyl khoáng bổ sung.</div>`) + d2Txt;
 
-  // Decision Summary & Components Table
+  // Decision Summary & Components Table (Unified Stage-5 Authority in v0.10)
+  const epCommitted = !!(ep && ['T4_EXACT_SPECIES', 'T3_COMPOSITE_BLEND', 'T3_POLYMER_FAMILY'].includes(ep.verdict_tier));
   let html = '';
   if (d.level3_material_vi) html += `<div><strong>Tên công nghiệp (VN):</strong> <span style="color:#1e3a8a; font-weight:700;">${d.level3_material_vi}</span></div>`;
   if (d.level3_material) html += `<div><strong>Cấp 3 (Kỹ thuật):</strong> ${d.level3_material}</div>`;
-  if (d.level2_families.length) html += `<div><strong>Cấp 2 (Họ vật liệu):</strong> ${d.level2_families.join(' + ')}</div>`;
+  if (d.level2_families.length) html += `<div><strong>Cấp 2 (Họ vật liệu${epCommitted ? ' — đồng bộ Stage 5' : ''}):</strong> ${d.level2_families.join(' + ')}</div>`;
   if (d.abstention_reason) html += `<div style="margin-top:4px; color:#991b1b; font-weight:600;"><strong>Lý do dừng/khóa an toàn:</strong> ${d.abstention_reason}</div>`;
   html += `<div class="muted" style="margin-top:4px;"><strong>Phần dư r_C:</strong> ${d.residual.disposition_vi || d.residual.notes}` +
     (d.residual.unexplained_peaks_cm1.length ? ` (Đỉnh lạ: ${d.residual.unexplained_peaks_cm1.join(', ')} cm⁻¹)` : '') + `</div>`;
@@ -1091,7 +1092,9 @@ function renderItem(item) {
       <td>${sh} cm⁻¹</td>
       <td>${c.marginal_r2.toFixed(3)}</td>
       <td class="muted">${reason}</td></tr>`;
-  }).join('') : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>';
+  }).join('') : (epCommitted
+    ? `<tr><td colspan="5" class="muted">Đã xác thực bằng hệ tiên đề phổ <strong>Stage 5 (50 nguyên mẫu hữu cơ &amp; vô cơ)</strong>: <strong>${ep.verdict_label_vi}</strong> — ẩn bảng khớp NNLS 18-nguyên-tử để tránh gán nhầm họ nhựa.</td></tr>`
+    : '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>');
 
   const lt = document.querySelector('#l1Table tbody');
   const activeL1 = l1.findings.filter(f => f.status !== 'ABSENT');
@@ -2367,7 +2370,7 @@ def launch_gui(
     server = create_server(port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.9 Epistemic & Agent Lab running offline at {url} (REST API: {url}api/v1/health | Ctrl+C to stop)")
+    print(f"Spectra-Axiom v0.10 Epistemic & Agent Lab running offline at {url} (REST API: {url}api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -2388,7 +2391,7 @@ def serve_api_only(
     server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     print(
-        f"Spectra-Axiom v0.9 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
+        f"Spectra-Axiom v0.10 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
         f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
         flush=True,
     )

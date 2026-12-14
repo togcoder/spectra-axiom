@@ -189,4 +189,4 @@ __all__ = [
     "load_basis_json",
     "save_basis_json",
 ]
-__version__ = "0.9.0"
+__version__ = "0.10.0"

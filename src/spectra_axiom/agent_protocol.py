@@ -43,7 +43,7 @@ from spectra_axiom.unmix import (
 
 
 SCHEMA_VERSION = "spectra-axiom.v1"
-ENGINE_VERSION = "0.9.0"
+ENGINE_VERSION = "0.10.0"
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
 

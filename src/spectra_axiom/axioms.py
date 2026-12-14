@@ -249,6 +249,7 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
 
     # 7. Hydrocarbon Oxidation Alert & Free Isocyanate Alert
     l1_present = {f.group_id for f in l1_report.present_groups}
+    l1_confirmed = {f.group_id for f in l1_report.present_groups if f.status == "PRESENT"}
     free_nco = "isocyanate_nco" in l1_present
     oxidation = bool(
         ch_stretch >= 0.35
@@ -296,6 +297,15 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
     elif "carbonate_caco3" in l1_present and "aliphatic_ch" not in l1_present:
         dn_fam = "Inorganic Carbonate Mineral (CaCO3 / Calcite)"
         dn_exp = "Broad CO3 v3 (~1420 cm^-1) + sharp v2 (~875 cm^-1) + v4 (~712 cm^-1)."
+    elif "nitrate_inorganic" in l1_present and "aliphatic_ch" not in l1_present:
+        dn_fam = "Inorganic Nitrate Salt (NaNO3 / KNO3)"
+        dn_exp = "Dominant ionic NO3^- v3 (~1380 cm^-1) paired with razor-sharp v2 out-of-plane bend (~835 cm^-1)."
+    elif "sulfate_inorganic" in l1_confirmed and "aliphatic_ch" not in l1_present:
+        dn_fam = "Inorganic Sulfate Mineral (BaSO4 / CaSO4 Gypsum)"
+        dn_exp = "Strong SO4^2- v3 stretch (1070-1190 cm^-1) paired with SO4^2- v4 bend (602-669 cm^-1) without organic backbone."
+    elif "phosphate_inorganic" in l1_confirmed and "aliphatic_ch" not in l1_present:
+        dn_fam = "Inorganic Phosphate Mineral (Ca3(PO4)2 / Hydroxyapatite)"
+        dn_exp = "Dominant PO4^3- v3 stretch (~1035 cm^-1) paired with sharp v4 bending doublet (~564/602 cm^-1)."
     elif "cured_epoxy_ether" in l1_present and "aromatic_ring" in l1_present:
         dn_fam = "Cured Bisphenol-A Epoxy / Phenolic Resin"
         dn_exp = "Aromatic ring (~1510/1608 cm^-1) + aryl ether (~1245 cm^-1) + C-O (~1035 cm^-1) + hydroxyl (~3380 cm^-1)."
@@ -318,8 +328,11 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         dn_fam = "Saturated Polyolefin / Paraffin Wax / Sebum / Mineral Oil"
         dn_exp = f"Pure aliphatic C-H backbone (CH2/CH3={ch2_ch3}, 720 cm^-1 rock={rock_720:.2f}) with no heteroatom carbonyl."
     elif len(l1_present) == 0 and ch_stretch < 0.25:
-        dn_fam = "Possible Far-IR Inorganic Metal Oxide (Al2O3 / TiO2 / MgO) or Weak Signal"
-        dn_exp = "No mid-IR organic functional groups detected above noise; lattice bands likely lie below the 650 cm^-1 detector cutoff."
+        dn_fam = "Possible Far-IR Inorganic Metal Oxide (Al2O3 / TiO2 / Fe2O3 / MgO) or Inorganic Salt"
+        dn_exp = "No mid-IR organic functional groups detected above noise; inorganic oxyanion or metal-oxide lattice bands dominate."
+    elif ch_stretch < 0.14 and co_class == "NONE" and arom_idx < 0.18:
+        dn_fam = "Inorganic Salt / Mineral / Metal Oxide (Non-Organic Backbone)"
+        dn_exp = "Absence of aliphatic C-H, aromatic C=C, and organic C=O indicates an inorganic mineral/salt/oxide; resolve via Stage 5 inorganic ontology."
     else:
         dn_fam = "Multi-Functional Organic Polymer / Composite Blend"
         dn_exp = "Multiple functional classes detected (" + ", ".join(sorted(l1_present)) + "); resolve via Stage 3 unmixing."

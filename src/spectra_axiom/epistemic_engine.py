@@ -494,7 +494,27 @@ def _score_ontology_on_arrays(
                 elim_vi.append(f"Mâu thuẫn đỉnh cấm tại {fb.peak_wn:.0f} cm⁻¹ ({fb.assignment_vi})")
                 elim_en.append(f"Contradictory band at {fb.peak_wn:.0f} cm^-1 ({fb.assignment_en})")
 
-        eliminated = (mand_obs_frac < 0.58) or any(m.weight >= 2.8 for m in missing_mand) or (forb_pen >= 0.60)
+        obs_mand_count = sum(1 for e in mand_evs if e.status != "UNOBSERVABLE_MASKED")
+        oxyanion_cutoff_ambiguous = (
+            arch.family_id in ("inorganic_phosphate", "inorganic_sulfate")
+            and len(mand_evs) >= 2
+            and obs_mand_count <= 1
+            and mand_unobs_frac >= 0.50
+        )
+        if oxyanion_cutoff_ambiguous:
+            elim_vi.append(
+                f"Đầu dò cắt tại {min_wn:.0f} cm⁻¹ che mất dải biến dạng vùng xa đặc trưng; chỉ còn 1 dải đơn lẻ không đủ phân biệt với khoáng Silicat"
+            )
+            elim_en.append(
+                f"Detector cutoff at {min_wn:.0f} cm^-1 masks diagnostic far-IR bending bands; a single remaining stretch band cannot distinguish from silicate"
+            )
+
+        eliminated = (
+            (mand_obs_frac < 0.58)
+            or any(m.weight >= 2.8 for m in missing_mand)
+            or (forb_pen >= 0.60)
+            or oxyanion_cutoff_ambiguous
+        )
 
         raw_score = (
             0.52 * mand_obs_frac
@@ -554,16 +574,16 @@ def _guess_bond_from_wavenumber(wn: float) -> tuple[str, str]:
     if 1470 <= wn < 1520:
         return ("Khung vòng thơm thế (para/mono-aryl)", "Aromatic ring skeletal stretch")
     if 1350 <= wn < 1470:
-        return ("Biến dạng CH₂/CH₃, C–N Imide, CO₃²⁻ cacbonat, hoặc NO₂", "CH2/CH3 bend, imide C-N, carbonate CO3^2-, or nitro")
+        return ("Biến dạng CH₂/CH₃, C–N Imide, CO₃²⁻ cacbonat, NO₃⁻ nitrat, hoặc NO₂", "CH2/CH3 bend, imide C-N, carbonate CO3^2-, nitrate NO3^-, or nitro")
     if 1200 <= wn < 1350:
         return ("C–O Ester/Ether thơm, Si–CH₃ (1260), O=S=O (1300), P=O (1280), CF₂ (1210)", "Aryl/ester C-O, Si-CH3, sulfone O=S=O, P=O, or CF2")
     if 980 <= wn < 1200:
-        return ("C–O–C Ether/Glycoside, Si–O–Si Siloxane/Silicat, CF₂ (1152), SO₂ (1150), P–O–C", "C-O-C, Si-O-Si, CF2, sulfone SO2, or P-O-C")
+        return ("C–O–C Ether/Glycoside, Si–O–Si Siloxane/Silicat, SO₄²⁻ sunfat, PO₄³⁻ phốt-phát, CF₂ (1152)", "C-O-C, Si-O-Si, sulfate SO4^2-, phosphate PO4^3-, or CF2")
     if 800 <= wn < 980:
-        return ("Vòng thơm thế para (830), CO₃²⁻ (875), trans =C–H (966), Si–C (796), P–O", "Para-aryl, carbonate, trans-alkene, or Si-C")
+        return ("Vòng thơm thế para (830), CO₃²⁻ (875/854), NO₃⁻/HCO₃⁻ (835), trans =C–H (966), Si–C (796)", "Para-aryl, carbonate, nitrate/bicarbonate v2, trans-alkene, or Si-C")
     if 650 <= wn < 800:
-        return ("Vòng Phenyl (700/756), mạch dài CH₂ (720), C–Cl (690), Si–O–Mg (670)", "Phenyl ring, long-chain CH2 rock, C-Cl, or silicate")
-    return ("Dao động khung vùng xa (C–Cl, CF₂, oxit kim loại M–O)", "Far-IR skeletal / C-Cl / metal oxide M-O")
+        return ("Vòng Phenyl (700/756), mạch dài CH₂ (720), C–Cl (690), Si–O–Mg (670), Al–O/Quartz (779/798)", "Phenyl ring, long-chain CH2 rock, C-Cl, silicate, or Al-O/Quartz")
+    return ("Dao động khung vùng xa (C–Cl, CF₂, SO₄²⁻/PO₄³⁻ v₄, oxit kim loại M–O)", "Far-IR skeletal / C-Cl / SO4^2- or PO4^3- v4 / metal oxide M-O")
 
 
 def _build_novel_molecular_sketch(
@@ -602,8 +622,8 @@ def _build_novel_molecular_sketch(
     has_inorg = any(
         k in f.label
         for f in l1_report.present_groups
-        for k in ("Silicate", "Carbonate", "Siloxane")
-    ) or axioms.hydration_state == "MINERAL_HYDROXYL"
+        for k in ("Silicate", "Carbonate", "Siloxane", "Sulfate", "Phosphate", "Nitrate", "Hydroxide")
+    ) or axioms.hydration_state == "MINERAL_HYDROXYL" or ("Inorganic" in axioms.de_novo_family)
     if forensics and forensics.ir_inactive_suspect:
         org_inorg = "IR_INACTIVE"
     elif has_ch and has_inorg:
@@ -694,6 +714,9 @@ ORTHOGONAL_MINERAL_ADDITIVE_FAMILIES: frozenset[str] = frozenset({
     "silicate_mineral",
     "alumina_hydroxide",
     "alumina_oxide",
+    "inorganic_oxide",
+    "inorganic_sulfate",
+    "inorganic_phosphate",
     "silicone_pdms",
     "phthalate_plasticizer",
     "metal_carboxylate",
@@ -727,9 +750,26 @@ def _passes_mineral_catchall_guard(
         return best_sil_h >= 0.45 or (best_sil_h >= 0.30 and has_sil_supp)
     if arch.species_id == "alumina_oxide":
         return any(p[1] >= 0.50 and p[3] >= 65.0 for p in matched_mand_unexp)
+    if arch.species_id == "titanium_dioxide_tio2":
+        return any(p[1] >= 0.50 and p[3] >= 75.0 for p in matched_mand_unexp)
+    if arch.family_id in ("inorganic_bicarbonate", "inorganic_nitrate"):
+        return False
+    if arch.species_id == "calcium_phosphate_apatite":
+        has_v3 = any(1005.0 <= p[0] <= 1068.0 and p[1] >= 0.30 for p in matched_mand_unexp)
+        has_v4_hi = any(590.0 <= p[0] <= 622.0 and p[1] >= 0.14 for p in matched_mand_unexp)
+        has_v4_lo = any(550.0 <= p[0] <= 582.0 and p[1] >= 0.14 for p in matched_mand_unexp)
+        return has_v3 and has_v4_hi and has_v4_lo
+    if arch.species_id == "barium_sulfate_barite":
+        has_v3 = any(1055.0 <= p[0] <= 1138.0 and p[1] >= 0.30 for p in matched_mand_unexp)
+        has_v4 = any(595.0 <= p[0] <= 648.0 and p[1] >= 0.14 for p in matched_mand_unexp)
+        return has_v3 and has_v4
+    if arch.species_id == "calcium_sulfate_gypsum":
+        has_v3 = any(1085.0 <= p[0] <= 1165.0 and p[1] >= 0.30 for p in matched_mand_unexp)
+        has_v4 = any(654.0 <= p[0] <= 684.0 and p[1] >= 0.14 for p in matched_mand_unexp)
+        return has_v3 and has_v4
     if arch.species_id == "metal_hydroxide_ath":
         has_cryst_oh = any(3340.0 <= p[0] <= 3710.0 and p[1] >= 0.30 and p[3] <= 115.0 for p in all_peaks)
-        has_alo_supp = any(650.0 <= p[0] <= 790.0 and p[1] >= 0.20 for p in all_peaks)
+        has_alo_supp = any(440.0 <= p[0] <= 810.0 and p[1] >= 0.20 for p in all_peaks)
         return has_cryst_oh or has_alo_supp
     return True
 
@@ -1256,12 +1296,10 @@ def evaluate_expert_protocol(
     nnls_committed = decision.decision_level in ("LEVEL_3_SPECIFIC", "LEVEL_2_FAMILY") and len(decision.components) > 0
     nnls_slots = [c.slot_id for c in decision.components]
     nnls_top_slot = nnls_slots[0] if nnls_slots else None
-    nnls_agrees_top = (
-        nnls_top_slot is not None
-        and (
-            nnls_top_slot in top.archetype.linked_basis_slots
-            or nnls_top_slot == top.archetype.family_id
-        )
+    nnls_active_slots = [c.slot_id for c in decision.components if c.weight_fraction >= 0.22] or nnls_slots[:1]
+    nnls_agrees_top = any(
+        (s in top.archetype.linked_basis_slots or s == top.archetype.family_id)
+        for s in nnls_active_slots
     )
     nnls_matched_eval = next(
         (
@@ -1300,16 +1338,63 @@ def evaluate_expert_protocol(
 
     # If NNLS committed to a component whose ontology archetype FAILS Modus Tollens, escalate F1!
     nnls_falsified_components: list[str] = []
-    if nnls_committed:
-        for comp in decision.components:
-            if comp.weight_fraction < 0.22:
-                continue
-            slot_evals = [
+    active_nnls_comps = [c for c in decision.components if c.weight_fraction >= 0.22] if nnls_committed else []
+    if nnls_committed and active_nnls_comps:
+        # Build union of bands for each active NNLS component whose mandatory bands are present
+        comp_slot_evals: list[tuple[Any, list[CandidateEvaluation]]] = []
+        for comp in active_nnls_comps:
+            s_evals = [
                 e for e in evals
                 if comp.slot_id in e.archetype.linked_basis_slots or comp.slot_id == e.archetype.family_id
             ]
-            if slot_evals and all(se.eliminated for se in slot_evals):
-                nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
+            comp_slot_evals.append((comp, s_evals))
+
+        def _mand_ok(se: CandidateEvaluation) -> bool:
+            return se.mandatory_observed_frac >= 0.65 and not any(m.weight >= 2.8 for m in se.missing_mandatory)
+
+        for idx_c, (comp, slot_evals) in enumerate(comp_slot_evals):
+            if not slot_evals:
+                continue
+            if all(se.eliminated for se in slot_evals):
+                # In a verified multi-component mixture (e.g. PP + Silicate), a component's
+                # `forbidden_if_pure` band (like organic C-H on an inorganic filler) is allowed
+                # ONLY if its mandatory bands are present AND every triggered forbidden band is
+                # explained by another mandatorily-present active NNLS component.
+                mixture_rescued = False
+                if len(comp_slot_evals) >= 2:
+                    other_bands: list[BandSpec] = []
+                    other_has_organic = False
+                    for j_c, (_, o_evals) in enumerate(comp_slot_evals):
+                        if j_c == idx_c:
+                            continue
+                        for oe in o_evals:
+                            if _mand_ok(oe):
+                                other_bands.extend(oe.archetype.mandatory_bands)
+                                other_bands.extend(oe.archetype.supporting_bands)
+                                if not oe.archetype.subclass_id.startswith("inorganic_") and oe.archetype.species_id != "ptfe_fep":
+                                    other_has_organic = True
+                    for se in slot_evals:
+                        if not _mand_ok(se):
+                            continue
+                        if not se.triggered_forbidden:
+                            continue
+                        all_forb_explained = True
+                        for fb in se.triggered_forbidden:
+                            p_wn = fb.peak_wn
+                            if p_wn is None:
+                                all_forb_explained = False
+                                break
+                            exp_by_other = any((b.lo - 14.0) <= p_wn <= (b.hi + 14.0) for b in other_bands)
+                            if not exp_by_other and other_has_organic and (2830.0 <= p_wn <= 2985.0 or 1432.0 <= p_wn <= 1480.0):
+                                exp_by_other = True
+                            if not exp_by_other:
+                                all_forb_explained = False
+                                break
+                        if all_forb_explained:
+                            mixture_rescued = True
+                            break
+                if not mixture_rescued:
+                    nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
     if nnls_falsified_components:
         f1_status = "FAIL"
         f1_vi = f"TỰ PHÁT HIỆN SAI LỖI NNLS: Kết quả giải trộn đề xuất {', '.join(nnls_falsified_components)} nhưng bị bác bỏ bởi thiếu đỉnh vật lý bắt buộc!"
@@ -1323,7 +1408,9 @@ def evaluate_expert_protocol(
     if nnls_committed and not nnls_falsified_components:
         for comp in decision.components[:2]:
             for e in evals:
-                if (comp.slot_id in e.archetype.linked_basis_slots or comp.slot_id == e.archetype.family_id) and not e.eliminated:
+                if (comp.slot_id in e.archetype.linked_basis_slots or comp.slot_id == e.archetype.family_id) and (
+                    not e.eliminated or (len(active_nnls_comps) >= 2 and e.mandatory_observed_frac >= 0.65 and not any(m.weight >= 2.8 for m in e.missing_mandatory))
+                ):
                     covered_specs.extend(e.archetype.mandatory_bands)
                     covered_specs.extend(e.archetype.supporting_bands)
                     if not e.archetype.subclass_id.startswith("inorganic_"):
@@ -1368,6 +1455,8 @@ def evaluate_expert_protocol(
     shift_flipped_fams: set[str] = set()
     lobo_top2_fams: set[str] = set()
     frag_notes_vi: list[str] = []
+    prominent_pk_count = len([p for p in all_peaks if p[1] >= 0.14])
+    is_simple_inorganic = top.archetype.subclass_id.startswith("inorganic_") and prominent_pk_count <= 3
     if enable_perturbation_audit and all_peaks and not top.eliminated:
         for delta in (-4.0, 4.0):
             ev_s, _ = _score_ontology_on_arrays(wn + delta, y, valid, scale, sigma, work_spec.min_wn + delta, work_spec.max_wn + delta, ont, work_spec.modality)
@@ -1378,22 +1467,23 @@ def evaluate_expert_protocol(
             fragility += 0.25 * shift_flips
             frag_notes_vi.append(f"đổi họ khi dịch trục ±4 cm⁻¹ ({shift_flips}/2 lần)")
 
-        tallest_wn = all_peaks[0][0]
-        valid_lobo = valid & ~((wn >= tallest_wn - 50.0) & (wn <= tallest_wn + 50.0))
-        if np.any(valid_lobo):
-            y_lobo = np.where(valid_lobo, y, 0.0)
-            sc_lobo = float(np.max(y_lobo))
-            if sc_lobo > 4.0 * sigma:
-                ev_lobo, _ = _score_ontology_on_arrays(wn, y_lobo, valid_lobo, sc_lobo, sigma, work_spec.min_wn, work_spec.max_wn, ont, work_spec.modality)
-                top2_fams = {ev_lobo[0].archetype.family_id, ev_lobo[1].archetype.family_id} if len(ev_lobo) > 1 else {ev_lobo[0].archetype.family_id}
-                lobo_top2_fams = top2_fams
-                if top.archetype.family_id != ev_lobo[0].archetype.family_id:
-                    if top.archetype.family_id in top2_fams:
-                        fragility += 0.20
-                        frag_notes_vi.append(f"tụt xuống hạng 2 khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹")
-                    else:
-                        fragility += 0.45
-                        frag_notes_vi.append(f"sụp đổ khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹ (phụ thuộc đơn đỉnh)")
+        if not is_simple_inorganic:
+            tallest_wn = all_peaks[0][0]
+            valid_lobo = valid & ~((wn >= tallest_wn - 50.0) & (wn <= tallest_wn + 50.0))
+            if np.any(valid_lobo):
+                y_lobo = np.where(valid_lobo, y, 0.0)
+                sc_lobo = float(np.max(y_lobo))
+                if sc_lobo > 4.0 * sigma:
+                    ev_lobo, _ = _score_ontology_on_arrays(wn, y_lobo, valid_lobo, sc_lobo, sigma, work_spec.min_wn, work_spec.max_wn, ont, work_spec.modality)
+                    top2_fams = {ev_lobo[0].archetype.family_id, ev_lobo[1].archetype.family_id} if len(ev_lobo) > 1 else {ev_lobo[0].archetype.family_id}
+                    lobo_top2_fams = top2_fams
+                    if top.archetype.family_id != ev_lobo[0].archetype.family_id:
+                        if top.archetype.family_id in top2_fams:
+                            fragility += 0.20
+                            frag_notes_vi.append(f"tụt xuống hạng 2 khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹")
+                        else:
+                            fragility += 0.45
+                            frag_notes_vi.append(f"sụp đổ khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹ (phụ thuộc đơn đỉnh)")
         fragility = min(1.0, fragility)
     elif top.eliminated:
         fragility = 0.85
@@ -1407,6 +1497,10 @@ def evaluate_expert_protocol(
         f3_status = "WARN"
         f3_vi = f"Độ bền nhiễu trung bình (Fragility={fragility:.2f}): " + "; ".join(frag_notes_vi) + "."
         f3_en = f"Moderate perturbation sensitivity (Fragility={fragility:.2f})."
+    elif is_simple_inorganic:
+        f3_status = "PASS"
+        f3_vi = f"Kết luận BỀN VỮNG (Fragility={fragility:.2f}): khoáng vô cơ ít đỉnh (≤ 3 đỉnh mạng chính), giữ nguyên họ dưới dịch trục ±4 cm⁻¹."
+        f3_en = f"Perturbation-ROBUST verdict (Fragility={fragility:.2f}): simple inorganic lattice (<=3 main peaks) stable under ±4 cm^-1 shift."
     else:
         f3_status = "PASS"
         f3_vi = f"Kết luận BỀN VỮNG (Fragility={fragility:.2f}): giữ nguyên họ vật liệu dưới dịch ±4 cm⁻¹ và che đỉnh mạnh nhất."
@@ -1622,12 +1716,12 @@ def evaluate_expert_protocol(
         sub_id = top.archetype.subclass_id if (not top.eliminated and top.support_score >= 0.48) else None
         should_abstain = True
         abst_vi = (
-            f"Chưa đủ bằng chứng để gán vào họ polymer chuẩn (ứng viên gần nhất {top.archetype.name_vi} chỉ đạt {top.support_score:.2f}"
+            f"Chưa đủ bằng chứng để gán vào họ vật liệu chuẩn (ứng viên gần nhất {top.archetype.name_vi} chỉ đạt {top.support_score:.2f}"
             + (f", đỉnh chưa giải thích mạnh {eff_max_unexp_h*100:.0f}%" if eff_max_unexp_h >= 0.30 else "")
             + "). Hệ thống giữ nguyên ở mức phác họa nhóm chức để chống đoán bừa."
         )
         abst_en = (
-            f"Insufficient evidence to commit to a known polymer species (nearest {top.archetype.name_en} scored {top.support_score:.2f}); "
+            f"Insufficient evidence to commit to a known material species (nearest {top.archetype.name_en} scored {top.support_score:.2f}); "
             "delivering functional-group molecular sketch instead of guessing."
         )
     # T3_COMPOSITE_BLEND: Verified 2- or 3-Component Blend/Composite (Stage 5.2 / 5.2B)
@@ -1678,7 +1772,7 @@ def evaluate_expert_protocol(
         sp_id = top.archetype.species_id
         fam_id = top.archetype.family_id
         sub_id = top.archetype.subclass_id
-    # T3: Polymer Family Commitment
+    # T3: Material / Mineral / Polymer Family Commitment (enum kept as T3_POLYMER_FAMILY for schema compatibility)
     elif (
         f1_status != "FAIL"
         and f2_status != "FAIL"
@@ -1690,10 +1784,19 @@ def evaluate_expert_protocol(
         and cal_prob >= 0.58
     ):
         tier = "T3_POLYMER_FAMILY"
+        if top.archetype.subclass_id.startswith("inorganic_"):
+            mat_class_vi = "Họ Khoáng / Vật liệu Vô cơ"
+            mat_class_en = "Inorganic Mineral/Compound Family"
+        elif top.archetype.family_id in ("cellulose_fiber", "biological_protein", "lipid_oil"):
+            mat_class_vi = "Họ Vật liệu Tự nhiên / Sinh học"
+            mat_class_en = "Natural / Biopolymer Family"
+        else:
+            mat_class_vi = "Họ Vật liệu"
+            mat_class_en = "Polymer/Material Family"
         tier_vi = (
-            "T3 — Xác định Họ Vật liệu (Sau Phục hồi Pha KK Tự động — cần xác nhận Ge ATR)"
+            f"T3 — Xác định {mat_class_vi} (Sau Phục hồi Pha KK Tự động — cần xác nhận Ge ATR)"
             if kk_shadow_recovered
-            else "T3 — Xác định Họ Vật liệu (Chưa khóa chủng loại hẹp do trùng lặp họ hàng hoặc có phụ gia/vùng mù)"
+            else f"T3 — Xác định {mat_class_vi} (Chưa khóa chủng loại hẹp do trùng lặp họ hàng hoặc có phụ gia/vùng mù)"
         )
         lbl_vi = top.archetype.family_vi
         lbl_en = top.archetype.family_en
@@ -1724,9 +1827,9 @@ def evaluate_expert_protocol(
             reasons_t3.append(f"độ nhạy nhiễu={fragility:.2f}")
         abst_vi = "Chốt chắc ở mức Họ (T3), không ép xuống chủng loại hẹp (T4) vì: " + ("; ".join(reasons_t3) if reasons_t3 else "bảo toàn độ tin cậy.")
         abst_en = (
-            f"Committed safely at Polymer Family (T3) after automatic KK phase recovery (phi={kk_phase_deg:+.1f} deg); confirm via Ge ATR."
+            f"Committed safely at {mat_class_en} (T3) after automatic KK phase recovery (phi={kk_phase_deg:+.1f} deg); confirm via Ge ATR."
             if kk_shadow_recovered and kk_phase_deg is not None
-            else "Committed safely at Polymer Family (T3) rather than Exact Species (T4)."
+            else f"Committed safely at {mat_class_en} (T3) rather than Exact Species (T4)."
         )
     # T2: Broad Chemical Subclass
     else:

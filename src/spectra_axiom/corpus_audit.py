@@ -44,10 +44,15 @@ _FOLDER_FAMILY_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("pvac_eva", (r"\bpvac\b", r"\beva\b", r"vinyl[\s_-]*acetate")),
     ("fluoropolymer", (r"\bptfe\b", r"\bfep\b", r"\bpfa\b", r"\bpvdf\b", r"teflon", r"fluoro")),
     ("silicone_pdms", (r"\bpdms\b", r"silicone", r"siloxane", r"\brtv\b")),
-    ("carbonate_caco3", (r"caco3", r"calcium[\s_-]*carbonate", r"calcite", r"carbonate")),
-    ("silicate_mineral", (r"talc", r"silica", r"sio2", r"silicate", r"mica", r"kaolin", r"glass[\s_-]*fiber")),
-    ("alumina_hydroxide", (r"al\(oh\)3", r"aloh3", r"\bath\b", r"mg\(oh\)2", r"\bmdh\b", r"hydroxide")),
+    ("inorganic_bicarbonate", (r"nahco3", r"khco3", r"bicarbonate", r"baking[\s_-]*soda")),
+    ("carbonate_caco3", (r"caco3", r"calcium[\s_-]*carbonate", r"calcite", r"dolomite", r"hydromagnesite", r"aragonite", r"carbonate")),
+    ("inorganic_sulfate", (r"baso4", r"barite", r"caso4", r"gypsum", r"anhydrite", r"sulfate", r"sulphate")),
+    ("inorganic_phosphate", (r"ca3\(po4\)2", r"apatite", r"hydroxyapatite", r"phosphate")),
+    ("inorganic_nitrate", (r"nano3", r"kno3", r"nitrate")),
+    ("silicate_mineral", (r"talc", r"silica", r"sio2", r"quartz", r"silicate", r"mica", r"kaolin", r"glass[\s_-]*fiber")),
+    ("alumina_hydroxide", (r"al\(oh\)3", r"aloh3", r"\bath\b", r"mg\(oh\)2", r"\bmdh\b", r"brucite", r"hydroxide")),
     ("alumina_oxide", (r"al2o3", r"alumina", r"corundum")),
+    ("inorganic_oxide", (r"tio2", r"rutile", r"anatase", r"fe2o3", r"fe3o4", r"hematite", r"ferrite", r"iron[\s_-]*oxide", r"titanium[\s_-]*dioxide")),
     ("cellulose_fiber", (r"cellulose", r"paper", r"cotton", r"starch")),
     ("lipid_oil", (r"triglyceride", r"lipid", r"sebum", r"fatty[\s_-]*ester")),
     ("metal_carboxylate", (r"stearate", r"carboxylate")),
@@ -62,6 +67,8 @@ _COMPATIBLE_FAMILY_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("pvac_vinyl_acetate", "pvac_eva"),
     ("pvc_vinyl", "pvc_plasticized"),
     ("pvc_plasticized", "pvc_vinyl"),
+    ("alumina_oxide", "inorganic_oxide"),
+    ("inorganic_oxide", "alumina_oxide"),
 })
 
 _SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
@@ -475,7 +482,7 @@ def format_corpus_audit_report(report: CorpusAuditReport) -> str:
     """Format a CorpusAuditReport as a concise bilingual terminal report."""
     lines = [
         "=" * 74,
-        "SPECTRA-AXIOM v0.8.0 — KIỂM TOÁN VỆ SINH KHO PHỔ (CORPUS HYGIENE AUDITOR)",
+        "SPECTRA-AXIOM v0.10.0 — KIỂM TOÁN VỆ SINH KHO PHỔ (CORPUS HYGIENE AUDITOR)",
         "=" * 74,
         report.summary_vi,
         "",
