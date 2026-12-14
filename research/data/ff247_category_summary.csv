@@ -1,0 +1,7 @@
+category,n,before_act_n,before_act_pct,after_act_n,after_act_pct,delta_act_n,before_T4,after_T4,after_T4_unique,after_T4_equiv,before_T3C,after_T3C,before_T3,after_T3,before_T2,after_T2,before_T1,after_T1,before_T0,after_T0,before_mean_rel,after_mean_rel
+FF-A.Resin,60,50,83.33,51,85.0,1,30,31,22,9,6,6,14,14,6,5,4,4,0,0,0.7921,0.7937
+FF-B.Elastomer,24,15,62.5,18,75.0,3,8,8,4,4,0,0,7,10,9,6,0,0,0,0,0.5825,0.664
+FF-D.Inorganic,10,9,90.0,9,90.0,0,8,6,2,4,0,0,1,3,1,1,0,0,0,0,0.8446,0.8446
+FF-F.Adhesive,73,59,80.82,60,82.19,1,21,21,13,8,6,6,32,33,12,12,1,1,1,0,0.7316,0.7445
+FF-H.Foreign,80,43,53.75,43,53.75,0,16,18,13,5,4,6,23,19,26,25,11,12,0,0,0.5279,0.5301
+ALL_247,247,176,71.26,181,73.28,5,83,84,54,30,16,18,77,79,54,49,16,17,1,0,0.6704,0.6832

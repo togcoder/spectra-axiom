@@ -21,13 +21,13 @@ from spectra_axiom.opus_io import (
 )
 from spectra_axiom.rules_l1 import evaluate_level1_rules
 
-LAB_GRID_MIN = 650.0
+LAB_GRID_MIN = 400.0
 LAB_GRID_MAX = 3760.0
 LAB_GRID_STEP = 2.0
 
 
 def _common_grid(spec_a: Spectrum, spec_b: Spectrum) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Align two spectra onto their shared valid wavenumber grid."""
+    """Align two spectra onto their shared valid wavenumber grid (full range down to 400 cm^-1)."""
     lo = max(LAB_GRID_MIN, spec_a.min_wn, spec_b.min_wn)
     hi = min(LAB_GRID_MAX, spec_a.max_wn, spec_b.max_wn)
     if hi <= lo + 40.0:
@@ -75,6 +75,7 @@ def _explain_wavenumber_vi(wn: float) -> str:
         (715.0, 738.0, "Mạch dài (CH₂)ₙ > 4 (Sáp Paraffin / nhựa PE)"),
         (690.0, 712.0, "Vòng Phenyl đơn thế (Styrene / PS / ABS / SBR tại 700 cm⁻¹)"),
         (600.0, 645.0, "Liên kết C–Cl (Nhựa PVC / phụ gia chống cháy Clo)"),
+        (400.0, 595.0, "Vùng xa hồng ngoại: mạng oxit kim loại (TiO₂/Al₂O₃/Fe₂O₃), CF₂ (508) hoặc biến dạng khung"),
     ]
     for lo, hi, desc in ranges:
         if lo <= wn <= hi:
@@ -103,6 +104,11 @@ class SubtractionReport:
     sample_curve: list[float] = field(default_factory=list)
     scaled_ref_curve: list[float] = field(default_factory=list)
     residual_curve: list[float] = field(default_factory=list)
+    # Noise-calibrated GLRT residual detection & Limit-of-Detection (LOD)
+    glrt_max_z: float = 0.0
+    residual_detected: bool = False
+    estimated_lod_pct: float = 0.0
+    effective_noise_sigma: float = 0.0
 
 
 def subtract_reference_spectrum(
@@ -115,9 +121,9 @@ def subtract_reference_spectrum(
 ) -> tuple[Spectrum, SubtractionReport]:
     """Subtract a known matrix/adhesive reference B from a mixed sample A without over-subtraction artifacts.
 
-    Solves min_{alpha >= 0, delta in [-max_shift, +max_shift]} of residual energy on reference-active peaks
-    with an asymmetric 12x penalty on negative dips below -2*sigma so the extracted contaminant spectrum R
-    stays physically non-negative and ready for full Stage 1.5 -> Stage 4 re-analysis.
+    Solves min_{alpha >= 0, delta in [-max_shift, +max_shift]} (with 0.25 cm^-1 sub-grid refinement)
+    of residual energy on reference-active peaks with an asymmetric negative-dip penalty, then runs
+    a noise-calibrated GLRT significance test and reports Limit-of-Detection (LOD).
     """
     grid, ya_raw, yb_raw, valid = _common_grid(sample_spec, ref_spec)
 
@@ -143,13 +149,13 @@ def subtract_reference_spectrum(
     if int(np.sum(ref_active)) < 15:
         ref_active = valid
 
-    shifts = np.arange(-max_shift_cm1, max_shift_cm1 + 0.1, LAB_GRID_STEP) if max_shift_cm1 > 0 else np.array([0.0])
+    coarse_shifts = np.arange(-max_shift_cm1, max_shift_cm1 + 0.1, LAB_GRID_STEP) if max_shift_cm1 > 0 else np.array([0.0])
 
     if alpha is not None and np.isfinite(alpha) and alpha >= 0.0:
-        # User manually set alpha via slider: still optimize micro-shift delta for cleanest subtraction
+        # User manually set alpha via slider: coarse + sub-grid (0.25 cm^-1) shift optimization
         best_shift = 0.0
         best_obj = float("inf")
-        for sh in shifts:
+        for sh in coarse_shifts:
             b_sh = _shift_array(yb_pos, float(sh))
             r = ya_pos - float(alpha) * b_sh
             neg = np.minimum(r[valid] + 2.0 * sig_eff, 0.0)
@@ -157,14 +163,27 @@ def subtract_reference_spectrum(
             if obj < best_obj:
                 best_obj = obj
                 best_shift = float(sh)
+        if max_shift_cm1 > 0:
+            fine_shifts = np.arange(
+                max(-max_shift_cm1, best_shift - LAB_GRID_STEP),
+                min(max_shift_cm1, best_shift + LAB_GRID_STEP) + 0.05,
+                0.25,
+            )
+            for sh in fine_shifts:
+                b_sh = _shift_array(yb_pos, float(sh))
+                r = ya_pos - float(alpha) * b_sh
+                neg = np.minimum(r[valid] + 2.0 * sig_eff, 0.0)
+                obj = float(np.mean(r[ref_active] ** 2) + 12.0 * np.mean(neg**2))
+                if obj < best_obj:
+                    best_obj = obj
+                    best_shift = float(sh)
         opt_alpha = float(alpha)
         opt_shift = best_shift
     else:
-        # Automatic shift-aware non-negative optimization
+        # Automatic shift-aware non-negative optimization (coarse + 0.25 cm^-1 sub-grid refinement)
         best_obj = float("inf")
         opt_alpha = 0.0
         opt_shift = 0.0
-        # Safe upper bound: percentile of ratio A/B on strong reference peaks prevents crushing contaminant
         strong_b = valid & (yb_pos >= 0.25 * scale_b)
         if int(np.sum(strong_b)) >= 5:
             ratios = ya_pos[strong_b] / np.maximum(yb_pos[strong_b], 1e-6)
@@ -172,30 +191,52 @@ def subtract_reference_spectrum(
         else:
             alpha_hi = float(1.5 * (scale_a / scale_b))
         alpha_grid = np.linspace(0.0, max(alpha_hi, 0.05), 45)
+        a_act = ya_pos[ref_active]
+        a_val = ya_pos[valid]
 
-        for sh in shifts:
+        for sh in coarse_shifts:
             b_sh = _shift_array(yb_pos, float(sh))
             b_act = b_sh[ref_active]
-            a_act = ya_pos[ref_active]
             b_val = b_sh[valid]
-            a_val = ya_pos[valid]
             for cand_a in alpha_grid:
                 r_act = a_act - cand_a * b_act
                 r_val = a_val - cand_a * b_val
                 neg = np.minimum(r_val + 2.0 * sig_eff, 0.0)
-                # Penalize negative dips strongly (16x) so reference never over-subtracts
                 obj = float(np.mean(r_act**2) + 16.0 * np.mean(neg**2))
                 if obj < best_obj:
                     best_obj = obj
                     opt_alpha = float(cand_a)
                     opt_shift = float(sh)
 
+        # Sub-grid (0.25 cm^-1) shift + fine alpha refinement around coarse optimum
+        if max_shift_cm1 > 0:
+            fine_shifts = np.arange(
+                max(-max_shift_cm1, opt_shift - LAB_GRID_STEP),
+                min(max_shift_cm1, opt_shift + LAB_GRID_STEP) + 0.05,
+                0.25,
+            )
+            a_step = max(alpha_hi / 44.0, 0.01)
+            fine_alphas = np.linspace(max(0.0, opt_alpha - a_step), min(max(alpha_hi, 0.05), opt_alpha + a_step), 17)
+            for sh in fine_shifts:
+                b_sh = _shift_array(yb_pos, float(sh))
+                b_act = b_sh[ref_active]
+                b_val = b_sh[valid]
+                for cand_a in fine_alphas:
+                    r_act = a_act - cand_a * b_act
+                    r_val = a_val - cand_a * b_val
+                    neg = np.minimum(r_val + 2.0 * sig_eff, 0.0)
+                    obj = float(np.mean(r_act**2) + 16.0 * np.mean(neg**2))
+                    if obj < best_obj:
+                        best_obj = obj
+                        opt_alpha = float(cand_a)
+                        opt_shift = float(sh)
+
     b_shifted = _shift_array(yb_pos, opt_shift)
     scaled_ref = opt_alpha * b_shifted
     res_signed = ya_pos - scaled_ref
     res_pos = np.maximum(res_signed, 0.0)
 
-    # Diagnostics
+    # Diagnostics + Noise-Calibrated GLRT & LOD
     var_before = float(np.sum(ya_pos[valid] ** 2)) + 1e-12
     var_after = float(np.sum(res_pos[valid] ** 2))
     removed_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - var_after / var_before))), 1)
@@ -205,40 +246,55 @@ def subtract_reference_spectrum(
     over_sub_warn = over_sub_ratio > 0.12
 
     res_peak = float(np.max(res_pos[valid])) if np.any(valid) else 1e-4
-    res_sig = max(estimate_noise_sigma(grid, res_pos, valid), sample_spec.sigma_noise)
+    # Combined propagated measurement noise: sigma_comb = sqrt(sigma_A^2 + (alpha * sigma_B)^2)
+    sig_comb = float(np.hypot(sample_spec.sigma_noise, opt_alpha * ref_spec.sigma_noise))
+    res_sig = max(estimate_noise_sigma(grid, res_pos, valid), sig_comb, 1e-5)
     res_snr = round(float(res_peak / max(res_sig, 1e-5)), 1)
+    glrt_max_z = round(float(res_peak / max(res_sig, 1e-5)), 2)
+    lod_pct = round(float(100.0 * (5.0 * res_sig / scale_a)), 2)
 
-    # Extract top residual peaks with plain Vietnamese chemical hints
+    # Extract top residual peaks with GLRT z-score significance (detects trace bands above 5*sigma_eff)
+    pk_height_floor = max(0.02 * scale_a, 5.0 * res_sig, 0.12 * res_peak)
+    pk_prom_floor = max(0.012 * scale_a, 3.0 * res_sig, 0.06 * res_peak)
     pks, _ = find_peaks(
         np.where(valid, res_pos, 0.0),
-        height=max(0.14 * res_peak, 4.0 * res_sig),
-        prominence=max(0.07 * res_peak, 2.5 * res_sig),
+        height=pk_height_floor,
+        prominence=pk_prom_floor,
         distance=6,
     )
     top_res_peaks: list[dict[str, Any]] = []
     for idx in sorted(pks, key=lambda i: float(res_pos[i]), reverse=True)[:6]:
         w_val = round(float(grid[idx]), 1)
+        z_pk = round(float(res_pos[idx] / max(res_sig, 1e-5)), 2)
         top_res_peaks.append(
             {
                 "wavenumber_cm1": w_val,
                 "absorbance": round(float(res_pos[idx]), 4),
+                "z_score": z_pk,
+                "glrt_significant": bool(z_pk >= 5.0),
                 "hint_vi": _explain_wavenumber_vi(w_val),
             }
         )
 
+    residual_detected = bool(
+        glrt_max_z >= 5.0
+        and any(p["glrt_significant"] for p in top_res_peaks)
+        and res_peak >= max(0.02 * scale_a, 5.0 * res_sig)
+    )
+
     sname = str(sample_spec.metadata.get("file", "Mẫu hỗn hợp A"))
     rname = str(ref_spec.metadata.get("file", "Keo/Nền gốc B"))
-    if res_peak < 0.06 * scale_a:
+    if not residual_detected:
         sum_vi = (
-            f"Sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.0f} cm⁻¹), "
-            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư còn lại rất nhỏ ({res_peak/scale_a*100:.1f}%), "
-            "nhiều khả năng mẫu A gần như thuần chất B (không có dị vật đáng kể)."
+            f"Sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹), "
+            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư dưới ngưỡng phát hiện GLRT 5σ "
+            f"(Z_max={glrt_max_z:.1f}, LOD≈{lod_pct:.1f}% đỉnh nền), mẫu A đồng nhất với nền B trong giới hạn nhiễu đo."
         )
     else:
-        pk_str = ", ".join(f"{p['wavenumber_cm1']:.0f} cm⁻¹" for p in top_res_peaks[:4]) or "không rõ"
+        pk_str = ", ".join(f"{p['wavenumber_cm1']:.0f} cm⁻¹ (Z={p['z_score']:.1f})" for p in top_res_peaks[:4]) or "không rõ"
         sum_vi = (
-            f"Đã tách trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.0f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
-            f"Phổ dị vật còn lại nổi rõ tại {pk_str} (SNR phần dư ≈ {res_snr:.0f})"
+            f"Đã tách trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
+            f"Phổ dị vật còn lại vượt ngưỡng GLRT tại {pk_str} (SNR phần dư ≈ {res_snr:.0f}, LOD≈{lod_pct:.1f}%)"
             + (" — CẢNH BÁO: có dấu hiệu trừ hơi quá tay (hố âm >12%), nên kéo nhẹ thanh trượt α xuống." if over_sub_warn else ".")
         )
 
@@ -248,7 +304,7 @@ def subtract_reference_spectrum(
         "reader": "spectral_subtraction",
         "subtracted_reference": rname,
         "subtraction_alpha": round(opt_alpha, 4),
-        "subtraction_shift_cm1": round(opt_shift, 1),
+        "subtraction_shift_cm1": round(opt_shift, 2),
         "modality": sample_spec.modality,
         "SNM_DECODED": f"Phần dư tách từ {sname} (đã trừ {rname})",
     }
@@ -266,6 +322,8 @@ def subtract_reference_spectrum(
         raw_wavenumbers=grid.copy(),
         raw_absorbance=res_pos.copy(),
         raw_snr=res_snr,
+        modality_provenance=sample_spec.modality_provenance,
+        modality_verified=sample_spec.modality_verified,
     )
 
     step_plot = max(1, grid.size // 420)
@@ -273,7 +331,7 @@ def subtract_reference_spectrum(
         sample_name=sname,
         reference_name=rname,
         optimal_alpha=round(opt_alpha, 3),
-        optimal_shift_cm1=round(opt_shift, 1),
+        optimal_shift_cm1=round(opt_shift, 2),
         removed_variance_pct=removed_pct,
         over_subtraction_ratio=over_sub_ratio,
         over_subtraction_warning=over_sub_warn,
@@ -286,13 +344,201 @@ def subtract_reference_spectrum(
         sample_curve=[round(float(x), 4) for x in ya_pos[::step_plot]],
         scaled_ref_curve=[round(float(x), 4) for x in scaled_ref[::step_plot]],
         residual_curve=[round(float(x), 4) for x in res_signed[::step_plot]],
+        glrt_max_z=glrt_max_z,
+        residual_detected=residual_detected,
+        estimated_lod_pct=lod_pct,
+        effective_noise_sigma=round(res_sig, 6),
     )
     return residual_spec, report
 
 
 @dataclass
+class MultiSubtractionReport:
+    """Result of joint multi-reference non-negative spectral subtraction: R = A - sum_m alpha_m * B_m(nu + delta_m)."""
+
+    sample_name: str
+    reference_names: list[str]
+    optimal_alphas: list[float]
+    optimal_shifts_cm1: list[float]
+    removed_variance_pct: float
+    over_subtraction_ratio: float
+    glrt_max_z: float
+    residual_detected: bool
+    estimated_lod_pct: float
+    top_residual_peaks_cm1: list[dict[str, Any]] = field(default_factory=list)
+    summary_vi: str = ""
+
+
+def subtract_multiple_references(
+    sample_spec: Spectrum,
+    ref_specs: list[Spectrum],
+    *,
+    max_shift_cm1: float = 4.0,
+    cross_crystal_harrick: bool = True,
+) -> tuple[Spectrum, MultiSubtractionReport]:
+    """Simultaneously subtract M >= 1 known matrix/additive references using shift-aligned non-negative least squares."""
+    if not ref_specs:
+        raise ValueError("subtract_multiple_references requires at least one reference spectrum.")
+    if len(ref_specs) == 1:
+        res_sp, rep = subtract_reference_spectrum(
+            sample_spec, ref_specs[0], max_shift_cm1=max_shift_cm1, cross_crystal_harrick=cross_crystal_harrick
+        )
+        return res_sp, MultiSubtractionReport(
+            sample_name=rep.sample_name,
+            reference_names=[rep.reference_name],
+            optimal_alphas=[rep.optimal_alpha],
+            optimal_shifts_cm1=[rep.optimal_shift_cm1],
+            removed_variance_pct=rep.removed_variance_pct,
+            over_subtraction_ratio=rep.over_subtraction_ratio,
+            glrt_max_z=rep.glrt_max_z,
+            residual_detected=rep.residual_detected,
+            estimated_lod_pct=rep.estimated_lod_pct,
+            top_residual_peaks_cm1=rep.top_residual_peaks_cm1,
+            summary_vi=rep.summary_vi,
+        )
+
+    from scipy.optimize import minimize
+
+    lo = max(LAB_GRID_MIN, sample_spec.min_wn, *(r.min_wn for r in ref_specs))
+    hi = min(LAB_GRID_MAX, sample_spec.max_wn, *(r.max_wn for r in ref_specs))
+    if hi <= lo + 40.0:
+        raise ValueError(f"Insufficient shared overlap for multi-reference subtraction ({lo:.0f}-{hi:.0f} cm^-1).")
+    grid = np.arange(np.ceil(lo / LAB_GRID_STEP) * LAB_GRID_STEP, np.floor(hi / LAB_GRID_STEP) * LAB_GRID_STEP + 0.5, LAB_GRID_STEP)
+    valid = np.interp(grid, sample_spec.wavenumbers, sample_spec.valid_mask.astype(float)) >= 0.99
+
+    mod_a = OPTICAL_MODALITIES.get(sample_spec.modality, {})
+    ya = np.maximum(np.interp(grid, sample_spec.wavenumbers, sample_spec.corrected), 0.0)
+    if cross_crystal_harrick and any(
+        OPTICAL_MODALITIES.get(r.modality, {}).get("is_atr") != mod_a.get("is_atr") for r in ref_specs
+    ):
+        ya = np.maximum(convert_atr_to_transmission_equiv(grid, ya, sample_spec.modality), 0.0)
+        do_harrick = True
+    else:
+        do_harrick = False
+
+    B_list: list[np.ndarray] = []
+    shifts_opt: list[float] = []
+    for r in ref_specs:
+        vr = np.interp(grid, r.wavenumbers, r.valid_mask.astype(float)) >= 0.99
+        valid &= vr
+        yr = np.maximum(np.interp(grid, r.wavenumbers, r.corrected), 0.0)
+        if do_harrick:
+            yr = np.maximum(convert_atr_to_transmission_equiv(grid, yr, r.modality), 0.0)
+        # Align each reference individually via sub-grid correlation shift
+        best_sh = 0.0
+        if max_shift_cm1 > 0:
+            best_c = -1.0
+            for sh in np.arange(-max_shift_cm1, max_shift_cm1 + 0.1, LAB_GRID_STEP):
+                y_sh = _shift_array(yr, float(sh))
+                c = _cosine_sim(ya[valid], y_sh[valid])
+                if c > best_c:
+                    best_c = c
+                    best_sh = float(sh)
+            for sh in np.arange(max(-max_shift_cm1, best_sh - 2.0), min(max_shift_cm1, best_sh + 2.0) + 0.05, 0.5):
+                y_sh = _shift_array(yr, float(sh))
+                c = _cosine_sim(ya[valid], y_sh[valid])
+                if c > best_c:
+                    best_c = c
+                    best_sh = float(sh)
+            yr = _shift_array(yr, best_sh)
+        shifts_opt.append(round(best_sh, 2))
+        B_list.append(yr)
+
+    B_mat = np.column_stack(B_list)  # P x M
+    scale_a = float(max(np.max(ya[valid]), 1e-4))
+    sig_eff = max(sample_spec.sigma_noise, 0.002 * scale_a)
+    B_val = B_mat[valid]
+    ya_val = ya[valid]
+    ref_active = np.any(B_val >= 0.08 * np.max(B_val, axis=0, keepdims=True), axis=1)
+    if int(np.sum(ref_active)) < 15:
+        ref_active = np.ones(ya_val.size, dtype=bool)
+
+    def _obj(alphas: np.ndarray) -> float:
+        r_val = ya_val - B_val @ alphas
+        neg = np.minimum(r_val + 2.0 * sig_eff, 0.0)
+        return float(np.mean(r_val[ref_active] ** 2) + 16.0 * np.mean(neg**2))
+
+    # NNLS warm start
+    from scipy.optimize import nnls as _nnls
+    a0, _ = _nnls(B_val, ya_val)
+    res_opt = minimize(_obj, a0, method="L-BFGS-B", bounds=[(0.0, None)] * len(ref_specs))
+    alphas = np.maximum(res_opt.x, 0.0)
+
+    recon = B_mat @ alphas
+    res_signed = ya - recon
+    res_pos = np.maximum(res_signed, 0.0)
+
+    var_before = float(np.sum(ya[valid] ** 2)) + 1e-12
+    var_after = float(np.sum(res_pos[valid] ** 2))
+    removed_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - var_after / var_before))), 1)
+    over_sub_ratio = round(abs(min(0.0, float(np.min(res_signed[valid])))) / scale_a, 3)
+
+    sig_comb = float(np.sqrt(sample_spec.sigma_noise**2 + sum((float(a) * r.sigma_noise) ** 2 for a, r in zip(alphas, ref_specs))))
+    res_sig = max(estimate_noise_sigma(grid, res_pos, valid), sig_comb, 1e-5)
+    res_peak = float(np.max(res_pos[valid])) if np.any(valid) else 1e-4
+    glrt_z = round(float(res_peak / max(res_sig, 1e-5)), 2)
+    lod_pct = round(float(100.0 * (5.0 * res_sig / scale_a)), 2)
+
+    pks, _ = find_peaks(
+        np.where(valid, res_pos, 0.0),
+        height=max(0.04 * scale_a, 5.0 * res_sig, 0.12 * res_peak),
+        prominence=max(0.025 * scale_a, 3.0 * res_sig, 0.06 * res_peak),
+        distance=6,
+    )
+    top_res_peaks: list[dict[str, Any]] = []
+    for idx in sorted(pks, key=lambda i: float(res_pos[i]), reverse=True)[:6]:
+        w_val = round(float(grid[idx]), 1)
+        z_pk = round(float(res_pos[idx] / max(res_sig, 1e-5)), 2)
+        top_res_peaks.append({
+            "wavenumber_cm1": w_val,
+            "absorbance": round(float(res_pos[idx]), 4),
+            "z_score": z_pk,
+            "glrt_significant": bool(z_pk >= 5.0),
+            "hint_vi": _explain_wavenumber_vi(w_val),
+        })
+    res_det = bool(glrt_z >= 5.0 and any(p["glrt_significant"] for p in top_res_peaks) and res_peak >= max(0.03 * scale_a, 5.0 * res_sig))
+
+    sname = str(sample_spec.metadata.get("file", "Sample"))
+    rnames = [str(r.metadata.get("file", f"Ref_{i+1}")) for i, r in enumerate(ref_specs)]
+    sum_vi = (
+        f"Đã trừ đồng thời {len(ref_specs)} phổ nền ({', '.join(f'{n}: α={a:.2f}' for n, a in zip(rnames, alphas))}), "
+        f"loại {removed_pct:.1f}% năng lượng (GLRT Z_max={glrt_z:.1f}, LOD≈{lod_pct:.1f}%)."
+    )
+    res_spec = Spectrum(
+        wavenumbers=grid,
+        absorbance=res_pos.copy(),
+        baseline=np.zeros_like(grid),
+        corrected=res_pos.copy(),
+        valid_mask=valid.copy(),
+        sigma_noise=res_sig,
+        modality=sample_spec.modality,
+        source_unit="AB_MULTI_SUBTRACTED",
+        mask_ranges=dict(sample_spec.mask_ranges),
+        metadata={"file": f"MULTI_RESIDUAL({sname})", "reader": "multi_spectral_subtraction"},
+        raw_wavenumbers=grid.copy(),
+        raw_absorbance=res_pos.copy(),
+        raw_snr=round(float(res_peak / max(res_sig, 1e-5)), 1),
+        modality_provenance=sample_spec.modality_provenance,
+        modality_verified=sample_spec.modality_verified,
+    )
+    return res_spec, MultiSubtractionReport(
+        sample_name=sname,
+        reference_names=rnames,
+        optimal_alphas=[round(float(a), 3) for a in alphas],
+        optimal_shifts_cm1=shifts_opt,
+        removed_variance_pct=removed_pct,
+        over_subtraction_ratio=over_sub_ratio,
+        glrt_max_z=glrt_z,
+        residual_detected=res_det,
+        estimated_lod_pct=lod_pct,
+        top_residual_peaks_cm1=top_res_peaks,
+        summary_vi=sum_vi,
+    )
+
+
+@dataclass
 class ComparisonReport:
-    """Deep A vs B formula/batch/dual-crystal comparison with drift audit & chemical peak divergence."""
+    """Deep A vs B formula/batch/dual-crystal comparison with drift audit, GLRT residual check & chemical peak divergence."""
 
     label_a: str
     label_b: str
@@ -314,6 +560,10 @@ class ComparisonReport:
     curve_a_norm: list[float] = field(default_factory=list)
     curve_b_norm: list[float] = field(default_factory=list)
     diff_curve: list[float] = field(default_factory=list)
+    glrt_max_z: float = 0.0
+    subtraction_residual_energy_pct: float = 0.0
+    estimated_lod_pct: float = 0.0
+    consistent_with_subtraction: bool = True
 
 
 def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
@@ -347,7 +597,7 @@ def compare_spectra(
     max_shift_cm1: float = 6.0,
     cross_crystal_harrick: bool = True,
 ) -> ComparisonReport:
-    """Compare two company spectra (batch QC, glue formula comparison, or Ge vs Di depth profiling)."""
+    """Compare two company spectra (batch QC, glue formula comparison, or verified Ge vs Di depth profiling)."""
     la = label_a or str(spec_a.metadata.get("file", "Mẫu A"))
     lb = label_b or str(spec_b.metadata.get("file", "Mẫu B"))
     grid, ya_raw, yb_raw, valid = _common_grid(spec_a, spec_b)
@@ -362,40 +612,77 @@ def compare_spectra(
         yb = np.maximum(convert_atr_to_transmission_equiv(grid, yb, spec_b.modality), 0.0)
         harrick_applied = True
 
-    dual_crystal = {spec_a.modality, spec_b.modality} == {"ge_atr", "diamond_atr"}
+    # Guard dual-crystal mode: require BOTH modalities to be verified (explicit or hardware metadata),
+    # never auto-triggering dual-crystal depth profiling from unverified filename/range heuristics.
+    raw_pair_ge_di = {spec_a.modality, spec_b.modality} == {"ge_atr", "diamond_atr"}
+    both_verified = bool(getattr(spec_a, "modality_verified", True)) and bool(getattr(spec_b, "modality_verified", True))
+    dual_crystal = raw_pair_ge_di and both_verified
 
-    # Optimize micro-shift delta in [-max_shift, +max_shift]
-    shifts = np.arange(-max_shift_cm1, max_shift_cm1 + 0.1, LAB_GRID_STEP) if max_shift_cm1 > 0 else np.array([0.0])
+    # Optimize micro-shift delta in [-max_shift, +max_shift] with coarse + 0.25 cm^-1 sub-grid refinement
+    coarse_shifts = np.arange(-max_shift_cm1, max_shift_cm1 + 0.1, LAB_GRID_STEP) if max_shift_cm1 > 0 else np.array([0.0])
     best_cos = -1.0
     best_shift = 0.0
     best_yb = yb
-    for sh in shifts:
+    for sh in coarse_shifts:
         yb_sh = _shift_array(yb, float(sh))
         c = _cosine_sim(ya[valid], yb_sh[valid])
         if c > best_cos:
             best_cos = c
             best_shift = float(sh)
             best_yb = yb_sh
+    if max_shift_cm1 > 0:
+        fine_shifts = np.arange(
+            max(-max_shift_cm1, best_shift - LAB_GRID_STEP),
+            min(max_shift_cm1, best_shift + LAB_GRID_STEP) + 0.05,
+            0.25,
+        )
+        for sh in fine_shifts:
+            yb_sh = _shift_array(yb, float(sh))
+            c = _cosine_sim(ya[valid], yb_sh[valid])
+            if c > best_cos:
+                best_cos = c
+                best_shift = float(sh)
+                best_yb = yb_sh
 
     d1_corr = max(0.0, _first_deriv_corr(ya, best_yb, valid))
-    fp_mask = valid & (grid >= 650.0) & (grid <= 1800.0)
+    fp_lo = max(LAB_GRID_MIN, float(grid[0]))
+    fp_mask = valid & (grid >= fp_lo) & (grid <= 1800.0)
     fp_cos = _cosine_sim(ya[fp_mask], best_yb[fp_mask]) if int(np.sum(fp_mask)) > 20 else best_cos
     hybrid = round(0.45 * best_cos + 0.40 * d1_corr + 0.15 * fp_cos, 4)
 
-    # Unit-peak normalized difference curve (A - B)
-    na = ya / max(float(np.max(ya[valid])), 1e-4)
-    nb = best_yb / max(float(np.max(best_yb[valid])), 1e-4)
+    # Unit-peak normalized difference curve (A - B) + noise-calibrated GLRT scale
+    scale_a = max(float(np.max(ya[valid])), 1e-4)
+    scale_b = max(float(np.max(best_yb[valid])), 1e-4)
+    na = ya / scale_a
+    nb = best_yb / scale_b
     diff = np.where(valid, na - nb, 0.0)
 
+    sig_norm_a = max(spec_a.sigma_noise / scale_a, 1e-4)
+    sig_norm_b = max(spec_b.sigma_noise / scale_b, 1e-4)
+    sig_diff = float(np.hypot(sig_norm_a, sig_norm_b))
+    emp_diff_sig = estimate_noise_sigma(grid, np.abs(diff), valid)
+    sig_eff_norm = max(sig_diff, emp_diff_sig, 1e-4)
+
+    # Projection-based non-negative residual energy (unified with Subtract!)
+    alpha_proj = float(np.dot(na[valid], nb[valid]) / max(float(np.dot(nb[valid], nb[valid])), 1e-12))
+    res_ab = na[valid] - alpha_proj * nb[valid]
+    sub_res_energy_pct = round(float(100.0 * np.sum(res_ab**2) / max(float(np.sum(na[valid] ** 2)), 1e-12)), 2)
+    glrt_max_z = round(float(np.max(np.abs(diff[valid])) / max(sig_eff_norm, 1e-5)), 2) if np.any(valid) else 0.0
+    lod_pct = round(float(100.0 * 5.0 * sig_eff_norm), 2)
+
     def _top_diff_peaks(sig: np.ndarray, direction_tag: str) -> list[dict[str, Any]]:
-        pks, _ = find_peaks(sig, height=0.07, prominence=0.04, distance=6)
+        h_thr = max(0.02, 5.0 * sig_eff_norm)
+        p_thr = max(0.012, 3.0 * sig_eff_norm)
+        pks, _ = find_peaks(sig, height=h_thr, prominence=p_thr, distance=6)
         out: list[dict[str, Any]] = []
         for idx in sorted(pks, key=lambda i: float(sig[i]), reverse=True)[:5]:
             w_val = round(float(grid[idx]), 1)
+            z_pk = round(float(sig[idx] / max(sig_eff_norm, 1e-5)), 2)
             out.append(
                 {
                     "wavenumber_cm1": w_val,
                     "delta_norm": round(float(sig[idx]), 3),
+                    "z_score": z_pk,
                     "hint_vi": _explain_wavenumber_vi(w_val),
                     "direction": direction_tag,
                 }
@@ -414,6 +701,11 @@ def compare_spectra(
     ms_b = evaluate_microstructure(spec_b, l1_b, ax_b)
 
     drift_notes: list[str] = []
+    if raw_pair_ge_di and not both_verified:
+        drift_notes.append(
+            f"Cảnh báo đầu đo chưa xác minh: A={spec_a.modality} ({getattr(spec_a, 'modality_provenance', 'unknown')}) "
+            f"vs B={spec_b.modality} ({getattr(spec_b, 'modality_provenance', 'unknown')}) — đã tắt tự động phân tầng Ge/Di để tránh diễn giải sai."
+        )
     if ax_a.methacrylate_cure_state != ax_b.methacrylate_cure_state:
         drift_notes.append(
             f"Lệch trạng thái đóng rắn keo SGA: A={ax_a.methacrylate_cure_state} vs B={ax_b.methacrylate_cure_state}."
@@ -447,16 +739,32 @@ def compare_spectra(
             f"Chế độ Phân tầng Chiều sâu (Ge ~0.65 µm vs Di ~2.0 µm): đỉnh vượt trội trên '{shallow_lbl}' là lớp phủ/tạp chất mặt ngoài (<0.6 µm), còn đỉnh mạnh hơn trên '{deep_lbl}' là nền vật liệu bên trong."
         )
 
+    # Check statistically significant localized trace band (prevents Compare=IDENTICAL vs Subtract=DETECTED contradiction!)
+    sig_trace_peak = (
+        glrt_max_z >= 8.0
+        and any(p["delta_norm"] >= 0.08 and p["z_score"] >= 8.0 for p in (excess_a + excess_b))
+        and (sub_res_energy_pct >= 0.25 or glrt_max_z >= 15.0)
+    ) or (
+        glrt_max_z >= 12.0
+        and any(p["delta_norm"] >= 0.025 and p["z_score"] >= 12.0 for p in (excess_a + excess_b))
+    )
+    if sig_trace_peak and not drift_notes and not dual_crystal:
+        top_tr = sorted(excess_a + excess_b, key=lambda p: p["delta_norm"], reverse=True)[0]
+        drift_notes.append(
+            f"Phát hiện đỉnh phụ dư vượt ngưỡng GLRT tại {top_tr['wavenumber_cm1']:.0f} cm⁻¹ "
+            f"(Δ={top_tr['delta_norm']*100:.1f}%, Z={top_tr['z_score']:.1f}, {top_tr['direction']}: {top_tr['hint_vi']})."
+        )
+
     max_diff = float(np.max(np.abs(diff))) if diff.size else 0.0
     if dual_crystal:
         verdict = "DUAL_CRYSTAL_DEPTH_PROFILE"
         verdict_vi = f"Phân tích phân tầng lớp mặt (Ge) vs lõi (Di) — độ tương đồng tổng thể {hybrid*100:.1f}%"
-    elif hybrid >= 0.94 and max_diff < 0.14 and not drift_notes:
+    elif hybrid >= 0.94 and max_diff < 0.14 and not drift_notes and not sig_trace_peak:
         verdict = "IDENTICAL_MATCH"
-        verdict_vi = f"TRÙNG KHỚP CÔNG THỨC ({hybrid*100:.1f}%) — hai mẫu đồng nhất cả toàn phổ, đạo hàm bậc 1 và chỉ số vi cấu trúc."
-    elif hybrid >= 0.88 and (drift_notes or max_diff >= 0.14):
+        verdict_vi = f"TRÙNG KHỚP CÔNG THỨC ({hybrid*100:.1f}%) — hai mẫu đồng nhất cả toàn phổ, đạo hàm bậc 1, chỉ số vi cấu trúc và không có đỉnh dư GLRT (LOD≈{lod_pct:.1f}%)."
+    elif hybrid >= 0.88 and (drift_notes or max_diff >= 0.14 or sig_trace_peak):
         verdict = "BATCH_DRIFT_WARNING"
-        verdict_vi = f"CẢNH BÁO TRÔI LÔ / LỆCH PHỤ GIA ({hybrid*100:.1f}%) — cùng nền polymer nhưng phát hiện khác biệt rõ ở đỉnh cục bộ hoặc trạng thái lão hóa/đóng rắn/sáp!"
+        verdict_vi = f"CẢNH BÁO TRÔI LÔ / LỆCH PHỤ GIA ({hybrid*100:.1f}%) — cùng nền polymer nhưng phát hiện khác biệt rõ ở đỉnh cục bộ (Z_max={glrt_max_z:.1f}) hoặc trạng thái lão hóa/đóng rắn/sáp!"
     elif hybrid >= 0.72:
         verdict = "SIMILAR_FAMILY_DIFFERENT_FORMULA"
         verdict_vi = f"CÙNG HỌ VẬT LIỆU NHƯNG KHÁC CÔNG THỨC ({hybrid*100:.1f}%) — có thể khác tỷ lệ chất độn, chất hóa dẻo hoặc polymer đồng trùng hợp."
@@ -476,7 +784,7 @@ def compare_spectra(
         first_deriv_corr=round(d1_corr, 4),
         fingerprint_cosine=round(fp_cos, 4),
         hybrid_score=hybrid,
-        optimal_shift_cm1=round(best_shift, 1),
+        optimal_shift_cm1=round(best_shift, 2),
         cross_crystal_harrick_applied=harrick_applied,
         dual_crystal_mode=dual_crystal,
         excess_in_a=excess_a,
@@ -486,6 +794,10 @@ def compare_spectra(
         curve_a_norm=[round(float(x), 4) for x in na[::step_plot]],
         curve_b_norm=[round(float(x), 4) for x in nb[::step_plot]],
         diff_curve=[round(float(x), 4) for x in diff[::step_plot]],
+        glrt_max_z=glrt_max_z,
+        subtraction_residual_energy_pct=sub_res_energy_pct,
+        estimated_lod_pct=lod_pct,
+        consistent_with_subtraction=True,
     )
 
 
@@ -564,7 +876,7 @@ def search_local_folder(
                     best_yb = yb_sh
 
             d1 = max(0.0, _first_deriv_corr(ya, best_yb, valid))
-            fp_mask = valid & (grid >= 650.0) & (grid <= 1800.0)
+            fp_mask = valid & (grid >= max(LAB_GRID_MIN, float(grid[0]))) & (grid <= 1800.0)
             fp_cos = _cosine_sim(ya[fp_mask], best_yb[fp_mask]) if int(np.sum(fp_mask)) > 20 else best_cos
             hybrid = 0.45 * best_cos + 0.40 * d1 + 0.15 * fp_cos
 

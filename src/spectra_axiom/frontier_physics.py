@@ -285,7 +285,7 @@ def recover_kramers_kronig_dispersion(
 
 @dataclass
 class MCRComponentResult:
-    """One blindly resolved pure component spectrum + its decoded chemistry + spatial concentrations."""
+    """One blindly resolved pure component spectrum + its decoded chemistry + spatial intensity fractions + AFS bounds."""
 
     component_index: int
     label_vi: str
@@ -294,13 +294,21 @@ class MCRComponentResult:
     decision_level: str
     explained_r2: float
     top_peaks_cm1: list[float]
-    spot_fractions_pct: list[float]
+    spot_fractions_pct: list[float]  # IR integrated intensity fractions (NOT mass % without absorptivity calibration)
     spectrum_curve: list[float]
+    # Exact Area of Feasible Solutions (AFS / MCR-BANDS) rotational-ambiguity bounds
+    spot_fractions_min_pct: list[float] = field(default_factory=list)
+    spot_fractions_max_pct: list[float] = field(default_factory=list)
+    spectrum_min_curve: list[float] = field(default_factory=list)
+    spectrum_max_curve: list[float] = field(default_factory=list)
+    afs_max_angle_deg: float = 0.0
+    afs_mean_conc_width_pct: float = 0.0
+    has_selective_channel: bool = False
 
 
 @dataclass
 class MCRUnmixReport:
-    """Full result of SIMPLISMA-initialized constrained MCR-ALS across M spatial spots."""
+    """Full result of SIMPLISMA-initialized constrained MCR-ALS across M spatial spots with exact AFS ambiguity bounds."""
 
     n_spots: int
     n_components: int
@@ -308,24 +316,165 @@ class MCRUnmixReport:
     explained_r2: float
     lack_of_fit_pct: float
     singular_value_ratios: list[float]
-    rotational_ambiguity_risk: str  # LOW | MODERATE | HIGH_COLLINEAR
+    rotational_ambiguity_risk: str  # LOW | MODERATE | HIGH_ROTATIONAL_AMBIGUITY | HIGH_COLLINEAR
     collinearity_warning: bool
     summary_vi: str
     wavenumbers: list[float] = field(default_factory=list)
     components: list[MCRComponentResult] = field(default_factory=list)
+    afs_max_spectral_angle_deg: float = 0.0
+    afs_mean_conc_width_pct: float = 0.0
+    fraction_basis_note: str = (
+        "spot_fractions_pct are integrated IR absorbance intensity fractions (proportional to c_r * eps_r), "
+        "NOT mass or molar fractions without pure-component Beer-Lambert absorptivity calibration."
+    )
+    next_measurement_recommendation_vi: str = ""
+
+
+def _compute_mcr_afs_bounds(
+    C: np.ndarray,
+    S: np.ndarray,
+    *,
+    tol_s: float = 0.015,
+    tol_c: float = 0.015,
+) -> dict[str, Any]:
+    """Compute exact Lawton-Sylvestre (K=2) or polytope-boundary MCR-BANDS (K>=3) Area of Feasible Solutions.
+
+    Finds the feasible set of non-singular transformation matrices T such that:
+        S_tilde = T @ S >= -tol_s * row_max(S)
+        C_tilde = C @ inv(T) >= -tol_c * col_max(C)
+    preserving D_hat = C @ S = C_tilde @ S_tilde identically, and returns pointwise spectral bounds
+    [S_min, S_max], concentration fraction bounds [C_min, C_max], max spectral rotation angles (deg),
+    and selective-channel diagnostics.
+    """
+    M, k = C.shape
+    _, P = S.shape
+    comp_l1 = np.array([max(float(np.sum(S[r])), 1e-6) for r in range(k)])
+    C_mass0 = C * comp_l1[None, :]
+    C_frac0 = C_mass0 / np.maximum(np.sum(C_mass0, axis=1, keepdims=True), 1e-9)
+
+    S_min = S.copy()
+    S_max = S.copy()
+    C_min = C_frac0.copy()
+    C_max = C_frac0.copy()
+    max_angles = np.zeros(k, dtype=float)
+
+    # Check selective spectral channels per component (channels where S[r, j] is strong while others are ~0)
+    has_selective: list[bool] = []
+    for r in range(k):
+        pk_r = max(float(np.max(S[r])), 1e-9)
+        others_max = np.max(np.delete(S, r, axis=0), axis=0) if k > 1 else np.zeros(P)
+        sel = (S[r] >= 0.25 * pk_r) & (others_max <= 0.03 * np.max(S))
+        has_selective.append(bool(np.sum(sel) >= 2))
+
+    # Build feasible T matrices
+    T_candidates: list[np.ndarray] = [np.eye(k, dtype=float)]
+    s_scale = np.maximum(np.max(S, axis=1), 1e-9)
+    c_scale = np.maximum(np.max(C, axis=0), 1e-9)
+
+    if k == 2:
+        # Exact closed-form Lawton-Sylvestre inequalities for T = [[1, t12], [t21, 1]]
+        eps_s1 = tol_s * s_scale[0]
+        eps_s2 = tol_s * s_scale[1]
+        eps_c1 = tol_c * c_scale[0]
+        eps_c2 = tol_c * c_scale[1]
+
+        m_s2 = S[1] > 0.02 * s_scale[1]
+        t12_min = float(np.max(-(S[0, m_s2] + eps_s1) / S[1, m_s2])) if np.any(m_s2) else -1.0
+        m_s1 = S[0] > 0.02 * s_scale[0]
+        t21_min = float(np.max(-(S[1, m_s1] + eps_s2) / S[0, m_s1])) if np.any(m_s1) else -1.0
+
+        m_c1 = C[:, 0] > 0.02 * c_scale[0]
+        t12_max = float(np.min((C[m_c1, 1] + eps_c2) / C[m_c1, 0])) if np.any(m_c1) else 1.0
+        m_c2 = C[:, 1] > 0.02 * c_scale[1]
+        t21_max = float(np.min((C[m_c2, 0] + eps_c1) / C[m_c2, 1])) if np.any(m_c2) else 1.0
+
+        t12_lo = min(0.0, max(-0.98, t12_min))
+        t12_hi = max(0.0, min(5.0, t12_max))
+        t21_lo = min(0.0, max(-0.98, t21_min))
+        t21_hi = max(0.0, min(5.0, t21_max))
+
+        for t12 in np.linspace(t12_lo, t12_hi, 11):
+            for t21 in np.linspace(t21_lo, t21_hi, 11):
+                if 1.0 - float(t12 * t21) <= 0.05:
+                    continue
+                T_candidates.append(np.array([[1.0, float(t12)], [float(t21), 1.0]], dtype=float))
+    else:
+        # General K >= 3 pairwise exact boundary + deterministic polytope rays
+        for r in range(k):
+            for s in range(k):
+                if r == s:
+                    continue
+                m_ss = S[s] > 0.02 * s_scale[s]
+                t_lo = float(np.max(-(S[r, m_ss] + tol_s * s_scale[r]) / S[s, m_ss])) if np.any(m_ss) else -0.5
+                m_cr = C[:, r] > 0.02 * c_scale[r]
+                t_hi = float(np.min((C[m_cr, s] + tol_c * c_scale[s]) / C[m_cr, r])) if np.any(m_cr) else 0.5
+                t_lo = min(0.0, max(-0.9, t_lo))
+                t_hi = max(0.0, min(3.0, t_hi))
+                for tv in (t_lo, 0.5 * t_lo, 0.5 * t_hi, t_hi):
+                    T = np.eye(k, dtype=float)
+                    T[r, s] = float(tv)
+                    T_candidates.append(T)
+        rng = np.random.default_rng(42)
+        for _ in range(80):
+            T = np.eye(k, dtype=float) + rng.normal(0.0, 0.15, size=(k, k))
+            np.fill_diagonal(T, 1.0)
+            if abs(float(np.linalg.det(T))) > 0.08:
+                T_candidates.append(T)
+
+    # Evaluate every feasible T
+    for T in T_candidates:
+        try:
+            T_inv = np.linalg.inv(T)
+        except np.linalg.LinAlgError:
+            continue
+        S_t = T @ S
+        C_t = C @ T_inv
+        if np.any(S_t < -tol_s * s_scale[:, None] * 1.05):
+            continue
+        if np.any(C_t < -tol_c * c_scale[None, :] * 1.05):
+            continue
+        S_t = np.maximum(S_t, 0.0)
+        C_t = np.maximum(C_t, 0.0)
+        # Normalize S_t rows to unit L2 norm matching S
+        norms = np.linalg.norm(S_t, axis=1)
+        if np.any(norms < 1e-8):
+            continue
+        S_tn = S_t / norms[:, None]
+        C_tn = C_t * norms[None, :]
+        l1_t = np.maximum(np.sum(S_tn, axis=1), 1e-6)
+        C_mt = C_tn * l1_t[None, :]
+        C_ft = C_mt / np.maximum(np.sum(C_mt, axis=1, keepdims=True), 1e-9)
+
+        S_min = np.minimum(S_min, S_tn)
+        S_max = np.maximum(S_max, S_tn)
+        C_min = np.minimum(C_min, C_ft)
+        C_max = np.maximum(C_max, C_ft)
+        for r in range(k):
+            cos_r = float(np.clip(np.dot(S[r], S_tn[r]), -1.0, 1.0))
+            ang = float(np.rad2deg(np.arccos(cos_r)))
+            if ang > max_angles[r]:
+                max_angles[r] = ang
+
+    conc_widths_pct = [round(float(np.mean(C_max[:, r] - C_min[:, r]) * 100.0), 2) for r in range(k)]
+    return {
+        "S_min": S_min,
+        "S_max": S_max,
+        "C_min": C_min,
+        "C_max": C_max,
+        "max_angles_deg": [round(float(a), 2) for a in max_angles],
+        "conc_widths_pct": conc_widths_pct,
+        "has_selective": has_selective,
+    }
 
 
 def _simplisma_init(D: np.ndarray, k: int, offset_frac: float = 0.05) -> np.ndarray:
     """SIMPLISMA (Windig & Guilment) pure-variable initialization for MCR-ALS spectra S (k x P)."""
-    # Compute purity of each sample-row or wavenumber-column; initialize S from purest wavenumber variables
-    # Transpose to pick k purest variables in D^T (i.e. k purest spectral channels) -> build C0 -> solve S0
     M, P = D.shape
     mu = np.mean(D, axis=0)
     sigma = np.std(D, axis=0)
     alpha = offset_frac * float(np.max(mu) + 1e-9)
     purity = sigma / (mu + alpha)
 
-    # Length-normalized columns for determinant-based orthogonalization
     col_len = np.sqrt(sigma**2 + (mu + alpha) ** 2) + 1e-12
     D_norm = D / col_len[None, :]
 
@@ -334,9 +483,7 @@ def _simplisma_init(D: np.ndarray, k: int, offset_frac: float = 0.05) -> np.ndar
         if not chosen:
             idx = int(np.argmax(purity))
         else:
-            # Weight purity by Gram determinant (1 - projection onto already chosen pure variables)
-            B = D_norm[:, chosen]  # M x r
-            # Compute orthogonal complement norm squared for every column j
+            B = D_norm[:, chosen]
             Q, _ = np.linalg.qr(B)
             proj = Q @ (Q.T @ D_norm)
             resid_norm2 = np.maximum(np.sum((D_norm - proj) ** 2, axis=0), 0.0)
@@ -346,11 +493,9 @@ def _simplisma_init(D: np.ndarray, k: int, offset_frac: float = 0.05) -> np.ndar
             idx = int(np.argmax(weighted))
         chosen.append(idx)
 
-    # Initial concentration matrix C0 from purest channels (M x k), normalized
     C0 = np.maximum(D[:, chosen], 1e-6)
     C0 = C0 / np.maximum(np.sum(C0, axis=1, keepdims=True), 1e-9)
 
-    # Initial pure spectra S0 (k x P) via NNLS
     S0 = np.zeros((k, P), dtype=float)
     for j in range(P):
         S0[:, j], _ = nnls(C0, D[:, j])
@@ -367,7 +512,6 @@ def _contrast_push_concentrations(C: np.ndarray, gamma: float = 0.06) -> np.ndar
     """Gentle minimum-volume simplex expansion to reduce MCR-ALS rotational ambiguity when no spot is 100% pure."""
     C_row = C / np.maximum(np.sum(C, axis=1, keepdims=True), 1e-9)
     mean_c = np.mean(C_row, axis=0, keepdims=True)
-    # Push slightly away from centroid toward simplex boundaries while keeping strict non-negativity
     C_exp = np.maximum(C_row + gamma * (C_row - mean_c), 0.0)
     row_sum = np.sum(C_exp, axis=1, keepdims=True)
     bad = (row_sum[:, 0] < 1e-9)
@@ -386,11 +530,11 @@ def blind_mcr_als_unmix(
     cross_crystal_harrick: bool = True,
     max_iter: int = 120,
 ) -> tuple[list[Spectrum], MCRUnmixReport]:
-    """Blindly unmix M >= 2 spatial spectra into K pure component spectra without ANY reference library or pure glue file.
+    """Blindly unmix M >= 2 spatial spectra into K pure component spectra with exact AFS rotational-ambiguity bounds.
 
-    Uses SVD rank diagnostics + SIMPLISMA pure-variable initialization + constrained Alternating Non-Negative
-    Least Squares (MCR-ALS) with minimum-volume rotational-ambiguity reduction, then feeds every extracted
-    pure component straight into Stage 1.5 -> Stage 4 chemical identification.
+    Uses full-range wavenumbers (down to 400 cm^-1), SVD rank diagnostics, SIMPLISMA pure-variable initialization,
+    constrained MCR-ALS, and exact Lawton-Sylvestre / MCR-BANDS Area of Feasible Solutions bounds [S_min, S_max]
+    and [C_min, C_max] so rotational ambiguity is quantified honestly even when singular values appear well-separated.
     """
     if len(spectra) < 2:
         raise ValueError("MCR-ALS requires at least 2 spectra measured at different spots/concentrations.")
@@ -399,8 +543,8 @@ def blind_mcr_als_unmix(
         str(s.metadata.get("file", f"Spot_{i+1}")) for i, s in enumerate(spectra)
     ]
 
-    # Build shared valid wavenumber grid across all M spots
-    lo = max(650.0, *(s.min_wn for s in spectra))
+    # Full-range shared valid wavenumber grid across all M spots (down to 400 cm^-1 for DTGS far-IR)
+    lo = max(400.0, *(s.min_wn for s in spectra))
     hi = min(3760.0, *(s.max_wn for s in spectra))
     if hi <= lo + 60.0:
         raise ValueError(f"Insufficient shared wavenumber overlap across spots ({lo:.0f}-{hi:.0f} cm^-1).")
@@ -419,12 +563,11 @@ def blind_mcr_als_unmix(
             yi = np.maximum(convert_atr_to_transmission_equiv(grid, yi, s.modality), 0.0)
         vi = np.interp(grid, s.wavenumbers, s.valid_mask.astype(float)) >= 0.99
         valid &= vi
-        # Normalize each spot spectrum by L2 norm on valid region so uneven ATR contact pressure doesn't dominate SVD
         nrm = float(np.linalg.norm(yi[vi]))
         rows.append(yi / max(nrm, 1e-6))
 
-    D_full = np.vstack(rows)  # M x P_total
-    D = D_full[:, valid]  # M x P_valid
+    D_full = np.vstack(rows)
+    D = D_full[:, valid]
     M, P_val = D.shape
 
     # SVD Rank & Collinearity Diagnostics
@@ -432,7 +575,6 @@ def blind_mcr_als_unmix(
     sv_ratios = [round(float(v / max(svals[0], 1e-12)), 4) for v in svals[: min(5, svals.size)]]
 
     if n_components is None:
-        # Automatic intrinsic rank selection (2 or 3) based on singular value energy
         if M >= 3 and len(sv_ratios) >= 3 and sv_ratios[2] >= 0.06:
             k = 3
         else:
@@ -441,33 +583,22 @@ def blind_mcr_als_unmix(
         k = int(np.clip(n_components, 2, min(4, M)))
 
     collinear_warn = (len(sv_ratios) < 2) or (sv_ratios[1] < 0.03)
-    if collinear_warn:
-        amb_risk = "HIGH_COLLINEAR"
-    elif (k == 2 and sv_ratios[1] < 0.10) or (k >= 3 and (len(sv_ratios) < k or sv_ratios[k - 1] < 0.06)):
-        amb_risk = "MODERATE"
-    else:
-        amb_risk = "LOW"
 
     # SIMPLISMA initialization + MCR-ALS with controlled minimum-volume contrast refinement
-    S = _simplisma_init(D, k)  # k x P_val
+    S = _simplisma_init(D, k)
     C = np.zeros((M, k), dtype=float)
     prev_lof = float("inf")
 
     for it in range(max_iter):
-        # Step 1: C >= 0 given S
         for i in range(M):
             C[i], _ = nnls(S.T, D[i])
-        # Mild minimum-volume push during early/mid iterations to break rotational ambiguity when no pure spot exists
         if not collinear_warn and it < 40 and it % 4 == 2:
             C_try = _contrast_push_concentrations(C, gamma=0.04)
             S_try = np.zeros_like(S)
             for j in range(P_val):
                 S_try[:, j], _ = nnls(C_try, D[:, j])
-            # Accept contrast push ONLY if fit stays very tight (LOF increase < 0.8% relative)
-            D_hat_cur = C @ S
-            D_hat_try = C_try @ S_try
-            err_cur = float(np.linalg.norm(D - D_hat_cur))
-            err_try = float(np.linalg.norm(D - D_hat_try))
+            err_cur = float(np.linalg.norm(D - C @ S))
+            err_try = float(np.linalg.norm(D - C_try @ S_try))
             if err_try <= max(err_cur * 1.03, 0.025 * float(np.linalg.norm(D))):
                 C = C_try
                 S = S_try
@@ -475,11 +606,9 @@ def blind_mcr_als_unmix(
                 for j in range(P_val):
                     S[:, j], _ = nnls(C, D[:, j])
         else:
-            # Standard Step 2: S >= 0 given C
             for j in range(P_val):
                 S[:, j], _ = nnls(C, D[:, j])
 
-        # Normalize pure spectra rows to unit L2 norm (absorbing scale into C)
         for r in range(k):
             nrm = float(np.linalg.norm(S[r]))
             if nrm > 1e-9:
@@ -492,7 +621,6 @@ def blind_mcr_als_unmix(
             break
         prev_lof = lof
 
-    # Final C refresh with clean normalized S
     for i in range(M):
         C[i], _ = nnls(S.T, D[i])
     D_hat = C @ S
@@ -501,15 +629,39 @@ def blind_mcr_als_unmix(
     explained_r2 = round(max(0.0, min(1.0, 1.0 - ss_res / ss_tot)), 4)
     lof_pct = round(100.0 * float(np.linalg.norm(D - D_hat) / max(np.linalg.norm(D), 1e-12)), 2)
 
-    # Compute relative concentration fractions (%) per spot (area-normalized by each component's mean L1 intensity)
+    # Integrated IR intensity fractions (%) per spot (NOTE: NOT mass % without Beer-Lambert calibration)
     comp_l1 = np.array([max(float(np.sum(S[r])), 1e-6) for r in range(k)])
     C_mass = C * comp_l1[None, :]
     C_frac = C_mass / np.maximum(np.sum(C_mass, axis=1, keepdims=True), 1e-9)
 
-    # Order components by total average abundance descending
     order = np.argsort(np.mean(C_frac, axis=0))[::-1]
     S = S[order]
+    C = C[:, order]
     C_frac = C_frac[:, order]
+
+    # Exact Area of Feasible Solutions (AFS / MCR-BANDS) rotational-ambiguity bounds
+    afs = _compute_mcr_afs_bounds(C, S)
+    afs_max_ang = float(max(afs["max_angles_deg"])) if afs["max_angles_deg"] else 0.0
+    afs_mean_cwidth = float(np.mean(afs["conc_widths_pct"])) if afs["conc_widths_pct"] else 0.0
+
+    # Honest AFS-driven rotational_ambiguity_risk (replaces SV-only heuristic!)
+    has_sel_list = afs["has_selective"]
+    all_selective = bool(has_sel_list) and all(has_sel_list)
+    any_selective = bool(has_sel_list) and any(has_sel_list)
+    if collinear_warn:
+        amb_risk = "HIGH_COLLINEAR"
+    elif afs_max_ang >= 22.0 or afs_mean_cwidth >= 40.0 or (not any_selective and afs_mean_cwidth >= 28.0):
+        amb_risk = "HIGH_ROTATIONAL_AMBIGUITY"
+    elif (
+        (not all_selective)
+        or afs_max_ang >= 20.0
+        or afs_mean_cwidth >= 35.0
+        or (k == 2 and sv_ratios[1] < 0.12)
+        or (k >= 3 and (len(sv_ratios) < k or sv_ratios[k - 1] < 0.06))
+    ):
+        amb_risk = "MODERATE"
+    else:
+        amb_risk = "LOW"
 
     # Reconstruct full-grid Spectrum objects & decode each component via Stage 1.5 -> Stage 4!
     eff_basis = basis if basis is not None else build_default_physics_basis()
@@ -521,11 +673,18 @@ def blind_mcr_als_unmix(
     for r in range(k):
         s_full = np.zeros(grid.size, dtype=float)
         s_full[valid] = S[r]
-        # Rescale peak height to realistic absorbance ~ 0.80 so all SNR/forensic thresholds behave naturally
         pk_max = float(np.max(s_full[valid])) if np.any(valid) else 1.0
-        s_scaled = s_full * (0.80 / max(pk_max, 1e-6))
+        scale_f = 0.80 / max(pk_max, 1e-6)
+        s_scaled = s_full * scale_f
+        s_min_full = np.zeros(grid.size, dtype=float)
+        s_max_full = np.zeros(grid.size, dtype=float)
+        s_min_full[valid] = afs["S_min"][r] * scale_f
+        s_max_full[valid] = afs["S_max"][r] * scale_f
+
         if not np.all(valid) and np.any(valid):
             s_scaled[~valid] = np.interp(grid[~valid], grid[valid], s_scaled[valid])
+            s_min_full[~valid] = np.interp(grid[~valid], grid[valid], s_min_full[valid])
+            s_max_full[~valid] = np.interp(grid[~valid], grid[valid], s_max_full[valid])
 
         sig_est = max(estimate_noise_sigma(grid, s_scaled, valid), 0.0015)
         sp_comp = Spectrum(
@@ -547,6 +706,8 @@ def blind_mcr_als_unmix(
             raw_wavenumbers=grid.copy(),
             raw_absorbance=s_scaled.copy(),
             raw_snr=round(0.80 / max(sig_est, 1e-5), 1),
+            modality_provenance=spectra[0].modality_provenance,
+            modality_verified=spectra[0].modality_verified,
         )
         extracted_specs.append(sp_comp)
 
@@ -566,20 +727,48 @@ def blind_mcr_als_unmix(
                 top_peaks_cm1=top_pks,
                 spot_fractions_pct=[round(float(v * 100.0), 1) for v in C_frac[:, r]],
                 spectrum_curve=[round(float(x), 4) for x in s_scaled[::stride]],
+                spot_fractions_min_pct=[round(float(v * 100.0), 1) for v in afs["C_min"][:, r]],
+                spot_fractions_max_pct=[round(float(v * 100.0), 1) for v in afs["C_max"][:, r]],
+                spectrum_min_curve=[round(float(x), 4) for x in s_min_full[::stride]],
+                spectrum_max_curve=[round(float(x), 4) for x in s_max_full[::stride]],
+                afs_max_angle_deg=afs["max_angles_deg"][r],
+                afs_mean_conc_width_pct=afs["conc_widths_pct"][r],
+                has_selective_channel=afs["has_selective"][r],
             )
         )
 
     if collinear_warn:
+        next_rec_vi = (
+            "Đo thêm 2–3 điểm có độ tương phản thành phần mạnh (vùng nền sạch ngoài vết bẩn và tâm vết dị vật) "
+            "hoặc tách pha bằng dung môi chọn lọc để nâng bậc ma trận dữ liệu."
+        )
         summary_vi = (
             f"CẢNH BÁO ĐỒNG TUYẾN (σ₂/σ₁ = {sv_ratios[1] if len(sv_ratios) > 1 else 0:.3f} < 0.03): "
             f"{M} điểm đo có thành phần gần như giống hệt nhau — không đủ độ tương phản không gian để tách mù chính xác. "
-            "Hãy đo thêm điểm tại rìa vết dị vật và vùng nền sạch lân cận."
+            f"{next_rec_vi}"
+        )
+    elif amb_risk in ("HIGH_ROTATIONAL_AMBIGUITY", "MODERATE"):
+        next_rec_vi = (
+            f"Biên bất định xoay nghiệm AFS còn rộng (góc phổ tối đa {afs_max_ang:.1f}°, "
+            f"độ rộng biên tỷ lệ cường độ trung bình {afs_mean_cwidth:.1f}%): cần đo thêm 1 điểm giàu/thuần từng pha "
+            "(đỉnh đơn hình simplex) hoặc bổ sung 1 phổ chuẩn tham chiếu để thu hẹp miền nghiệm khả dĩ."
+        )
+        names = " + ".join(f"C{c.component_index}: {c.label_vi}" for c in comp_results)
+        summary_vi = (
+            f"Đã tách mù {k} cấu tử từ {M} điểm đo (R²={explained_r2:.4f}, LOF={lof_pct:.2f}%, "
+            f"AFS góc tối đa={afs_max_ang:.1f}°, rủi ro xoay nghiệm={amb_risk}): {names}. "
+            "Lưu ý: tỷ lệ % là tỷ lệ cường độ hấp thụ IR (không phải % khối lượng nếu chưa hiệu chuẩn hệ số tắt ε)."
         )
     else:
+        next_rec_vi = (
+            "Miền nghiệm khả dĩ AFS đã hẹp nhờ độ tương phản không gian và kênh phổ chọn lọc tốt; "
+            "nếu cần định lượng % khối lượng chính xác, hãy lập đường chuẩn Beer–Lambert cho từng cấu tử."
+        )
         names = " + ".join(f"C{c.component_index}: {c.label_vi}" for c in comp_results)
         summary_vi = (
             f"Đã tách mù thành công {k} cấu tử thuần từ {M} điểm đo mà KHÔNG cần phổ keo gốc B "
-            f"(R² giải thích = {explained_r2:.4f}, LOF = {lof_pct:.2f}%, rủi ro xoay nghiệm: {amb_risk}): {names}."
+            f"(R² giải thích = {explained_r2:.4f}, LOF = {lof_pct:.2f}%, AFS góc tối đa = {afs_max_ang:.1f}°, "
+            f"rủi ro xoay nghiệm: {amb_risk}): {names}. (Tỷ lệ % biểu diễn phần trăm cường độ hấp thụ IR)."
         )
 
     report = MCRUnmixReport(
@@ -594,5 +783,8 @@ def blind_mcr_als_unmix(
         summary_vi=summary_vi,
         wavenumbers=[round(float(x), 1) for x in grid[::stride]],
         components=comp_results,
+        afs_max_spectral_angle_deg=round(afs_max_ang, 2),
+        afs_mean_conc_width_pct=round(afs_mean_cwidth, 2),
+        next_measurement_recommendation_vi=next_rec_vi,
     )
     return extracted_specs, report

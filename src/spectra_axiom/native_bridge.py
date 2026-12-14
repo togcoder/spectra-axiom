@@ -267,11 +267,25 @@ def c_fresnel_kk_invert(
     k_cur = np.full(n, 0.01, dtype=np.float64)
     anchor_cnt = max(4, n // 20)
     it_done = 0
+    n_pow2 = _next_pow2(2 * n)
+    pad = (n_pow2 - n) // 2
+    mirror_len = min(n, pad)
+    taper_idx = np.arange(1, mirror_len + 1, dtype=np.float64)
+    taper = 0.5 * (1.0 + np.cos(np.pi * taper_idx / float(mirror_len + 1)))
+    left_src = np.minimum(np.arange(1, mirror_len + 1), n - 1)
+    right_src = np.maximum(n - 1 - np.arange(1, mirror_len + 1), 0)
+    right_slots = min(mirror_len, n_pow2 - (pad + n))
+
     for it in range(max_iter):
         it_done = it + 1
         ln_r = 0.5 * np.log(np.maximum(R_s, 1e-12))
-        padded = np.concatenate([np.zeros(n), ln_r, np.zeros(n)])
-        h_phi = np.imag(hilbert(padded))[n : 2 * n]
+        padded = np.zeros(n_pow2, dtype=np.float64)
+        padded[pad : pad + n] = ln_r
+        if mirror_len > 0:
+            padded[pad - np.arange(1, mirror_len + 1)] = ln_r[left_src] * taper
+            if right_slots > 0:
+                padded[pad + n : pad + n + right_slots] = ln_r[right_src[:right_slots]] * taper[:right_slots]
+        h_phi = np.imag(hilbert(padded))[pad : pad + n]
         h_anc = float(np.mean(h_phi[-anchor_cnt:] if w[-1] >= w[0] else h_phi[:anchor_cnt]))
         phi = phi_inf + phase_sign * (h_phi - h_anc)
         r_cpx = np.sqrt(np.maximum(R_s, 1e-12)) * np.exp(1j * phi)

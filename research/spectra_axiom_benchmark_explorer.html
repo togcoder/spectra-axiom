@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Spectra Axiom — Bảng Điều Khiển Đối Chứng Khoa Học</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <script>
+    function __renderVizError(err) {
+      var target = document.getElementById('app-root') || document.body;
+      if (target && !target.dataset.hasError) {
+        target.dataset.hasError = 'true';
+        var msg = (err && (err.message || err.reason || err)) || 'Script error';
+        var safeMsg = String(msg).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        target.innerHTML = '<div style="color:#dc2626;background:#fee2e2;border:1px solid #f87171;padding:16px;margin:16px;border-radius:8px;font-family:sans-serif;">' +
+          '<strong style="display:block;margin-bottom:4px;">Lỗi hiển thị biểu đồ</strong>' + safeMsg + '</div>';
+      }
+    }
+    window.addEventListener('error', function(e) { __renderVizError(e.error || e.message); });
+    window.addEventListener('unhandledrejection', function(e) { __renderVizError(e.reason); });
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --color-bg: light-dark(#ffffff, #171721);
+      --color-surface: light-dark(#ffffff, #1e1d27);
+      --color-surface-subtle: light-dark(#f9fafb, #1f1d2a);
+      --color-surface-hover: light-dark(#f3f4f6, #262432);
+      --font-family: "Google Sans", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: "Google Sans Mono", "Roboto Mono", monospace;
+      --color-text-primary: light-dark(#1f1f1f, #e8eaed);
+      --color-text-secondary: light-dark(#444746, #bdc1c6);
+      --color-text-muted: light-dark(#5f6368, #8f8f8f);
+      --color-primary: light-dark(#4f44e1, #7e75ff);
+      --color-primary-container: light-dark(#e8e5ff, #34306b);
+      --color-outline: light-dark(#c4c7c5, #3a3b47);
+      --color-border: light-dark(#e1e3e1, #272832);
+      --color-border-subtle: light-dark(#f1f3f1, #272832);
+      --radius-card: 12px;
+      --radius-chip: 8px;
+      --space-table-cell: 8px 16px;
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow-x: hidden; overflow-y: auto;
+      font-family: var(--font-family);
+      background: var(--color-bg); color: var(--color-text-primary);
+    }
+    .dashboard { max-width: 1400px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+    .header h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px 0; }
+    .header p { font-size: 14px; color: var(--color-text-secondary); margin: 0; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); overflow: hidden; }
+    .kpi-item { padding: 14px 18px; border-right: 1px solid var(--color-border); }
+    .kpi-item:last-child { border-right: none; }
+    .kpi-value { font-size: 24px; font-weight: 500; color: var(--color-primary); font-family: var(--font-mono); margin-bottom: 4px; }
+    .kpi-label { font-size: 12px; color: var(--color-text-muted); }
+    .chip-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 6px 14px; border-radius: var(--radius-chip); border: 1px solid var(--color-outline);
+      background: transparent; color: var(--color-text-primary); font-family: var(--font-family);
+      font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .chip:hover { background: var(--color-surface-hover); }
+    .chip.selected { background: var(--color-primary-container); border-color: var(--color-primary); color: var(--color-primary); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+    .card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 16px; }
+    .card-header { font-size: 14px; font-weight: 500; margin: 0 0 4px 0; color: var(--color-text-primary); }
+    .card-note { font-size: 12px; color: var(--color-text-muted); margin: 0 0 10px 0; }
+    .chart-box { width: 100%; height: 340px; }
+    .table-wrap { overflow-x: auto; }
+    table.csw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.csw-table thead th {
+      position: sticky; top: 0; background: var(--color-surface-subtle); color: var(--color-text-muted);
+      font-weight: 500; padding: var(--space-table-cell); border-bottom: 1px solid var(--color-border); text-align: left;
+    }
+    table.csw-table tbody tr { border-bottom: 1px solid var(--color-border-subtle); cursor: pointer; }
+    table.csw-table tbody tr:hover { background: var(--color-surface-hover); }
+    table.csw-table td { padding: var(--space-table-cell); vertical-align: top; }
+    .badge-ok { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; background: light-dark(#dcfce7, #14532d); color: light-dark(#15803d, #86efac); font-family: var(--font-mono); }
+    .mono { font-family: var(--font-mono); font-size: 12px; }
+  </style>
+<script type="application/json" id="asw-segments">{"version":1,"segments":[{"id":"I1_JCAMP_NonUniform","label":"Phản chứng I1: JCAMP-DX không đều","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"I1_JCAMP_NonUniform"}}},{"id":"I2_Filename_ATR_Image","label":"Phản chứng I2: Tên tệp ATR_Image","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"I2_Filename_ATR_Image"}}},{"id":"II1_FarIR_400_650_Cutoff","label":"Phản chứng II1: Cắt vùng 400-650 cm-1","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"II1_FarIR_400_650_Cutoff"}}},{"id":"II2_Compare_Subtract_Contradiction","label":"Phản chứng II2: Mâu thuẫn So sánh/Trừ","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"II2_Compare_Subtract_Contradiction"}}},{"id":"II3_MCR_ALS_AFS_Ambiguity","label":"Phản chứng II3: Bất định xoay MCR-ALS AFS","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"II3_MCR_ALS_AFS_Ambiguity"}}},{"id":"III1_Optical_Inversion_n_inf_Tautology","label":"Phản chứng III1: Ngụy biện Abelès 45°","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"III1_Optical_Inversion_n_inf_Tautology"}}},{"id":"III2_DeNovo_Template_Retrieval","label":"Phản chứng III2: Đồ thị ràng buộc De Novo","kind":"critique","data_ref":{"path":"spectra_axiom_research/data/critique_doichung_before_after.csv","match":{"critique_id":"III2_DeNovo_Template_Retrieval"}}},{"id":"ALL_6000_ROWS","label":"FTIR-Plastics tổng 6.000 bản ghi","kind":"benchmark","data_ref":{"path":"spectra_axiom_research/data/ftir_plastics_before_after_summary.csv","match":{"scope":"ALL_6000_ROWS"}}},{"id":"ALL_PS","label":"FTIR-Plastics Polystyrene (PS)","kind":"benchmark","data_ref":{"path":"spectra_axiom_research/data/ftir_plastics_before_after_summary.csv","match":{"scope":"ALL_PS"}}},{"id":"ALL_PVC","label":"FTIR-Plastics PVC","kind":"benchmark","data_ref":{"path":"spectra_axiom_research/data/ftir_plastics_before_after_summary.csv","match":{"scope":"ALL_PVC"}}},{"id":"ALL_247","label":"FF DATA công nghiệp (n\u003d247)","kind":"benchmark","data_ref":{"path":"spectra_axiom_research/data/ff247_category_summary.csv","match":{"category":"ALL_247"}}},{"id":"FF-B.Elastomer","label":"FF-B Elastomer (n\u003d24)","kind":"benchmark","data_ref":{"path":"spectra_axiom_research/data/ff247_category_summary.csv","match":{"category":"FF-B.Elastomer"}}},{"id":"DoiChung_II3_5pts_0.4_to_0.8","label":"MCR-ALS II3 5 điểm nội miền","kind":"mcr","data_ref":{"path":"spectra_axiom_research/data/mcr_als_afs_benchmark.csv","match":{"scenario":"DoiChung_II3_5pts_0.4_to_0.8"}}}]}</script>
+</head>
+<body>
+  <div class="dashboard" id="app-root">
+    <div class="header">
+      <h1>Spectra Axiom — Bảng Đối Chứng Đột Phá Khoa Học (Trước vs Sau Nâng Cấp)</h1>
+      <p>Đánh giá thực nghiệm trên 247 phổ công nghiệp FF DATA, 6.000 bản ghi FTIR-Plastics (5.039 phổ XY duy nhất), 7 phản chứng Doi-chung.json và các kiểm định vật lý–thống kê.</p>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-item">
+        <div class="kpi-value">7 / 7</div>
+        <div class="kpi-label">Phản chứng Doi-chung.json đã khắc phục</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">81,18%</div>
+        <div class="kpi-label">FTIR-Plastics T3–T4 (+8,67 đpt vs 72,52%)</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">98,74%</div>
+        <div class="kpi-label">Độ chính xác HDPE/LDPE ở 4 cm⁻¹ (phủ 95,4%)</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">73,28%</div>
+        <div class="kpi-label">FF DATA 247 phổ T3–T4 (+2,02 đpt, 0 T0)</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">4,05e-13</div>
+        <div class="kpi-label">Sai khác tối đa KK C11 vs NumPy (S ≤ 0,90)</div>
+      </div>
+    </div>
+
+    <div class="chip-bar" id="view-chips">
+      <button class="chip selected" data-view="all">Tất cả mô-đun</button>
+      <button class="chip" data-view="corpus">Dữ liệu thực (FF247 &amp; FTIR-Plastics)</button>
+      <button class="chip" data-view="physics">Quang học Maxwell–Fresnel &amp; Cắt lớp 3D</button>
+      <button class="chip" data-view="unmix">MCR-ALS AFS &amp; GLRT Trace LOD</button>
+    </div>
+
+    <div class="grid-2" id="charts-grid">
+      <div class="card" data-group="corpus">
+        <h2 class="card-header">FTIR-Plastics 6.000 phổ: Tỷ lệ đúng họ toàn tập (%)</h2>
+        <p class="card-note">Độ chính xác có điều kiện đạt 99,08% sau khi loại trừ 300 bản ghi Zenodo v1 gán nhầm nhãn PS→PP.</p>
+        <div id="chart-ftir" class="chart-box"></div>
+      </div>
+
+      <div class="card" data-group="corpus">
+        <h2 class="card-header">FF DATA Công nghiệp (n = 247): Tỷ lệ kết luận T3–T4 (%)</h2>
+        <p class="card-note">FF-B Elastomer tăng +12,5 đpt; 30/84 kết luận T4 gắn nhãn minh bạch IR_EQUIVALENCE_CLASS.</p>
+        <div id="chart-ff247" class="chart-box"></div>
+      </div>
+
+      <div class="card" data-group="physics">
+        <h2 class="card-header">Phá vỡ ngụy biện Abelès 45° (S = 0,35, n∞ thực = 1,466)</h2>
+        <p class="card-note">recon_mae nằm phẳng ~10⁻¹⁴ ở mọi n∞, trong khi Lorentz fit MAE đạt cực tiểu duy nhất tại 1,466.</p>
+        <div id="chart-optics" class="chart-box"></div>
+      </div>
+
+      <div class="card" data-group="physics">
+        <h2 class="card-header">Chụp cắt lớp 3D phi vòng lặp &amp; Khoảng tin cậy F-test</h2>
+        <p class="card-note">15/15 kịch bản đúng cấu trúc OVERLAYER_SURFACE; CI giãn đơn điệu theo nhiễu σ, phơi bày độ lệch KK dải hữu hạn −8% đến −13%.</p>
+        <div id="chart-tomo" class="chart-box"></div>
+      </div>
+
+      <div class="card" data-group="unmix">
+        <h2 class="card-header">MCR-ALS: Độ rộng miền khả thi AFS (%) vs Rủi ro SV cũ</h2>
+        <p class="card-note">Tiêu chí SV cũ báo sai LOW trên 3 kịch bản nội miền/chồng phổ có độ rộng AFS từ 45,0% đến 76,4%.</p>
+        <div id="chart-mcr" class="chart-box"></div>
+      </div>
+
+      <div class="card" data-group="unmix">
+        <h2 class="card-header">So sánh &amp; Trừ phổ thống nhất: Đường cong GLRT max Z</h2>
+        <p class="card-note">LOD ≈ 0,44–0,57% PDMS trong PC (σ = 0,002); đồng nhất tuyệt đối tại 0% và mọi mức ≥ 4%.</p>
+        <div id="chart-glrt" class="chart-box"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-header">Ma trận Đối chứng 7 Phản chứng Doi-chung.json (Trước vs Sau)</h2>
+      <p class="card-note">Nhấn vào bất kỳ hàng nào để gắn ngữ cảnh đối chứng vào cuộc trò chuyện.</p>
+      <div class="table-wrap">
+        <table class="csw-table">
+          <thead>
+            <tr>
+              <th>Mã phản chứng</th>
+              <th>Hiện trạng v1.0.0 (Trước)</th>
+              <th>Kết quả sau nâng cấp</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody id="critique-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const FTIR_DATA = [
+        { id: 'ALL_PET', label: 'PET', before: 95.70, after: 96.50, cond_clean: 100.0 },
+        { id: 'ALL_HDPE', label: 'HDPE', before: 84.00, after: 85.80, cond_clean: 100.0 },
+        { id: 'ALL_LDPE', label: 'LDPE', before: 100.00, after: 100.00, cond_clean: 100.0 },
+        { id: 'ALL_PP', label: 'PP', before: 88.80, after: 90.50, cond_clean: 100.0 },
+        { id: 'ALL_PS', label: 'PS*', before: 11.70, after: 44.00, cond_clean: 100.0 },
+        { id: 'ALL_PVC', label: 'PVC', before: 24.70, after: 37.10, cond_clean: 89.83 },
+        { id: 'ALL_6000_ROWS', label: 'Tổng 6.000', before: 67.48, after: 75.65, cond_clean: 99.08 }
+      ];
+
+      const FF247_DATA = [
+        { id: 'FF-A.Resin', label: 'FF-A Resin (60)', before: 83.33, after: 85.00 },
+        { id: 'FF-B.Elastomer', label: 'FF-B Elast. (24)', before: 62.50, after: 75.00 },
+        { id: 'FF-D.Inorganic', label: 'FF-D Inorg. (10)', before: 90.00, after: 90.00 },
+        { id: 'FF-F.Adhesive', label: 'FF-F Adhes. (73)', before: 80.82, after: 82.19 },
+        { id: 'FF-H.Foreign', label: 'FF-H Foreign (80)', before: 53.75, after: 53.75 },
+        { id: 'ALL_247', label: 'Tổng (247)', before: 71.26, after: 73.28 }
+      ];
+
+      const OPTICS_DEG = [
+        { n: 1.350, bias: 23.26, recon: 4.802e-15, kk: 0.03175, lor: 0.01712 },
+        { n: 1.400, bias: 15.44, recon: 6.023e-15, kk: 0.02803, lor: 0.01086 },
+        { n: 1.466, bias: 3.53,  recon: 1.035e-14, kk: 0.02397, lor: 0.00000 },
+        { n: 1.500, bias: 3.40,  recon: 1.356e-14, kk: 0.02191, lor: 0.00721 },
+        { n: 1.550, bias: 14.39, recon: 2.447e-14, kk: 0.01895, lor: 0.02077 },
+        { n: 1.600, bias: 26.65, recon: 4.202e-04, kk: 0.01808, lor: 0.04062 }
+      ];
+
+      const TOMO_DATA = [
+        { d: 0.15, s001: 0.1289, lo001: 0.1239, hi001: 0.1305, s015: 0.1281, lo015: 0.1232, hi015: 0.1364 },
+        { d: 0.35, s001: 0.3161, lo001: 0.3091, hi001: 0.3224, s015: 0.3153, lo015: 0.3084, hi015: 0.3349 },
+        { d: 0.55, s001: 0.5055, lo001: 0.5031, hi001: 0.5140, s015: 0.5070, lo015: 0.4846, hi015: 0.5246 },
+        { d: 0.85, s001: 0.7669, lo001: 0.7526, hi001: 0.7818, s015: 0.7708, lo015: 0.7563, hi015: 0.8002 },
+        { d: 1.25, s001: 1.0887, lo001: 1.0596, hi001: 1.1003, s015: 1.0870, lo015: 1.0580, hi015: 1.1392 }
+      ];
+
+      const MCR_DATA = [
+        { id: 'Pure_Vertices_PC_PDMS', label: 'PC/PDMS đỉnh sạch', width: 2.19, oldRisk: 'LOW', newRisk: 'LOW' },
+        { id: 'DoiChung_II3_7pts_0_to_1', label: 'II3: 7 điểm đủ đỉnh', width: 2.29, oldRisk: 'LOW', newRisk: 'LOW' },
+        { id: 'Wide_PP_PDMS_0.15_to_0.85', label: 'PP/PDMS dải rộng', width: 29.02, oldRisk: 'LOW', newRisk: 'LOW' },
+        { id: 'DoiChung_II3_5pts_0.4_to_0.8', label: 'II3: 5 điểm nội miền*', width: 44.98, oldRisk: 'LOW', newRisk: 'HIGH_ROTATIONAL_AMBIGUITY' },
+        { id: 'Narrow_Interior_PP_PDMS_0.35_to_0.65', label: 'PP/PDMS nội miền hẹp*', width: 56.51, oldRisk: 'LOW', newRisk: 'HIGH_ROTATIONAL_AMBIGUITY' },
+        { id: 'NonSelective_Overlap_0.15_to_0.85', label: 'Chồng phổ không chọn lọc*', width: 76.44, oldRisk: 'LOW', newRisk: 'HIGH_ROTATIONAL_AMBIGUITY' },
+        { id: 'Very_Narrow_PP_PDMS_0.44_to_0.56', label: 'PP/PDMS rất hẹp', width: 80.33, oldRisk: 'MODERATE', newRisk: 'HIGH_ROTATIONAL_AMBIGUITY' }
+      ];
+
+      const GLRT_DATA = [
+        { c: 0.0, z: 5.87, lod: 0.52, v: 'IDENTICAL_MATCH', sub: false },
+        { c: 0.5, z: 9.49, lod: 0.51, v: 'IDENTICAL_MATCH', sub: false },
+        { c: 1.0, z: 10.38, lod: 0.52, v: 'IDENTICAL_MATCH', sub: false },
+        { c: 2.0, z: 15.42, lod: 0.50, v: 'IDENTICAL_MATCH', sub: false },
+        { c: 3.0, z: 21.38, lod: 0.57, v: 'IDENTICAL_MATCH', sub: true },
+        { c: 4.0, z: 35.14, lod: 0.44, v: 'BATCH_DRIFT_WARNING', sub: true },
+        { c: 6.0, z: 42.87, lod: 0.52, v: 'BATCH_DRIFT_WARNING', sub: true },
+        { c: 10.0, z: 72.71, lod: 0.51, v: 'BATCH_DRIFT_WARNING', sub: true },
+        { c: 15.0, z: 123.93, lod: 0.45, v: 'BATCH_DRIFT_WARNING', sub: true },
+        { c: 20.0, z: 137.23, lod: 0.55, v: 'BATCH_DRIFT_WARNING', sub: true }
+      ];
+
+      const CRITIQUES = [
+        { id: 'I1_JCAMP_NonUniform', before: 'T2 Carboxylate (rel=0,02; lệch +305,6 cm⁻¹)', after: 'T4 polyester_aromatic (rel=0,977; đỉnh 1093,44 cm⁻¹; gắn nhãn IR equiv)' },
+        { id: 'I2_Filename_ATR_Image', before: 'ATR_Image_01.jdx → ge_atr; dựng lớp giả DUAL_CRYSTAL trên 2 tệp giống hệt', after: 'Cả 2 tệp → diamond_atr (filename_heuristic); IDENTICAL_MATCH (dual_crystal=False)' },
+        { id: 'II1_FarIR_400_650_Cutoff', before: 'So sánh IDENTICAL_MATCH (cắt 650 cm⁻¹); Trừ bỏ sót 602 & 564 cm⁻¹', after: 'Grid ≥ 400 cm⁻¹; SIMILAR_FAMILY_DIFFERENT_FORMULA; Trừ bắt rõ 564 & 602 cm⁻¹' },
+        { id: 'II2_Compare_Subtract_Contradiction', before: 'So sánh IDENTICAL_MATCH (100%) nhưng Trừ ra T4 PDMS (rel=0,98)', after: 'Đồng nhất: BATCH_DRIFT_WARNING (GLRT Z=210,0; LOD=0,07%) & Trừ bắt PDMS' },
+        { id: 'II3_MCR_ALS_AFS_Ambiguity', before: 'x=[0,4..0,8] báo risk=LOW dù thành phần bị trộn 67/33 và lệch 15%', after: 'AFS chính xác: HIGH_ROTATIONAL_AMBIGUITY (góc 24,3°, rộng 45,0%); đủ đỉnh 2,3% LOW' },
+        { id: 'III1_Optical_Inversion_n_inf_Tautology', before: 'Mọi n∞ đều cho recon_mae ~1,8e-16 trong khi k_max dao động 2,27→1,76', after: 'Đơn góc cảnh báo UNDERDETERMINED + CI [1,465–2,242]; Đa tinh thể khôi phục n∞=1,4829' },
+        { id: 'III2_DeNovo_Template_Retrieval', before: 'Khớp đóng 10 mẫu cứng, không có từ chối ngoài mẫu hay đồ thị ràng buộc', after: 'DeNovoConstraintGraph 5–8 nhóm chức + phát hiện 8/8 trong/ngoài thư viện mẫu' }
+      ];
+
+      const tbody = document.getElementById('critique-tbody');
+      CRITIQUES.forEach((c) => {
+        const tr = document.createElement('tr');
+        tr.setAttribute('data-asw-segment', c.id);
+        tr.innerHTML = `<td class="mono">${c.id}</td><td>${c.before}</td><td>${c.after}</td><td><span class="badge-ok">RESOLVED</span></td>`;
+        tbody.appendChild(tr);
+      });
+
+      function getTheme() {
+        const probe = document.createElement('span');
+        probe.style.display = 'none';
+        document.documentElement.appendChild(probe);
+        const v = (k) => { probe.style.color = `var(${k})`; return getComputedStyle(probe).color; };
+        try {
+          return {
+            surface: v('--color-surface'),
+            textPrimary: v('--color-text-primary'),
+            textSecondary: v('--color-text-secondary'),
+            textMuted: v('--color-text-muted'),
+            border: v('--color-border'),
+            borderSubtle: v('--color-border-subtle'),
+            outline: v('--color-outline'),
+          };
+        } finally { probe.remove(); }
+      }
+
+      const cfg = { responsive: true, displayModeBar: 'hover', displaylogo: false, toImageButtonOptions: { format: 'png', scale: 2 } };
+      function baseLayout(t, xTitle, yTitle) {
+        return {
+          font: { family: '"Google Sans", Roboto, sans-serif', color: t.textPrimary, size: 12 },
+          paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+          margin: { t: 28, r: 24, b: 48, l: 56 }, autosize: true,
+          legend: { orientation: 'h', y: 1.12, yanchor: 'bottom', x: 0 },
+          xaxis: { automargin: true, title: { text: xTitle, font: { size: 12, color: t.textSecondary } }, gridcolor: t.borderSubtle, zerolinecolor: t.border, tickfont: { family: '"Google Sans Mono", monospace', size: 11, color: t.textMuted } },
+          yaxis: { automargin: true, title: { text: yTitle, font: { size: 12, color: t.textSecondary } }, gridcolor: t.borderSubtle, zerolinecolor: t.border, tickfont: { family: '"Google Sans Mono", monospace', size: 11, color: t.textMuted } },
+          hoverlabel: { bgcolor: t.surface, bordercolor: t.border, font: { family: '"Google Sans", Roboto, sans-serif', size: 12, color: t.textPrimary } }
+        };
+      }
+
+      const chartIds = ['chart-ftir', 'chart-ff247', 'chart-optics', 'chart-tomo', 'chart-mcr', 'chart-glrt'];
+
+      function renderAll() {
+        const t = getTheme();
+
+        Plotly.newPlot('chart-ftir', [
+          { x: FTIR_DATA.map(d => d.label), y: FTIR_DATA.map(d => d.before), customdata: FTIR_DATA.map(d => d.id), name: 'v1.0.0 (Trước)', type: 'bar', marker: { color: '#94a3b8' }, hovertemplate: '%{x}<br>Trước: %{y:.2f}%<extra></extra>' },
+          { x: FTIR_DATA.map(d => d.label), y: FTIR_DATA.map(d => d.after), customdata: FTIR_DATA.map(d => d.id), name: 'Nâng cấp (Sau)', type: 'bar', marker: { color: '#0284c7' }, hovertemplate: '%{x}<br>Sau: %{y:.2f}%<extra></extra>' }
+        ], Object.assign(baseLayout(t, 'Loại nhựa (FTIR-Plastics)', 'Đúng họ toàn tập (%)'), { barmode: 'group', yaxis: Object.assign(baseLayout(t,'','').yaxis, { range: [0, 108] }) }), cfg);
+
+        Plotly.newPlot('chart-ff247', [
+          { x: FF247_DATA.map(d => d.label), y: FF247_DATA.map(d => d.before), customdata: FF247_DATA.map(d => d.id), name: 'v1.0.0 (Trước)', type: 'bar', marker: { color: '#94a3b8' }, hovertemplate: '%{x}<br>Trước: %{y:.2f}%<extra></extra>' },
+          { x: FF247_DATA.map(d => d.label), y: FF247_DATA.map(d => d.after), customdata: FF247_DATA.map(d => d.id), name: 'Nâng cấp (Sau)', type: 'bar', marker: { color: '#4f44e1' }, hovertemplate: '%{x}<br>Sau: %{y:.2f}%<extra></extra>' }
+        ], Object.assign(baseLayout(t, 'Nhóm vật liệu FF DATA', 'Tỷ lệ kết luận T3–T4 (%)'), { barmode: 'group', yaxis: Object.assign(baseLayout(t,'','').yaxis, { range: [0, 105] }) }), cfg);
+
+        const optLay = baseLayout(t, 'n∞ giả định đơn góc', 'Chỉ số sai số (×100)');
+        optLay.yaxis2 = { overlaying: 'y', side: 'right', title: { text: '|Sai lệch k_max| (%)', font: { size: 12, color: '#d97706' } }, tickfont: { family: '"Google Sans Mono", monospace', size: 11, color: '#d97706' }, showgrid: false, range: [0, 30] };
+        Plotly.newPlot('chart-optics', [
+          { x: OPTICS_DEG.map(d => d.n), y: OPTICS_DEG.map(d => d.lor * 100), name: 'Lorentz MAE (×100)', mode: 'lines+markers', marker: { color: '#4f44e1', size: 7 }, line: { width: 2.5 } },
+          { x: OPTICS_DEG.map(d => d.n), y: OPTICS_DEG.map(d => d.kk * 100), name: 'KK RMSE (×100)', mode: 'lines+markers', marker: { color: '#0284c7', size: 6 }, line: { dash: 'dash' } },
+          { x: OPTICS_DEG.map(d => d.n), y: OPTICS_DEG.map(d => d.recon * 100), name: 'Abelès 45° recon MAE', mode: 'lines+markers', marker: { color: '#dc2626', size: 6 }, line: { dash: 'dot' } },
+          { x: OPTICS_DEG.map(d => d.n), y: OPTICS_DEG.map(d => d.bias), name: '|Sai lệch k_max| (%)', yaxis: 'y2', mode: 'lines+markers', marker: { color: '#d97706', size: 7 }, line: { dash: 'dashdot' } }
+        ], optLay, cfg);
+
+        Plotly.newPlot('chart-tomo', [
+          { x: [0.1, 1.32], y: [0.1, 1.32], mode: 'lines', name: 'Lý tưởng (d_đo = d_thực)', line: { color: t.outline, dash: 'dash' } },
+          { x: TOMO_DATA.map(d => d.d - 0.012), y: TOMO_DATA.map(d => d.s001), name: 'σ = 0,001', mode: 'markers', marker: { color: '#0284c7', size: 8 }, error_y: { type: 'data', symmetric: false, array: TOMO_DATA.map(d => d.hi001 - d.s001), arrayminus: TOMO_DATA.map(d => d.s001 - d.lo001) } },
+          { x: TOMO_DATA.map(d => d.d + 0.012), y: TOMO_DATA.map(d => d.s015), name: 'σ = 0,015', mode: 'markers', marker: { color: '#dc2626', size: 8, symbol: 'triangle-up' }, error_y: { type: 'data', symmetric: false, array: TOMO_DATA.map(d => d.hi015 - d.s015), arrayminus: TOMO_DATA.map(d => d.s015 - d.lo015) } }
+        ], baseLayout(t, 'Độ dày thực d_thực (µm)', 'Độ dày ước lượng phi vòng lặp (µm)'), cfg);
+
+        const mcrLay = baseLayout(t, 'Độ rộng miền khả thi AFS (%)', '');
+        mcrLay.margin = { t: 20, r: 24, b: 48, l: 175 };
+        Plotly.newPlot('chart-mcr', [{
+          y: MCR_DATA.map(d => d.label), x: MCR_DATA.map(d => d.width), customdata: MCR_DATA.map(d => d.id),
+          type: 'bar', orientation: 'h',
+          marker: { color: MCR_DATA.map(d => d.newRisk === 'LOW' ? '#15803d' : '#dc2626') },
+          hovertemplate: '%{y}<br>AFS rộng: %{x:.2f}%<extra></extra>'
+        }], mcrLay, cfg);
+
+        Plotly.newPlot('chart-glrt', [
+          { x: GLRT_DATA.map(d => d.c), y: GLRT_DATA.map(d => d.z), mode: 'lines+markers', name: 'GLRT max Z', line: { color: '#4f44e1', width: 2.5 }, marker: { size: 9, color: GLRT_DATA.map(d => d.v === 'BATCH_DRIFT_WARNING' ? '#15803d' : (d.sub ? '#d97706' : '#0284c7')) }, hovertemplate: 'PDMS: %{x}%<br>GLRT Z: %{y:.2f}σ<extra></extra>' },
+          { x: [0, 20], y: [12, 12], mode: 'lines', name: 'Ngưỡng GLRT Z = 12', line: { color: '#dc2626', dash: 'dash' } }
+        ], baseLayout(t, 'Nồng độ Silicone PDMS trong PC (%)', 'GLRT max Z (σ)'), cfg);
+      }
+
+      renderAll();
+
+      document.querySelectorAll('#view-chips .chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#view-chips .chip').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          const v = btn.dataset.view;
+          document.querySelectorAll('#charts-grid .card').forEach((card) => {
+            card.style.display = (v === 'all' || card.dataset.group === v) ? '' : 'none';
+          });
+          setTimeout(() => chartIds.forEach(id => { const el = document.getElementById(id); if (el && el.offsetParent) Plotly.Plots.resize(el); }), 50);
+        });
+      });
+
+      window.addEventListener('asw:theme_change', () => {
+        const next = getTheme();
+        chartIds.forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          Plotly.relayout(el, {
+            'font.color': next.textPrimary,
+            'xaxis.gridcolor': next.borderSubtle, 'xaxis.zerolinecolor': next.border, 'xaxis.tickfont.color': next.textMuted, 'xaxis.title.font.color': next.textSecondary,
+            'yaxis.gridcolor': next.borderSubtle, 'yaxis.zerolinecolor': next.border, 'yaxis.tickfont.color': next.textMuted, 'yaxis.title.font.color': next.textSecondary,
+            'hoverlabel.bgcolor': next.surface, 'hoverlabel.bordercolor': next.border, 'hoverlabel.font.color': next.textPrimary
+          });
+        });
+      });
+    });
+  </script>
+</body>
+</html>

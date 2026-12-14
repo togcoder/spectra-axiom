@@ -131,8 +131,36 @@ class DeNovoHypothesis:
 
 
 @dataclass
+class DeNovoConstraintGraph:
+    """Template-free first-principles vibrational constraint graph inferred solely from resolved oscillators."""
+
+    functional_groups: List[Dict[str, object]]
+    carbon_hybridization_profile: Dict[str, object]
+    hbond_network: Dict[str, object]
+    aromatic_ring_substitution: str
+    heteroatom_constraints: List[str]
+    forbidden_absences: List[str]
+    estimated_elements: List[str]
+    synthesized_class_hypothesis: str
+    constraint_coverage_ratio: float
+
+    def to_dict(self) -> dict:
+        return {
+            "functional_groups": list(self.functional_groups),
+            "carbon_hybridization_profile": dict(self.carbon_hybridization_profile),
+            "hbond_network": dict(self.hbond_network),
+            "aromatic_ring_substitution": self.aromatic_ring_substitution,
+            "heteroatom_constraints": list(self.heteroatom_constraints),
+            "forbidden_absences": list(self.forbidden_absences),
+            "estimated_elements": list(self.estimated_elements),
+            "synthesized_class_hypothesis": self.synthesized_class_hypothesis,
+            "constraint_coverage_ratio": round(self.constraint_coverage_ratio, 4),
+        }
+
+
+@dataclass
 class DeNovoPhysicsReport:
-    """Complete Wilson-GF + Analysis-by-Synthesis structural inference report."""
+    """Complete Wilson-GF + Template-Free Constraint Graph + Analysis-by-Synthesis structural inference report."""
 
     epistemic_status: str  # Always "DE_NOVO_HYPOTHESIS_UNVERIFIED_IN_ONTOLOGY"
     voigt_r2: float
@@ -147,6 +175,10 @@ class DeNovoPhysicsReport:
     detected_heteroatom_motifs: List[str]
     top_hypotheses: List[DeNovoHypothesis]
     elapsed_ms: float
+    constraint_graph: Optional[DeNovoConstraintGraph] = None
+    out_of_template_detected: bool = False
+    template_match_confidence: str = "NONE"
+    template_rejection_reason: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -164,6 +196,10 @@ class DeNovoPhysicsReport:
             "detected_heteroatom_motifs": list(self.detected_heteroatom_motifs),
             "top_hypotheses": [h.to_dict() for h in self.top_hypotheses],
             "elapsed_ms": round(self.elapsed_ms, 3),
+            "constraint_graph": self.constraint_graph.to_dict() if self.constraint_graph is not None else None,
+            "out_of_template_detected": self.out_of_template_detected,
+            "template_match_confidence": self.template_match_confidence,
+            "template_rejection_reason": self.template_rejection_reason,
         }
 
 
@@ -608,6 +644,228 @@ def infer_denovo_structure(
     for i, h in enumerate(top_h, start=1):
         h.rank = i
 
+    # Step 4: Template-Free First-Principles Vibrational Constraint Graph
+    # Built purely from resolved oscillators, Hooke force constants, hybridization, H-bond enthalpy,
+    # heteroatom modes, and Popperian forbidden absences — ZERO reliance on _DENOVO_MOTIF_TEMPLATES.
+    fg_entries: List[Dict[str, object]] = []
+    elements: set[str] = set()
+    constraint_motifs: List[str] = list(hetero)
+    sp2_area = 0.0
+    sp3_area = 0.0
+    covered_strong = 0
+
+    for o in oscillators:
+        c = o.center_cm1
+        a = o.amplitude
+        if 3005.0 <= c <= 3120.0 and a >= 0.08:
+            sp2_area += o.integrated_area
+            elements.update({"C", "H"})
+        elif 2835.0 <= c <= 2985.0 and a >= 0.08:
+            sp3_area += o.integrated_area
+            elements.update({"C", "H"})
+
+    has_aromatic_cc = any(1575.0 <= o.center_cm1 <= 1620.0 and o.amplitude >= 0.14 for o in oscillators) and any(
+        1475.0 <= o.center_cm1 <= 1520.0 and o.amplitude >= 0.14 for o in oscillators
+    )
+    if has_aromatic_cc:
+        sp2_area += sum(o.integrated_area for o in oscillators if 1475.0 <= o.center_cm1 <= 1620.0)
+        elements.update({"C", "H"})
+
+    # Additional heteroatom & backbone constraints purely from physical bands
+    has_siloxane = any(1000.0 <= o.center_cm1 <= 1120.0 and o.amplitude >= 0.30 for o in oscillators) and any(
+        1252.0 <= o.center_cm1 <= 1268.0 and o.amplitude >= 0.18 for o in oscillators
+    )
+    if has_siloxane:
+        constraint_motifs.append("Organosiloxane (Si-O-Si + Si-CH3)")
+        elements.update({"Si", "O", "C", "H"})
+
+    has_fluorocarbon = any(1130.0 <= o.center_cm1 <= 1245.0 and o.amplitude >= 0.35 for o in oscillators) and (sp3_area < 0.05) and (not co_oscs)
+    if has_fluorocarbon:
+        constraint_motifs.append("Perfluorocarbon / C-F rich backbone")
+        elements.update({"C", "F"})
+
+    has_c_cl = any(600.0 <= o.center_cm1 <= 710.0 and o.amplitude >= 0.18 for o in oscillators) and any(
+        1235.0 <= o.center_cm1 <= 1270.0 and o.amplitude >= 0.18 for o in oscillators
+    ) and not has_siloxane
+    if has_c_cl:
+        constraint_motifs.append("Chlorinated Hydrocarbon (C-Cl + CH-Cl)")
+        elements.update({"C", "H", "Cl"})
+
+    has_amide_ii = any(1515.0 <= o.center_cm1 <= 1575.0 and o.amplitude >= 0.18 for o in oscillators)
+    has_ester_co = bool(co_oscs) and any(1715.0 <= o.center_cm1 <= 1765.0 for o in co_oscs) and any(
+        1120.0 <= o.center_cm1 <= 1300.0 and o.amplitude >= 0.18 for o in oscillators
+    )
+    has_imide_doublet = (
+        any(1765.0 <= o.center_cm1 <= 1795.0 and o.amplitude >= 0.12 for o in oscillators)
+        and any(1705.0 <= o.center_cm1 <= 1740.0 and o.amplitude >= 0.25 for o in oscillators)
+        and any(1345.0 <= o.center_cm1 <= 1405.0 and o.amplitude >= 0.18 for o in oscillators)
+    )
+    has_carboxylic_acid = (
+        any(1685.0 <= o.center_cm1 <= 1725.0 and o.amplitude >= 0.25 for o in oscillators)
+        and any(2500.0 <= o.center_cm1 <= 3350.0 and o.fwhm_cm1 >= 110.0 and o.amplitude >= 0.15 for o in oscillators)
+    )
+    has_alkyne = any(2100.0 <= o.center_cm1 <= 2165.0 and o.amplitude >= 0.12 for o in oscillators)
+    has_isocyanate = any(2250.0 <= o.center_cm1 <= 2285.0 and o.amplitude >= 0.20 for o in oscillators)
+    has_borate_or_silicate = any(1320.0 <= o.center_cm1 <= 1460.0 and o.fwhm_cm1 >= 60.0 and o.amplitude >= 0.35 for o in oscillators) and (sp3_area < 0.05)
+
+    if has_imide_doublet:
+        constraint_motifs.append("Cyclic Imide (-CO-NR-CO- coupled doublet)")
+        elements.update({"C", "O", "N"})
+    elif has_amide_ii and any(1620.0 <= o.center_cm1 <= 1690.0 for o in co_oscs):
+        constraint_motifs.append("Secondary Amide / Urethane (-NH-CO-)")
+        elements.update({"C", "H", "O", "N"})
+    elif has_carboxylic_acid:
+        constraint_motifs.append("Carboxylic Acid Dimer (-COOH)")
+        elements.update({"C", "H", "O"})
+    elif has_ester_co:
+        constraint_motifs.append("Carboxylic Ester / Lactone (-C(=O)-O-)")
+        elements.update({"C", "O"})
+    elif co_oscs:
+        constraint_motifs.append(f"Carbonyl ({co_cls or 'C=O'})")
+        elements.update({"C", "O"})
+
+    if has_alkyne:
+        constraint_motifs.append("Terminal/Internal Alkyne (C#C)")
+        elements.update({"C", "H"})
+    if has_isocyanate:
+        constraint_motifs.append("Isocyanate / Carbodiimide (-N=C=O)")
+        elements.update({"C", "N", "O"})
+    if has_borate_or_silicate:
+        constraint_motifs.append("Inorganic Oxo-Anion (Carbonate / Borate / Nitrate)")
+        elements.update({"O"})
+
+    if any("Sulfonyl" in m or "Thioether" in m for m in constraint_motifs):
+        elements.add("S")
+    if any("Phosphoryl" in m for m in constraint_motifs):
+        elements.update({"P", "O"})
+    if any("Nitrile" in m or "Nitro" in m for m in constraint_motifs):
+        elements.add("N")
+    if any("Nitro" in m for m in constraint_motifs):
+        elements.add("O")
+    if hb_type == "N-H":
+        elements.update({"N", "H"})
+    elif hb_type == "O-H":
+        elements.update({"O", "H"})
+
+    # Deduplicate motifs while preserving order
+    constraint_motifs = list(dict.fromkeys(constraint_motifs))
+
+    for o in oscillators[:12]:
+        fg_entries.append({
+            "center_cm1": round(o.center_cm1, 1),
+            "amplitude": round(o.amplitude, 3),
+            "fwhm_cm1": round(o.fwhm_cm1, 1),
+            "assigned_bond": o.assigned_bond,
+            "force_constant_nm": round(o.force_constant_nm, 1) if o.force_constant_nm is not None else None,
+            "electronic_note": o.electronic_note,
+        })
+        if o.amplitude >= 0.15 and "Unassigned" not in o.assigned_bond:
+            covered_strong += 1
+
+    n_strong_total = max(len([o for o in oscillators if o.amplitude >= 0.15]), 1)
+    constraint_cov = float(min(1.0, covered_strong / n_strong_total))
+
+    sp2_sp3_ratio = float(sp2_area / max(sp3_area, 1e-6)) if sp2_area > 0 else 0.0
+    if sp2_area <= 1e-4 and sp3_area <= 1e-4:
+        backbone_char = "inorganic_or_heteroatom_rich"
+    elif sp2_area > 0 and sp3_area <= 1e-4:
+        backbone_char = "predominantly_aromatic"
+    elif sp2_sp3_ratio >= 1.5:
+        backbone_char = "predominantly_aromatic"
+    elif sp2_sp3_ratio >= 0.25:
+        backbone_char = "mixed_aromatic_aliphatic"
+    else:
+        backbone_char = "predominantly_aliphatic"
+
+    if hb_dh >= 22.0:
+        hb_regime = "strong_crystalline"
+    elif hb_dh >= 12.0:
+        hb_regime = "moderate"
+    elif hb_dh > 0.0:
+        hb_regime = "weak"
+    else:
+        hb_regime = "none"
+
+    forbidden_absences: List[str] = []
+    if not co_oscs and wn_fit[0] <= 1650.0 <= wn_fit[-1]:
+        forbidden_absences.append("No carbonyl C=O stretch (1625–1830 cm^-1)")
+    if not hb_oscs and wn_fit[-1] >= 3550.0:
+        forbidden_absences.append("No strong O-H / N-H H-bond donor (3150–3580 cm^-1)")
+    if not has_aromatic_cc and wn_fit[0] <= 1480.0 and wn_fit[-1] >= 1620.0:
+        forbidden_absences.append("No aromatic ring skeletal C=C pair (~1600/1500 cm^-1)")
+    if sp3_area <= 1e-4 and wn_fit[-1] >= 2980.0:
+        forbidden_absences.append("No aliphatic sp3 C-H stretch (2840–2980 cm^-1)")
+    if not any("Nitrile" in m for m in constraint_motifs) and wn_fit[0] <= 2200.0 and wn_fit[-1] >= 2275.0:
+        forbidden_absences.append("No nitrile/isocyanate triple-cumulene band (2200–2275 cm^-1)")
+
+    # Bottom-up constraint-synthesized chemical class (template-free)
+    parts_cls: List[str] = []
+    if backbone_char == "predominantly_aromatic":
+        parts_cls.append("Aromatic")
+    elif backbone_char == "mixed_aromatic_aliphatic":
+        parts_cls.append("Aromatic-Aliphatic")
+    elif backbone_char == "predominantly_aliphatic":
+        parts_cls.append("Aliphatic")
+    else:
+        parts_cls.append("Non-hydrocarbon / Heteroatom-dominated")
+    if constraint_motifs:
+        parts_cls.append(" + ".join(constraint_motifs[:3]))
+    if ar_sym not in ("NONE_OR_NON_AROMATIC", "AROMATIC_COMPLEX_OR_MIXED"):
+        parts_cls.append(f"[{ar_sym}]")
+    if hb_type is not None and hb_dh > 0:
+        parts_cls.append(f"({hb_type} H-bonded, -dH={hb_dh:.1f} kJ/mol)")
+    synth_class = " ".join(parts_cls)
+
+    constraint_graph = DeNovoConstraintGraph(
+        functional_groups=fg_entries,
+        carbon_hybridization_profile={
+            "sp2_ar_area": round(sp2_area, 3),
+            "sp3_aliph_area": round(sp3_area, 3),
+            "sp2_to_sp3_ratio": round(min(sp2_sp3_ratio, 999.0), 3),
+            "backbone_character": backbone_char,
+        },
+        hbond_network={
+            "present": hb_type is not None,
+            "bond_type": hb_type,
+            "enthalpy_kj_mol": round(hb_dh, 2),
+            "regime": hb_regime,
+        },
+        aromatic_ring_substitution=ar_sym,
+        heteroatom_constraints=constraint_motifs,
+        forbidden_absences=forbidden_absences,
+        estimated_elements=sorted(elements),
+        synthesized_class_hypothesis=synth_class,
+        constraint_coverage_ratio=constraint_cov,
+    )
+
+    # Honest out-of-template guard: do NOT pretend a closed 12-template match is valid when poor
+    best_h = top_h[0] if top_h else None
+    out_of_template = False
+    tmpl_conf = "NONE"
+    tmpl_rej: Optional[str] = None
+    if best_h is None:
+        out_of_template = True
+        tmpl_conf = "LOW_OUT_OF_TEMPLATE"
+        tmpl_rej = "No reference template candidates available."
+    elif (
+        best_h.synthesis_score < 0.62
+        or best_h.peak_recall < 0.65
+        or best_h.unexplained_peak_penalty >= 0.24
+        or best_h.forward_cosine < 0.68
+    ):
+        out_of_template = True
+        tmpl_conf = "LOW_OUT_OF_TEMPLATE"
+        tmpl_rej = (
+            f"Best closed-set motif template ({best_h.motif_id}) failed physical fit gates "
+            f"(score={best_h.synthesis_score:.2f}, cos={best_h.forward_cosine:.2f}, "
+            f"recall={best_h.peak_recall:.2f}, unexp_pen={best_h.unexplained_peak_penalty:.2f}); "
+            "treat spectrum as out-of-template and rely on template-free constraint_graph."
+        )
+    elif best_h.synthesis_score >= 0.78 and best_h.peak_recall >= 0.80 and best_h.unexplained_peak_penalty < 0.12:
+        tmpl_conf = "HIGH"
+    else:
+        tmpl_conf = "MODERATE"
+
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return DeNovoPhysicsReport(
         epistemic_status="DE_NOVO_HYPOTHESIS_UNVERIFIED_IN_ONTOLOGY",
@@ -620,15 +878,20 @@ def infer_denovo_structure(
         hbond_type=hb_type,
         aromatic_substitution_symmetry=ar_sym,
         crystallinity_voigt_index=cryst_idx,
-        detected_heteroatom_motifs=hetero,
+        detected_heteroatom_motifs=constraint_motifs,
         top_hypotheses=top_h,
         elapsed_ms=elapsed_ms,
+        constraint_graph=constraint_graph,
+        out_of_template_detected=out_of_template,
+        template_match_confidence=tmpl_conf,
+        template_rejection_reason=tmpl_rej,
     )
 
 
 __all__ = [
     "ResolvedOscillator",
     "DeNovoHypothesis",
+    "DeNovoConstraintGraph",
     "DeNovoPhysicsReport",
     "compute_hooke_force_constant_nm",
     "compute_badger_bauer_hbond_enthalpy_kj",

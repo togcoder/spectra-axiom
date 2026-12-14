@@ -473,16 +473,26 @@ def calibrate_reliability_offline(
     l2_reg: float = 0.001,
     n_folds: int = 5,
     include_lofo_negatives: bool = True,
+    group_by: str = "sample",
+    strict_composite_target: bool = True,
 ) -> tuple[ReliabilityCalibrationParams, dict[str, float]]:
     """Recalibrate smooth monotonic logistic reliability offline on local labeled spectra.
 
     Parameters
     ----------
     labeled_spectra:
-        Sequence of ``(Spectrum, expected_family_id)`` pairs (pass ``None`` for known OOD samples).
+        Sequence of ``(Spectrum, expected_family_id)`` pairs (pass ``None`` for known OOD samples,
+        or ``"fam_a+fam_b"`` for multi-component composites).
     include_lofo_negatives:
         When True, synthesizes Leave-One-Family-Out negative examples for every in-distribution
-        sample so the calibrator explicitly learns calibrated abstention for unseen chemistries.
+        sample. Every original sample and its LOFO negative are strictly assigned to the SAME
+        cross-validation fold to eliminate data leakage.
+    group_by:
+        ``"sample"`` (default, keeps sample+LOFO twin together) or ``"family"`` (keeps entire
+        chemical families together across train/validation folds when >= 2 positive families exist).
+    strict_composite_target:
+        When True, requires exact family-set match for composite labels and penalizes spurious
+        unrequested secondary phases on single-component labels.
     """
     if len(labeled_spectra) < 6:
         raise ValueError("Offline recalibration requires at least 6 labeled spectra.")
@@ -492,49 +502,83 @@ def calibrate_reliability_offline(
 
     rows_X: list[np.ndarray] = []
     rows_y: list[float] = []
-    for sp, exp_fam in labeled_spectra:
+    sample_groups: list[int] = []
+    family_groups: list[str] = []
+
+    for idx_s, (sp, exp_fam) in enumerate(labeled_spectra):
         l1, dec = analyze_spectrum_full(sp, basis=phys_basis)
         ep = evaluate_expert_protocol(sp, l1, dec, ontology=ont)
         is_actionable = ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
         if exp_fam is None:
             target = 0.0
         else:
-            pred_fams = (ep.family_id or "").split("+")
-            target = 1.0 if (is_actionable and exp_fam in pred_fams) else 0.0
+            pred_set = {f for f in (ep.family_id or "").split("+") if f}
+            exp_set = {f for f in str(exp_fam).split("+") if f}
+            if strict_composite_target:
+                target = 1.0 if (is_actionable and pred_set == exp_set) else 0.0
+            else:
+                target = 1.0 if (is_actionable and exp_set.issubset(pred_set)) else 0.0
         rows_X.append(_feature_vector(ep.calibration_features))
         rows_y.append(target)
+        sample_groups.append(idx_s)
+        family_groups.append(str(exp_fam) if exp_fam is not None else f"__OOD_{idx_s}")
 
-        if include_lofo_negatives and exp_fam is not None:
+        if include_lofo_negatives and exp_fam is not None and "+" not in str(exp_fam):
             sub_ont = [a for a in ont if a.family_id != exp_fam]
             if sub_ont:
                 ep_lofo = evaluate_expert_protocol(sp, l1, dec, ontology=sub_ont)
                 rows_X.append(_feature_vector(ep_lofo.calibration_features))
                 rows_y.append(0.0)
+                sample_groups.append(idx_s)
+                family_groups.append(str(exp_fam))
 
     X = np.vstack(rows_X)
     y = np.asarray(rows_y, dtype=float)
     if np.sum(y == 1.0) < 2 or np.sum(y == 0.0) < 2:
         raise ValueError("Calibration dataset must contain at least 2 positive and 2 negative outcomes.")
 
-    # Stratified K-fold OOF evaluation
-    k = max(2, min(n_folds, int(np.sum(y == 1.0)), int(np.sum(y == 0.0))))
-    pos_idx = np.where(y == 1.0)[0]
-    neg_idx = np.where(y == 0.0)[0]
-    fold_ids = np.zeros(len(y), dtype=int)
-    for i, idx in enumerate(pos_idx):
-        fold_ids[idx] = i % k
-    for i, idx in enumerate(neg_idx):
-        fold_ids[idx] = i % k
+    def _run_grouped_oof(groups: Sequence[Any]) -> tuple[np.ndarray, int]:
+        uniq_groups = list(dict.fromkeys(groups))
+        # Order groups by whether they contain any positive sample so each fold has balanced pos/neg
+        pos_groups = [g for g in uniq_groups if any(y[i] == 1.0 for i, gv in enumerate(groups) if gv == g)]
+        neg_groups = [g for g in uniq_groups if g not in pos_groups]
+        k_eff = max(2, min(n_folds, len(pos_groups)))
+        if len(pos_groups) < 2:
+            k_eff = 2
+        g_to_fold: dict[Any, int] = {}
+        for i_g, g in enumerate(pos_groups):
+            g_to_fold[g] = i_g % k_eff
+        for i_g, g in enumerate(neg_groups):
+            g_to_fold[g] = i_g % k_eff
+        f_ids = np.asarray([g_to_fold[g] for g in groups], dtype=int)
+        probs = np.zeros(len(y), dtype=float)
+        for f in range(k_eff):
+            tr = f_ids != f
+            te = f_ids == f
+            if not np.any(te):
+                continue
+            if np.sum(y[tr] == 1.0) < 1 or np.sum(y[tr] == 0.0) < 1:
+                w_f = _fit_monotonic_logistic(X, y, l2_reg=l2_reg)
+            else:
+                w_f = _fit_monotonic_logistic(X[tr], y[tr], l2_reg=l2_reg)
+            z_te = np.clip(X[te] @ w_f, -30.0, 30.0)
+            probs[te] = 1.0 / (1.0 + np.exp(-z_te))
+        return probs, k_eff
 
-    oof_probs = np.zeros(len(y), dtype=float)
-    for f in range(k):
-        tr = fold_ids != f
-        te = fold_ids == f
-        w_f = _fit_monotonic_logistic(X[tr], y[tr], l2_reg=l2_reg)
-        z_te = np.clip(X[te] @ w_f, -30.0, 30.0)
-        oof_probs[te] = 1.0 / (1.0 + np.exp(-z_te))
-
+    use_groups: Sequence[Any] = family_groups if group_by == "family" else sample_groups
+    oof_probs, k_used = _run_grouped_oof(use_groups)
     metrics = _compute_cal_metrics(oof_probs, y)
+    metrics["leak_free_group_cv"] = 1.0
+    metrics["cv_folds_used"] = float(k_used)
+
+    # Also compute family-grouped OOF metrics when >= 2 positive families exist
+    pos_fams = {family_groups[i] for i in range(len(y)) if y[i] == 1.0}
+    if len(pos_fams) >= 2:
+        fam_probs, _ = _run_grouped_oof(family_groups)
+        fam_m = _compute_cal_metrics(fam_probs, y)
+        metrics["family_group_ece"] = fam_m["ece"]
+        metrics["family_group_brier"] = fam_m["brier"]
+
     w_full = _fit_monotonic_logistic(X, y, l2_reg=l2_reg)
     params = _weights_to_params(w_full)
     return params, metrics
