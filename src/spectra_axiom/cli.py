@@ -1,4 +1,4 @@
-"""Command-line & Green App entry point for Spectra-Axiom v0.9 (38-Archetype Ontology, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs & MCP/REST Agent Protocol)."""
+"""Command-line & Green App entry point for Spectra-Axiom v0.10 (50-Archetype Organic/Inorganic Ontology, Unified Stage-5 Epistemic Authority, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs & MCP/REST Agent Protocol)."""
 
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
 
     ep = getattr(decision, "expert_protocol", None)
     if ep is not None:
-        lines.append("  Stage 5 Expert Epistemic Protocol (v0.9 38-Archetype, 3-Comp Orthogonal Peeling & Auto-KK Shadow):")
+        lines.append("  Stage 5 Expert Epistemic Protocol (v0.10 50-Archetype Organic/Inorganic, Unified Authority & Auto-KK):")
         lines.append(
             f"    Verdict Tier:      [{ep.verdict_tier}] P(calibrated)={ep.calibrated_reliability*100:.1f}% ({ep.reliability_band}) | Fragility={ep.fragility_score:.2f}"
             + (" | SELF-ERROR INTERCEPTED!" if ep.self_error_detected else "")
@@ -405,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.9 Epistemic & Multi-Agent Lab (38-Archetype Ontology, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs, MCP Stdio & Local REST /api/v1).",
+        description="Library-free FTIR v0.10 Epistemic & Multi-Agent Lab (50-Archetype Organic/Inorganic Ontology, Unified Stage-5 Authority, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs, MCP Stdio & Local REST /api/v1).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
     parser.add_argument(

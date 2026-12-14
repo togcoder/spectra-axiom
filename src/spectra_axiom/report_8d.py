@@ -136,7 +136,12 @@ def generate_8d_report_html(
         fr = d.get("forensics") or {}
         mi = d.get("microstructure") or {}
         plot = payload.get("plot") or {}
-        vi_main = d.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+        ep = d.get("expert_protocol") or {}
+        ep_tier = str(ep.get("verdict_tier") or "")
+        if ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY") and ep.get("verdict_label_vi"):
+            vi_main = f"[{ep_tier}] {ep.get('verdict_label_vi')}"
+        else:
+            vi_main = d.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
 
         body_sections.append(
             f"""<section class="sec">
@@ -171,12 +176,21 @@ def generate_8d_report_html(
 
         # Components table
         comps = d.get("components") or []
-        comp_rows = "".join(
-            f"<tr><td><strong>{_esc(c.get('plain_label_vi') or c.get('material_label'))}</strong><br><span class='muted'>{_esc(c.get('material_label'))}</span></td>"
-            f"<td>{int(round(c.get('weight_fraction',0)*100))}%</td><td>{c.get('shift_cm1',0):+.0f} cm⁻¹</td>"
-            f"<td>{c.get('marginal_r2',0):.3f}</td><td>{_esc(c.get('role_hint_vi') or c.get('family_label'))}</td></tr>"
-            for c in comps
-        ) or '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>'
+        if comps:
+            comp_rows = "".join(
+                f"<tr><td><strong>{_esc(c.get('plain_label_vi') or c.get('material_label'))}</strong><br><span class='muted'>{_esc(c.get('material_label'))}</span></td>"
+                f"<td>{int(round(c.get('weight_fraction',0)*100))}%</td><td>{c.get('shift_cm1',0):+.0f} cm⁻¹</td>"
+                f"<td>{c.get('marginal_r2',0):.3f}</td><td>{_esc(c.get('role_hint_vi') or c.get('family_label'))}</td></tr>"
+                for c in comps
+            )
+        elif ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY"):
+            comp_rows = (
+                f'<tr><td colspan="5" class="muted">Đã xác thực bằng hệ tiên đề phổ Stage 5 '
+                f'(50 nguyên mẫu hữu cơ &amp; vô cơ: <strong>{_esc(ep.get("verdict_label_vi"))}</strong>) '
+                f'— không dùng khớp NNLS 18-nguyên-tử để tránh gán sai họ nhựa.</td></tr>'
+            )
+        else:
+            comp_rows = '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>'
 
         warns = fr.get("warnings") or []
         warn_html = "".join(f"<li>{_esc(w)}</li>" for w in warns) or "<li>Phổ sạch quang học, không ghi nhận lỗi đo nghiêm trọng.</li>"
@@ -253,7 +267,7 @@ def generate_8d_report_html(
                 comp_banner = ""
             body_sections.append(
                 f"""<section class="sec">
-                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.9)</h2>
+                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.10)</h2>
                 <div class="verdict">
                   <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(ep.get('verdict_label_vi'))}</div>
                   <div class="v-sub">

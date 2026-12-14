@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.9 Epistemic" in body
+            assert b"v0.10" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.9.0"
+            assert built["basis_json"]["version"] == "0.10.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -1357,8 +1357,8 @@ def test_v09_expanded_ontology_38_archetypes_and_new_species() -> None:
     from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
 
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 38
-    assert len({a.family_id for a in ont}) == 26
+    assert len(ont) == 50
+    assert len({a.family_id for a in ont}) == 31
 
     # 1. Uncured UV Acrylate Oligomer (vinyl =CH2 at 1636/1408/810 + ester 1724/1188)
     wn_uv, y_uv = make_synthetic_spectrum(
@@ -1542,7 +1542,7 @@ def test_v09_local_adaptation_pack_custom_archetype_and_offline_calibration(tmp_
     pack_path = tmp_path / "local_lab_pack.json"
     save_lab_pack(pack, pack_path)
     reloaded = load_lab_pack(pack_path)
-    assert len(merge_ontology_with_pack(reloaded)) == 39
+    assert len(merge_ontology_with_pack(reloaded)) == 51
 
     _, dec_after = analyze_with_lab_pack(pps_specs[0], reloaded)
     ep_after = dec_after.expert_protocol
@@ -1685,7 +1685,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
             health = json.loads(r.read().decode("utf-8"))
             assert health["status"] == "ok"
             assert health["schema_version"] == SCHEMA_VERSION
-            assert health["archetype_count"] == 38
+            assert health["archetype_count"] == 50
 
         def post_v1(path: str, body: dict) -> dict:
             req = urllib.request.Request(
@@ -1729,13 +1729,141 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
             "file_paths": [str(f_pps)],
             "save_to_pack": str(pack_save),
         })
-        assert cu["ok"] is True and cu["total_archetypes"] == 39 and pack_save.is_file()
+        assert cu["ok"] is True and cu["total_archetypes"] == 51 and pack_save.is_file()
 
         an_pps = post_v1("/api/v1/analyze", {"file_path": str(f_pps)})
         assert an_pps["verdict"]["family_id"] == "pps_rest"
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_v010_unified_epistemic_authority_zero_split_brain_cellulose_and_inorganic() -> None:
+    from dataclasses import asdict
+    from spectra_axiom.report_8d import Report8DMetadata, generate_8d_report_html
+
+    # 1. Cellulose spectrum (field report bug: Stage 5 = 95%+ Cellulose must NEVER emit a plastic L2 family)
+    cell_peaks = [
+        (3340.0, 0.68, 190.0),
+        (2900.0, 0.32, 65.0),
+        (1642.0, 0.16, 48.0),
+        (1430.0, 0.24, 36.0),
+        (1372.0, 0.26, 28.0),
+        (1316.0, 0.24, 24.0),
+        (1162.0, 0.46, 36.0),
+        (1110.0, 0.62, 34.0),
+        (1056.0, 0.92, 46.0),
+        (1032.0, 0.96, 44.0),
+        (898.0, 0.22, 20.0),
+    ]
+    for wn_min, mod, seed in ((400.0, "diamond_atr", 1001), (650.0, "micro_mct", 1002)):
+        wn_c, y_c = make_synthetic_spectrum(peaks=cell_peaks, wn_min=wn_min, noise_sigma=0.001, seed=seed)
+        sp_c = condition_spectrum(wn_c, y_c, modality=mod)
+        l1_c, dec_c = analyze_spectrum_full(sp_c)
+        ep_c = dec_c.expert_protocol
+        assert ep_c is not None
+        assert ep_c.family_id == "cellulose_fiber"
+        assert ep_c.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+        assert len(dec_c.level2_families) >= 1
+        l2_low = " ".join(dec_c.level2_families).lower()
+        assert "cellulose" in l2_low
+        assert not any(tok in l2_low for tok in ("polyolefin", "polyester", "acrylic", "polycarbonate", "nhựa"))
+        assert "Nhựa" not in ep_c.verdict_label_vi
+        html_8d = generate_8d_report_html(
+            mode="single",
+            payload={
+                "filename": "cellulose_probe.0",
+                "level1": asdict(l1_c),
+                "decision": asdict(dec_c),
+                "plot": {"wn": sp_c.wavenumbers[::10].tolist(), "y": sp_c.corrected[::10].tolist(), "masks": []},
+            },
+            meta=Report8DMetadata(case_id="8D-V010-CELL", source_sha256="0" * 64),
+        )
+        assert "Cellulose" in html_8d
+
+    # 2. Anhydrous Al2O3 must reconcile L2 to Alumina Oxide (no plastic leakage)
+    wn_al, y_al = make_synthetic_spectrum(peaks=[(745.0, 0.95, 145.0), (595.0, 0.84, 130.0)], wn_min=400.0, noise_sigma=0.001, seed=1003)
+    _, dec_al = analyze_spectrum_full(condition_spectrum(wn_al, y_al, modality="diamond_atr"))
+    assert dec_al.expert_protocol is not None
+    assert dec_al.expert_protocol.verdict_tier == "T4_EXACT_SPECIES"
+    assert dec_al.expert_protocol.species_id == "alumina_oxide"
+    assert any("Al₂O₃" in x or "Alumina" in x for x in dec_al.level2_families)
+
+    # 3. Unlisted OOD spectrum (PPS) abstains -> L2 must be empty (zero split-brain plastic guess)
+    wn_pps, y_pps = make_synthetic_spectrum(
+        peaks=[(3065.0, 0.14, 22.0), (1572.0, 0.44, 16.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.96, 18.0)],
+        wn_min=600.0, noise_sigma=0.001, seed=1004,
+    )
+    _, dec_pps = analyze_spectrum_full(condition_spectrum(wn_pps, y_pps, modality="diamond_atr"))
+    assert dec_pps.expert_protocol is not None
+    assert dec_pps.expert_protocol.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS")
+    assert dec_pps.level2_families == []
+
+
+def test_v010_50_archetype_inorganic_spectroscopy_and_mct_oxyanion_guard() -> None:
+    from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
+
+    ont = build_spectroscopic_ontology()
+    assert len(ont) == 50
+    assert len({a.family_id for a in ont}) == 31
+
+    inorganic_cases = [
+        ("barium_sulfate_barite", "inorganic_sulfate", [(1184, 0.68, 36), (1116, 0.92, 34), (1076, 0.96, 34), (982, 0.24, 16), (636, 0.52, 18), (608, 0.64, 18)], 400.0),
+        ("calcium_sulfate_gypsum", "inorganic_sulfate", [(3545, 0.62, 42), (3405, 0.78, 52), (1684, 0.26, 18), (1621, 0.54, 22), (1116, 0.98, 64), (669, 0.46, 20), (602, 0.52, 20)], 400.0),
+        ("calcium_phosphate_apatite", "inorganic_phosphate", [(1090, 0.46, 36), (1036, 0.98, 56), (962, 0.16, 14), (602, 0.54, 22), (564, 0.62, 22)], 400.0),
+        ("talc_magnesium_silicate", "silicate_mineral", [(3676, 0.22, 12), (1016, 0.98, 52), (669, 0.58, 22), (465, 0.44, 24)], 400.0),
+        ("quartz_crystalline_silica", "silicate_mineral", [(1082, 0.98, 72), (798, 0.36, 18), (778, 0.32, 16), (694, 0.18, 14), (460, 0.55, 34)], 400.0),
+        ("dolomite_magnesium_carbonate", "carbonate_caco3", [(1436, 0.96, 78), (881, 0.54, 14), (728, 0.32, 12)], 400.0),
+        ("basic_magnesium_carbonate_aragonite", "carbonate_caco3", [(3648, 0.46, 18), (3514, 0.44, 48), (1480, 0.94, 42), (1422, 0.92, 46), (854, 0.36, 14), (704, 0.34, 16)], 400.0),
+        ("sodium_bicarbonate", "inorganic_bicarbonate", [(1658, 0.58, 36), (1614, 0.78, 36), (1455, 0.62, 40), (1395, 0.72, 44), (1302, 0.64, 34), (996, 0.68, 26), (836, 0.66, 18), (696, 0.62, 20)], 400.0),
+        ("metal_hydroxide_ath", "alumina_hydroxide", [(3620, 0.48, 22), (3526, 0.72, 28), (3454, 0.86, 36), (3390, 0.52, 34), (1022, 0.94, 52), (970, 0.46, 36), (745, 0.60, 68), (555, 0.52, 55)], 400.0),
+        ("magnesium_hydroxide_mdh", "alumina_hydroxide", [(3698, 0.95, 16), (445, 0.88, 65)], 400.0),
+        ("titanium_dioxide_tio2", "inorganic_oxide", [(540, 0.96, 155)], 400.0),
+        ("iron_oxide_ferrite", "inorganic_oxide", [(548, 0.96, 48), (468, 0.84, 42)], 400.0),
+        ("inorganic_nitrate", "inorganic_nitrate", [(1382, 0.98, 56), (836, 0.42, 12)], 400.0),
+    ]
+    for i, (exp_sp, exp_fam, pks, wn_min) in enumerate(inorganic_cases):
+        wn, y = make_synthetic_spectrum(peaks=pks, wn_min=wn_min, noise_sigma=0.001, seed=1010 + i)
+        _, dec = analyze_spectrum_full(condition_spectrum(wn, y, modality="diamond_atr"))
+        ep = dec.expert_protocol
+        assert ep is not None
+        assert ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"), f"{exp_sp} got {ep.verdict_tier}"
+        assert ep.family_id == exp_fam, f"{exp_sp} got family {ep.family_id}"
+        assert ep.top_candidates[0]["species_id"] == exp_sp, f"{exp_sp} ranked behind {ep.top_candidates[0]['species_id']}"
+
+    # MCT 650 cm^-1 guard: single 1020 cm^-1 peak must NOT falsely classify as calcium_phosphate_apatite
+    wn_mct, y_mct = make_synthetic_spectrum(peaks=[(1018.0, 0.96, 55.0)], wn_min=650.0, noise_sigma=0.001, seed=1030)
+    _, dec_mct = analyze_spectrum_full(condition_spectrum(wn_mct, y_mct, modality="micro_mct"))
+    assert dec_mct.expert_protocol is not None
+    assert dec_mct.expert_protocol.family_id != "inorganic_phosphate"
+
+
+def test_v010_inorganic_composite_peeling_pp_baso4_and_pp_talc() -> None:
+    # 1. Polypropylene + BaSO4 Barite filler
+    pp_baso4 = [
+        (2954.0, 0.78, 34.0), (2918.0, 0.72, 28.0), (2838.0, 0.40, 22.0),
+        (1456.0, 0.48, 22.0), (1376.0, 0.54, 16.0), (998.0, 0.24, 14.0), (973.0, 0.28, 14.0),
+        (1184.0, 0.62, 36.0), (1116.0, 0.86, 34.0), (1076.0, 0.90, 34.0),
+        (982.0, 0.22, 16.0), (636.0, 0.48, 18.0), (608.0, 0.58, 18.0),
+    ]
+    wn1, y1 = make_synthetic_spectrum(peaks=pp_baso4, wn_min=400.0, noise_sigma=0.001, seed=1040)
+    _, dec1 = analyze_spectrum_full(condition_spectrum(wn1, y1, modality="diamond_atr"))
+    ep1 = dec1.expert_protocol
+    assert ep1 is not None and ep1.verdict_tier == "T3_COMPOSITE_BLEND" and ep1.composite_hypothesis is not None
+    assert {c["family_id"] for c in ep1.composite_hypothesis.components} == {"polyolefin", "inorganic_sulfate"}
+
+    # 2. Polypropylene + Talc filler
+    pp_talc = [
+        (3676.0, 0.22, 12.0), (2954.0, 0.78, 34.0), (2918.0, 0.72, 28.0), (2838.0, 0.40, 22.0),
+        (1456.0, 0.48, 22.0), (1376.0, 0.54, 16.0),
+        (1016.0, 0.94, 48.0), (669.0, 0.56, 20.0), (465.0, 0.40, 22.0),
+    ]
+    wn2, y2 = make_synthetic_spectrum(peaks=pp_talc, wn_min=400.0, noise_sigma=0.001, seed=1041)
+    _, dec2 = analyze_spectrum_full(condition_spectrum(wn2, y2, modality="diamond_atr"))
+    ep2 = dec2.expert_protocol
+    assert ep2 is not None and ep2.verdict_tier == "T3_COMPOSITE_BLEND" and ep2.composite_hypothesis is not None
+    assert {c["family_id"] for c in ep2.composite_hypothesis.components} == {"polyolefin", "silicate_mineral"}
+
 
 
 

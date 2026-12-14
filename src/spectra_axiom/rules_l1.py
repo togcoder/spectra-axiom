@@ -242,6 +242,53 @@ DEFAULT_L1_RULES: tuple[GroupRule, ...] = (
         ),
         notes="Cotton, paper, cardboard, starch, and sugar contaminants (broad O-H + dominant ~1030 cm^-1 C-O-C).",
     ),
+    GroupRule(
+        group_id="sulfate_inorganic",
+        label="Inorganic Sulfate Mineral (SO4^2-: BaSO4 / CaSO4 Gypsum)",
+        chemical_class="inorganic_sulfate",
+        bands=(
+            BandSpec("so4_v3", 1070.0, 1190.0, required=True, min_snr=6.0, min_rel_height=0.45, min_rel_prom=0.25),
+            BandSpec("so4_v4", 595.0, 676.0, required=True, min_snr=5.0, min_rel_height=0.14, min_rel_prom=0.06),
+            BandSpec("veto_ch", 2830.0, 2980.0, required=False, min_snr=6.0, min_rel_height=0.22, min_rel_prom=0.12, veto=True),
+            BandSpec("veto_carbonyl", 1695.0, 1790.0, required=False, min_snr=6.0, min_rel_height=0.18, min_rel_prom=0.10, veto=True),
+            BandSpec("veto_sich3", 1252.0, 1268.0, required=False, min_snr=6.0, min_rel_height=0.12, min_rel_prom=0.08, max_fwhm_cm1=30.0, veto=True),
+            BandSpec("veto_aromatic", 1485.0, 1525.0, required=False, min_snr=6.0, min_rel_height=0.16, min_rel_prom=0.08, max_fwhm_cm1=55.0, veto=True),
+            BandSpec("veto_sio_800", 780.0, 820.0, required=False, min_snr=4.5, min_rel_height=0.06, min_rel_prom=0.03, veto=True),
+            BandSpec("veto_cf_1210", 1198.0, 1240.0, required=False, min_snr=6.0, min_rel_height=0.45, min_rel_prom=0.20, veto=True),
+        ),
+        notes="Inorganic sulfate SO4^2- v3 stretch (1070-1190 cm^-1) paired with v4 bending doublet (602-669 cm^-1) without organic/silicate/PTFE vetoes.",
+    ),
+    GroupRule(
+        group_id="phosphate_inorganic",
+        label="Inorganic Phosphate Mineral (PO4^3-: Ca3(PO4)2 / Apatite)",
+        chemical_class="inorganic_phosphate",
+        bands=(
+            BandSpec("po4_v3", 1010.0, 1075.0, required=True, min_snr=6.0, min_rel_height=0.50, min_rel_prom=0.30),
+            BandSpec("po4_v4", 552.0, 618.0, required=True, min_snr=5.0, min_rel_height=0.16, min_rel_prom=0.07),
+            BandSpec("veto_ch", 2830.0, 2980.0, required=False, min_snr=6.0, min_rel_height=0.22, min_rel_prom=0.12, veto=True),
+            BandSpec("veto_carbonyl", 1695.0, 1790.0, required=False, min_snr=6.0, min_rel_height=0.18, min_rel_prom=0.10, veto=True),
+            BandSpec("veto_sich3", 1252.0, 1268.0, required=False, min_snr=6.0, min_rel_height=0.12, min_rel_prom=0.08, max_fwhm_cm1=30.0, veto=True),
+            BandSpec("veto_oh_broad", 3200.0, 3550.0, required=False, min_snr=5.0, min_rel_height=0.25, min_rel_prom=0.15, min_fwhm_cm1=110.0, veto=True),
+            BandSpec("veto_mineral_oh", 3650.0, 3710.0, required=False, min_snr=4.5, min_rel_height=0.06, min_rel_prom=0.03, max_fwhm_cm1=45.0, veto=True),
+            BandSpec("veto_sio_800", 780.0, 820.0, required=False, min_snr=4.5, min_rel_height=0.06, min_rel_prom=0.03, veto=True),
+            BandSpec("veto_talc_670", 655.0, 685.0, required=False, min_snr=5.0, min_rel_height=0.14, min_rel_prom=0.06, max_fwhm_cm1=48.0, veto=True),
+        ),
+        notes="Inorganic orthophosphate PO4^3- v3 stretch (1010-1075 cm^-1) paired with v4 doublet (564/602 cm^-1).",
+    ),
+    GroupRule(
+        group_id="nitrate_inorganic",
+        label="Inorganic Nitrate Salt (NO3^-: NaNO3 / KNO3)",
+        chemical_class="inorganic_nitrate",
+        bands=(
+            BandSpec("no3_v3", 1340.0, 1412.0, required=True, min_snr=6.0, min_rel_height=0.50, min_rel_prom=0.30),
+            BandSpec("no3_v2", 822.0, 844.0, required=True, min_snr=5.0, min_rel_height=0.12, min_rel_prom=0.06, max_fwhm_cm1=28.0),
+            BandSpec("veto_ch", 2830.0, 2980.0, required=False, min_snr=6.0, min_rel_height=0.20, min_rel_prom=0.10, veto=True),
+            BandSpec("veto_carbonyl", 1600.0, 1785.0, required=False, min_snr=5.0, min_rel_height=0.22, min_rel_prom=0.10, veto=True),
+            BandSpec("veto_aromatic", 1485.0, 1525.0, required=False, min_snr=6.0, min_rel_height=0.18, min_rel_prom=0.08, max_fwhm_cm1=55.0, veto=True),
+            BandSpec("veto_bicarb_1000", 985.0, 1060.0, required=False, min_snr=5.0, min_rel_height=0.25, min_rel_prom=0.12, veto=True),
+        ),
+        notes="Ionic nitrate NO3^- v3 (~1380 cm^-1) + sharp v2 out-of-plane bend (~835 cm^-1) without organic C-H/C=O or bicarbonate bands.",
+    ),
 )
 
 

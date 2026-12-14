@@ -303,6 +303,24 @@ def _compute_physics_slot_gates(
     if axioms.hydration_state == "AQUEOUS_LIQUID" or bmax(1515.0, 1575.0) < 0.06:
         blocked.add("polyamide")
 
+    # 8. Carbonyl-requiring polymers (PC, PET/PBT, PMMA, PI, PU, PVAc/EVA) cannot match carbonyl-free spectra
+    if bmax(1685.0, 1795.0) < 0.09:
+        blocked.update({"polycarbonate", "polyester", "acrylic", "polyimide", "polyurethane", "pvac_eva"})
+
+    # 9. Pure inorganic spectra (no C-H stretch and no C=O stretch) cannot match C-H-bearing organic polymers
+    if bmax(2830.0, 3095.0) < 0.12 and bmax(1685.0, 1795.0) < 0.10:
+        blocked.update({
+            "polyolefin", "styrenic", "polyamide", "epoxy_phenolic", "pvc_vinyl",
+            "polycarbonate", "polyester", "acrylic", "polyimide", "polyurethane", "pvac_eva",
+        })
+
+    # 10. Cellulose / polysaccharide cannot be hijacked by aromatic epoxy/styrenic when aromatic 1509/698 bands are absent
+    if l1_by_id.get("polysaccharide_cellulose") == "PRESENT":
+        if bmax(1495.0, 1520.0) < 0.12:
+            blocked.add("epoxy_phenolic")
+        if bmax(690.0, 708.0) < 0.12:
+            blocked.add("styrenic")
+
     return blocked
 
 
@@ -787,6 +805,7 @@ def analyze_spectrum_full(
     elif triage.open_set_flag:
         dec_level = "OPEN_SET_ALERT"
         l3_mat = None
+        l2_families = []
         conf = round(max(0.0, min(0.55, explained_r2 * 0.6)), 3)
         abst_reason = (
             f"Open-set residual triggered ({triage.disposition}; R^2={explained_r2:.3f}, "
@@ -814,6 +833,7 @@ def analyze_spectrum_full(
     else:
         dec_level = "LEVEL_1_GROUPS_ONLY"
         l3_mat = None
+        l2_families = []
         conf = round(max(0.0, min(0.50, explained_r2 * 0.5)), 3)
         abst_reason = f"Insufficient Stage 3 fit; rely on Level 1 & de novo axiom ({axioms.de_novo_family})."
 
@@ -859,7 +879,53 @@ def analyze_spectrum_full(
     if enable_expert_protocol:
         from spectra_axiom.epistemic_engine import evaluate_expert_protocol
 
-        decision.expert_protocol = evaluate_expert_protocol(
+        ep = evaluate_expert_protocol(
             spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
         )
+        decision.expert_protocol = ep
+
+        # Unified Stage-5 Authority Reconciliation (v0.10): eliminate split-brain contradictions
+        # between unverified/falsified Stage 3 NNLS polymer fits and verified Stage 5 verdicts.
+        if ep.self_error_detected:
+            decision.components = []
+            decision.level2_families = []
+            decision.level3_material = None
+            decision.level3_material_vi = None
+            decision.decision_level = "OPEN_SET_ALERT"
+            decision.abstention_reason = (
+                f"Stage 5 tự kiểm chứng bác bỏ kết quả giải trộn NNLS: {ep.abstention_explanation_vi or ep.verdict_label_vi}"
+            )
+        elif decision.decision_level in ("OPEN_SET_ALERT", "LEVEL_1_GROUPS_ONLY"):
+            # Determine Stage-5 committed family set to keep agreeing NNLS components and drop contradictory ones
+            s5_fams: set[str] = set()
+            if ep.verdict_tier == "T3_COMPOSITE_BLEND" and ep.composite_hypothesis is not None:
+                s5_fams = {
+                    str(c.get("family_id") or "")
+                    for c in (ep.composite_hypothesis.components or [])
+                    if c.get("family_id")
+                }
+            elif ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY") and not ep.should_abstain and ep.family_id:
+                s5_fams = {ep.family_id}
+
+            if s5_fams:
+                # Retain only NNLS components whose slot aligns with Stage 5; drop plastic hallucinations
+                decision.components = [
+                    c for c in decision.components
+                    if c.slot_id in s5_fams or (c.slot_id == "epoxy_phenolic" and "ppo_phenolic" in s5_fams)
+                ]
+            elif decision.residual.explained_r2 < 0.70:
+                decision.components = []
+
+            # Reconcile level2_families with verified Stage 5 commitment so UI/CLI/8D never contradict Stage 5
+            if ep.verdict_tier == "T3_COMPOSITE_BLEND" and ep.composite_hypothesis is not None:
+                ch = ep.composite_hypothesis
+                decision.level2_families = [
+                    f"{c.get('name_vi') or c.get('species_id')} (Stage 5.2B)"
+                    for c in (ch.components or [])
+                ]
+            elif ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY") and not ep.should_abstain:
+                fam_lbl = ep.verdict_label_vi
+                decision.level2_families = [
+                    f"{fam_lbl} (Stage 5 — {ep.calibrated_reliability*100:.0f}%)"
+                ]
     return l1_report, decision
