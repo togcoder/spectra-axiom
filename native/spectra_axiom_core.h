@@ -1,0 +1,153 @@
+/*
+ * Spectra-Axiom v1.0.0 — Zero-Dependency C11 Electromagnetic & Vibrational Physics Core
+ *
+ * Compiles identically to:
+ *   1. Native Linux shared library   (libspectra_axiom_core.so)
+ *   2. Native Windows shared library (spectra_axiom_core.dll)
+ *   3. Standalone native CLI binary  (spectra-axiom-native / .exe, < 400 KB, zero Python)
+ *   4. WebAssembly module            (spectra-axiom-core.wasm, zero libc / nostdlib)
+ *
+ * Physics kernels:
+ *   - Exact Radix-2 Cooley-Tukey FFT & Subtractive Kramers-Kronig Hilbert Transform
+ *   - Exact Complex Fresnel ATR Forward & Iterative Optical Constant Inversion (n, k, eps', eps'', Im(-1/eps))
+ *   - Exact 2x2 Abeles Electromagnetic Multilayer Thin-Film Transfer Matrix & 3D Virtual Microtome Depth Inversion
+ *   - Damped Levenberg-Marquardt Multi-Oscillator Pseudo-Voigt Deconvolution
+ *   - Continuous Kramers-Kronig Reflection Phase Recovery (-65 deg .. +65 deg)
+ *   - Fast Native AirPLS Baseline Correction & Savitzky-Golay Conditioning
+ *   - OpenMP-Parallel Hyperspectral FPA Chemical Imaging (H x W x N_wn -> phase, thickness proxy, OOD anomaly)
+ */
+
+#ifndef SPECTRA_AXIOM_CORE_H
+#define SPECTRA_AXIOM_CORE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef _WIN32
+  #define SA_EXPORT __declspec(dllexport)
+#elif defined(__wasm__)
+  #define SA_EXPORT __attribute__((visibility("default")))
+#else
+  #define SA_EXPORT __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Library version and ABI check (returns 10000 for v1.0.0) */
+SA_EXPORT int32_t sa_core_version(void);
+
+/* Exact Radix-2 FFT (inverse = 0 forward, 1 inverse). n_pow2 must be power of 2. */
+SA_EXPORT int32_t sa_fft_radix2(double *re, double *im, int32_t n_pow2, int32_t inverse);
+
+/* Hilbert transform of real signal y[n] -> out[n] using zero-padded Radix-2 FFT.
+ * work_re, work_im must each have length >= n_pow2 (smallest power of 2 >= 2*n). */
+SA_EXPORT int32_t sa_hilbert_transform(
+    const double *y, int32_t n, double *out,
+    double *work_re, double *work_im, int32_t n_pow2
+);
+
+/* Exact unpolarized Fresnel ATR reflectance & absorbance (-log10 R) from complex index n(nu) + i*k(nu). */
+SA_EXPORT int32_t sa_fresnel_atr_forward(
+    const double *n_arr, const double *k_arr, int32_t n,
+    double n_crystal, double theta_deg,
+    double *out_r_atr, double *out_abs_atr
+);
+
+/* Iterative Exact Maxwell-Fresnel + Subtractive Kramers-Kronig ATR Inversion.
+ * Recovers instrument-invariant n(nu), k(nu), eps_real(nu), eps_imag(nu), loss_fn Im(-1/eps),
+ * and reconstructed ATR absorbance abs_recon(nu). Returns iteration count (>0) or negative on error. */
+SA_EXPORT int32_t sa_fresnel_kk_invert(
+    const double *wn, const double *abs_obs, int32_t n,
+    double n_crystal, double theta_deg, double n_inf,
+    int32_t max_iter, double tol,
+    double *out_n, double *out_k,
+    double *out_eps_re, double *out_eps_im,
+    double *out_loss_fn, double *out_abs_recon,
+    double *work_buf /* length >= 6 * n_pow2 */
+);
+
+/* Exact 2x2 Abeles complex electromagnetic transfer matrix for a thin overlayer
+ * (index n_a + i*k_a, thickness d_um) on a semi-infinite substrate (index n_b + i*k_b)
+ * probed through an ATR crystal (n_crystal, angle theta_deg). */
+SA_EXPORT int32_t sa_fresnel_2layer_forward(
+    const double *wn,
+    const double *n_a, const double *k_a,
+    const double *n_b, const double *k_b,
+    int32_t n,
+    double d_um, double n_crystal, double theta_deg,
+    double *out_abs_atr
+);
+
+/* Dual-crystal (or single-crystal) 3D Virtual Microtome Depth Stratigraphy Solver.
+ * Evaluates 3 physical hypotheses on pure optical constants (n_a, k_a) and (n_b, k_b):
+ *   Class 0 = HOMOGENEOUS_BULK (effective-medium blend f_a in [0,1])
+ *   Class 1 = OVERLAYER_SURFACE (A on top of B, thickness d_um in [0.01, 4.5])
+ *   Class 2 = BURIED_SUBLAYER   (B on top of A, overlayer thickness d_um in [0.01, 4.5])
+ * Also computes continuous Tikhonov-regularized non-negative depth profile c_a(z_j) across n_depth slices.
+ * out_summary[8] = {best_class, best_d_um, best_bulk_frac, r2_ge, r2_di, mse_overlayer, mse_bulk, mse_buried}. */
+SA_EXPORT int32_t sa_depth_tomography_2layer(
+    const double *wn,
+    const double *obs_ge, const double *obs_di, int32_t n,
+    const double *n_a, const double *k_a,
+    const double *n_b, const double *k_b,
+    double n_ge, double n_di, double theta_deg,
+    const double *z_grid_um, int32_t n_depth,
+    double *out_c_profile,
+    double *out_summary,
+    double *work_buf /* length >= 6 * n */
+);
+
+/* Damped Levenberg-Marquardt Multi-Oscillator Pseudo-Voigt Deconvolution.
+ * params_io has length 4 * n_peaks: [center, fwhm, amp, eta] per oscillator (updated in-place).
+ * out_fit[n] receives reconstructed curve. out_metrics[2] = {r2, rmse}. */
+SA_EXPORT int32_t sa_lorentz_voigt_fit(
+    const double *wn, const double *y, int32_t n,
+    double *params_io, int32_t n_peaks, int32_t max_iter,
+    double *out_fit, double *out_metrics,
+    double *work_buf /* length >= n * (4*n_peaks + 2) + (4*n_peaks)*(4*n_peaks) + 12*n_peaks */
+);
+
+/* Continuous Kramers-Kronig Reflection Phase Recovery scan (-65..+65 deg).
+ * out_recovered[n] gets phase-corrected absorbance; out_metrics[3] = {best_phi_deg, neg_red_pct, r2_gain}. */
+SA_EXPORT int32_t sa_kk_phase_scan(
+    const double *y, int32_t n,
+    double *out_recovered, double *out_metrics,
+    double *work_buf /* length >= 3 * n_pow2 + 2 * n */
+);
+
+/* Fast Savitzky-Golay cubic 7-point smoothing & iterative asymmetric baseline correction. */
+SA_EXPORT int32_t sa_condition_fast(
+    const double *y_in, int32_t n, int32_t do_smooth,
+    double *y_out, double *work_buf /* length >= 2 * n */
+);
+
+/* High-throughput OpenMP-parallel Hyperspectral FPA Chemical Imaging Kernel.
+ * cube_flat: [n_pixels * n_wn] float32 absorbance spectra (row-major).
+ * basis_flat: [n_basis * n_wn] float32 unit-normalized phase reference spectra.
+ * wn: [n_wn] float64 wavenumber axis.
+ * Outputs per pixel (length n_pixels):
+ *   out_dom_id[p]: dominant phase index (0..n_basis-1), or -1 if OOD/low-SNR
+ *   out_dom_frac[p]: weight fraction of dominant phase
+ *   out_r2[p]: spectral reconstruction R^2
+ *   out_anomaly[p]: unexplained peak residual ratio (OOD hotspot metric)
+ *   out_depth_grad[p]: high-wn vs low-wn chromatic surface-enrichment index
+ *   out_weights[p * n_basis]: non-negative unmixed phase weights. */
+SA_EXPORT int32_t sa_hyperspectral_fpa_map(
+    const float *cube_flat, int32_t n_pixels, int32_t n_wn,
+    const double *wn,
+    const float *basis_flat, int32_t n_basis,
+    int32_t *out_dom_id,
+    float *out_dom_frac,
+    float *out_r2,
+    float *out_anomaly,
+    float *out_depth_grad,
+    float *out_weights
+);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SPECTRA_AXIOM_CORE_H */

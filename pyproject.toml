@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-axiom"
-version = "0.10.0"
-description = "Library-free, law-driven FTIR spectral forensics with 50-archetype organic/inorganic first-principles ontology, unified Stage-5 epistemic authority, 3-component orthogonal composite peeling, Auto-KK shadow recovery, local lab adaptation packs, standardized spectra-axiom.v1 REST/MCP agent integration, and 1-click A4 8D QC reports."
+version = "1.0.0"
+description = "Spectra-Axiom v1.0 (Maxwell-Wilson-Popper): Zero-dependency compiled C11/WASM electromagnetic physics core, exact Bertie-Eysel Fresnel optical constant inversion (n, k, LO/TO), 2x2 Abeles 3D Virtual Microtome depth tomography, OpenMP hyperspectral FPA chemical imaging, Wilson-GF De Novo OOD structure inference, 50-archetype organic/inorganic epistemic ontology, 9 MCP tools & /api/v1/*."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

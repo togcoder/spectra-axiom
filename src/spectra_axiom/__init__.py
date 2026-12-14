@@ -100,6 +100,26 @@ from spectra_axiom.unmix import (
     load_basis_json,
     save_basis_json,
 )
+from spectra_axiom.native_bridge import load_native_library, native_backend_info
+from spectra_axiom.maxwell_tomography import (
+    HyperspectralFPAReport,
+    OpticalConstantsResult,
+    VirtualMicrotomeReport,
+    analyze_hyperspectral_fpa,
+    generate_synthetic_fpa_cube,
+    invert_atr_optical_constants,
+    make_lorentz_optical_constants,
+    run_single_crystal_chromatic_tomography,
+    run_virtual_microtome_dual_crystal,
+)
+from spectra_axiom.denovo_physics import (
+    DeNovoHypothesis,
+    DeNovoPhysicsReport,
+    ResolvedOscillator,
+    compute_badger_bauer_hbond_enthalpy_kj,
+    compute_hooke_force_constant_nm,
+    infer_denovo_structure,
+)
 
 __all__ = [
     "OPTICAL_MODALITIES",
@@ -188,5 +208,22 @@ __all__ = [
     "build_default_physics_basis",
     "load_basis_json",
     "save_basis_json",
+    "native_backend_info",
+    "load_native_library",
+    "OpticalConstantsResult",
+    "VirtualMicrotomeReport",
+    "HyperspectralFPAReport",
+    "invert_atr_optical_constants",
+    "make_lorentz_optical_constants",
+    "run_virtual_microtome_dual_crystal",
+    "run_single_crystal_chromatic_tomography",
+    "generate_synthetic_fpa_cube",
+    "analyze_hyperspectral_fpa",
+    "ResolvedOscillator",
+    "DeNovoHypothesis",
+    "DeNovoPhysicsReport",
+    "compute_hooke_force_constant_nm",
+    "compute_badger_bauer_hbond_enthalpy_kj",
+    "infer_denovo_structure",
 ]
-__version__ = "0.10.0"
+__version__ = "1.0.0"

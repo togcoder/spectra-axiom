@@ -47,6 +47,15 @@ from spectra_axiom.local_adaptation import (
 from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, load_opus_file
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import evaluate_level1_rules
+from spectra_axiom.denovo_physics import infer_denovo_structure
+from spectra_axiom.maxwell_tomography import (
+    analyze_hyperspectral_fpa,
+    generate_synthetic_fpa_cube,
+    invert_atr_optical_constants,
+    make_lorentz_optical_constants,
+    run_virtual_microtome_dual_crystal,
+)
+from spectra_axiom.native_bridge import c_fresnel_2layer_forward, native_backend_info
 from spectra_axiom.unmix import (
     ArchetypeAtom,
     UNMIX_GRID_MAX,
@@ -64,7 +73,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v0.10 — 50-Archetype Organic/Inorganic Epistemic FTIR Lab, Unified Authority, 3-Comp Peeling &amp; Agent API (Offline Green App)</title>
+<title>Spectra-Axiom v1.0.0 — Maxwell–Wilson–Popper C11/WASM Optical Physics, 3D Microtome, De Novo &amp; 50-Archetype Epistemic FTIR Lab (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -137,8 +146,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v0.10 Epistemic &amp; Agent Lab</span> <span class="badge b-lab">100% Offline • /api/v1</span></h1>
-    <span>50 Hình mẫu Nguyên lý Đầu (Hữu cơ &amp; Vô cơ) • Thống nhất Quyền lực Stage 5 • Tách Tổ hợp 3 Cấu tử • Auto-KK Shadow • PVC MCT-650 • Gói Thích nghi Nội bộ • MCP/REST • 8D</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v1.0.0 Maxwell–Wilson–Popper</span> <span class="badge b-lab">C11 Core • /api/v1</span></h1>
+    <span>Lõi Vật lý C11/WASM • Nghịch đảo Hằng số Quang học (n, k, LO/TO) • Cắt lớp 3D Abeles • De Novo Wilson-GF • Siêu phổ FPA • 50 Hình mẫu • 9 MCP Tools</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <button class="btn sec" onclick="runDemo()">Chạy 3 mẫu Demo</button>
@@ -156,6 +165,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <button class="tab-btn" onclick="switchTab('tabFolder', this)">4. Quét Kho Công ty</button>
   <button class="tab-btn" onclick="switchTab('tabKK', this)">5. Giải Méo Pha KK (Mẫu Đen)</button>
   <button class="tab-btn" onclick="switchTab('tabMCR', this)">6. Tách Mù Đa Điểm MCR-ALS</button>
+  <button class="tab-btn" onclick="switchTab('tabFrontier', this)">7. ⚡ Maxwell–3D–De Novo & FPA</button>
 </nav>
 
 <main>
@@ -619,6 +629,50 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <thead><tr><th>Điểm đo</th><th>Phân bố cấu tử</th></tr></thead>
             <tbody></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== TAB 7: MAXWELL-FRESNEL, 3D MICROTOME, DE NOVO & FPA (v1.0.0) ==================== -->
+  <div id="tabFrontier" class="tab-pane">
+    <section class="panel first-tab">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div>
+          <strong style="font-size:15px; color:#1e3a8a;">⚡ Lõi Vật lý C11 v1.0.0 — Maxwell–Fresnel (n, k, LO/TO), Cắt lớp 3D Abeles, De Novo Wilson-GF &amp; Siêu phổ FPA</strong>
+          <div id="nativeBackendBadge" class="muted" style="margin-top:3px;">Đang kiểm tra backend tính toán C11/NumPy...</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn" onclick="runFrontierMicrotome()">Chạy Cắt lớp 3D Abeles</button>
+          <button class="btn teal" onclick="runFrontierFPA()">Chạy Bản đồ Siêu phổ FPA 64×64</button>
+        </div>
+      </div>
+
+      <div class="grid2eq" style="margin-top:14px;">
+        <div class="forensics-box" style="margin-top:0;">
+          <strong style="font-size:13px;">1. Nghịch đảo Hằng số Quang học Maxwell–Fresnel &amp; De Novo Wilson-GF</strong>
+          <div class="muted" style="margin:4px 0 8px;">Nạp tệp phổ ATR (<code>.0/.1/.2/.JDX</code>) để giải ngược trực tiếp <em>n(ν), k(ν), Im(-1/ε)</em> và giả thuyết cấu trúc SMILES ngoài danh mục.</div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="file" id="frontierFile" />
+            <select id="frontierCrystal" style="width:140px;">
+              <option value="diamond" selected>Diamond (n=2.417)</option>
+              <option value="ge">Germanium (n=4.00)</option>
+              <option value="znse">ZnSe (n=2.43)</option>
+              <option value="si">Silicon (n=3.42)</option>
+            </select>
+            <button class="btn" onclick="runFrontierOpticalAndDeNovo()">Giải Maxwell + De Novo</button>
+          </div>
+          <pre id="frontierOptOut" style="margin-top:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; font-size:12px; max-height:240px; overflow:auto;">Chưa có kết quả. Chọn tệp phổ hoặc chạy Demo bên trên.</pre>
+        </div>
+
+        <div class="forensics-box" style="margin-top:0;">
+          <strong style="font-size:13px;">2. Cắt lớp 3D Virtual Microtome &amp; Bản đồ Pha Siêu phổ FPA (4.096 pixel)</strong>
+          <div style="display:flex; gap:10px; align-items:center; margin-top:8px;">
+            <label style="font-size:12px;">Độ dày màng phủ mô phỏng (µm):</label>
+            <input type="number" id="microtomeD" value="0.35" step="0.05" min="0.05" max="3.0" style="width:90px;" />
+            <canvas id="fpaCanvas" width="192" height="192" style="border:1px solid #cbd5e1; border-radius:6px; background:#0f172a; margin-left:auto;"></canvas>
+          </div>
+          <pre id="frontierTomoOut" style="margin-top:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; font-size:12px; max-height:200px; overflow:auto;">Nhấn "Chạy Cắt lớp 3D Abeles" hoặc "Chạy Bản đồ Siêu phổ FPA 64×64".</pre>
         </div>
       </div>
     </section>
@@ -1627,6 +1681,64 @@ function exportCSV() {
   a.download = 'spectra_axiom_v05_qc_report.csv';
   a.click();
 }
+async function refreshNativeInfo() {
+  try {
+    const r = await fetch('/api/v1/native_info');
+    const d = await r.json();
+    const el = document.getElementById('nativeBackendBadge');
+    if (el) {
+      el.textContent = d.available
+        ? `Backend hoạt động: C11 Native Core (ABI ${d.abi_version}) • Tăng tốc biên dịch sẵn sàng`
+        : `Backend hoạt động: NumPy/SciPy Fallback (chưa nạp thư viện động C11)`;
+    }
+  } catch (e) {}
+}
+refreshNativeInfo();
+
+async function runFrontierOpticalAndDeNovo() {
+  const f = document.getElementById('frontierFile').files[0];
+  if (!f) { alert('Vui lòng chọn tệp phổ FTIR (.0/.1/.2/.JDX).'); return; }
+  const b64 = await fileToB64(f);
+  const crys = document.getElementById('frontierCrystal').value;
+  const out = document.getElementById('frontierOptOut');
+  out.textContent = 'Đang chạy nghịch đảo Bertie-Eysel Maxwell-Fresnel & De Novo Wilson-GF...';
+  const [rOpt, rDn] = await Promise.all([
+    fetch('/api/v1/optical_invert', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ filename: f.name, content_b64: b64, crystal: crys }) }).then(r => r.json()),
+    fetch('/api/v1/denovo_physics', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ filename: f.name, content_b64: b64 }) }).then(r => r.json()),
+  ]);
+  out.textContent = JSON.stringify({ optical_constants: rOpt.optical_constants || rOpt, denovo_physics: rDn.denovo_physics || rDn }, null, 2);
+}
+
+async function runFrontierMicrotome() {
+  const dVal = parseFloat(document.getElementById('microtomeD').value || '0.35');
+  const out = document.getElementById('frontierTomoOut');
+  out.textContent = 'Đang giải bài toán ngược 2x2 Abeles 3D Virtual Microtome...';
+  const r = await fetch('/api/v1/tomography', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ true_thickness_um: dVal }) });
+  const d = await r.json();
+  out.textContent = JSON.stringify(d, null, 2);
+}
+
+async function runFrontierFPA() {
+  const out = document.getElementById('frontierTomoOut');
+  out.textContent = 'Đang giải ảnh siêu phổ FPA 64x64 (4.096 điểm phổ)...';
+  const r = await fetch('/api/v1/hyperspectral_demo', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ side: 64 }) });
+  const d = await r.json();
+  out.textContent = JSON.stringify(d.fpa_summary || d, null, 2);
+  if (d.dominant_grid) {
+    const cv = document.getElementById('fpaCanvas');
+    const ctx = cv.getContext('2d');
+    const grid = d.dominant_grid;
+    const h = grid.length, w = grid[0].length;
+    const palette = { '-1': '#ef4444', '0': '#3b82f6', '1': '#10b981', '2': '#f59e0b', '3': '#8b5cf6', '4': '#06b6d4', '5': '#ec4899' };
+    const sx = cv.width / w, sy = cv.height / h;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        ctx.fillStyle = palette[String(grid[y][x])] || '#64748b';
+        ctx.fillRect(x * sx, y * sy, Math.ceil(sx), Math.ceil(sy));
+      }
+    }
+  }
+}
 </script>
 </body>
 </html>
@@ -1793,19 +1905,28 @@ def create_server(
                         "schema_version": SCHEMA_VERSION,
                         "engine_version": ENGINE_VERSION,
                         "archetype_count": len(merge_ontology_with_pack(lp)),
+                        "native_backend": native_backend_info(),
                         "lab_pack": lp.lab_name if lp is not None else None,
                         "custom_archetypes": [a.species_id for a in lp.custom_archetypes] if lp is not None else [],
                         "endpoints": [
                             "GET /api/v1/health",
+                            "GET /api/v1/native_info",
                             "POST /api/v1/analyze",
                             "POST /api/v1/batch",
                             "POST /api/v1/audit",
                             "POST /api/v1/subtract",
                             "POST /api/v1/kk_recover",
                             "POST /api/v1/custom_archetype",
+                            "POST /api/v1/optical_invert",
+                            "POST /api/v1/tomography",
+                            "POST /api/v1/denovo_physics",
+                            "POST /api/v1/hyperspectral_demo",
                         ],
                     },
                 )
+                return
+            if self.path == "/api/v1/native_info":
+                self._send_json(200, native_backend_info())
                 return
             if self.path == "/api/demo":
                 from spectra_axiom.cli import make_synthetic_spectrum
@@ -2070,6 +2191,99 @@ def create_server(
                             "total_archetypes": len(merge_ontology_with_pack(lp)),
                             "saved_pack_path": saved_path,
                             "lab_pack": lab_pack_to_dict(lp),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/optical_invert":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    if req.get("file_path"):
+                        fname = Path(str(req["file_path"])).name
+                        sp = load_opus_file(Path(str(req["file_path"])), modality="auto")
+                    else:
+                        fname, sp = _load_b64_spectrum(req, modality="auto")
+                    raw_y = sp.raw_absorbance if sp.raw_absorbance is not None else sp.absorbance
+                    opt = invert_atr_optical_constants(
+                        sp.wavenumbers,
+                        raw_y,
+                        crystal=str(req.get("crystal", "diamond")),
+                        theta_deg=float(req.get("theta_deg", 45.0)),
+                        n_inf=float(req.get("n_inf", 1.50)),
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "sample_name": fname,
+                            "optical_constants": opt.to_summary_dict(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/tomography":
+                try:
+                    req = json.loads(raw.decode("utf-8")) if raw else {}
+                    d_true = float(req.get("true_thickness_um", 0.35))
+                    wn_m = np.linspace(400.0, 4000.0, 512)
+                    na, ka = make_lorentz_optical_constants(wn_m, 1.41, [(1260.0, 18.0, 0.03), (1022.0, 46.0, 0.12), (798.0, 26.0, 0.08)])
+                    nb, kb = make_lorentz_optical_constants(wn_m, 1.58, [(1774.0, 24.0, 0.06), (1505.0, 20.0, 0.04), (1226.0, 38.0, 0.11)])
+                    og, _ = c_fresnel_2layer_forward(wn_m, na, ka, nb, kb, d_true, 4.00, 45.0)
+                    od, _ = c_fresnel_2layer_forward(wn_m, na, ka, nb, kb, d_true, 2.417, 45.0)
+                    tomo = run_virtual_microtome_dual_crystal(wn_m, og, od, (na, ka), (nb, kb), "Silicone (PDMS)", "Polycarbonate (PC)")
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "true_thickness_um": d_true,
+                            "tomography": tomo.to_dict(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/denovo_physics":
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    if req.get("file_path"):
+                        fname = Path(str(req["file_path"])).name
+                        sp = load_opus_file(Path(str(req["file_path"])), modality=str(req.get("modality", "auto")))
+                    else:
+                        fname, sp = _load_b64_spectrum(req, modality=str(req.get("modality", "auto")))
+                    dn = infer_denovo_structure(sp.wavenumbers, sp.absorbance, top_k=int(req.get("top_k", 4)))
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "sample_name": fname,
+                            "denovo_physics": dn.to_dict(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/hyperspectral_demo":
+                try:
+                    req = json.loads(raw.decode("utf-8")) if raw else {}
+                    side = int(np.clip(int(req.get("side", 64)), 16, 128))
+                    cube, wn_f, bas_f, sp_f = generate_synthetic_fpa_cube(side=side, n_wn=512)
+                    fpa = analyze_hyperspectral_fpa(cube, wn_f, bas_f, sp_f)
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "fpa_summary": fpa.to_summary_dict(),
+                            "dominant_grid": fpa.dominant_id.tolist(),
                         },
                     )
                 except Exception as exc:
@@ -2370,7 +2584,7 @@ def launch_gui(
     server = create_server(port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Spectra-Axiom v0.10 Epistemic & Agent Lab running offline at {url} (REST API: {url}api/v1/health | Ctrl+C to stop)")
+    print(f"Spectra-Axiom v1.0.0 Maxwell-Wilson-Popper Epistemic & Agent Lab running offline at {url} (REST API: {url}api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -2391,7 +2605,7 @@ def serve_api_only(
     server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     print(
-        f"Spectra-Axiom v0.10 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
+        f"Spectra-Axiom v1.0.0 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
         f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
         flush=True,
     )

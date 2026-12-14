@@ -304,7 +304,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             assert r.status == 200
             body = r.read()
             assert b"Spectra-Axiom" in body
-            assert b"v0.10" in body
+            assert b"v1.0" in body
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/demo", timeout=10) as r:
             assert r.status == 200
             items = json.loads(r.read().decode("utf-8"))
@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] == "0.10.0"
+            assert built["basis_json"]["version"] == "1.0.0"
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -1665,7 +1665,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
     mcp_resps = [json.loads(line) for line in out_buf.getvalue().decode("utf-8").splitlines() if line.strip()]
     assert len(mcp_resps) == 7
     assert mcp_resps[0]["result"]["serverInfo"]["schemaVersion"] == SCHEMA_VERSION
-    assert len(mcp_resps[1]["result"]["tools"]) == 6
+    assert len(mcp_resps[1]["result"]["tools"]) == 9
     assert mcp_resps[2]["result"]["isError"] is False
     assert mcp_resps[2]["result"]["structuredContent"]["verdict"]["family_id"] == "polycarbonate"
     assert mcp_resps[3]["result"]["isError"] is False

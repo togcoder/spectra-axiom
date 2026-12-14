@@ -35,6 +35,15 @@ from spectra_axiom.local_adaptation import (
 from spectra_axiom.opus_io import Spectrum, load_opus_file
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
+from spectra_axiom.denovo_physics import infer_denovo_structure
+from spectra_axiom.maxwell_tomography import (
+    analyze_hyperspectral_fpa,
+    generate_synthetic_fpa_cube,
+    invert_atr_optical_constants,
+    make_lorentz_optical_constants,
+    run_virtual_microtome_dual_crystal,
+)
+from spectra_axiom.native_bridge import c_fresnel_2layer_forward, native_backend_info
 from spectra_axiom.unmix import (
     ArchetypeAtom,
     HierarchicalDecision,
@@ -43,7 +52,7 @@ from spectra_axiom.unmix import (
 
 
 SCHEMA_VERSION = "spectra-axiom.v1"
-ENGINE_VERSION = "0.10.0"
+ENGINE_VERSION = "1.0.0"
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
 
@@ -441,6 +450,44 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "required": ["file_path"],
         },
     },
+    {
+        "name": "optical_invert_spectrum",
+        "description": "Exact Bertie-Eysel / Yamamoto-Ishida complex reflection-phase Kramers-Kronig ATR inversion (C11 core) into true optical constants n(nu), k(nu), eps'(nu), eps''(nu), and LO phonon loss function Im(-1/eps).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Path to ATR FTIR spectrum (.0/.1/.2/.jdx)."},
+                "crystal": {"type": "string", "default": "diamond", "description": "ATR crystal (diamond, ge, znse, si)."},
+                "theta_deg": {"type": "number", "default": 45.0},
+                "n_inf": {"type": "number", "default": 1.50},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "denovo_physics_infer",
+        "description": "First-principles Wilson-GF multi-oscillator Voigt deconvolution (C11), Hooke bond force constants k_eff (N/m), Badger-Bauer H-bond enthalpy, aromatic substitution symmetry, and Analysis-by-Synthesis De Novo SMILES hypotheses for unseen OOD molecules.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Path to FTIR spectrum (.0/.1/.2/.jdx)."},
+                "modality": {"type": "string", "default": "auto"},
+                "top_k": {"type": "integer", "default": 4},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "virtual_microtome_demo",
+        "description": "Run exact 2x2 Abeles complex thin-film 3D Virtual Microtome depth stratigraphy (dual-crystal Ge + Diamond) and/or 64x64 OpenMP FPA hyperspectral chemical imaging benchmark.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "true_thickness_um": {"type": "number", "default": 0.35},
+                "include_fpa": {"type": "boolean", "default": True},
+            },
+        },
+    },
 ]
 
 
@@ -547,6 +594,56 @@ def _execute_mcp_tool(
             },
             "recovered_analysis": env,
         }
+    if tool_name == "optical_invert_spectrum":
+        sp = load_opus_file(arguments["file_path"], modality="auto")
+        res = invert_atr_optical_constants(
+            sp.wavenumbers,
+            sp.raw_absorbance if sp.raw_absorbance is not None else sp.absorbance,
+            crystal=str(arguments.get("crystal", "diamond")),
+            theta_deg=float(arguments.get("theta_deg", 45.0)),
+            n_inf=float(arguments.get("n_inf", 1.50)),
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "sample_name": Path(arguments["file_path"]).name,
+            "optical_constants": res.to_summary_dict(),
+        }
+    if tool_name == "denovo_physics_infer":
+        sp = load_opus_file(arguments["file_path"], modality=str(arguments.get("modality", "auto")))
+        dn = infer_denovo_structure(
+            sp.wavenumbers,
+            sp.absorbance,
+            top_k=int(arguments.get("top_k", 4)),
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "sample_name": Path(arguments["file_path"]).name,
+            "denovo_physics": dn.to_dict(),
+        }
+    if tool_name == "virtual_microtome_demo":
+        import numpy as np
+
+        d_true = float(arguments.get("true_thickness_um", 0.35))
+        wn = np.linspace(400.0, 4000.0, 512)
+        na, ka = make_lorentz_optical_constants(wn, 1.41, [(1260.0, 18.0, 0.03), (1022.0, 46.0, 0.12), (798.0, 26.0, 0.08)])
+        nb, kb = make_lorentz_optical_constants(wn, 1.58, [(1774.0, 24.0, 0.06), (1505.0, 20.0, 0.04), (1226.0, 38.0, 0.11)])
+        og, _ = c_fresnel_2layer_forward(wn, na, ka, nb, kb, d_true, 4.00, 45.0)
+        od, _ = c_fresnel_2layer_forward(wn, na, ka, nb, kb, d_true, 2.417, 45.0)
+        tomo = run_virtual_microtome_dual_crystal(wn, og, od, (na, ka), (nb, kb), "Silicone (PDMS)", "Polycarbonate (PC)")
+        out_obj: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "native_backend": native_backend_info(),
+            "true_thickness_um": d_true,
+            "tomography": tomo.to_dict(),
+        }
+        if bool(arguments.get("include_fpa", True)):
+            cube, wn_fpa, basis, species = generate_synthetic_fpa_cube(side=64, n_wn=512)
+            fpa = analyze_hyperspectral_fpa(cube, wn_fpa, basis, species)
+            out_obj["fpa_64x64"] = fpa.to_summary_dict()
+        return out_obj
     raise KeyError(f"Unknown MCP tool: {tool_name}")
 
 
