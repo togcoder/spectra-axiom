@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import threading
 from typing import Any
 
 import numpy as np
@@ -507,6 +508,7 @@ class FolderMatchHit:
 
 
 _FOLDER_SPECTRUM_CACHE: dict[tuple[str, float], Spectrum] = {}
+_FOLDER_CACHE_LOCK = threading.Lock()
 
 
 def search_local_folder(
@@ -521,10 +523,13 @@ def search_local_folder(
     root = Path(folder_path)
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"Company reference folder not found: {root}")
+    root_resolved = root.resolve()
 
     candidates = sorted(
         p for p in root.rglob("*")
-        if p.is_file() and (p.suffix.lower() in (".0", ".1", ".2", ".jdx", ".dx"))
+        if p.is_file()
+        and (p.suffix.lower() in (".0", ".1", ".2", ".jdx", ".dx"))
+        and p.resolve().is_relative_to(root_resolved)
     )
     if not candidates:
         return []
@@ -535,12 +540,14 @@ def search_local_folder(
     for p in candidates:
         try:
             key = (str(p.resolve()), p.stat().st_mtime)
-            sp = _FOLDER_SPECTRUM_CACHE.get(key)
+            with _FOLDER_CACHE_LOCK:
+                sp = _FOLDER_SPECTRUM_CACHE.get(key)
             if sp is None:
                 sp = load_opus_file(p, auto_denoise=False, suppress_water_vapor=False)
-                if len(_FOLDER_SPECTRUM_CACHE) > 600:
-                    _FOLDER_SPECTRUM_CACHE.clear()
-                _FOLDER_SPECTRUM_CACHE[key] = sp
+                with _FOLDER_CACHE_LOCK:
+                    if len(_FOLDER_SPECTRUM_CACHE) > 600:
+                        _FOLDER_SPECTRUM_CACHE.clear()
+                    _FOLDER_SPECTRUM_CACHE[key] = sp
 
             grid, ya_raw, yb_raw, valid = _common_grid(query_spec, sp)
             mod_a = OPTICAL_MODALITIES.get(query_spec.modality, {})

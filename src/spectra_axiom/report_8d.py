@@ -1,4 +1,4 @@
-"""1-Click A4 8D Forensic QC Report Generator (v0.6.0): 100% Offline Printable HTML/PDF with Vector SVG & Provenance."""
+"""1-Click A4 8D Forensic QC Report Generator (v1.0.0): 100% Offline Printable HTML/PDF with Vector SVG, Provenance & vi/en/ja/zh i18n."""
 
 from __future__ import annotations
 
@@ -6,7 +6,20 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import html
+import re
 from typing import Any
+
+from spectra_axiom.i18n import (
+    localize_falsification_title,
+    localize_family_name,
+    normalize_lang,
+    t,
+)
+from spectra_axiom.nomenclature import resolve_disposition, resolve_localized_label
+from spectra_axiom.opus_io import get_modality_label
+
+_SAFE_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_SAFE_DASH_RE = re.compile(r"^[0-9.,\s]+$")
 
 
 @dataclass
@@ -21,13 +34,37 @@ class Report8DMetadata:
     source_filename: str = ""
     source_sha256: str = ""
     notes: str = ""
+    lang: str = "vi"
 
 
 def _esc(val: Any) -> str:
-    return html.escape("" if val is None else str(val))
+    return html.escape("" if val is None else str(val), quote=True)
 
 
-def _svg_polyline(wn: list[float], vals: list[float], x_min: float, x_max: float, y_min: float, y_max: float, W: int, H: int, padL: int, padR: int, padT: int, padB: int) -> str:
+def _safe_color(color: str) -> str:
+    c = (color or "").strip()
+    return c if _SAFE_HEX_COLOR_RE.match(c) else "#1e3a8a"
+
+
+def _safe_dash(dash: str) -> str:
+    d = (dash or "").strip()
+    return d if (d and _SAFE_DASH_RE.match(d)) else ""
+
+
+def _svg_polyline(
+    wn: list[float],
+    vals: list[float],
+    x_min: float,
+    x_max: float,
+    y_min: float,
+    y_max: float,
+    W: int,
+    H: int,
+    padL: int,
+    padR: int,
+    padT: int,
+    padB: int,
+) -> str:
     if not wn or not vals:
         return ""
     pts = []
@@ -46,11 +83,12 @@ def _render_vector_svg(
     *,
     masks: list[list[float]] | None = None,
     x_label: str = "Số sóng (cm⁻¹)",
+    no_chart_msg: str = "Không có dữ liệu biểu đồ.",
 ) -> str:
     """Render a crisp publication-grade inline vector SVG chart for A4 8D printouts."""
     W, H, padL, padR, padT, padB = 960, 270, 46, 16, 16, 34
     if not wn:
-        return "<div class='muted'>Không có dữ liệu biểu đồ.</div>"
+        return f"<div class='muted'>{_esc(no_chart_msg)}</div>"
     x_min, x_max = min(wn), max(wn)
     all_y = [v for _, arr, _, _ in series for v in arr]
     y_min = min(0.0, min(all_y) if all_y else 0.0)
@@ -69,21 +107,23 @@ def _render_vector_svg(
         masks_svg += f'<rect x="{x1:.1f}" y="{padT}" width="{max(1.0, x2-x1):.1f}" height="{H-padT-padB}" fill="#cbd5e1" opacity="0.35"/>'
 
     ticks_svg = ""
-    for t in range(4000, 399, -400):
-        if t < x_min or t > x_max:
+    for t_wn in range(4000, 399, -400):
+        if t_wn < x_min or t_wn > x_max:
             continue
-        tx = map_x(float(t))
+        tx = map_x(float(t_wn))
         ticks_svg += f'<line x1="{tx:.1f}" y1="{padT}" x2="{tx:.1f}" y2="{H-padB}" stroke="#e2e8f0" stroke-width="1"/>'
-        ticks_svg += f'<text x="{tx:.1f}" y="{H-12}" font-size="10.5" text-anchor="middle" fill="#64748b">{t}</text>'
+        ticks_svg += f'<text x="{tx:.1f}" y="{H-12}" font-size="10.5" text-anchor="middle" fill="#64748b">{t_wn}</text>'
 
     y0 = map_y(0.0)
     paths_svg = ""
     legend_items = []
     for label, arr, color, dash in series:
+        sc = _safe_color(color)
+        sd = _safe_dash(dash)
         pts = _svg_polyline(wn, arr, x_min, x_max, y_min, y_max, W, H, padL, padR, padT, padB)
-        dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
-        paths_svg += f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.6"{dash_attr}/>'
-        legend_items.append(f'<span><strong style="color:{color};">━━</strong> {_esc(label)}</span>')
+        dash_attr = f' stroke-dasharray="{sd}"' if sd else ""
+        paths_svg += f'<polyline points="{pts}" fill="none" stroke="{sc}" stroke-width="1.6"{dash_attr}/>'
+        legend_items.append(f'<span><strong style="color:{sc};">━━</strong> {_esc(label)}</span>')
 
     return (
         f'<svg viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg" class="chart-svg">'
@@ -100,32 +140,42 @@ def compute_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _pick_verdict_label(ep: dict[str, Any], lang: str) -> str:
+    if lang == "vi":
+        return str(ep.get("verdict_label_vi") or ep.get("verdict_label_en") or "-")
+    if lang == "en":
+        return str(ep.get("verdict_label_en") or ep.get("verdict_label_vi") or "-")
+    fam_id = ep.get("family_id")
+    en_lbl = str(ep.get("verdict_label_en") or ep.get("verdict_label_vi") or "-")
+    if fam_id:
+        loc_fam = localize_family_name(str(fam_id), lang=lang, fallback_en=en_lbl)
+        if loc_fam and loc_fam.lower() not in en_lbl.lower():
+            return f"{loc_fam} — {en_lbl}"
+    return en_lbl
+
+
+def _pick_text(obj: dict[str, Any], base_key: str, lang: str) -> str:
+    if lang == "vi":
+        return str(obj.get(f"{base_key}_vi") or obj.get(f"{base_key}_en") or "")
+    return str(obj.get(f"{base_key}_{lang}") or obj.get(f"{base_key}_en") or obj.get(f"{base_key}_vi") or "")
+
+
 def generate_8d_report_html(
     *,
     mode: str,
     payload: dict[str, Any],
     meta: Report8DMetadata | None = None,
+    lang: str | None = None,
 ) -> str:
-    """Generate a self-contained, 100% offline A4 printable 8D Forensic FTIR QC Report (HTML -> 1-click PDF).
-
-    Supported modes:
-      - 'single': Single-sample full-spectrum analysis (Stage 1.5 -> Stage 4)
-      - 'subtract': Glue / matrix subtraction A - alpha*B + residual decoding
-      - 'compare': Deep A vs B / Ge vs Di formula & batch-drift comparison
-      - 'kk': Kramers-Kronig dispersion phase recovery + re-identification
-      - 'mcr': Blind multi-point MCR-ALS unmixing across M spatial spots
-    """
+    """Generate a self-contained, 100% offline A4 printable 8D Forensic FTIR QC Report (HTML -> 1-click PDF)."""
     m = meta or Report8DMetadata()
+    eff_lang = normalize_lang(lang if lang is not None else m.lang)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    x_label = t("r8d.x_label", eff_lang)
+    no_chart = t("r8d.no_chart", eff_lang)
 
-    mode_titles = {
-        "single": "BÁO CÁO PHÁP Y PHỔ HỒNG NGOẠI FTIR (8D FAILURE ANALYSIS)",
-        "subtract": "BÁO CÁO 8D — TÁCH PHỔ KEO / NỀN CHUẨN & TRUY TÌM DỊ VẬT (A − α·B)",
-        "compare": "BÁO CÁO 8D — SO SÁNH CÔNG THỨC A vs B / PHÂN TẦNG CHIỀU SÂU Ge–Di",
-        "kk": "BÁO CÁO 8D — GIẢI MÉO PHA TÁN SẮC KRAMERS–KRONIG (MẪU ĐEN / PHẢN XẠ)",
-        "mcr": "BÁO CÁO 8D — TÁCH MÙ ĐA ĐIỂM MCR-ALS (KHÔNG CẦN PHỔ KEO GỐC)",
-    }
-    report_title = mode_titles.get(mode, mode_titles["single"])
+    mode_key = mode if mode in ("single", "subtract", "compare", "kk", "mcr") else "single"
+    report_title = t(f"r8d.title.{mode_key}", eff_lang)
 
     body_sections: list[str] = []
 
@@ -138,112 +188,122 @@ def generate_8d_report_html(
         plot = payload.get("plot") or {}
         ep = d.get("expert_protocol") or {}
         ep_tier = str(ep.get("verdict_tier") or "")
-        if ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY") and ep.get("verdict_label_vi"):
-            vi_main = f"[{ep_tier}] {ep.get('verdict_label_vi')}"
+
+        if ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY"):
+            main_lbl = _pick_verdict_label(ep, eff_lang)
+            main_headline = f"[{ep_tier}] {main_lbl}"
         else:
-            vi_main = d.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+            if eff_lang == "vi":
+                main_headline = d.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+            else:
+                raw_mat = d.get("level3_material") or ax.get("de_novo_family", "-")
+                nom = resolve_localized_label(str(raw_mat), lang=eff_lang)
+                main_headline = nom["name"] if eff_lang in ("ja", "zh") else (d.get("level3_material") or ax.get("de_novo_family", "-"))
+
+        mod_str = get_modality_label(str(l1.get("modality", "-")), eff_lang)
+        ax_fam = ax.get("de_novo_family_vi") if eff_lang == "vi" else resolve_localized_label(str(ax.get("de_novo_family", "")), lang=eff_lang)["name"]
 
         body_sections.append(
             f"""<section class="sec">
-            <h2>1. Kết luận Định danh & Trạng thái Đạt/Cảnh báo (Executive Verdict)</h2>
+            <h2>{_esc(t('r8d.single.sec1', eff_lang))}</h2>
             <div class="verdict">
-              <div class="v-main">{_esc(vi_main)}</div>
+              <div class="v-main">{_esc(main_headline)}</div>
               <div class="v-sub">
-                Cấp kết luận: <strong>{_esc(d.get('decision_level'))}</strong> ({int(round(d.get('confidence',0)*100))}%) &nbsp;|&nbsp;
-                R² giải thích: <strong>{d.get('residual',{}).get('explained_r2',0):.3f}</strong> &nbsp;|&nbsp;
-                Chất lượng phép đo: <strong>{_esc(fr.get('quality_grade','PASS'))}</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.single.level', eff_lang))} <strong>{_esc(d.get('decision_level'))}</strong> ({int(round(d.get('confidence',0)*100))}%) &nbsp;|&nbsp;
+                {_esc(t('r8d.single.r2', eff_lang))} <strong>{d.get('residual',{}).get('explained_r2',0):.3f}</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.single.quality', eff_lang))} <strong>{_esc(fr.get('quality_grade','PASS'))}</strong> &nbsp;|&nbsp;
                 Raw SNR: <strong>{_esc(fr.get('raw_snr','-'))}</strong> &nbsp;|&nbsp;
-                Đầu đo: <strong>{_esc(l1.get('modality','-'))}</strong>
+                {_esc(t('r8d.single.modality', eff_lang))} <strong>{_esc(mod_str)}</strong>
               </div>
             </div>
-            <p class="note"><strong>Tiên đề Hóa–Lý không thư viện (Stage 2.5):</strong> {_esc(ax.get('de_novo_family_vi'))} ({_esc(ax.get('de_novo_family'))}) — {_esc(ax.get('de_novo_explanation'))}</p>
-            {f'<p class="alert-line"><strong>Cảnh báo / Khóa an toàn:</strong> {_esc(d.get("abstention_reason"))}</p>' if d.get("abstention_reason") else ''}
-            {f'<p class="info-line"><strong>Khuyến nghị Đầu đo & Thao tác Lab:</strong> {_esc(fr.get("recommended_crystal"))}</p>' if fr.get("recommended_crystal") else ''}
+            <p class="note"><strong>{_esc(t('r8d.single.axioms', eff_lang))}</strong> {_esc(ax_fam)} ({_esc(ax.get('de_novo_family'))}) — {_esc(ax.get('de_novo_explanation'))}</p>
+            {f'<p class="alert-line"><strong>{_esc(t("r8d.single.abstention", eff_lang))}</strong> {_esc(d.get("abstention_reason"))}</p>' if d.get("abstention_reason") else ''}
+            {f'<p class="info-line"><strong>{_esc(t("r8d.single.guidance", eff_lang))}</strong> {_esc(fr.get("recommended_crystal"))}</p>' if fr.get("recommended_crystal") else ''}
             </section>"""
         )
 
         # Vector spectrum chart
         wn = plot.get("wn", [])
-        series = [("Phổ đo đã khử nền (arPLS)", plot.get("y", []), "#1e3a8a", "")]
+        series = [(t("r8d.single.leg_obs", eff_lang), plot.get("y", []), "#1e3a8a", "")]
         if plot.get("fit") and len(plot.get("wn_fit", [])) == len(wn):
-            series.append(("Khớp Stage 3 (Shift-Elastic)", plot["fit"], "#059669", "5,3"))
-            series.append(("Phần dư dương (Dị vật mở)", plot.get("resid_pos", []), "#dc2626", ""))
+            series.append((t("r8d.single.leg_fit", eff_lang), plot["fit"], "#059669", "5,3"))
+            series.append((t("r8d.single.leg_res", eff_lang), plot.get("resid_pos", []), "#dc2626", ""))
         body_sections.append(
-            f'<section class="sec"><h2>2. Biểu đồ Phổ Hồng ngoại Toàn dải (400–4000 cm⁻¹)</h2>'
-            + _render_vector_svg(wn, series, masks=plot.get("masks"))
+            f'<section class="sec"><h2>{_esc(t("r8d.single.sec2", eff_lang))}</h2>'
+            + _render_vector_svg(wn, series, masks=plot.get("masks"), x_label=x_label, no_chart_msg=no_chart)
             + "</section>"
         )
 
         # Components table
         comps = d.get("components") or []
         if comps:
-            comp_rows = "".join(
-                f"<tr><td><strong>{_esc(c.get('plain_label_vi') or c.get('material_label'))}</strong><br><span class='muted'>{_esc(c.get('material_label'))}</span></td>"
-                f"<td>{int(round(c.get('weight_fraction',0)*100))}%</td><td>{c.get('shift_cm1',0):+.0f} cm⁻¹</td>"
-                f"<td>{c.get('marginal_r2',0):.3f}</td><td>{_esc(c.get('role_hint_vi') or c.get('family_label'))}</td></tr>"
-                for c in comps
-            )
+            comp_rows_list = []
+            for c in comps:
+                nom = resolve_localized_label(str(c.get("material_label", "")), str(c.get("slot_id", "")), lang=eff_lang)
+                c_title = (c.get("plain_label_vi") or nom["name"]) if eff_lang == "vi" else nom["name"]
+                c_role = (c.get("role_hint_vi") or c.get("family_label")) if eff_lang == "vi" else nom["role"]
+                comp_rows_list.append(
+                    f"<tr><td><strong>{_esc(c_title)}</strong><br><span class='muted'>{_esc(c.get('material_label'))}</span></td>"
+                    f"<td>{int(round(c.get('weight_fraction',0)*100))}%</td><td>{c.get('shift_cm1',0):+.0f} cm⁻¹</td>"
+                    f"<td>{c.get('marginal_r2',0):.3f}</td><td>{_esc(c_role)}</td></tr>"
+                )
+            comp_rows = "".join(comp_rows_list)
         elif ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY"):
+            ep_lbl_disp = _pick_verdict_label(ep, eff_lang)
             comp_rows = (
-                f'<tr><td colspan="5" class="muted">Đã xác thực bằng hệ tiên đề phổ Stage 5 '
-                f'(50 nguyên mẫu hữu cơ &amp; vô cơ: <strong>{_esc(ep.get("verdict_label_vi"))}</strong>) '
-                f'— không dùng khớp NNLS 18-nguyên-tử để tránh gán sai họ nhựa.</td></tr>'
+                f'<tr><td colspan="5" class="muted">{_esc(t("r8d.single.stage5_hidden", eff_lang, label=ep_lbl_disp))}</td></tr>'
             )
         else:
-            comp_rows = '<tr><td colspan="5" class="muted">Không có thành phần vượt ngưỡng tin cậy (hoặc bị khóa an toàn chống đoán sai).</td></tr>'
+            comp_rows = f'<tr><td colspan="5" class="muted">{_esc(t("r8d.single.no_comp", eff_lang))}</td></tr>'
 
         warns = fr.get("warnings") or []
-        warn_html = "".join(f"<li>{_esc(w)}</li>" for w in warns) or "<li>Phổ sạch quang học, không ghi nhận lỗi đo nghiêm trọng.</li>"
+        warn_html = "".join(f"<li>{_esc(w)}</li>" for w in warns) or f"<li>{_esc(t('r8d.single.clean_opt', eff_lang))}</li>"
         micro_items = (mi.get("far_ir_signatures") or []) + (mi.get("mineral_oh_signatures") or []) + (mi.get("notes") or [])
-        micro_html = "".join(f"<li>{_esc(x)}</li>" for x in micro_items) or "<li>Không ghi nhận đỉnh phụ Far-IR / khoáng O–H bổ sung.</li>"
+        micro_html = "".join(f"<li>{_esc(x)}</li>" for x in micro_items) or f"<li>{_esc(t('r8d.single.no_micro', eff_lang))}</li>"
 
         body_sections.append(
             f"""<section class="sec">
-            <h2>3. Phân tách Thành phần & Pháp y Quang học (Stage 1.5 – Stage 4)</h2>
-            <table><thead><tr><th>Vật liệu (Song ngữ công nghiệp)</th><th>Tỷ trọng</th><th>Dịch đỉnh δ</th><th>ΔR²</th><th>Vai trò / Nguồn gốc</th></tr></thead>
+            <h2>{_esc(t('r8d.single.sec3', eff_lang))}</h2>
+            <table><thead><tr><th>{_esc(t('r8d.th.material', eff_lang))}</th><th>{_esc(t('r8d.th.weight', eff_lang))}</th><th>{_esc(t('r8d.th.shift', eff_lang))}</th><th>ΔR²</th><th>{_esc(t('r8d.th.role', eff_lang))}</th></tr></thead>
             <tbody>{comp_rows}</tbody></table>
             <div class="two-col">
-              <div class="box"><h3>Pháp y Tệp đo OPUS & Đánh chặn Bẫy</h3><ul>{warn_html}</ul></div>
-              <div class="box"><h3>Vi cấu trúc Toàn phổ (500–3800 cm⁻¹)</h3><ul>{micro_html}</ul></div>
+              <div class="box"><h3>{_esc(t('r8d.single.forensics_box', eff_lang))}</h3><ul>{warn_html}</ul></div>
+              <div class="box"><h3>{_esc(t('r8d.single.micro_box', eff_lang))}</h3><ul>{micro_html}</ul></div>
             </div>
             </section>"""
         )
 
-        ep = d.get("expert_protocol") or {}
         if ep:
             chk_rows = "".join(
                 f"<tr><td><strong>{_esc(c.get('check_id'))}</strong></td>"
                 f"<td><strong>{_esc(c.get('status'))}</strong></td>"
-                f"<td>{_esc(c.get('detail_vi'))}</td></tr>"
+                f"<td>{_esc(_pick_text(c, 'detail', eff_lang))}</td></tr>"
                 for c in (ep.get("falsification_checks") or [])
             )
             elim_li = "".join(
-                f"<li><strong>{_esc(e.get('name_vi'))}:</strong> {_esc((e.get('reasons_vi') or [''])[0])}</li>"
+                f"<li><strong>{_esc(_pick_text(e, 'name', eff_lang))}:</strong> {_esc(((e.get('reasons_vi') if eff_lang == 'vi' else e.get('reasons_en')) or e.get('reasons_vi') or [''])[0])}</li>"
                 for e in (ep.get("eliminated_competitors") or [])[:4]
-            ) or "<li>Không có đối thủ cận kề bị loại trừ đặc biệt.</li>"
+            ) or f"<li>{_esc(t('r8d.single.no_elim', eff_lang))}</li>"
             bs_li = "".join(
-                f"<li><strong>{_esc(b.get('band_cm1'))} cm⁻¹:</strong> {_esc(b.get('assignment_vi'))} — {_esc(b.get('reason_vi'))}</li>"
+                f"<li><strong>{_esc(b.get('band_cm1'))} cm⁻¹:</strong> {_esc(_pick_text(b, 'assignment', eff_lang))} — {_esc(_pick_text(b, 'reason', eff_lang))}</li>"
                 for b in (ep.get("blind_spots") or [])[:3]
-            ) or "<li>Không ghi nhận vùng mù quang học che đỉnh bắt buộc.</li>"
+            ) or f"<li>{_esc(t('r8d.single.no_bs', eff_lang))}</li>"
             next_li = "".join(
-                f"<li><strong>{_esc(n.get('action_vi'))}</strong> — {_esc(n.get('rationale_vi'))}</li>"
+                f"<li><strong>{_esc(_pick_text(n, 'action', eff_lang))}</strong> — {_esc(_pick_text(n, 'rationale', eff_lang))}</li>"
                 for n in (ep.get("next_experiments") or [])[:3]
             )
             self_err_banner = (
-                '<p class="alert-line"><strong>TỰ PHÁT HIỆN MÂU THUẪN NỘI TẠI:</strong> Hệ thống đã chặn kết luận sai lệch giữa động cơ giải trộn và vật lý tiên đề.</p>'
+                f'<p class="alert-line"><strong>{_esc(t("r8d.single.self_err", eff_lang))}</strong></p>'
                 if ep.get("self_error_detected")
                 else ""
             )
             pvc_cut_banner = (
-                '<p class="alert-line"><strong>CẢNH BÁO GIỚI HẠN ĐẦU DÒ MCT ≥ 650 cm⁻¹ (PVC HÓA DẺO):</strong> '
-                'Vùng C–Cl đặc trưng (605–645 cm⁻¹) bị cắt ngoài dải đo. Khuyến nghị đo bổ sung DTGS xuống 400 cm⁻¹ hoặc lau bề mặt bằng hexane/methanol để lộ lõi PVC.</p>'
+                f'<p class="alert-line"><strong>{_esc(t("r8d.single.pvc_cut", eff_lang))}</strong></p>'
                 if ep.get("plasticized_pvc_cutoff_alert")
                 else ""
             )
             kk_banner = (
-                f'<p class="info-line"><strong>TỰ ĐỘNG GIẢI MÉO PHA KRAMERS–KRONIG (AUTO-KK SHADOW):</strong> '
-                f'Đã tự động xoay pha Hilbert φ = {ep.get("kk_phase_deg", 0):+.1f}°, triệt tiêu {ep.get("kk_neg_reduction_pct", 0):.1f}% cánh âm tán sắc. '
-                f'Trần kết luận khóa ở T3_POLYMER_FAMILY — khuyến nghị đo xác nhận bằng tinh thể Ge ATR (n=4.0).</p>'
+                f'<p class="info-line"><strong>{_esc(t("r8d.single.kk_banner", eff_lang, phi=ep.get("kk_phase_deg", 0), neg=ep.get("kk_neg_reduction_pct", 0)))}</strong></p>'
                 if ep.get("kk_shadow_recovered")
                 else ""
             )
@@ -252,36 +312,40 @@ def generate_8d_report_html(
                 n_comp = int(ch.get("n_components", 2))
                 comps_list = ch.get("components") or []
                 if comps_list:
-                    comp_names = " + ".join(str(c.get("name_vi") or c.get("species_id")) for c in comps_list)
+                    comp_names = " + ".join(
+                        str((c.get("name_vi") if eff_lang == "vi" else (c.get("name_en") or c.get("name_vi"))) or c.get("species_id"))
+                        for c in comps_list
+                    )
                 else:
-                    comp_names = f'{ch.get("primary_name_vi")} + {ch.get("secondary_name_vi")}'
-                    if ch.get("tertiary_name_vi"):
-                        comp_names += f' + {ch.get("tertiary_name_vi")}'
+                    p_nm = ch.get("primary_name_vi") if eff_lang == "vi" else (ch.get("primary_name_en") or ch.get("primary_name_vi"))
+                    s_nm = ch.get("secondary_name_vi") if eff_lang == "vi" else (ch.get("secondary_name_en") or ch.get("secondary_name_vi"))
+                    t_nm = ch.get("tertiary_name_vi") if eff_lang == "vi" else (ch.get("tertiary_name_en") or ch.get("tertiary_name_vi"))
+                    comp_names = f"{p_nm} + {s_nm}" + (f" + {t_nm}" if t_nm else "")
                 resolved_pks = ch.get("resolved_peaks_cm1") or []
                 comp_banner = (
-                    f'<p class="info-line"><strong>Tách phổ Tổ hợp {n_comp} thành phần (Stage 5.2B Orthogonal Peeling):</strong> '
-                    f'{_esc(comp_names)} '
-                    f'(phủ đỉnh chung {ch.get("joint_peak_coverage", 0)*100:.0f}%, triệt tiêu {len(resolved_pks)} đỉnh dư).</p>'
+                    f'<p class="info-line"><strong>{_esc(t("r8d.single.comp_peel", eff_lang, n=n_comp, names=comp_names, cov=ch.get("joint_peak_coverage", 0)*100, peeled=len(resolved_pks)))}</strong></p>'
                 )
             else:
                 comp_banner = ""
+            abstain_txt = _pick_text(ep, "abstention_explanation", eff_lang)
+            abstain_flag = t("r8d.yes", eff_lang) if ep.get("should_abstain") else t("r8d.no", eff_lang)
             body_sections.append(
                 f"""<section class="sec">
-                <h2>4. Giao thức Chuyên gia Tự kiểm chứng 4 tầng & Tách phổ Tổ hợp (Stage 5 — v0.10)</h2>
+                <h2>{_esc(t('r8d.single.sec4', eff_lang))}</h2>
                 <div class="verdict">
-                  <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(ep.get('verdict_label_vi'))}</div>
+                  <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(_pick_verdict_label(ep, eff_lang))}</div>
                   <div class="v-sub">
-                    Độ tin cậy hiệu chuẩn OOF: <strong>{ep.get('calibrated_reliability', 0)*100:.1f}% ({_esc(ep.get('reliability_band'))})</strong> &nbsp;|&nbsp;
-                    Độ mong manh (Fragility): <strong>{ep.get('fragility_score', 0):.2f}</strong> &nbsp;|&nbsp;
-                    Từ chối chốt hẹp: <strong>{'CÓ' if ep.get('should_abstain') else 'Không'}</strong>
+                    {_esc(t('r8d.single.rel_oof', eff_lang))} <strong>{ep.get('calibrated_reliability', 0)*100:.1f}% ({_esc(ep.get('reliability_band'))})</strong> &nbsp;|&nbsp;
+                    {_esc(t('r8d.single.frag', eff_lang))} <strong>{ep.get('fragility_score', 0):.2f}</strong> &nbsp;|&nbsp;
+                    {_esc(t('r8d.single.abstain', eff_lang))} <strong>{_esc(abstain_flag)}</strong>
                   </div>
                 </div>
                 {self_err_banner}{pvc_cut_banner}{kk_banner}{comp_banner}
-                {f'<p class="note"><strong>Phạm vi & Giải thích:</strong> {_esc(ep.get("abstention_explanation_vi"))}</p>' if ep.get("abstention_explanation_vi") else ''}
-                <table><thead><tr><th>Tầng Tự phản chứng</th><th>Trạng thái</th><th>Chứng cứ Vật lý</th></tr></thead><tbody>{chk_rows}</tbody></table>
+                {f'<p class="note"><strong>{_esc(t("r8d.single.scope", eff_lang))}</strong> {_esc(abstain_txt)}</p>' if abstain_txt else ''}
+                <table><thead><tr><th>{_esc(t('r8d.single.th_tier', eff_lang))}</th><th>{_esc(t('r8d.single.th_stat', eff_lang))}</th><th>{_esc(t('r8d.single.th_ev', eff_lang))}</th></tr></thead><tbody>{chk_rows}</tbody></table>
                 <div class="two-col">
-                  <div class="box"><h3>Đã loại vì Số đo (Popperian Elimination)</h3><ul>{elim_li}</ul></div>
-                  <div class="box"><h3>Vùng mù Đầu đo & Bước kiểm chứng tiếp theo</h3><ul>{bs_li}{next_li}</ul></div>
+                  <div class="box"><h3>{_esc(t('r8d.single.elim_box', eff_lang))}</h3><ul>{elim_li}</ul></div>
+                  <div class="box"><h3>{_esc(t('r8d.single.next_box', eff_lang))}</h3><ul>{bs_li}{next_li}</ul></div>
                 </div>
                 </section>"""
             )
@@ -291,82 +355,91 @@ def generate_8d_report_html(
         res = payload["residual_analysis"]
         dec = res["decision"]
         ax = dec["axioms"]
-        vi_main = dec.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+        if eff_lang == "vi":
+            vi_main = dec.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+        else:
+            raw_mat = dec.get("level3_material") or ax.get("de_novo_family", "-")
+            vi_main = resolve_localized_label(str(raw_mat), lang=eff_lang)["name"]
+        oversub_flag = t("r8d.yes", eff_lang) if sub["over_subtraction_warning"] else t("r8d.no", eff_lang)
         body_sections.append(
             f"""<section class="sec">
-            <h2>1. Kết quả Tách Phổ Keo / Nền Chuẩn & Định danh Dị vật R</h2>
+            <h2>{_esc(t('r8d.sub.sec1', eff_lang))}</h2>
             <div class="verdict">
-              <div class="v-main">Dị vật sau khi tách nền: {_esc(vi_main)}</div>
+              <div class="v-main">{_esc(t('r8d.sub.res_lbl', eff_lang))} {_esc(vi_main)}</div>
               <div class="v-sub">
-                α tối ưu = <strong>{sub['optimal_alpha']:.3f}</strong> &nbsp;|&nbsp;
-                Dịch δ = <strong>{sub['optimal_shift_cm1']:+.1f} cm⁻¹</strong> &nbsp;|&nbsp;
-                Loại nền: <strong>{sub['removed_variance_pct']:.1f}%</strong> &nbsp;|&nbsp;
-                SNR phần dư: <strong>{sub['residual_snr']}</strong> &nbsp;|&nbsp;
-                Trừ quá tay: <strong>{'CÓ' if sub['over_subtraction_warning'] else 'Không'}</strong>
+                {_esc(t('r8d.sub.alpha', eff_lang))} <strong>{sub['optimal_alpha']:.3f}</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.sub.shift', eff_lang))} <strong>{sub['optimal_shift_cm1']:+.1f} cm⁻¹</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.sub.removed', eff_lang))} <strong>{sub['removed_variance_pct']:.1f}%</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.sub.snr', eff_lang))} <strong>{sub['residual_snr']}</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.sub.oversub', eff_lang))} <strong>{_esc(oversub_flag)}</strong>
               </div>
             </div>
             <p class="note">{_esc(sub['summary_vi'])}</p>
             </section>"""
         )
         body_sections.append(
-            '<section class="sec"><h2>2. Biểu đồ Tách Phổ (Mẫu A, Keo α·B và Phần dư Dị vật R)</h2>'
+            f'<section class="sec"><h2>{_esc(t("r8d.sub.sec2", eff_lang))}</h2>'
             + _render_vector_svg(
                 sub["wavenumbers"],
                 [
-                    (f"Mẫu hỗn hợp A ({sub['sample_name']})", sub["sample_curve"], "#1e3a8a", ""),
-                    (f"Keo/Nền α·B ({sub['reference_name']})", sub["scaled_ref_curve"], "#64748b", "5,3"),
-                    ("Phổ Dị vật Phần dư R = A − α·B", sub["residual_curve"], "#dc2626", ""),
+                    (t("r8d.sub.leg_a", eff_lang, name=sub["sample_name"]), sub["sample_curve"], "#1e3a8a", ""),
+                    (t("r8d.sub.leg_b", eff_lang, name=sub["reference_name"]), sub["scaled_ref_curve"], "#64748b", "5,3"),
+                    (t("r8d.sub.leg_r", eff_lang), sub["residual_curve"], "#dc2626", ""),
                 ],
+                x_label=x_label,
+                no_chart_msg=no_chart,
             )
             + "</section>"
         )
         pk_rows = "".join(
             f"<tr><td><strong>{p['wavenumber_cm1']}</strong></td><td>{p['absorbance']}</td><td>{_esc(p['hint_vi'])}</td></tr>"
             for p in sub.get("top_residual_peaks_cm1", [])
-        ) or '<tr><td colspan="3" class="muted">Không có đỉnh dị vật nổi bật.</td></tr>'
+        ) or f'<tr><td colspan="3" class="muted">{_esc(t("r8d.sub.no_pks", eff_lang))}</td></tr>'
         body_sections.append(
-            f'<section class="sec"><h2>3. Các Đỉnh Đặc trưng của Dị vật R</h2>'
-            f'<table><thead><tr><th>Số sóng (cm⁻¹)</th><th>Cường độ</th><th>Giải mã hóa học (VN)</th></tr></thead><tbody>{pk_rows}</tbody></table></section>'
+            f'<section class="sec"><h2>{_esc(t("r8d.sub.sec3", eff_lang))}</h2>'
+            f'<table><thead><tr><th>{_esc(t("r8d.sub.th_wn", eff_lang))}</th><th>{_esc(t("r8d.sub.th_int", eff_lang))}</th><th>{_esc(t("r8d.sub.th_hint", eff_lang))}</th></tr></thead><tbody>{pk_rows}</tbody></table></section>'
         )
 
     elif mode == "compare":
         c = payload
-        drift_li = "".join(f"<li>{_esc(n)}</li>" for n in c.get("process_drift_notes", [])) or "<li>Không phát hiện sai lệch trạng thái quy trình (đóng rắn / sáp / lão hóa / kết tinh).</li>"
+        drift_li = "".join(f"<li>{_esc(n)}</li>" for n in c.get("process_drift_notes", [])) or f"<li>{_esc(t('r8d.cmp.no_drift', eff_lang))}</li>"
         body_sections.append(
             f"""<section class="sec">
-            <h2>1. Kết luận So sánh Công thức / Phân tầng Chiều sâu</h2>
+            <h2>{_esc(t('r8d.cmp.sec1', eff_lang))}</h2>
             <div class="verdict">
               <div class="v-main">[{_esc(c['verdict'])}] {_esc(c['verdict_vi'])}</div>
               <div class="v-sub">
                 Hybrid: <strong>{c['hybrid_score']*100:.1f}%</strong> &nbsp;|&nbsp;
                 Cosine: <strong>{c['global_cosine']*100:.1f}%</strong> &nbsp;|&nbsp;
-                Đạo hàm bậc 1: <strong>{c['first_deriv_corr']*100:.1f}%</strong> &nbsp;|&nbsp;
-                Vân tay: <strong>{c['fingerprint_cosine']*100:.1f}%</strong> &nbsp;|&nbsp;
-                Dịch δ: <strong>{c['optimal_shift_cm1']:+.1f} cm⁻¹</strong>
+                {_esc(t('r8d.cmp.d1', eff_lang))} <strong>{c['first_deriv_corr']*100:.1f}%</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.cmp.fp', eff_lang))} <strong>{c['fingerprint_cosine']*100:.1f}%</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.sub.shift', eff_lang))} <strong>{c['optimal_shift_cm1']:+.1f} cm⁻¹</strong>
               </div>
             </div>
-            <div class="box" style="margin-top:10px;"><h3>Kiểm toán Trôi lô & Vi cấu trúc</h3><ul>{drift_li}</ul></div>
+            <div class="box" style="margin-top:10px;"><h3>{_esc(t('r8d.cmp.drift_box', eff_lang))}</h3><ul>{drift_li}</ul></div>
             </section>"""
         )
         body_sections.append(
-            '<section class="sec"><h2>2. Biểu đồ Chồng phổ & Hiệu phổ (A − B)</h2>'
+            f'<section class="sec"><h2>{_esc(t("r8d.cmp.sec2", eff_lang))}</h2>'
             + _render_vector_svg(
                 c["wavenumbers"],
                 [
-                    (f"Mẫu A: {c['label_a']} ({c['modality_a']})", c["curve_a_norm"], "#1e3a8a", ""),
-                    (f"Mẫu B: {c['label_b']} ({c['modality_b']})", c["curve_b_norm"], "#0f766e", "5,3"),
-                    ("Hiệu phổ (A − B)", c["diff_curve"], "#dc2626", ""),
+                    (t("r8d.cmp.leg_a", eff_lang, lbl=c["label_a"], mod=c["modality_a"]), c["curve_a_norm"], "#1e3a8a", ""),
+                    (t("r8d.cmp.leg_b", eff_lang, lbl=c["label_b"], mod=c["modality_b"]), c["curve_b_norm"], "#0f766e", "5,3"),
+                    (t("r8d.cmp.leg_d", eff_lang), c["diff_curve"], "#dc2626", ""),
                 ],
+                x_label=x_label,
+                no_chart_msg=no_chart,
             )
             + "</section>"
         )
-        rA = "".join(f"<tr><td>{p['wavenumber_cm1']}</td><td>+{p['delta_norm']}</td><td>{_esc(p['hint_vi'])}</td></tr>" for p in c.get("excess_in_a", [])) or '<tr><td colspan="3" class="muted">Không có</td></tr>'
-        rB = "".join(f"<tr><td>{p['wavenumber_cm1']}</td><td>-{p['delta_norm']}</td><td>{_esc(p['hint_vi'])}</td></tr>" for p in c.get("excess_in_b", [])) or '<tr><td colspan="3" class="muted">Không có</td></tr>'
+        rA = "".join(f"<tr><td>{p['wavenumber_cm1']}</td><td>+{p['delta_norm']}</td><td>{_esc(p['hint_vi'])}</td></tr>" for p in c.get("excess_in_a", [])) or f'<tr><td colspan="3" class="muted">{_esc(t("r8d.cmp.none", eff_lang))}</td></tr>'
+        rB = "".join(f"<tr><td>{p['wavenumber_cm1']}</td><td>-{p['delta_norm']}</td><td>{_esc(p['hint_vi'])}</td></tr>" for p in c.get("excess_in_b", [])) or f'<tr><td colspan="3" class="muted">{_esc(t("r8d.cmp.none", eff_lang))}</td></tr>'
         body_sections.append(
-            f"""<section class="sec"><h2>3. Đỉnh Chênh lệch Hóa học (+A vs +B)</h2>
+            f"""<section class="sec"><h2>{_esc(t('r8d.cmp.sec3', eff_lang))}</h2>
             <div class="two-col">
-              <div><h3>Vượt trội ở A (+A)</h3><table><thead><tr><th>cm⁻¹</th><th>ΔA</th><th>Ý nghĩa</th></tr></thead><tbody>{rA}</tbody></table></div>
-              <div><h3>Vượt trội ở B (+B)</h3><table><thead><tr><th>cm⁻¹</th><th>ΔA</th><th>Ý nghĩa</th></tr></thead><tbody>{rB}</tbody></table></div>
+              <div><h3>{_esc(t('r8d.cmp.ex_a', eff_lang))}</h3><table><thead><tr><th>cm⁻¹</th><th>ΔA</th><th>{_esc(t('r8d.cmp.meaning', eff_lang))}</th></tr></thead><tbody>{rA}</tbody></table></div>
+              <div><h3>{_esc(t('r8d.cmp.ex_b', eff_lang))}</h3><table><thead><tr><th>cm⁻¹</th><th>ΔA</th><th>{_esc(t('r8d.cmp.meaning', eff_lang))}</th></tr></thead><tbody>{rB}</tbody></table></div>
             </div></section>"""
         )
 
@@ -375,30 +448,36 @@ def generate_8d_report_html(
         rec = payload["recovered_analysis"]
         dec = rec["decision"]
         ax = dec["axioms"]
-        vi_main = dec.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+        if eff_lang == "vi":
+            vi_main = dec.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
+        else:
+            raw_mat = dec.get("level3_material") or ax.get("de_novo_family", "-")
+            vi_main = resolve_localized_label(str(raw_mat), lang=eff_lang)["name"]
         body_sections.append(
             f"""<section class="sec">
-            <h2>1. Kết quả Giải méo pha Kramers–Kronig & Tái định danh</h2>
+            <h2>{_esc(t('r8d.kk.sec1', eff_lang))}</h2>
             <div class="verdict">
-              <div class="v-main">Định danh sau giải méo: {_esc(vi_main)}</div>
+              <div class="v-main">{_esc(t('r8d.kk.ident', eff_lang))} {_esc(vi_main)}</div>
               <div class="v-sub">
-                Góc pha φ*: <strong>{kk['optimal_phase_deg']:+.1f}°</strong> &nbsp;|&nbsp;
-                Giảm cánh âm tán sắc: <strong>{kk['negative_dip_reduction_pct']:.1f}%</strong> &nbsp;|&nbsp;
-                Khôi phục dịch đỉnh: <strong>{kk['peak_shift_restored_cm1']:+.1f} cm⁻¹</strong> &nbsp;|&nbsp;
-                R² sau giải méo: <strong>{dec['residual']['explained_r2']:.3f}</strong>
+                {_esc(t('r8d.kk.phi', eff_lang))} <strong>{kk['optimal_phase_deg']:+.1f}°</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.kk.neg', eff_lang))} <strong>{kk['negative_dip_reduction_pct']:.1f}%</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.kk.shift', eff_lang))} <strong>{kk['peak_shift_restored_cm1']:+.1f} cm⁻¹</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.kk.r2', eff_lang))} <strong>{dec['residual']['explained_r2']:.3f}</strong>
               </div>
             </div>
             <p class="note">{_esc(kk['summary_vi'])}</p>
             </section>"""
         )
         body_sections.append(
-            '<section class="sec"><h2>2. Biểu đồ Trước & Sau Giải méo pha Kramers–Kronig</h2>'
+            f'<section class="sec"><h2>{_esc(t("r8d.kk.sec2", eff_lang))}</h2>'
             + _render_vector_svg(
                 kk["wavenumbers"],
                 [
-                    ("Phổ đo bị méo tán sắc (Trước KK)", kk["before_curve"], "#64748b", "5,3"),
-                    (f"Phổ hấp thụ thuần sau xoay pha φ={kk['optimal_phase_deg']:+.1f}°", kk["after_curve"], "#1e3a8a", ""),
+                    (t("r8d.kk.leg_b", eff_lang), kk["before_curve"], "#64748b", "5,3"),
+                    (t("r8d.kk.leg_a", eff_lang, phi=kk["optimal_phase_deg"]), kk["after_curve"], "#1e3a8a", ""),
                 ],
+                x_label=x_label,
+                no_chart_msg=no_chart,
             )
             + "</section>"
         )
@@ -408,47 +487,47 @@ def generate_8d_report_html(
         palette = ["#1e3a8a", "#0f766e", "#dc2626", "#9333ea"]
         body_sections.append(
             f"""<section class="sec">
-            <h2>1. Tổng quan Tách mù Đa điểm MCR-ALS (Không cần phổ keo gốc)</h2>
+            <h2>{_esc(t('r8d.mcr.sec1', eff_lang))}</h2>
             <div class="verdict">
-              <div class="v-main">Tách {mcr['n_components']} cấu tử thuần từ {mcr['n_spots']} điểm đo</div>
+              <div class="v-main">{_esc(t('r8d.mcr.main', eff_lang, nc=mcr['n_components'], ns=mcr['n_spots']))}</div>
               <div class="v-sub">
-                R² giải thích toàn ma trận: <strong>{mcr['explained_r2']:.4f}</strong> &nbsp;|&nbsp;
+                {_esc(t('r8d.mcr.r2', eff_lang))} <strong>{mcr['explained_r2']:.4f}</strong> &nbsp;|&nbsp;
                 Lack-of-Fit (LOF): <strong>{mcr['lack_of_fit_pct']:.2f}%</strong> &nbsp;|&nbsp;
-                Rủi ro xoay nghiệm: <strong>{_esc(mcr['rotational_ambiguity_risk'])}</strong>
+                {_esc(t('r8d.mcr.risk', eff_lang))} <strong>{_esc(mcr['rotational_ambiguity_risk'])}</strong>
               </div>
             </div>
             <p class="note">{_esc(mcr['summary_vi'])}</p>
             </section>"""
         )
         series = [
-            (f"Cấu tử C{c['component_index']}: {c['label_vi']}", c["spectrum_curve"], palette[i % len(palette)], "")
+            (t("r8d.mcr.comp", eff_lang, idx=c["component_index"], lbl=c["label_vi"]), c["spectrum_curve"], palette[i % len(palette)], "")
             for i, c in enumerate(mcr.get("components", []))
         ]
         body_sections.append(
-            '<section class="sec"><h2>2. Phổ Thuần của từng Cấu tử được Tách mù (Pure Spectra S)</h2>'
-            + _render_vector_svg(mcr["wavenumbers"], series)
+            f'<section class="sec"><h2>{_esc(t("r8d.mcr.sec2", eff_lang))}</h2>'
+            + _render_vector_svg(mcr["wavenumbers"], series, x_label=x_label, no_chart_msg=no_chart)
             + "</section>"
         )
-        # Concentration matrix table across spots
         c_headers = "".join(f"<th>C{c['component_index']} ({_esc(c['label_vi'][:28])})</th>" for c in mcr.get("components", []))
         spot_rows = ""
         for s_idx, s_lbl in enumerate(mcr.get("spot_labels", [])):
             cells = "".join(f"<td><strong>{c['spot_fractions_pct'][s_idx]:.1f}%</strong></td>" for c in mcr.get("components", []))
             spot_rows += f"<tr><td>{_esc(s_lbl)}</td>{cells}</tr>"
         body_sections.append(
-            f'<section class="sec"><h2>3. Phân bố Tỷ lệ Cấu tử theo từng Điểm đo (Concentration Map C)</h2>'
-            f'<table><thead><tr><th>Điểm đo (Spot)</th>{c_headers}</tr></thead><tbody>{spot_rows}</tbody></table></section>'
+            f'<section class="sec"><h2>{_esc(t("r8d.mcr.sec3", eff_lang))}</h2>'
+            f'<table><thead><tr><th>{_esc(t("r8d.mcr.spot", eff_lang))}</th>{c_headers}</tr></thead><tbody>{spot_rows}</tbody></table></section>'
         )
 
     sha_line = f"<code>{_esc(m.source_sha256[:24])}...</code>" if m.source_sha256 else "—"
     return f"""<!DOCTYPE html>
-<html lang="vi">
+<html lang="{_esc(eff_lang)}">
 <head>
 <meta charset="utf-8" />
-<title>{_esc(m.case_id)} — Spectra-Axiom v0.8 8D Forensic FTIR Report</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+<title>{_esc(m.case_id)} — Spectra-Axiom v1.1.0 8D Forensic FTIR Report</title>
 <style>
   @page {{ size: A4; margin: 13mm; }}
-  * {{ box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }}
+  * {{ box-sizing: border-box; font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK JP", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif; }}
   body {{ margin: 0; background: #f1f5f9; color: #0f172a; font-size: 12.5px; line-height: 1.48; }}
   .toolbar {{ background: #1e293b; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }}
   .toolbar button {{ background: #4c3ce6; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }}
@@ -489,42 +568,42 @@ def generate_8d_report_html(
 </head>
 <body>
 <div class="toolbar">
-  <span><strong>Spectra-Axiom v0.8.0</strong> — Hồ sơ Báo cáo 8D Ngoại tuyến (100% Offline, Vector SVG)</span>
-  <button onclick="window.print()">In / Lưu thành PDF (A4)</button>
+  <span><strong>Spectra-Axiom v1.1.0</strong> — {_esc(t('r8d.toolbar', eff_lang))}</span>
+  <button onclick="window.print()">{_esc(t('r8d.print_btn', eff_lang))}</button>
 </div>
 <div class="page">
   <div class="hdr">
     <div>
       <h1>{_esc(report_title)}</h1>
-      <div class="sub">Spectra-Axiom v0.8.0 • Động cơ Hóa–Lý Không Thư viện, Tách phổ Tổ hợp & Giao thức Tự kiểm chứng (100% Offline)</div>
+      <div class="sub">{_esc(t('r8d.subtitle', eff_lang))}</div>
     </div>
     <div style="text-align:right; font-size:11.5px;">
-      <div><strong>Mã 8D:</strong> {_esc(m.case_id)}</div>
-      <div class="muted">Ngày xuất: {_esc(now_str)}</div>
+      <div><strong>{_esc(t('r8d.case_id', eff_lang))}</strong> {_esc(m.case_id)}</div>
+      <div class="muted">{_esc(t('r8d.export_date', eff_lang))} {_esc(now_str)}</div>
     </div>
   </div>
 
   <div class="meta-grid">
-    <div><strong>Linh kiện / Mẫu:</strong> {_esc(m.part_name or m.source_filename or '—')}</div>
-    <div><strong>Lô sản xuất (Lot):</strong> {_esc(m.lot_number or '—')}</div>
-    <div><strong>Khách hàng / Dây chuyền:</strong> {_esc(m.customer or '—')}</div>
-    <div><strong>Tệp phổ gốc:</strong> {_esc(m.source_filename or '—')}</div>
-    <div><strong>Kỹ sư phân tích:</strong> {_esc(m.analyst)}</div>
-    <div><strong>SHA-256 tệp gốc:</strong> {sha_line}</div>
+    <div><strong>{_esc(t('r8d.meta.part', eff_lang))}</strong> {_esc(m.part_name or m.source_filename or '—')}</div>
+    <div><strong>{_esc(t('r8d.meta.lot', eff_lang))}</strong> {_esc(m.lot_number or '—')}</div>
+    <div><strong>{_esc(t('r8d.meta.customer', eff_lang))}</strong> {_esc(m.customer or '—')}</div>
+    <div><strong>{_esc(t('r8d.meta.source', eff_lang))}</strong> {_esc(m.source_filename or '—')}</div>
+    <div><strong>{_esc(t('r8d.meta.analyst', eff_lang))}</strong> {_esc(m.analyst)}</div>
+    <div><strong>{_esc(t('r8d.meta.sha', eff_lang))}</strong> {sha_line}</div>
   </div>
 
   {"".join(body_sections)}
 
-  {f'<section class="sec"><h2>Ghi chú Hiện trường (QC Notes)</h2><p class="note">{_esc(m.notes)}</p></section>' if m.notes else ''}
+  {f'<section class="sec"><h2>{_esc(t("r8d.notes_title", eff_lang))}</h2><p class="note">{_esc(m.notes)}</p></section>' if m.notes else ''}
 
   <div class="signoff">
-    <div class="sig-box"><div class="sig-title">Người phân tích (Prepared By)</div><div class="muted" style="margin-top:26px;">{_esc(m.analyst)}</div></div>
-    <div class="sig-box"><div class="sig-title">Kiểm soát Chất lượng (QC Review)</div><div class="muted" style="margin-top:26px;">Ký & ghi rõ họ tên</div></div>
-    <div class="sig-box"><div class="sig-title">Phê duyệt 8D (Approved By)</div><div class="muted" style="margin-top:26px;">Trưởng phòng Lab / QA</div></div>
+    <div class="sig-box"><div class="sig-title">{_esc(t('r8d.sig.prep', eff_lang))}</div><div class="muted" style="margin-top:26px;">{_esc(m.analyst)}</div></div>
+    <div class="sig-box"><div class="sig-title">{_esc(t('r8d.sig.qc', eff_lang))}</div><div class="muted" style="margin-top:26px;">{_esc(t('r8d.sig.qc_sub', eff_lang))}</div></div>
+    <div class="sig-box"><div class="sig-title">{_esc(t('r8d.sig.app', eff_lang))}</div><div class="muted" style="margin-top:26px;">{_esc(t('r8d.sig.app_sub', eff_lang))}</div></div>
   </div>
 
   <div class="footer">
-    <span>Generated offline by Spectra-Axiom v0.8.0 (Stage 5.2 Composite Peeling & Self-Falsifying Physics Engine)</span>
+    <span>Generated offline by Spectra-Axiom v1.1.0 (Stage 5 Epistemic &amp; C11/WASM Physics Engine)</span>
     <span>Provenance SHA-256: {_esc(m.source_sha256[:16] if m.source_sha256 else 'N/A')}</span>
   </div>
 </div>

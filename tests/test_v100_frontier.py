@@ -52,7 +52,7 @@ def _synth_lorentz_spectrum(wn: np.ndarray, peaks: list[tuple[float, float, floa
 
 
 def test_version_and_schema_backward_compatibility() -> None:
-    assert ENGINE_VERSION == "1.0.0"
+    assert ENGINE_VERSION == "1.1.0"
     assert SCHEMA_VERSION == "spectra-axiom.v1"
     assert len(MCP_TOOLS) == 9
     tool_names = {t["name"] for t in MCP_TOOLS}
@@ -190,7 +190,7 @@ def test_mcp_v100_tools_and_rest_api_endpoints() -> None:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=10) as r:
             h = json.loads(r.read().decode("utf-8"))
-        assert h["engine_version"] == "1.0.0"
+        assert h["engine_version"] == "1.1.0"
         assert "POST /api/v1/optical_invert" in h["endpoints"]
         assert "POST /api/v1/tomography" in h["endpoints"]
 

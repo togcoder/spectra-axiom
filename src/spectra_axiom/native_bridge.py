@@ -51,7 +51,6 @@ def _candidate_library_paths() -> list[Path]:
         here / "native",
         repo_root / "native" / "build",
         repo_root / "native",
-        Path("/tmp/sa_build"),
     ]
     for d in search_dirs:
         for nm in names:
@@ -124,13 +123,18 @@ def load_native_library(force_reload: bool = False) -> Optional[ctypes.CDLL]:
     _LIB_HANDLE = None
     _LIB_PATH = None
     for cand in _candidate_library_paths():
-        if cand.is_file():
+        try:
+            resolved = cand.resolve()
+        except Exception:
+            continue
+        if resolved.is_file():
             try:
-                lib = ctypes.CDLL(str(cand))
+                lib = ctypes.CDLL(str(resolved))
                 _configure_signatures(lib)
-                _ = lib.sa_core_version()
+                if int(lib.sa_core_version()) != 10000:
+                    continue
                 _LIB_HANDLE = lib
-                _LIB_PATH = str(cand)
+                _LIB_PATH = str(resolved)
                 return _LIB_HANDLE
             except Exception:
                 continue

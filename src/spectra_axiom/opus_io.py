@@ -20,11 +20,15 @@ CO2_MASK_RANGE: tuple[float, float] = (2295.0, 2395.0)
 DIAMOND_ATR_MASK_RANGE: tuple[float, float] = (1900.0, 2235.0)
 DIAMOND_WING_RANGE: tuple[float, float] = (2235.0, 2295.0)
 OPUS_MAGIC_PREFIX = b"\x0a\x0a\xfe\xfe"
+MAX_SPECTRUM_FILE_BYTES = 64 * 1024 * 1024
 
 # Crystal & optical modality physical specifications (45 deg standard ATR incidence)
 OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
     "diamond_atr": {
         "label_vi": "Đầu đo Kim cương (Diamond ATR, n=2.40)",
+        "label_en": "Diamond ATR Crystal (n=2.40)",
+        "label_ja": "ダイヤモンド ATR プリズム (n=2.40)",
+        "label_zh": "金刚石 ATR 晶体 (n=2.40)",
         "is_atr": True,
         "n_crystal": 2.40,
         "angle_deg": 45.0,
@@ -34,6 +38,9 @@ OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
     },
     "ge_atr": {
         "label_vi": "Đầu đo Germanium (Ge ATR, n=4.00 — soi lớp mặt & mẫu đen Carbon Black)",
+        "label_en": "Germanium ATR Crystal (Ge ATR, n=4.00 — surface & carbon-black samples)",
+        "label_ja": "ゲルマニウム ATR (Ge ATR, n=4.00 — 表面層・カーボンブラック試料向け)",
+        "label_zh": "锗晶体 ATR (Ge ATR, n=4.00 — 表层分析与炭黑样品)",
         "is_atr": True,
         "n_crystal": 4.00,
         "angle_deg": 45.0,
@@ -43,6 +50,9 @@ OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
     },
     "znse_atr": {
         "label_vi": "Đầu đo ZnSe ATR (n=2.40)",
+        "label_en": "ZnSe ATR Crystal (n=2.40)",
+        "label_ja": "ZnSe ATR プリズム (n=2.40)",
+        "label_zh": "硒化锌 ZnSe ATR 晶体 (n=2.40)",
         "is_atr": True,
         "n_crystal": 2.40,
         "angle_deg": 45.0,
@@ -52,6 +62,9 @@ OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
     },
     "micro_mct": {
         "label_vi": "Kính hiển vi Micro-FTIR (Đầu đo MCT, cắt <650 cm⁻¹)",
+        "label_en": "Micro-FTIR Microscope (MCT Detector, cutoff <650 cm⁻¹)",
+        "label_ja": "顕微 Micro-FTIR（MCT 検出器、<650 cm⁻¹ カットオフ）",
+        "label_zh": "显微红外 Micro-FTIR（MCT 检测器，<650 cm⁻¹ 截止）",
         "is_atr": False,
         "n_crystal": None,
         "angle_deg": None,
@@ -61,6 +74,9 @@ OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
     },
     "transmission": {
         "label_vi": "Truyền qua (Transmission / Cell nén kim cương)",
+        "label_en": "Transmission / Diamond Compression Cell",
+        "label_ja": "透過法（Transmission / ダイヤモンド圧縮セル）",
+        "label_zh": "透射法（Transmission / 金刚石压片池）",
         "is_atr": False,
         "n_crystal": None,
         "angle_deg": None,
@@ -69,6 +85,15 @@ OPTICAL_MODALITIES: dict[str, dict[str, Any]] = {
         "dp_1000_um": None,
     },
 }
+
+
+def get_modality_label(modality: str, lang: str = "vi") -> str:
+    """Return localized display label for an optical measurement modality."""
+    from spectra_axiom.i18n import normalize_lang
+
+    l = normalize_lang(lang)
+    meta = OPTICAL_MODALITIES.get(modality, {})
+    return str(meta.get(f"label_{l}") or meta.get("label_en") or meta.get("label_vi") or modality)
 
 
 @dataclass
@@ -613,6 +638,9 @@ def load_opus_file(
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"OPUS file not found: {file_path}")
+    file_size = file_path.stat().st_size
+    if file_size > MAX_SPECTRUM_FILE_BYTES:
+        raise ValueError(f"Spectrum file exceeds maximum allowed size ({MAX_SPECTRUM_FILE_BYTES} bytes): {file_path.name}")
 
     raw_bytes = file_path.read_bytes()
     head = raw_bytes[:64]
