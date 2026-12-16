@@ -4,6 +4,8 @@
 
 > *"Vượt khỏi giới hạn Python bằng một lõi C11/WASM không phụ thuộc; vượt khỏi phổ hấp thụ 1D phẳng bằng phương trình Maxwell–Fresnel và ma trận Abeles 3D; vượt khỏi danh mục khép kín bằng giải tích dao động Wilson–GF — nhưng tuyệt đối giữ nguyên kỷ luật tự bác bỏ Popperian: không bao giờ đánh đồng giả thuyết de novo với bằng chứng chuẩn hay ép chất vô cơ/Cellulose mang nhãn nhựa."*
 
+> **Định hướng Công nghệ & Khoảng trống Lõi (`North Star`):** Xem [NORTH_STAR.md](NORTH_STAR.md) để nắm rõ **5 thiếu sót thực sự còn tồn tại sau `v1.1.0`**, **7 Đích đến Công nghệ FTIR Mũi nhọn** (đa hãng máy, hiệu chỉnh Mie/IRRAS/DRIFTS, săn dị vật vi lượng `< 1%`, định lượng `wt%` ít mẫu, De Novo tổ hợp thật, đồng nhất trí tuệ vào 1 tệp HTML/WASM & tự dạy 60 giây tại xưởng), cùng **Hàng rào Thực dụng Doanh nghiệp** để các nghiên cứu tương lai không đi lệch đường.
+
 ---
 
 ## Phiên bản `v1.1.0` — Hoàn toàn Offline, Hỗ trợ `vi/en/ja/zh` & Thân thiện Máy Doanh nghiệp
