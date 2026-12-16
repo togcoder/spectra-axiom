@@ -451,12 +451,15 @@ def audit_corpus_directory(
     root = Path(root_dir)
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"Corpus directory not found: {root}")
+    root_resolved = root.resolve()
 
     items: list[tuple[str, str, Spectrum]] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
         if path.suffix.lower() not in _SUPPORTED_EXTENSIONS:
+            continue
+        if not path.resolve().is_relative_to(root_resolved):
             continue
         try:
             spec = load_opus_file(path)

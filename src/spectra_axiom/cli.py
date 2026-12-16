@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -36,6 +37,7 @@ from spectra_axiom.frontier_physics import (
     blind_mcr_als_unmix,
     recover_kramers_kronig_dispersion,
 )
+from spectra_axiom.i18n import SUPPORTED_LANGUAGES, normalize_lang, t
 from spectra_axiom.lab_tools import (
     ComparisonReport,
     FolderMatchHit,
@@ -45,7 +47,14 @@ from spectra_axiom.lab_tools import (
     subtract_reference_spectrum,
 )
 from spectra_axiom.local_adaptation import analyze_with_lab_pack, load_lab_pack
-from spectra_axiom.opus_io import OPTICAL_MODALITIES, Spectrum, condition_spectrum, load_opus_file
+from spectra_axiom.nomenclature import resolve_disposition, resolve_localized_label
+from spectra_axiom.opus_io import (
+    OPTICAL_MODALITIES,
+    Spectrum,
+    condition_spectrum,
+    get_modality_label,
+    load_opus_file,
+)
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
 from spectra_axiom.denovo_physics import infer_denovo_structure
@@ -90,35 +99,43 @@ def make_synthetic_spectrum(
     return wn, y
 
 
-def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision) -> str:
+def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision, *, lang: str = "vi") -> str:
+    l = normalize_lang(lang)
     ax = decision.axioms
     fr = decision.forensics
     mi = decision.microstructure
-    mod_meta = OPTICAL_MODALITIES.get(report.modality, {})
-    mod_lbl = mod_meta.get("label_vi", report.modality)
+    mod_lbl = get_modality_label(report.modality, l)
+    disp_str = resolve_disposition(decision.residual.disposition, l) if l != "vi" else decision.residual.disposition
     lines = [
         f"=== {title} ===",
-        f"Modality: {report.modality} ({mod_lbl}) | Range: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
-        f"Decision: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Nonconformity s={decision.nonconformity_score:.3f} | Residual: {decision.residual.disposition}",
+        f"{t('cli.modality', l)}: {report.modality} ({mod_lbl}) | {t('cli.range', l)}: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
+        f"{t('cli.decision', l)}: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Nonconformity s={decision.nonconformity_score:.3f} | {t('cli.residual', l)}: {disp_str}",
     ]
     if decision.level3_material:
         lines.append(f"  Level 3 Material: {decision.level3_material}")
     if decision.level3_material_vi:
-        lines.append(f"  Tên dễ hiểu (VN): {decision.level3_material_vi}")
+        plain_mat = (
+            decision.level3_material_vi
+            if l == "vi"
+            else resolve_localized_label(decision.level3_material or decision.level3_material_vi, lang=l)
+        )
+        lines.append(f"  {t('cli.plain_label', l)}: {plain_mat}")
     if decision.level2_families:
-        lines.append(f"  Level 2 Families: {' + '.join(decision.level2_families)}")
+        lines.append(f"  {t('cli.families', l)}: {' + '.join(decision.level2_families)}")
     if decision.components:
-        comp_strs = [
-            f"{c.material_label} [{c.plain_label_vi}] {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
-            + (f"; {c.peak_pursuit_reason}" if "residual" in c.peak_pursuit_reason else "")
-            + ")"
-            for c in decision.components
-        ]
-        lines.append(f"  Unmixed Components: {', '.join(comp_strs)}")
+        comp_strs = []
+        for c in decision.components:
+            c_plain = c.plain_label_vi if l == "vi" else resolve_localized_label(c.material_label, slot_id=c.slot_id, lang=l)
+            comp_strs.append(
+                f"{c.material_label} [{c_plain}] {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
+                + (f"; {c.peak_pursuit_reason}" if "residual" in c.peak_pursuit_reason else "")
+                + ")"
+            )
+        lines.append(f"  {t('cli.components', l)}: {', '.join(comp_strs)}")
     if decision.abstention_reason:
-        lines.append(f"  Abstention/Alert: {decision.abstention_reason}")
+        lines.append(f"  {t('cli.abstention', l)}: {decision.abstention_reason}")
     if decision.far_ir_cutoff_warning:
-        lines.append("  Warning: Strong edge rise near low-wavenumber cutoff (possible far-IR metal oxide <650 cm^-1).")
+        lines.append(f"  {t('cli.far_ir_warn', l)}")
     if decision.bom_status != "NOT_PROVIDED":
         lines.append(f"  Post-Hoc BOM: [{decision.bom_status}] {decision.bom_notes}")
 
@@ -134,7 +151,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
         for w in fr.warnings:
             lines.append(f"    ! {w}")
 
-    lines.append("  Stage 2.5 First-Principles Axioms:")
+    lines.append(f"  Stage 2.5 First-Principles {t('cli.axioms_lbl', l)}:")
     lines.append(f"    De Novo Deduction: {ax.de_novo_family}  -->  [{ax.de_novo_family_vi}]")
     lines.append(f"    Physical Basis:    {ax.de_novo_explanation}")
     lines.append(
@@ -300,6 +317,7 @@ def _write_8d_if_requested(
 ) -> None:
     if not args.report_8d:
         return
+    lang = normalize_lang(getattr(args, "lang", "vi"))
     sha = ""
     fname = ""
     if source_path is not None and source_path.exists():
@@ -314,8 +332,9 @@ def _write_8d_if_requested(
         source_filename=fname,
         source_sha256=sha,
         notes=args.notes or "",
+        lang=lang,
     )
-    html_text = generate_8d_report_html(mode=mode, payload=payload, meta=meta)
+    html_text = generate_8d_report_html(mode=mode, payload=payload, meta=meta, lang=lang)
     out_path = Path(args.report_8d)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html_text, encoding="utf-8")
@@ -335,7 +354,7 @@ def _single_8d_payload(spec: Spectrum, fname: str, report: Level1Report, decisio
     }
 
 
-def run_demo(as_json: bool = False) -> None:
+def run_demo(as_json: bool = False, lang: str = "vi") -> None:
     """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4 + Ge ATR."""
     scenarios = [
         (
@@ -403,7 +422,7 @@ def run_demo(as_json: bool = False) -> None:
         if as_json:
             payload.append({"scenario": title, "level1": asdict(report), "decision": asdict(decision)})
         else:
-            print(_format_report(title, report, decision))
+            print(_format_report(title, report, decision, lang=lang))
             print()
 
     if as_json:
@@ -466,6 +485,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fpa-demo", action="store_true", help="v1.0.0 Run 64x64 (4,096-pixel) OpenMP FPA hyperspectral chemical imaging benchmark.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
     parser.add_argument("--gui", action="store_true", help="Launch offline Green App desktop window.")
+    parser.add_argument(
+        "--lang",
+        choices=SUPPORTED_LANGUAGES,
+        default=normalize_lang(os.environ.get("SPECTRA_AXIOM_LANG"), "vi"),
+        help="Display/report language (vi, en, ja, zh).",
+    )
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args(argv)
 
@@ -517,11 +542,11 @@ def main(argv: list[str] | None = None) -> int:
     ):
         from spectra_axiom.gui_app import launch_gui
 
-        launch_gui(basis_path=args.basis, port=args.port or 0, lab_pack_path=args.lab_pack)
+        launch_gui(basis_path=args.basis, port=args.port or 0, lab_pack_path=args.lab_pack, lang=args.lang)
         return 0
 
     if args.demo:
-        run_demo(as_json=args.json)
+        run_demo(as_json=args.json, lang=args.lang)
         return 0
 
     if args.batch_dir:
@@ -625,7 +650,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_kk_recovery(kk_rep))
             print()
-            print(_format_report(f"KK-Recovered Analysis ({args.opus_file})", rec_l1, rec_dec))
+            print(_format_report(f"KK-Recovered Analysis ({args.opus_file})", rec_l1, rec_dec, lang=args.lang))
         _write_8d_if_requested(args, mode="kk", payload=kk_payload, source_path=src_path)
         return 0
 
@@ -665,7 +690,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_subtraction(sub_rep))
             print()
-            print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec))
+            print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec, lang=args.lang))
         _write_8d_if_requested(args, mode="subtract", payload=sub_payload, source_path=src_path)
         return 0
 
@@ -750,7 +775,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.json:
         print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
     else:
-        print(_format_report(args.opus_file, report, decision))
+        print(_format_report(args.opus_file, report, decision, lang=args.lang))
     _write_8d_if_requested(
         args,
         mode="single",

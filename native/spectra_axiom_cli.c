@@ -65,11 +65,12 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
     memset(out, 0, sizeof(*out));
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
-    fseek(fp, 0, SEEK_END);
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return -2; }
     long fsz = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (fsz < 32 || fsz > 64 * 1024 * 1024) { fclose(fp); return -2; }
-    uint8_t *buf = (uint8_t *)malloc((size_t)fsz + 1);
+    if (fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return -2; }
+    if (fsz < 32L || fsz > 64L * 1024L * 1024L) { fclose(fp); return -2; }
+    uint64_t ufsz = (uint64_t)fsz;
+    uint8_t *buf = (uint8_t *)malloc((size_t)fsz + 1u);
     if (!buf) { fclose(fp); return -3; }
     if (fread(buf, 1, (size_t)fsz, fp) != (size_t)fsz) { free(buf); fclose(fp); return -4; }
     buf[fsz] = 0;
@@ -77,9 +78,12 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
 
     /* Case 1: Bruker OPUS binary (magic 0A 0A FE FE) */
     if (buf[0] == 0x0A && buf[1] == 0x0A && buf[2] == 0xFE && buf[3] == 0xFE) {
-        int32_t dir_off = rd_i32(buf + 12);
-        int32_t cur_blk = rd_i32(buf + 20);
-        if (dir_off < 24 || cur_blk <= 0 || dir_off + cur_blk * 12 > fsz) { free(buf); return -5; }
+        uint32_t dir_off = rd_u32(buf + 12);
+        uint32_t cur_blk = rd_u32(buf + 20);
+        if (dir_off < 24u || cur_blk == 0u || cur_blk > 4096u || (uint64_t)dir_off + (uint64_t)cur_blk * 12ULL > ufsz) {
+            free(buf);
+            return -5;
+        }
 
         /* Find best spectrum data block (prefer AB b1=0x10, then TR b1=0x14, then SM b1=0x04) */
         const uint8_t pref_b1[3] = {0x10, 0x14, 0x04};
@@ -88,26 +92,28 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
 
         for (int p = 0; p < 3 && data_off < 0; ++p) {
             uint8_t want = pref_b1[p];
-            for (int32_t i = 0; i < cur_blk; ++i) {
-                uint32_t bt = rd_u32(buf + dir_off + i * 12);
-                uint32_t bl = rd_u32(buf + dir_off + i * 12 + 4) * 4;
-                uint32_t bo = rd_u32(buf + dir_off + i * 12 + 8);
+            for (uint32_t i = 0; i < cur_blk; ++i) {
+                uint32_t bt = rd_u32(buf + dir_off + i * 12u);
+                uint64_t bl = (uint64_t)rd_u32(buf + dir_off + i * 12u + 4u) * 4ULL;
+                uint64_t bo = (uint64_t)rd_u32(buf + dir_off + i * 12u + 8u);
                 uint8_t b0 = (uint8_t)(bt & 0xFF);
                 uint8_t b1 = (uint8_t)((bt >> 8) & 0xFF);
-                if (b1 == want && (b0 & 0x1F) == 0x0F && bo + bl <= (uint32_t)fsz) {
-                    data_off = (int32_t)bo; data_bytes = (int32_t)bl; chosen_b1 = want;
-                }
-                if (b1 == want && (b0 & 0x1F) == 0x1F && bo + bl <= (uint32_t)fsz) {
-                    stat_off = (int32_t)bo; stat_bytes = (int32_t)bl;
+                if (bo <= ufsz && bl <= ufsz - bo && bl <= 64ULL * 1024ULL * 1024ULL) {
+                    if (b1 == want && (b0 & 0x1F) == 0x0F) {
+                        data_off = (int32_t)bo; data_bytes = (int32_t)bl; chosen_b1 = want;
+                    }
+                    if (b1 == want && (b0 & 0x1F) == 0x1F) {
+                        stat_off = (int32_t)bo; stat_bytes = (int32_t)bl;
+                    }
                 }
             }
         }
-        if (data_off < 0) { free(buf); return -6; }
+        if (data_off < 0 || data_bytes < 36) { free(buf); return -6; }
 
         /* Parse DATA STATUS parameter block for NPT, FXV, LXV, CSF */
         int32_t npt = data_bytes / 4;
         double fxv = 4000.0, lxv = 400.0, csf = 1.0;
-        if (stat_off >= 0) {
+        if (stat_off >= 0 && stat_bytes >= 8) {
             int32_t pos = stat_off;
             int32_t end = stat_off + stat_bytes;
             while (pos + 8 <= end) {
@@ -125,10 +131,12 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
                 pos += step;
             }
         }
-        if (npt <= 8 || npt * 4 > data_bytes) npt = data_bytes / 4;
+        if (npt <= 8 || (uint64_t)npt * 4ULL > (uint64_t)data_bytes) npt = data_bytes / 4;
+        if (npt < 2 || npt > 1048576) { free(buf); return -6; }
         out->n = npt;
         out->wn = (double *)malloc((size_t)npt * sizeof(double));
         out->y  = (double *)malloc((size_t)npt * sizeof(double));
+        if (!out->wn || !out->y) { free_spectrum(out); free(buf); return -3; }
         out->is_transmittance = (chosen_b1 == 0x14) ? 1 : 0;
 
         int reverse = (fxv > lxv) ? 1 : 0;
@@ -153,6 +161,7 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
         double firstx = 400.0, lastx = 4000.0, yfac = 1.0;
         int32_t npoints = 0, cap = 4096, cnt = 0;
         double *vals = (double *)malloc((size_t)cap * sizeof(double));
+        if (!vals) { free(buf); return -3; }
         int in_xy = 0, is_tr = 0;
         char *line = strtok((char *)buf, "\r\n");
         while (line) {
@@ -174,7 +183,14 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
                     double v = strtod(p, &endp);
                     if (endp == p) { ++p; continue; }
                     if (!first_num) {
-                        if (cnt >= cap) { cap *= 2; vals = (double *)realloc(vals, (size_t)cap * sizeof(double)); }
+                        if (cnt >= 1048576) break;
+                        if (cnt >= cap) {
+                            int32_t new_cap = cap <= 524288 ? cap * 2 : 1048576;
+                            double *nv = (double *)realloc(vals, (size_t)new_cap * sizeof(double));
+                            if (!nv) { free(vals); free(buf); return -3; }
+                            vals = nv;
+                            cap = new_cap;
+                        }
                         vals[cnt++] = v * yfac;
                     }
                     first_num = 0;
@@ -188,6 +204,7 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
         out->n = cnt;
         out->wn = (double *)malloc((size_t)cnt * sizeof(double));
         out->y  = (double *)malloc((size_t)cnt * sizeof(double));
+        if (!out->wn || !out->y) { free_spectrum(out); free(vals); free(buf); return -3; }
         out->is_transmittance = is_tr;
         int reverse = (firstx > lastx) ? 1 : 0;
         for (int32_t i = 0; i < cnt; ++i) {
@@ -396,10 +413,21 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[i], "--theta") == 0) theta = atof(argv[++i]);
             else if (strcmp(argv[i], "--n-inf") == 0) n_inf = atof(argv[++i]);
         }
+        if (!isfinite(n_crys) || n_crys <= 1.0 || n_crys > 10.0 ||
+            !isfinite(theta) || theta <= 1.0 || theta >= 89.0 ||
+            !isfinite(n_inf) || n_inf <= 0.5 || n_inf >= n_crys - 0.05) {
+            fprintf(stderr, "Invalid optical parameters: require 1 < n_crystal <= 10, 1 < theta < 89, 0.5 < n_inf < n_crystal - 0.05\n");
+            return 2;
+        }
         NativeSpectrum sp;
         double t0 = wall_ms();
         int rc = load_spectrum_native(argv[2], &sp);
         if (rc != 0) { fprintf(stderr, "Failed to parse spectrum %s (rc=%d)\n", argv[2], rc); return 2; }
+        if (sp.n < 16 || sp.n > 1048576) {
+            fprintf(stderr, "Spectrum length out of range: %d\n", sp.n);
+            free_spectrum(&sp);
+            return 2;
+        }
         int32_t n = sp.n, np2 = 1;
         while (np2 < 2 * n) np2 <<= 1;
         double *cond  = (double *)malloc((size_t)n * sizeof(double));
@@ -410,9 +438,26 @@ int main(int argc, char **argv) {
         double *lfn   = (double *)malloc((size_t)n * sizeof(double));
         double *arec  = (double *)malloc((size_t)n * sizeof(double));
         double *wbuf  = (double *)malloc((size_t)(6 * np2) * sizeof(double));
+        if (!cond || !n_rec || !k_rec || !er || !ei || !lfn || !arec || !wbuf) {
+            fprintf(stderr, "Out of memory\n");
+            free(cond); free(n_rec); free(k_rec); free(er); free(ei); free(lfn); free(arec); free(wbuf);
+            free_spectrum(&sp);
+            return 3;
+        }
 
-        sa_condition_fast(sp.y, n, 1, cond, wbuf);
+        if (sa_condition_fast(sp.y, n, 1, cond, wbuf) != 0) {
+            fprintf(stderr, "Conditioning failed\n");
+            free(cond); free(n_rec); free(k_rec); free(er); free(ei); free(lfn); free(arec); free(wbuf);
+            free_spectrum(&sp);
+            return 4;
+        }
         int32_t iters = sa_fresnel_kk_invert(sp.wn, cond, n, n_crys, theta, n_inf, 25, 1e-4, n_rec, k_rec, er, ei, lfn, arec, wbuf);
+        if (iters < 0) {
+            fprintf(stderr, "Maxwell-Fresnel inversion failed (rc=%d)\n", iters);
+            free(cond); free(n_rec); free(k_rec); free(er); free(ei); free(lfn); free(arec); free(wbuf);
+            free_spectrum(&sp);
+            return 5;
+        }
         double dt = wall_ms() - t0;
 
         int32_t ip_obs = 0, ip_k = 0, ip_lo = 0;

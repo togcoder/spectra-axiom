@@ -47,12 +47,19 @@ from spectra_axiom.lab_tools import (
     search_local_folder,
     subtract_reference_spectrum,
 )
-from spectra_axiom.nomenclature import resolve_disposition_vi, resolve_plain_label
+from spectra_axiom.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_lang, t
+from spectra_axiom.nomenclature import (
+    resolve_disposition,
+    resolve_disposition_vi,
+    resolve_localized_label,
+    resolve_plain_label,
+)
 from spectra_axiom.opus_io import (
     OPTICAL_MODALITIES,
     Spectrum,
     condition_spectrum,
     convert_atr_to_transmission_equiv,
+    get_modality_label,
     load_opus_file,
 )
 from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
@@ -152,8 +159,15 @@ __all__ = [
     "subtract_reference_spectrum",
     "compare_spectra",
     "search_local_folder",
+    "SUPPORTED_LANGUAGES",
+    "LANGUAGE_NAMES",
+    "normalize_lang",
+    "t",
+    "get_modality_label",
     "resolve_plain_label",
+    "resolve_localized_label",
     "resolve_disposition_vi",
+    "resolve_disposition",
     "BandSpec",
     "SiblingDiscriminator",
     "SpeciesArchetype",

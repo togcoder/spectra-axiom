@@ -16,6 +16,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any, BinaryIO, Sequence
 
@@ -54,6 +55,7 @@ from spectra_axiom.unmix import (
 SCHEMA_VERSION = "spectra-axiom.v1"
 ENGINE_VERSION = "1.0.0"
 MCP_PROTOCOL_VERSION = "2024-11-05"
+MAX_MCP_MESSAGE_BYTES = 16 * 1024 * 1024
 
 
 def build_agent_envelope(
@@ -266,14 +268,20 @@ def batch_analyze_directory(
         raise FileNotFoundError(f"Input directory not found: {root}")
 
     phys_basis = list(basis) if basis is not None else build_default_physics_basis()
+    root_resolved = root.resolve()
     pattern = "**/*" if recursive else "*"
     files = sorted(
         p for p in root.glob(pattern)
-        if p.is_file() and p.suffix.lower() in _SUPPORTED_EXTENSIONS
+        if p.is_file()
+        and p.suffix.lower() in _SUPPORTED_EXTENSIONS
+        and p.resolve().is_relative_to(root_resolved)
     )
 
     if report_8d_dir is not None:
-        Path(report_8d_dir).mkdir(parents=True, exist_ok=True)
+        report_8d_root = Path(report_8d_dir).resolve()
+        report_8d_root.mkdir(parents=True, exist_ok=True)
+    else:
+        report_8d_root = None
 
     envelopes: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
@@ -308,11 +316,14 @@ def batch_analyze_directory(
                     composite_count += 1
                 if ep.self_error_detected:
                     self_error_count += 1
-            if report_8d_dir is not None:
+            if report_8d_root is not None:
                 from spectra_axiom.gui_app import _build_plot_payload
 
-                safe_stem = str(fp.relative_to(root)).replace("/", "__").replace("\\", "__").replace(".", "_")
-                html_path = Path(report_8d_dir) / f"{safe_stem}_8D.html"
+                raw_rel = str(fp.relative_to(root)).replace("/", "__").replace("\\", "__").replace(".", "_")
+                safe_stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_rel).strip("._") or "spectrum"
+                html_path = (report_8d_root / f"{safe_stem}_8D.html").resolve()
+                if not html_path.is_relative_to(report_8d_root):
+                    raise ValueError(f"Unsafe 8D output path for {fp.name}")
                 meta = Report8DMetadata(
                     case_id=f"BATCH-{fp.stem}",
                     part_name=fp.name,
@@ -737,16 +748,41 @@ def run_mcp_stdio_server(
         use_content_length = False
         if stripped.lower().startswith(b"content-length:"):
             use_content_length = True
-            length = int(stripped.split(b":", 1)[1].strip())
+            try:
+                length = int(stripped.split(b":", 1)[1].strip())
+            except ValueError:
+                length = -1
             # Drain remaining headers until blank line
             while True:
                 hdr = inp.readline()
                 if not hdr or hdr in (b"\r\n", b"\n"):
                     break
+            if length <= 0 or length > MAX_MCP_MESSAGE_BYTES:
+                if length > 0:
+                    # Drain up to cap or reject cleanly without unbounded allocation
+                    pass
+                err_resp = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"Invalid or oversized Content-Length ({length})."},
+                }
+                encoded_err = json.dumps(err_resp, ensure_ascii=False).encode("utf-8")
+                out.write(f"Content-Length: {len(encoded_err)}\r\n\r\n".encode("ascii") + encoded_err)
+                out.flush()
+                continue
             body = inp.read(length)
             if not body:
                 break
         else:
+            if len(stripped) > MAX_MCP_MESSAGE_BYTES:
+                err_resp = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Message exceeds maximum allowed size."},
+                }
+                out.write(json.dumps(err_resp, ensure_ascii=False).encode("utf-8") + b"\n")
+                out.flush()
+                continue
             body = stripped
 
         try:

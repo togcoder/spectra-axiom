@@ -123,8 +123,19 @@
   }
   SA_EXPORT uint32_t sa_wasm_alloc(uint32_t nbytes) {
       if (sa_wasm_heap_ptr == 0) sa_wasm_heap_ptr = (uint32_t)(uintptr_t)&__heap_base;
+      if (sa_wasm_heap_ptr > UINT32_MAX - 7u) return 0u;
       uint32_t p = (sa_wasm_heap_ptr + 7u) & ~7u;
-      sa_wasm_heap_ptr = p + nbytes;
+      if (nbytes > UINT32_MAX - p) return 0u;
+      uint64_t end = (uint64_t)p + (uint64_t)nbytes;
+      uint64_t cur_bytes = (uint64_t)__builtin_wasm_memory_size(0) * 65536ULL;
+      if (end > cur_bytes) {
+          uint64_t need_bytes = end - cur_bytes;
+          uint64_t pages = (need_bytes + 65535ULL) / 65536ULL;
+          uint64_t cur_pages = (uint64_t)__builtin_wasm_memory_size(0);
+          if (pages > 4096ULL || cur_pages + pages > 4096ULL) return 0u;
+          if (__builtin_wasm_memory_grow(0, (size_t)pages) == (size_t)-1) return 0u;
+      }
+      sa_wasm_heap_ptr = (uint32_t)end;
       return p;
   }
   void *memset(void *dst, int val, size_t n) {
@@ -164,7 +175,11 @@ static inline sa_cpx c_exp(sa_cpx z) {
     return out;
 }
 
+#define SA_MAX_POINTS 1048576
+#define SA_MAX_PIXELS 16777216
+
 static int32_t next_pow2(int32_t m) {
+    if (m <= 0 || m > (1 << 29)) return -1;
     int32_t p = 1;
     while (p < m) p <<= 1;
     return p;
@@ -178,7 +193,7 @@ SA_EXPORT int32_t sa_core_version(void) {
  * 1. EXACT RADIX-2 COOLEY-TUKEY FFT & HILBERT TRANSFORM
  * ============================================================================ */
 SA_EXPORT int32_t sa_fft_radix2(double *re, double *im, int32_t n, int32_t inverse) {
-    if (n <= 0 || (n & (n - 1)) != 0) return -1;
+    if (!re || !im || n <= 0 || n > (1 << 22) || (n & (n - 1)) != 0) return -1;
     for (int32_t i = 1, j = 0; i < n; ++i) {
         int32_t bit = n >> 1;
         for (; j & bit; bit >>= 1) j ^= bit;
@@ -224,7 +239,7 @@ SA_EXPORT int32_t sa_hilbert_transform(
     const double *y, int32_t n, double *out,
     double *work_re, double *work_im, int32_t n_pow2
 ) {
-    if (n <= 2 || n_pow2 < 2 * n || (n_pow2 & (n_pow2 - 1)) != 0) return -1;
+    if (!y || !out || !work_re || !work_im || n <= 2 || n > SA_MAX_POINTS || n_pow2 <= 0 || n_pow2 > (1 << 22) || n_pow2 < 2 * n || (n_pow2 & (n_pow2 - 1)) != 0) return -1;
     int32_t pad = (n_pow2 - n) / 2;
     for (int32_t i = 0; i < n_pow2; ++i) {
         work_re[i] = 0.0;
@@ -322,7 +337,7 @@ SA_EXPORT int32_t sa_fresnel_atr_forward(
     double n_crystal, double theta_deg,
     double *out_r_atr, double *out_abs_atr
 ) {
-    if (n <= 0) return -1;
+    if (!n_arr || !k_arr || n <= 0 || n > SA_MAX_POINTS || n_crystal <= 1.0 || theta_deg <= 1.0 || theta_deg >= 89.0) return -1;
     double rad = theta_deg * (SA_PI / 180.0);
     double sin_t = SA_SIN(rad);
     double cos_t = SA_COS(rad);
@@ -347,11 +362,12 @@ SA_EXPORT int32_t sa_fresnel_kk_invert(
     double *out_loss_fn, double *out_abs_recon,
     double *work_buf
 ) {
-    if (n < 16 || n_crystal <= n_inf + 0.05) return -1;
+    if (!wn || !abs_obs || !out_n || !out_k || !work_buf || n < 16 || n > SA_MAX_POINTS || n_inf <= 0.5 || n_crystal <= n_inf + 0.05 || theta_deg <= 1.0 || theta_deg >= 89.0) return -1;
     if (max_iter < 1) max_iter = 25;
     if (tol <= 0.0) tol = 1e-5;
 
     int32_t n_pow2 = next_pow2(2 * n);
+    if (n_pow2 <= 0) return -1;
     double *w_re = work_buf;
     double *w_im = work_buf + n_pow2;
     double *h_phi = work_buf + 2 * n_pow2;
@@ -526,7 +542,7 @@ SA_EXPORT int32_t sa_fresnel_2layer_forward(
     double d_um, double n_crystal, double theta_deg,
     double *out_abs_atr
 ) {
-    if (n <= 0) return -1;
+    if (!wn || !n_a || !k_a || !n_b || !k_b || !out_abs_atr || n <= 0 || n > SA_MAX_POINTS || n_crystal <= 1.0 || theta_deg <= 1.0 || theta_deg >= 89.0 || d_um < 0.0) return -1;
     double rad = theta_deg * (SA_PI / 180.0);
     double sin_t = SA_SIN(rad), cos_t = SA_COS(rad);
     for (int32_t i = 0; i < n; ++i) {
@@ -618,7 +634,7 @@ SA_EXPORT int32_t sa_depth_tomography_2layer(
     double *out_summary,
     double *work_buf
 ) {
-    if (n < 16 || (!obs_ge && !obs_di)) return -1;
+    if (!wn || (!obs_ge && !obs_di) || !n_a || !k_a || !n_b || !k_b || !work_buf || n < 16 || n > SA_MAX_POINTS || theta_deg <= 1.0 || theta_deg >= 89.0) return -1;
     double rad = theta_deg * (SA_PI / 180.0);
     double sin_t = SA_SIN(rad), cos_t = SA_COS(rad);
 
@@ -798,7 +814,7 @@ SA_EXPORT int32_t sa_lorentz_voigt_fit(
     double *out_fit, double *out_metrics,
     double *work_buf
 ) {
-    if (n < 8 || n_peaks < 1 || n_peaks > 16) return -1;
+    if (!wn || !y || !params_io || !work_buf || n < 8 || n > SA_MAX_POINTS || n_peaks < 1 || n_peaks > 16) return -1;
     if (max_iter < 1) max_iter = 40;
     int32_t m = 4 * n_peaks;
 
@@ -827,6 +843,7 @@ SA_EXPORT int32_t sa_lorentz_voigt_fit(
             double w   = params_io[4 * k + 1];
             double a   = params_io[4 * k + 2];
             double eta = params_io[4 * k + 3];
+            if (w < 4.0) w = 4.0;
             double hw = 0.5 * w;
             double inv_hw = 1.0 / hw;
             for (int32_t i = 0; i < n; ++i) {
@@ -924,8 +941,9 @@ SA_EXPORT int32_t sa_kk_phase_scan(
     double *out_recovered, double *out_metrics,
     double *work_buf
 ) {
-    if (n < 16) return -1;
+    if (!y || !out_recovered || !work_buf || n < 16 || n > SA_MAX_POINTS) return -1;
     int32_t n_pow2 = next_pow2(2 * n);
+    if (n_pow2 <= 0) return -1;
     double *w_re = work_buf;
     double *w_im = work_buf + n_pow2;
     double *hy   = work_buf + 2 * n_pow2;
@@ -978,7 +996,7 @@ SA_EXPORT int32_t sa_condition_fast(
     const double *y_in, int32_t n, int32_t do_smooth,
     double *y_out, double *work_buf
 ) {
-    if (n < 9) return -1;
+    if (!y_in || !y_out || !work_buf || n < 9 || n > SA_MAX_POINTS) return -1;
     double *sm = work_buf;
     double *bl = work_buf + n;
 
@@ -1028,7 +1046,7 @@ SA_EXPORT int32_t sa_hyperspectral_fpa_map(
     float *out_depth_grad,
     float *out_weights
 ) {
-    if (n_pixels <= 0 || n_wn < 8 || n_basis <= 0 || n_basis > 32) return -1;
+    if (!cube_flat || !wn || !basis_flat || !out_dom_id || !out_dom_frac || !out_r2 || !out_anomaly || !out_depth_grad || n_pixels <= 0 || n_pixels > SA_MAX_PIXELS || n_wn < 8 || n_wn > SA_MAX_POINTS || n_basis <= 0 || n_basis > 32) return -1;
 
     float G[32 * 32];
     for (int32_t a = 0; a < n_basis; ++a) {
