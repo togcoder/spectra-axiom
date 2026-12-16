@@ -1,3 +1,39 @@
+<div align="center">
+
+# Spectra-Axiom
+
+**Library-free FTIR identification for Bruker OPUS (`.0`) spectra, driven by physical and chemical rules. Runs offline on Windows 11 and exports an 8D report in one click.**
+
+![version](https://img.shields.io/badge/version-1.1.0-0284c7) ![python](https://img.shields.io/badge/python-%E2%89%A53.10-3776ab) ![platform](https://img.shields.io/badge/Windows%2011-portable%20.exe-7c3aed) ![offline](https://img.shields.io/badge/100%25-offline-059669)
+
+[Download the .exe](https://github.com/togcoder/spectra-axiom/releases) · [Run with Python](#2-chạy-bằng-python-trên-máy-phát-triển) · [Architecture notes](docs/architecture-synthesis.md) · [Design debates](debates/)
+
+</div>
+
+## Workflow
+
+![Workflow: measure, open the Green App, pick a mode, read results, export 8D](docs/assets/workflow.svg)
+
+## Architecture
+
+![Architecture: input, four-stage analysis core, lab tools, interfaces and output](docs/assets/architecture.svg)
+
+## Features
+
+| Green App tab | What it does | Module | CLI |
+|---|---|---|---|
+| 1 · Single sample | Identifies the material across `500–3800 cm⁻¹` and flags measurement artifacts | `opus_io` → `unmix` | `sample.0 --modality ge_atr` |
+| 2 · Glue subtraction | Removes a glue or matrix spectrum: `R = A − α·B(ν + δ)` | `lab_tools` | `--subtract pure_glue.0` |
+| 3 · Compare | Formula `A vs B`, depth profiling `Ge vs Di`, lot drift | `lab_tools` | `--compare bulk_di.0` |
+| 4 · Folder search | Finds the closest match in an in-house reference folder | `lab_tools` | `--search-dir <folder>` |
+| 5 · KK recovery | Repairs phase-distorted spectra from black, ceramic or micro samples | `frontier_physics` | `--kk-recover` |
+| 6 · MCR-ALS unmixing | Splits 3–10 spots into pure component spectra without a pure `B` | `frontier_physics` | `--mcr-als s1.0 s2.0 …` |
+| Tabs 1, 2, 3, 5, 6 | A4 8D report with SVG plots and the `SHA-256` of the source file | `report_8d` | `--report-8d report.html` |
+| All tabs, CLI and 8D | Stage 5 self-check: stops at the evidence level it can prove (`T0`–`T4`), tries to prove itself wrong four ways (`F1`–`F4`) and says what to measure next | `spectroscopic_ontology` → `epistemic_engine` | runs by default (`--no-perturbation-audit` skips one check) |
+
+> The original README follows below, unchanged (in Vietnamese).
+
+---
 # Spectra-Axiom (`v1.1.0` — Enterprise Air-Gapped Offline, 4-Language `vi/en/ja/zh` & Maxwell–Wilson–Popper C11/WASM Core)
 
 **Hệ thống pháp y phổ FTIR không cần thư viện, dựa trên quy luật vật lý–hóa học nguyên lý đầu tiên: hợp nhất một lõi C11 không phụ thuộc biên dịch đa mục tiêu (`.so` / `.dll` / CLI nhị phân OPUS `< 100 KB` / WebAssembly chạy trực tiếp trên trình duyệt ngoại tuyến), nghịch đảo hằng số quang học Maxwell–Fresnel $(n, k, \varepsilon', \varepsilon'', \operatorname{Im}(-1/\varepsilon))$ chống dịch đỉnh Reststrahlen, Vi cắt lớp 3D không phá hủy bằng ma trận Abeles $2\times 2$, hình ảnh siêu phổ FPA `64×64` tăng tốc OpenMP, suy luận cấu trúc phân tử De Novo Wilson–GF kèm giả thuyết SMILES cho chất ngoại miền, cùng đầy đủ Thẩm quyền Nhận thức Thống nhất `50` loài / `31` họ (`0` split-brain), `7` Tab Green App, `12` tuyến REST `/api/v1/*` và `9` công cụ MCP JSON-RPC 2.0.**
