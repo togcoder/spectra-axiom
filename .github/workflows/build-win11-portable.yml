@@ -92,9 +92,9 @@ jobs:
           SPECTRA_AXIOM_NATIVE_LIB: ${{ github.workspace }}\dist\spectra_axiom_core.dll
         run: pytest -q
 
-      - name: Build single-file portable Windows 11 .exe (bundling spectra_axiom_core.dll)
+      - name: Build single-file portable Windows 11 .exe (bundling spectra_axiom_core.dll, --noupx for enterprise AV compatibility)
         run: |
-          pyinstaller --onefile --clean --name spectra-axiom-win11-portable `
+          pyinstaller --onefile --noupx --clean --name spectra-axiom-win11-portable `
             --add-binary "dist/spectra_axiom_core.dll;." `
             --hidden-import brukeropus `
             --hidden-import scipy.sparse.linalg._dsolve._superlu `
@@ -111,18 +111,76 @@ jobs:
             --hidden-import spectra_axiom.i18n `
             src/spectra_axiom/cli.py
 
-      - name: Smoke test portable .exe (--demo, --microtome-demo, --fpa-demo)
+      - name: Build corporate enterprise --onedir folder bundle (zero %TEMP% DLL extraction, zero UPX)
+        shell: pwsh
+        run: |
+          pyinstaller --onedir --noupx --clean --name spectra-axiom-win11-enterprise `
+            --add-binary "dist/spectra_axiom_core.dll;." `
+            --hidden-import brukeropus `
+            --hidden-import scipy.sparse.linalg._dsolve._superlu `
+            --hidden-import scipy.ndimage `
+            --hidden-import scipy.fft `
+            --hidden-import spectra_axiom.epistemic_engine `
+            --hidden-import spectra_axiom.spectroscopic_ontology `
+            --hidden-import spectra_axiom.corpus_audit `
+            --hidden-import spectra_axiom.local_adaptation `
+            --hidden-import spectra_axiom.agent_protocol `
+            --hidden-import spectra_axiom.native_bridge `
+            --hidden-import spectra_axiom.maxwell_tomography `
+            --hidden-import spectra_axiom.denovo_physics `
+            --hidden-import spectra_axiom.i18n `
+            src/spectra_axiom/cli.py
+
+          @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          "%~dp0spectra-axiom-win11-enterprise.exe" --gui %*
+          '@ | Set-Content -Path "dist\spectra-axiom-win11-enterprise\Start-Spectra-Axiom.cmd" -Encoding ASCII
+
+          @'
+          Spectra-Axiom v1.1.0 - Enterprise Air-Gapped Offline Folder Edition (No Admin / No %TEMP% DLL Extraction)
+          =======================================================================================================
+
+          [VI] Huong dan nhanh:
+            1. Giai nen thu muc nay vao Documents (khong can quyen Admin).
+            2. Chay file Start-Spectra-Axiom.cmd de mo giao dien web cuc bo (127.0.0.1, 100% khong ket noi Internet).
+            3. Tuy chon bien moi truong:
+               - SPECTRA_AXIOM_LANG=vi|en|ja|zh
+               - SPECTRA_AXIOM_BROWSER_MODE=tab   (mo bang tab trinh duyet mac dinh neu IT chan che do --app)
+               - SPECTRA_AXIOM_NO_BROWSER=1     (chi bat local server va tu mo URL thu cong)
+
+          [EN] Quick Start (Corporate PCs):
+            1. Extract to your Documents folder (no Administrator privileges required).
+            2. Double-click Start-Spectra-Axiom.cmd to start the 100% offline UI on 127.0.0.1 (zero network/telemetry, zero Firewall prompt).
+            3. Zero %TEMP% unpacking (--onedir --noupx) for AppLocker/WDAC/EDR compatibility.
+
+          [JA] 社内 PC 向けクイックスタート (完全オフライン / 管理者権限不要):
+            1. Documents フォルダ等に展開し、Start-Spectra-Axiom.cmd を実行してください。
+            2. 外部通信ゼロ (127.0.0.1 のみ)。SPECTRA_AXIOM_LANG=ja で日本語起動可能です。
+
+          [ZH] 企业内网电脑快速使用 (100% 离线 / 免管理员权限):
+            1. 解压到 Documents 目录后双击 Start-Spectra-Axiom.cmd 即可使用（仅监听 127.0.0.1，不联网、不解压临时文件到 %TEMP%）。
+            2. 可设置环境变量 SPECTRA_AXIOM_LANG=zh 以简体中文启动。
+          '@ | Set-Content -Path "dist\spectra-axiom-win11-enterprise\README-ENTERPRISE-OFFLINE.txt" -Encoding UTF8
+
+          Compress-Archive -Path "dist\spectra-axiom-win11-enterprise" -DestinationPath "dist\spectra-axiom-win11-enterprise-folder.zip" -Force
+
+      - name: Smoke test portable & enterprise builds (--demo, --microtome-demo, --fpa-demo, --lang ja/zh)
         run: |
           .\dist\spectra-axiom-win11-portable.exe --demo
           .\dist\spectra-axiom-win11-portable.exe --microtome-demo
           .\dist\spectra-axiom-win11-portable.exe --fpa-demo
+          .\dist\spectra-axiom-win11-enterprise\spectra-axiom-win11-enterprise.exe --demo --lang ja
+          .\dist\spectra-axiom-win11-enterprise\spectra-axiom-win11-enterprise.exe --demo --lang zh
 
-      - name: Upload Windows 11 Portable & Native Artifacts
+      - name: Upload Windows 11 Portable, Enterprise Folder & Native Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: spectra-axiom-win11-portable
           path: |
             dist/spectra-axiom-win11-portable.exe
+            dist/spectra-axiom-win11-enterprise-folder.zip
             dist/spectra-axiom-native-win64.exe
             dist/spectra_axiom_core.dll
 

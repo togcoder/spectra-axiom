@@ -524,7 +524,7 @@ def generate_8d_report_html(
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
-<title>{_esc(m.case_id)} — Spectra-Axiom v1.0.0 8D Forensic FTIR Report</title>
+<title>{_esc(m.case_id)} — Spectra-Axiom v1.1.0 8D Forensic FTIR Report</title>
 <style>
   @page {{ size: A4; margin: 13mm; }}
   * {{ box-sizing: border-box; font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK JP", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif; }}
@@ -568,7 +568,7 @@ def generate_8d_report_html(
 </head>
 <body>
 <div class="toolbar">
-  <span><strong>Spectra-Axiom v1.0.0</strong> — {_esc(t('r8d.toolbar', eff_lang))}</span>
+  <span><strong>Spectra-Axiom v1.1.0</strong> — {_esc(t('r8d.toolbar', eff_lang))}</span>
   <button onclick="window.print()">{_esc(t('r8d.print_btn', eff_lang))}</button>
 </div>
 <div class="page">
@@ -603,7 +603,7 @@ def generate_8d_report_html(
   </div>
 
   <div class="footer">
-    <span>Generated offline by Spectra-Axiom v1.0.0 (Stage 5 Epistemic &amp; C11/WASM Physics Engine)</span>
+    <span>Generated offline by Spectra-Axiom v1.1.0 (Stage 5 Epistemic &amp; C11/WASM Physics Engine)</span>
     <span>Provenance SHA-256: {_esc(m.source_sha256[:16] if m.source_sha256 else 'N/A')}</span>
   </div>
 </div>

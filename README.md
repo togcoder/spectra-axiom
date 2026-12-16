@@ -1,8 +1,20 @@
-# Spectra-Axiom (`v1.0.0` — Maxwell–Wilson–Popper: Lõi Vật lý C11/WebAssembly, Vi cắt lớp 3D, Siêu phổ FPA & Suy luận De Novo)
+# Spectra-Axiom (`v1.1.0` — Enterprise Air-Gapped Offline, 4-Language `vi/en/ja/zh` & Maxwell–Wilson–Popper C11/WASM Core)
 
 **Hệ thống pháp y phổ FTIR không cần thư viện, dựa trên quy luật vật lý–hóa học nguyên lý đầu tiên: hợp nhất một lõi C11 không phụ thuộc biên dịch đa mục tiêu (`.so` / `.dll` / CLI nhị phân OPUS `< 100 KB` / WebAssembly chạy trực tiếp trên trình duyệt ngoại tuyến), nghịch đảo hằng số quang học Maxwell–Fresnel $(n, k, \varepsilon', \varepsilon'', \operatorname{Im}(-1/\varepsilon))$ chống dịch đỉnh Reststrahlen, Vi cắt lớp 3D không phá hủy bằng ma trận Abeles $2\times 2$, hình ảnh siêu phổ FPA `64×64` tăng tốc OpenMP, suy luận cấu trúc phân tử De Novo Wilson–GF kèm giả thuyết SMILES cho chất ngoại miền, cùng đầy đủ Thẩm quyền Nhận thức Thống nhất `50` loài / `31` họ (`0` split-brain), `7` Tab Green App, `12` tuyến REST `/api/v1/*` và `9` công cụ MCP JSON-RPC 2.0.**
 
 > *"Vượt khỏi giới hạn Python bằng một lõi C11/WASM không phụ thuộc; vượt khỏi phổ hấp thụ 1D phẳng bằng phương trình Maxwell–Fresnel và ma trận Abeles 3D; vượt khỏi danh mục khép kín bằng giải tích dao động Wilson–GF — nhưng tuyệt đối giữ nguyên kỷ luật tự bác bỏ Popperian: không bao giờ đánh đồng giả thuyết de novo với bằng chứng chuẩn hay ép chất vô cơ/Cellulose mang nhãn nhựa."*
+
+---
+
+## Phiên bản `v1.1.0` — Hoàn toàn Offline, Hỗ trợ `vi/en/ja/zh` & Thân thiện Máy Doanh nghiệp
+
+- **100% Air-Gapped Offline (Zero Telemetry, Zero CDN):** Toàn bộ tính toán, font hệ thống, biểu đồ SVG, WebAssembly và báo cáo A4 8D chạy hoàn toàn trên RAM máy tính nội bộ.
+- **Hệ 4 Ngôn ngữ đồng bộ (`vi` / `en` / `ja` / `zh`):** Hỗ trợ Tiếng Việt, Tiếng Anh, Tiếng Nhật (`日本語`) và Tiếng Trung giản thể (`中文`) xuyên suốt Green App GUI, WebAssembly Studio, Báo cáo 8D A4, Bảng tên công nghiệp và CLI (`--lang vi|en|ja|zh` hoặc `SPECTRA_AXIOM_LANG`).
+- **Tăng cường Bảo mật & Tương thích Hàng rào Doanh nghiệp (No Admin / No Firewall Prompt / No `%TEMP%` Extraction):**
+  1. **Tier 0 — Zero-Install Air-Gapped HTML (`spectra-axiom-studio-offline.html`):** Mở trực tiếp bằng Edge/Chrome, **không chạy `.exe`**, không cần quyền Admin, không bị SmartScreen / AppLocker / WDAC / EDR chặn.
+  2. **Tier 1 — Thư mục Doanh nghiệp Windows 11 (`spectra-axiom-win11-enterprise-folder.zip`, PyInstaller `--onedir --noupx`):** Giải nén vào `Documents` rồi chạy `Start-Spectra-Axiom.cmd`. **Không giải nén DLL vào `%TEMP%`** khi chạy (an toàn trước rule chặn `%TEMP%` của AppLocker / Defender ASR), không nén UPX, chỉ lắng nghe `127.0.0.1` (không bật popup Windows Firewall). Hỗ trợ `SPECTRA_AXIOM_BROWSER_MODE=tab` hoặc `SPECTRA_AXIOM_NO_BROWSER=1`.
+  3. **Tier 2 — Bản đơn tệp & CLI C11 thuần (`spectra-axiom-win11-portable.exe` build `--noupx`, `spectra-axiom-native-win64.exe`):** Dành cho USB kỹ thuật hoặc pipeline không Python.
+- **Bảo mật HTTP/MCP/Parser:** Chặn DNS Rebinding (`Host`), CSRF (`Origin` / `Sec-Fetch-Site`), giới hạn kích thước tệp OPUS/HTTP/MCP, phòng chống XSS & CSV Formula Injection, CSP chuẩn trên HTML/8D, kiểm soát `allowed_root` và xác thực Bearer token tùy chọn.
 
 ---
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:;" />
-<title>Spectra-Axiom v1.0.0 — Zero-Install Air-Gapped WebAssembly FTIR Forensic Studio</title>
+<title>Spectra-Axiom v1.1.0 — Zero-Install Air-Gapped WebAssembly FTIR Forensic Studio</title>
 <style>
   :root {
     --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
@@ -37,7 +37,7 @@
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom v1.0.0 Studio <span class="pill" id="enginePill">Khởi tạo WebAssembly...</span></h1>
+    <h1>Spectra-Axiom v1.1.0 Studio <span class="pill" id="enginePill">Khởi tạo WebAssembly...</span></h1>
     <div id="hdrSub" style="font-size:12px; opacity:0.9; margin-top:4px;">Zero-Install • 100% Air-Gapped Browser RAM • Đọc trực tiếp Bruker OPUS (.0/.1/.2) &amp; JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • Cắt lớp 3D Abeles • Siêu phổ FPA 64×64</div>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -126,7 +126,7 @@ const MAX_POINTS = 1048576;
 
 const I18N = {
   vi: {
-    title: 'Spectra-Axiom v1.0.0 — Phòng Lab WebAssembly FTIR Ngoại tuyến',
+    title: 'Spectra-Axiom v1.1.0 — Phòng Lab WebAssembly FTIR Ngoại tuyến',
     pillInit: 'Khởi tạo WebAssembly...',
     pillWasm: 'Lõi C11 WebAssembly HOẠT ĐỘNG (ABI {ver})',
     pillJs: 'Pure-JS Physics Mirror (nhúng .wasm khi build release)',
@@ -167,7 +167,7 @@ const I18N = {
     fpaFmt: 'Backend: {backend}\n4.096 pixel trong {dt} ms\nThông lượng: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   en: {
-    title: 'Spectra-Axiom v1.0.0 — Zero-Install Air-Gapped WebAssembly FTIR Studio',
+    title: 'Spectra-Axiom v1.1.0 — Zero-Install Air-Gapped WebAssembly FTIR Studio',
     pillInit: 'Initializing WebAssembly...',
     pillWasm: 'C11 WebAssembly Core ACTIVE (ABI {ver})',
     pillJs: 'Pure-JS Physics Mirror (embed .wasm on release build)',
@@ -208,7 +208,7 @@ const I18N = {
     fpaFmt: 'Backend: {backend}\n4,096 pixels in {dt} ms\nThroughput: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   ja: {
-    title: 'Spectra-Axiom v1.0.0 — 完全オフライン WebAssembly FTIR 解析スタジオ',
+    title: 'Spectra-Axiom v1.1.0 — 完全オフライン WebAssembly FTIR 解析スタジオ',
     pillInit: 'WebAssembly 初期化中...',
     pillWasm: 'C11 WebAssembly コア稼働中 (ABI {ver})',
     pillJs: 'Pure-JS 物理フォールバック（リリース版では .wasm を内蔵）',
@@ -249,7 +249,7 @@ const I18N = {
     fpaFmt: 'バックエンド: {backend}\n4,096 画素解析時間: {dt} ms\nスループット: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   zh: {
-    title: 'Spectra-Axiom v1.0.0 — 零安装离线 WebAssembly FTIR 光谱工作室',
+    title: 'Spectra-Axiom v1.1.0 — 零安装离线 WebAssembly FTIR 光谱工作室',
     pillInit: '正在初始化 WebAssembly...',
     pillWasm: 'C11 WebAssembly 内核已激活 (ABI {ver})',
     pillJs: '纯 JS 物理镜像（发布版内嵌 .wasm）',

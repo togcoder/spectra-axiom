@@ -413,3 +413,32 @@ def test_cli_demo_four_languages(capsys: pytest.CaptureFixture[str]) -> None:
         assert rc == 0
         captured = capsys.readouterr().out
         assert expected_tokens[lang] in captured
+
+
+def test_zero_external_network_urls_in_runtime_code() -> None:
+    import re
+
+    repo_root = Path(__file__).resolve().parent.parent
+    targets = list((repo_root / "src" / "spectra_axiom").glob("*.py")) + [
+        repo_root / "web" / "spectra-axiom-studio.html"
+    ]
+    allowed_prefixes = (
+        "http://127.0.0.1",
+        "http://localhost",
+        "http://{host}",
+        "http://www.w3.org/2000/svg",
+    )
+    for fpath in targets:
+        text = fpath.read_text(encoding="utf-8")
+        for url in re.findall(r"https?://[^\s'\"<>\\)]+", text):
+            assert url.startswith(allowed_prefixes), f"Unexpected external URL in {fpath.name}: {url}"
+
+
+def test_enterprise_browser_launcher_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    from spectra_axiom.gui_app import _open_windows_app_window
+
+    with pytest.raises(ValueError, match="non-local"):
+        _open_windows_app_window("https://evil.example/")
+
+    monkeypatch.setenv("SPECTRA_AXIOM_NO_BROWSER", "1")
+    _open_windows_app_window("http://127.0.0.1:8765/")

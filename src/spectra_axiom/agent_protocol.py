@@ -53,7 +53,7 @@ from spectra_axiom.unmix import (
 
 
 SCHEMA_VERSION = "spectra-axiom.v1"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 MCP_PROTOCOL_VERSION = "2024-11-05"
 MAX_MCP_MESSAGE_BYTES = 16 * 1024 * 1024
 

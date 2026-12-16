@@ -71,10 +71,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "打印 / 另存为 PDF（A4）",
     },
     "r8d.subtitle": {
-        "vi": "Spectra-Axiom v1.0.0 • Lõi Vật lý C11, Tách phổ Tổ hợp & Giao thức Tự kiểm chứng (100% Offline)",
-        "en": "Spectra-Axiom v1.0.0 • C11 Physics Core, Composite Peeling & Self-Falsifying Epistemic Protocol (100% Offline)",
-        "ja": "Spectra-Axiom v1.0.0 • C11物理コア・複合スペクトル分離・自己反証エピステミックプロトコル（完全オフライン）",
-        "zh": "Spectra-Axiom v1.0.0 • C11 物理内核、多组分剥离与自证伪认知协议（100% 离线）",
+        "vi": "Spectra-Axiom v1.1.0 • Lõi Vật lý C11, Tách phổ Tổ hợp & Giao thức Tự kiểm chứng (100% Offline)",
+        "en": "Spectra-Axiom v1.1.0 • C11 Physics Core, Composite Peeling & Self-Falsifying Epistemic Protocol (100% Offline)",
+        "ja": "Spectra-Axiom v1.1.0 • C11物理コア・複合スペクトル分離・自己反証エピステミックプロトコル（完全オフライン）",
+        "zh": "Spectra-Axiom v1.1.0 • C11 物理内核、多组分剥离与自证伪认知协议（100% 离线）",
     },
     "r8d.title.single": {
         "vi": "BÁO CÁO PHÁP Y PHỔ HỒNG NGOẠI FTIR (8D FAILURE ANALYSIS)",

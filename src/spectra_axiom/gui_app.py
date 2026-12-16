@@ -77,7 +77,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v1.0.0 — Maxwell–Wilson–Popper C11/WASM Optical Physics, 3D Microtome, De Novo &amp; 50-Archetype Epistemic FTIR Lab (Offline Green App)</title>
+<title>Spectra-Axiom v1.1.0 — Maxwell–Wilson–Popper C11/WASM Optical Physics, 3D Microtome, De Novo &amp; 50-Archetype Epistemic FTIR Lab (Offline Green App)</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -151,7 +151,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v1.0.0 Maxwell–Wilson–Popper</span> <span class="badge b-lab">C11 Core • /api/v1</span></h1>
+    <h1>Spectra-Axiom <span class="badge b-info">v1.1.0 Maxwell–Wilson–Popper</span> <span class="badge b-lab">C11 Core • /api/v1</span></h1>
     <span data-i18n="hdrSub">Lõi Vật lý C11/WASM • Nghịch đảo Hằng số Quang học (n, k, LO/TO) • Cắt lớp 3D Abeles • De Novo Wilson-GF • Siêu phổ FPA • 50 Hình mẫu • 9 MCP Tools</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -650,7 +650,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <section class="panel first-tab">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <strong style="font-size:15px; color:#1e3a8a;" data-i18n="frTitle">⚡ Lõi Vật lý C11 v1.0.0 — Maxwell–Fresnel (n, k, LO/TO), Cắt lớp 3D Abeles, De Novo Wilson-GF &amp; Siêu phổ FPA</strong>
+          <strong style="font-size:15px; color:#1e3a8a;" data-i18n="frTitle">⚡ Lõi Vật lý C11 v1.1.0 — Maxwell–Fresnel (n, k, LO/TO), Cắt lớp 3D Abeles, De Novo Wilson-GF &amp; Siêu phổ FPA</strong>
           <div id="nativeBackendBadge" class="muted" style="margin-top:3px;">Đang kiểm tra backend tính toán C11/NumPy...</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -768,7 +768,7 @@ const FAMILY_I18N = {
 
 const GUI_I18N = {
   vi: {
-    docTitle: 'Spectra-Axiom v1.0.0 — Phòng Lab FTIR Ngoại tuyến (C11/WASM)',
+    docTitle: 'Spectra-Axiom v1.1.0 — Phòng Lab FTIR Ngoại tuyến (C11/WASM)',
     hdrSub: 'Lõi Vật lý C11/WASM • Nghịch đảo Hằng số Quang học (n, k, LO/TO) • Cắt lớp 3D Abeles • De Novo Wilson-GF • Siêu phổ FPA • 50 Hình mẫu • 9 MCP Tools',
     btnDemo: 'Chạy 3 mẫu Demo', btnBuildBasis: 'Tạo & Kiểm toán Basis QC (.0 → .json)',
     btnExportCsv: 'Xuất CSV', btnExport8D: 'Xuất Báo cáo 8D (A4)', btn8DShort: 'Xuất 8D (A4)',
@@ -840,7 +840,7 @@ const GUI_I18N = {
     btnRunMCR: 'Chạy Tách Mù MCR-ALS', mcrStatusInit: 'Chọn ít nhất 2 tệp điểm đo để kích hoạt.',
     mcrSpecTitle: 'Định danh Hóa học từng Cấu tử Tách mù (Pure Spectra S)', mcrConcTitle: 'Bản đồ Tỷ trọng theo Điểm đo (Concentration Map C)',
     thComp: 'Cấu tử', thMainPks: 'Đỉnh chính (cm⁻¹)', thSpot: 'Điểm đo', thDist: 'Phân bố cấu tử',
-    frTitle: '⚡ Lõi Vật lý C11 v1.0.0 — Maxwell–Fresnel (n, k, LO/TO), Cắt lớp 3D Abeles, De Novo Wilson-GF & Siêu phổ FPA',
+    frTitle: '⚡ Lõi Vật lý C11 v1.1.0 — Maxwell–Fresnel (n, k, LO/TO), Cắt lớp 3D Abeles, De Novo Wilson-GF & Siêu phổ FPA',
     btnRunMicro: 'Chạy Cắt lớp 3D Abeles', btnRunFpa: 'Chạy Bản đồ Siêu phổ FPA 64×64',
     frSec1: '1. Nghịch đảo Hằng số Quang học Maxwell–Fresnel & De Novo Wilson-GF',
     frSec1Desc: 'Nạp tệp phổ ATR (.0/.1/.2/.JDX) để giải ngược n(ν), k(ν), Im(-1/ε) và giả thuyết cấu trúc SMILES.',
@@ -861,7 +861,7 @@ const GUI_I18N = {
     noNext: 'Không cần bổ sung thí nghiệm tiếp theo.',
   },
   en: {
-    docTitle: 'Spectra-Axiom v1.0.0 — Offline FTIR Epistemic & Physics Lab (C11/WASM)',
+    docTitle: 'Spectra-Axiom v1.1.0 — Offline FTIR Epistemic & Physics Lab (C11/WASM)',
     hdrSub: 'C11/WASM Physics Core • Maxwell–Fresnel Optical Inversion (n, k, LO/TO) • 3D Abeles Microtome • De Novo Wilson-GF • FPA Imaging • 50 Archetypes • 9 MCP Tools',
     btnDemo: 'Run 3 Demo Samples', btnBuildBasis: 'Build & Audit QC Basis (.0 → .json)',
     btnExportCsv: 'Export CSV', btnExport8D: 'Export 8D Report (A4)', btn8DShort: 'Export 8D (A4)',
@@ -933,7 +933,7 @@ const GUI_I18N = {
     btnRunMCR: 'Run Blind MCR-ALS', mcrStatusInit: 'Select at least 2 spot files to run.',
     mcrSpecTitle: 'Unmixed Pure Component Spectra (S)', mcrConcTitle: 'Spatial Concentration Map (C)',
     thComp: 'Component', thMainPks: 'Major Peaks (cm⁻¹)', thSpot: 'Spot', thDist: 'Component Distribution',
-    frTitle: '⚡ C11 Physics Core v1.0.0 — Maxwell–Fresnel (n, k, LO/TO), 3D Abeles Microtome, De Novo Wilson-GF & FPA',
+    frTitle: '⚡ C11 Physics Core v1.1.0 — Maxwell–Fresnel (n, k, LO/TO), 3D Abeles Microtome, De Novo Wilson-GF & FPA',
     btnRunMicro: 'Run 3D Abeles Microtome', btnRunFpa: 'Run 64×64 FPA Hyperspectral Map',
     frSec1: '1. Maxwell–Fresnel Optical Constant Inversion & Wilson-GF De Novo',
     frSec1Desc: 'Load an ATR spectrum (.0/.1/.2/.JDX) to invert n(ν), k(ν), Im(-1/ε) and infer De Novo SMILES hypotheses.',
@@ -954,7 +954,7 @@ const GUI_I18N = {
     noNext: 'No follow-up experiments required.',
   },
   ja: {
-    docTitle: 'Spectra-Axiom v1.0.0 — オフライン FTIR 分光フォレンジックラボ (C11/WASM)',
+    docTitle: 'Spectra-Axiom v1.1.0 — オフライン FTIR 分光フォレンジックラボ (C11/WASM)',
     hdrSub: 'C11/WASM 物理コア • Maxwell–Fresnel 光学定数逆算 (n, k, LO/TO) • 3D Abeles 仮想ミクロトーム • De Novo Wilson-GF • FPA 画像化 • 50 原型 • 9 MCP ツール',
     btnDemo: '3 種デモを実行', btnBuildBasis: 'QC 基底作成・監査 (.0 → .json)',
     btnExportCsv: 'CSV 出力', btnExport8D: '8D 報告書出力 (A4)', btn8DShort: '8D 出力 (A4)',
@@ -1026,7 +1026,7 @@ const GUI_I18N = {
     btnRunMCR: 'ブラインド MCR-ALS 実行', mcrStatusInit: '2 点以上のファイルを選択してください。',
     mcrSpecTitle: '分離された各純粋成分の同定 (Pure Spectra S)', mcrConcTitle: '測定点ごとの濃度分布 (Concentration Map C)',
     thComp: '成分', thMainPks: '主要ピーク (cm⁻¹)', thSpot: '測定点', thDist: '成分分布',
-    frTitle: '⚡ C11 物理コア v1.0.0 — Maxwell–Fresnel (n, k, LO/TO)、3D Abeles 仮想ミクロトーム、De Novo Wilson-GF & FPA',
+    frTitle: '⚡ C11 物理コア v1.1.0 — Maxwell–Fresnel (n, k, LO/TO)、3D Abeles 仮想ミクロトーム、De Novo Wilson-GF & FPA',
     btnRunMicro: '3D Abeles 仮想ミクロトーム実行', btnRunFpa: '64×64 FPA 高スペクトルマップ実行',
     frSec1: '1. Maxwell–Fresnel 光学定数逆算 ＆ Wilson-GF De Novo 推論',
     frSec1Desc: 'ATR スペクトル (.0/.1/.2/.JDX) を読み込み、n(ν), k(ν), Im(-1/ε) および未知分子 SMILES 仮説を推論します。',
@@ -1047,7 +1047,7 @@ const GUI_I18N = {
     noNext: '追加実験は不要です。',
   },
   zh: {
-    docTitle: 'Spectra-Axiom v1.0.0 — 离线 FTIR 光谱法医与第一性原理实验室 (C11/WASM)',
+    docTitle: 'Spectra-Axiom v1.1.0 — 离线 FTIR 光谱法医与第一性原理实验室 (C11/WASM)',
     hdrSub: 'C11/WASM 物理内核 • Maxwell–Fresnel 光学常数反演 (n, k, LO/TO) • 3D Abeles 虚拟切片 • De Novo Wilson-GF • FPA 高光谱 • 50 原型 • 9 MCP 工具',
     btnDemo: '运行 3 个示例光谱', btnBuildBasis: '生成并审计 QC 基库 (.0 → .json)',
     btnExportCsv: '导出 CSV', btnExport8D: '导出 8D 报告 (A4)', btn8DShort: '导出 8D (A4)',
@@ -1119,7 +1119,7 @@ const GUI_I18N = {
     btnRunMCR: '运行盲分离 MCR-ALS', mcrStatusInit: '请至少选择 2 个测点文件。',
     mcrSpecTitle: '盲分离各纯组分鉴定 (Pure Spectra S)', mcrConcTitle: '各测点组分浓度分布 (Concentration Map C)',
     thComp: '组分', thMainPks: '主峰 (cm⁻¹)', thSpot: '测点', thDist: '组分分布',
-    frTitle: '⚡ C11 物理内核 v1.0.0 — Maxwell–Fresnel (n, k, LO/TO)、3D Abeles 虚拟切片、De Novo Wilson-GF 与 FPA',
+    frTitle: '⚡ C11 物理内核 v1.1.0 — Maxwell–Fresnel (n, k, LO/TO)、3D Abeles 虚拟切片、De Novo Wilson-GF 与 FPA',
     btnRunMicro: '运行 3D Abeles 虚拟切片', btnRunFpa: '运行 64×64 FPA 高光谱图',
     frSec1: '1. Maxwell–Fresnel 光学常数反演与 Wilson-GF De Novo 推理',
     frSec1Desc: '加载 ATR 光谱 (.0/.1/.2/.JDX) 直接反演 n(ν), k(ν), Im(-1/ε) 并生成未知物 SMILES 假说。',
@@ -3286,10 +3286,13 @@ def create_server(
 
 
 def _open_windows_app_window(url: str) -> None:
-    """Prefer Edge --app window on Windows 11 so the portable .exe looks like a native desktop app."""
+    """Open local loopback URL cleanly without triggering enterprise child-process or firewall alerts."""
     if not (url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:")):
         raise ValueError("Refusing to launch browser for non-local URL.")
-    if sys.platform.startswith("win"):
+    if os.environ.get("SPECTRA_AXIOM_NO_BROWSER", "").strip().lower() in ("1", "true", "yes"):
+        return
+    browser_mode = os.environ.get("SPECTRA_AXIOM_BROWSER_MODE", "auto").strip().lower()
+    if sys.platform.startswith("win") and browser_mode != "tab":
         edge_candidates = [
             shutil.which("msedge"),
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -3297,9 +3300,15 @@ def _open_windows_app_window(url: str) -> None:
         ]
         for exe in edge_candidates:
             if exe and os.path.exists(exe):
-                subprocess.Popen([exe, f"--app={url}"])
-                return
-    webbrowser.open(url)
+                try:
+                    subprocess.Popen([exe, f"--app={url}"], close_fds=True)
+                    return
+                except OSError:
+                    break
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
 
 
 def launch_gui(
@@ -3314,7 +3323,7 @@ def launch_gui(
     actual_port = server.server_address[1]
     eff_lang = normalize_lang(lang)
     url = f"http://127.0.0.1:{actual_port}/" + (f"?lang={eff_lang}" if eff_lang != "vi" else "")
-    print(f"Spectra-Axiom v1.0.0 Maxwell-Wilson-Popper Epistemic & Agent Lab running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
+    print(f"Spectra-Axiom v1.1.0 Maxwell-Wilson-Popper Epistemic & Agent Lab running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -3335,7 +3344,7 @@ def serve_api_only(
     server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     print(
-        f"Spectra-Axiom v1.0.0 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
+        f"Spectra-Axiom v1.1.0 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
         f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
         flush=True,
     )

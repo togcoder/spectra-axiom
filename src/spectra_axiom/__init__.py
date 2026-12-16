@@ -240,4 +240,4 @@ __all__ = [
     "compute_badger_bauer_hbond_enthalpy_kj",
     "infer_denovo_structure",
 ]
-__version__ = "1.0.0"
+__version__ = "1.1.0"
