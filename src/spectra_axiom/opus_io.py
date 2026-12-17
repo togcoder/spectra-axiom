@@ -117,6 +117,8 @@ class Spectrum:
     water_vapor_detected: bool = False
     water_vapor_suppressed: bool = False
     water_vapor_spikes: int = 0
+    modality_provenance: str = "unspecified"
+    modality_verified: bool = False
 
     @property
     def min_wn(self) -> float:
@@ -388,27 +390,98 @@ def condition_spectrum(
             absorbance = np.interp(new_wn, wn, absorbance)
             wn = new_wn
 
+    meta = dict(metadata or {})
     effective_modality = modality.strip().lower() if modality else "auto"
+    modality_provenance = "explicit"
+    modality_verified = True
+
+    def _has_token(text: str, token: str) -> bool:
+        return bool(re.search(rf"(?:^|[^A-Z0-9]){token}(?:$|[^A-Z0-9])", text))
+
     if effective_modality == "auto":
-        dtc_str = str((metadata or {}).get("DTC", "")).upper()
-        fname_str = str((metadata or {}).get("file", "")).upper()
-        if "GE" in fname_str and "ATR" in fname_str:
+        modality_verified = False
+        reader_name = str(meta.get("reader", "")).lower()
+        meta_prov = "jcamp_metadata" if reader_name == "jcamp_dx" else "opus_metadata"
+        dtc_str = str(meta.get("DTC", "")).upper()
+        acc_str = " ".join(
+            str(meta.get(k, "")).upper()
+            for k in ("ACC", "APT", "INS", "BMS", "OPF", "MEASUREMENT_MODE", "JCAMP_SAMPLING", "JCAMP_SPECTROMETER")
+            if meta.get(k)
+        )
+        hw_str = f"{dtc_str} {acc_str}".strip()
+        fname_str = str(meta.get("file", "")).upper()
+
+        # 1. Hardware / instrument metadata (verified provenance)
+        if hw_str and (_has_token(hw_str, "GE") or "GERMANIUM" in hw_str) and _has_token(hw_str, "ATR"):
             effective_modality = "ge_atr"
-        elif "MCT" in dtc_str or (float(wn[0]) >= 580.0 and "ATR" not in fname_str):
+            modality_provenance = meta_prov
+            modality_verified = True
+        elif hw_str and "ZNSE" in hw_str and _has_token(hw_str, "ATR"):
+            effective_modality = "znse_atr"
+            modality_provenance = meta_prov
+            modality_verified = True
+        elif hw_str and (
+            ("DIAMOND" in hw_str and _has_token(hw_str, "ATR"))
+            or "PLATINUM ATR" in hw_str
+            or "GOLDEN GATE" in hw_str
+            or "MIRACLE" in hw_str
+        ):
+            effective_modality = "diamond_atr"
+            modality_provenance = meta_prov
+            modality_verified = True
+        elif hw_str and ("TRANSMISSION" in hw_str or _has_token(hw_str, "KBR")) and not _has_token(hw_str, "ATR"):
+            effective_modality = "transmission"
+            modality_provenance = meta_prov
+            modality_verified = True
+        elif "MCT" in dtc_str or "HYPERION" in acc_str or "LUMOS" in acc_str:
             effective_modality = "micro_mct"
-        elif float(wn[0]) >= 580.0 and "ATR" in fname_str:
+            modality_provenance = meta_prov
+            modality_verified = True
+        # 2. Strict word-boundary filename heuristics (never matches substrings like 'ATRIX' or 'ORANGE')
+        elif (
+            (_has_token(fname_str, "GE") or "GERMANIUM" in fname_str) and _has_token(fname_str, "ATR")
+        ) or _has_token(fname_str, "GEATR"):
             effective_modality = "ge_atr"
+            modality_provenance = "filename_heuristic"
+            modality_verified = False
+        elif _has_token(fname_str, "ZNSE") and _has_token(fname_str, "ATR"):
+            effective_modality = "znse_atr"
+            modality_provenance = "filename_heuristic"
+            modality_verified = False
+        elif (_has_token(fname_str, "TRANSMISSION") or _has_token(fname_str, "TRANS") or _has_token(fname_str, "KBR")) and not _has_token(fname_str, "ATR"):
+            effective_modality = "transmission"
+            modality_provenance = "filename_heuristic"
+            modality_verified = False
+        elif _has_token(fname_str, "MCT") or _has_token(fname_str, "MICRO"):
+            effective_modality = "micro_mct"
+            modality_provenance = "filename_heuristic"
+            modality_verified = False
+        elif _has_token(fname_str, "ATR") or _has_token(fname_str, "DIAMOND") or _has_token(fname_str, "DIATR"):
+            effective_modality = "ge_atr" if float(wn[0]) >= 580.0 and not _has_token(fname_str, "DIAMOND") else "diamond_atr"
+            modality_provenance = "filename_heuristic"
+            modality_verified = False
+        # 3. Spectral range fallback (unverified)
+        elif float(wn[0]) >= 580.0:
+            effective_modality = "micro_mct"
+            modality_provenance = "range_fallback"
+            modality_verified = False
         else:
             effective_modality = "diamond_atr"
+            modality_provenance = "range_fallback"
+            modality_verified = False
+
     if effective_modality not in OPTICAL_MODALITIES:
         effective_modality = "diamond_atr"
+        modality_provenance = "range_fallback"
+        modality_verified = False
 
     mod_info = OPTICAL_MODALITIES[effective_modality]
     valid_mask = np.ones(wn.size, dtype=bool)
     mask_ranges: dict[str, list[tuple[float, float]]] = {}
-    meta = dict(metadata or {})
     meta["modality"] = effective_modality
     meta["modality_label_vi"] = mod_info["label_vi"]
+    meta["modality_provenance"] = modality_provenance
+    meta["modality_verified"] = modality_verified
     meta["grid_step_cm1"] = float(np.median(np.diff(wn)))
 
     if mask_co2:
@@ -418,9 +491,31 @@ def condition_spectrum(
 
     if mod_info["has_diamond_blind_zone"]:
         lo, hi = DIAMOND_ATR_MASK_RANGE
-        valid_mask &= ~((wn >= lo) & (wn <= hi))
-        mask_ranges["diamond_atr_phonon"] = [(lo, hi)]
-        meta["attenuated_wing_cm1"] = DIAMOND_WING_RANGE
+        apply_diamond_mask = True
+        if not modality_verified and modality_provenance == "range_fallback":
+            # Guard unverified range_fallback spectra against destroying real sharp chemical bands
+            # (e.g. nitrile -C#N, alkyne -C#C-, azide -N3, metal carbonyl in transmission spectra)
+            in_win = (wn >= lo) & (wn <= max(hi, 2260.0))
+            if int(np.sum(in_win)) >= 20:
+                seg_y = absorbance[in_win]
+                seg_base = np.linspace(float(seg_y[0]), float(seg_y[-1]), seg_y.size)
+                seg_corr = seg_y - seg_base
+                glob_span = float(max(np.percentile(absorbance, 99) - np.percentile(absorbance, 5), 1e-4))
+                d2_seg = np.diff(seg_corr, n=2)
+                local_sig = float(max(np.median(np.abs(d2_seg - np.median(d2_seg))) / (0.67448975 * np.sqrt(6.0)), 1e-5))
+                dx_est = float(max(np.median(np.diff(wn)), 0.5))
+                pks, props = find_peaks(
+                    seg_corr,
+                    prominence=max(12.0 * local_sig, 0.08 * glob_span),
+                    width=(1.0, max(3.0, 45.0 / dx_est)),
+                )
+                if pks.size >= 1:
+                    apply_diamond_mask = False
+                    meta["diamond_mask_suppressed_sharp_band"] = True
+        if apply_diamond_mask:
+            valid_mask &= ~((wn >= lo) & (wn <= hi))
+            mask_ranges["diamond_atr_phonon"] = [(lo, hi)]
+            meta["attenuated_wing_cm1"] = DIAMOND_WING_RANGE
 
     # Interpolate across masked intervals before baseline fitting so strong CO2 bands do not warp the baseline.
     y_for_baseline = absorbance.copy()
@@ -484,6 +579,8 @@ def condition_spectrum(
         water_vapor_detected=wv_detected,
         water_vapor_suppressed=wv_suppressed,
         water_vapor_spikes=wv_spikes,
+        modality_provenance=modality_provenance,
+        modality_verified=modality_verified,
     )
 
 
@@ -496,10 +593,12 @@ def _load_jcamp_dx(
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
 ) -> Spectrum:
-    """Parse ASCII JCAMP-DX files (including JCAMP files saved with a .0 extension)."""
+    """Parse ASCII JCAMP-DX files faithfully preserving non-uniform XYPOINTS and row-anchored XYDATA grids."""
     text = file_path.read_text(encoding="latin-1", errors="replace")
     headers: dict[str, str] = {}
+    x_points: list[float] = []
     y_vals: list[float] = []
+    xydata_rows: list[tuple[float, list[float]]] = []
     in_xydata = False
     xy_mode = ""
 
@@ -522,37 +621,86 @@ def _load_jcamp_dx(
             continue
 
         if in_xydata:
-            nums = re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", line)
+            # Strip inline JCAMP comments starting with $$
+            clean_line = line.split("$$", 1)[0].strip()
+            if not clean_line:
+                continue
+            nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", clean_line)
             if len(nums) >= 2:
-                # Standard (X++(Y..Y)) row: first token is row X, remaining tokens are sequential Y values.
-                if "XYDATA" in xy_mode:
-                    y_vals.extend(float(v) for v in nums[1:])
+                if xy_mode.startswith("XYPOINTS"):
+                    # Explicit (X, Y) pairs: preserve exact non-uniform X coordinates
+                    for i in range(0, len(nums) - 1, 2):
+                        x_points.append(float(nums[i]))
+                        y_vals.append(float(nums[i + 1]))
                 else:
-                    # XYPOINTS pairs
-                    for i in range(1, len(nums), 2):
-                        y_vals.append(float(nums[i]))
+                    # Standard (X++(Y..Y)) row: preserve leading row X coordinate and sequential Y values
+                    row_x = float(nums[0])
+                    row_ys = [float(v) for v in nums[1:]]
+                    xydata_rows.append((row_x, row_ys))
 
-    if len(y_vals) < 10:
-        raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 Y values.")
-
-    firstx = float(headers["FIRSTX"])
-    lastx = float(headers["LASTX"])
     xfactor = float(headers.get("XFACTOR", "1.0"))
     yfactor = float(headers.get("YFACTOR", "1.0"))
     yunits = headers.get("YUNITS", "ABSORBANCE").upper()
 
-    wn = np.linspace(firstx * xfactor, lastx * xfactor, len(y_vals), dtype=float)
-    y = np.asarray(y_vals, dtype=float) * yfactor
+    if xy_mode.startswith("XYPOINTS"):
+        if len(y_vals) < 10:
+            raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 XYPOINTS.")
+        wn = np.asarray(x_points, dtype=float) * xfactor
+        y = np.asarray(y_vals, dtype=float) * yfactor
+    else:
+        total_y = sum(len(r[1]) for r in xydata_rows)
+        if total_y < 10:
+            raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 XYDATA values.")
+        deltax_hdr = headers.get("DELTAX")
+        firstx_hdr = headers.get("FIRSTX")
+        lastx_hdr = headers.get("LASTX")
+        if deltax_hdr is not None:
+            default_dx = float(deltax_hdr)
+        elif firstx_hdr is not None and lastx_hdr is not None and total_y > 1:
+            default_dx = (float(lastx_hdr) - float(firstx_hdr)) / float(total_y - 1)
+        elif len(xydata_rows) >= 2 and len(xydata_rows[0][1]) > 0:
+            default_dx = (xydata_rows[1][0] - xydata_rows[0][0]) / float(len(xydata_rows[0][1]))
+        else:
+            default_dx = 1.0
+
+        xs_out: list[float] = []
+        ys_out: list[float] = []
+        for idx_r, (rx, rys) in enumerate(xydata_rows):
+            n_row = len(rys)
+            if idx_r + 1 < len(xydata_rows) and n_row > 0:
+                next_rx = xydata_rows[idx_r + 1][0]
+                row_dx = (next_rx - rx) / float(n_row)
+                # Guard against gapped blocks where inter-row jump greatly exceeds nominal spacing
+                if abs(default_dx) > 1e-12 and abs(row_dx) > 2.5 * abs(default_dx):
+                    row_dx = default_dx
+            else:
+                row_dx = default_dx
+            for j, yv in enumerate(rys):
+                xs_out.append(rx + j * row_dx)
+                ys_out.append(yv)
+        wn = np.asarray(xs_out, dtype=float) * xfactor
+        y = np.asarray(ys_out, dtype=float) * yfactor
+
+    diffs = np.diff(np.sort(wn))
+    nonuniform_x = bool(diffs.size >= 2 and (np.max(diffs) - np.min(diffs)) > 0.05 * max(float(np.median(diffs)), 1e-9))
     is_tr = "TRANSMIT" in yunits or yunits in ("T", "%T")
 
     meta: dict[str, Any] = {
         "file": file_path.name,
         "reader": "jcamp_dx",
         "title": headers.get("TITLE", file_path.stem),
-        "NPT": len(y_vals),
+        "NPT": int(y.size),
         "SNM_DECODED": headers.get("TITLE", file_path.stem),
         "CNM_DECODED": _decode_opus_text(headers.get("ORIGIN", "").encode("latin-1", errors="ignore")),
+        "jcamp_xy_mode": "XYPOINTS" if xy_mode.startswith("XYPOINTS") else "XYDATA",
+        "jcamp_nonuniform_x": nonuniform_x,
     }
+    if "SAMPLING PROCEDURE" in headers:
+        meta["JCAMP_SAMPLING"] = headers["SAMPLING PROCEDURE"]
+    if "SPECTROMETER/DATA SYSTEM" in headers:
+        meta["JCAMP_SPECTROMETER"] = headers["SPECTROMETER/DATA SYSTEM"]
+    if "DATA PROCESSING" in headers:
+        meta["DATA_PROCESSING"] = headers["DATA PROCESSING"]
     return condition_spectrum(
         wn,
         y,

@@ -1,0 +1,11 @@
+trace_silicone_pct,hybrid_score,glrt_max_z,estimated_lod_pct,compare_verdict,sub_residual_detected,sub_residual_energy_pct,consistent_compare_subtract
+0.0,0.9999,5.87,0.52,IDENTICAL_MATCH,False,0.0,True
+0.5,0.9999,9.49,0.51,IDENTICAL_MATCH,False,0.0,True
+1.0,0.9999,10.38,0.52,IDENTICAL_MATCH,False,0.0,True
+2.0,0.9998,15.42,0.5,IDENTICAL_MATCH,False,0.0,True
+3.0,0.9996,21.38,0.57,IDENTICAL_MATCH,True,0.0,False
+4.0,0.9995,35.14,0.44,BATCH_DRIFT_WARNING,True,0.1,True
+6.0,0.9989,42.87,0.52,BATCH_DRIFT_WARNING,True,0.2,True
+10.0,0.997,72.71,0.51,BATCH_DRIFT_WARNING,True,0.5,True
+15.0,0.9934,123.93,0.45,BATCH_DRIFT_WARNING,True,1.0,True
+20.0,0.9885,137.23,0.55,BATCH_DRIFT_WARNING,True,1.8,True

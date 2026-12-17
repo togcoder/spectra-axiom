@@ -1,0 +1,9 @@
+molecule,in_exotic_library,n_groups_inferred,estimated_elements,top_template_match,synthesis_score,forward_cosine,template_match_confidence,out_of_template_detected
+Polyimide_Kapton (in-library),True,6,"C,N,O",polyimide_kapton,0.9885,0.9791,HIGH,False
+Nitrobenzene (in-library),True,6,"C,H,N,O",nitroaromatic_compound,0.7779,0.8871,MODERATE,False
+Aliphatic_Nitrile (in-library),True,5,"C,H,N",aliphatic_nitrile_cyano,0.8878,0.9414,HIGH,False
+Organophosphate_TPP (in-library),True,7,"C,F,H,O,P",organophosphate_ester_tpp,0.9684,0.9425,HIGH,False
+1-Pentyne_Alkyne (out-of-library),False,5,"C,H,O",peek_polyaryletherketone,0.0,0.0484,LOW_OUT_OF_TEMPLATE,True
+2-Pentanone_Ketone (out-of-library),False,6,"C,H,O,S",polyimide_kapton,0.1317,0.494,LOW_OUT_OF_TEMPLATE,True
+Polystyrene (out-of-library),False,7,"C,H",organophosphate_ester_tpp,0.2101,0.4093,LOW_OUT_OF_TEMPLATE,True
+PDMS_Siloxane (out-of-library),False,5,"C,H,O,P,Si",pps_polyphenylene_sulfide,0.3658,0.547,LOW_OUT_OF_TEMPLATE,True
