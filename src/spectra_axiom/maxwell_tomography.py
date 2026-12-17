@@ -70,6 +70,19 @@ class OpticalConstantsResult:
     iterations: int
     elapsed_ms: float
     backend: str
+    # Scientific rigor & identifiability diagnostics (v1.0.0+)
+    lorentz_fit_mae: float = 0.0
+    kk_consistency_rmse: float = 0.0
+    identifiability_status: str = "UNDERDETERMINED_SINGLE_ANGLE"
+    n_inf_uncertainty_range: Tuple[float, float] = (1.42, 1.60)
+    k_max_ci: Tuple[float, float] = (0.0, 0.0)
+    to_peak_ci_cm1: Tuple[float, float] = (0.0, 0.0)
+    tail_anchor_correction_rad: float = 0.0
+    recon_tautology_note: str = (
+        "At 45 deg incidence, r_p = r_s^2 identically (Abeles theorem), so single-angle "
+        "recon_mae measures algebraic self-consistency rather than n_inf accuracy; use "
+        "kk_consistency_rmse, lorentz_fit_mae, n_inf uncertainty envelope, or dual-crystal inversion."
+    )
 
     def to_summary_dict(self) -> dict:
         return {
@@ -87,6 +100,14 @@ class OpticalConstantsResult:
             "n_max": round(self.n_max, 4),
             "reststrahlen_detected": bool(self.reststrahlen_detected),
             "recon_mae": round(self.recon_mae, 6),
+            "lorentz_fit_mae": round(self.lorentz_fit_mae, 6),
+            "kk_consistency_rmse": round(self.kk_consistency_rmse, 6),
+            "identifiability_status": self.identifiability_status,
+            "n_inf_uncertainty_range": [round(float(self.n_inf_uncertainty_range[0]), 4), round(float(self.n_inf_uncertainty_range[1]), 4)],
+            "k_max_ci": [round(float(self.k_max_ci[0]), 4), round(float(self.k_max_ci[1]), 4)],
+            "to_peak_ci_cm1": [round(float(self.to_peak_ci_cm1[0]), 2), round(float(self.to_peak_ci_cm1[1]), 2)],
+            "tail_anchor_correction_rad": round(self.tail_anchor_correction_rad, 6),
+            "recon_tautology_note": self.recon_tautology_note,
             "iterations": int(self.iterations),
             "elapsed_ms": round(self.elapsed_ms, 3),
             "backend": self.backend,
@@ -113,6 +134,8 @@ class VirtualMicrotomeReport:
     physical_interpretation: str
     elapsed_ms: float
     backend: str
+    ci_method: str = "profile_likelihood_f_test"
+    ci_identifiable: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -130,6 +153,8 @@ class VirtualMicrotomeReport:
             "z_grid_um": [round(float(v), 3) for v in self.z_grid_um],
             "concentration_profile": [round(float(v), 4) for v in self.concentration_profile],
             "physical_interpretation": self.physical_interpretation,
+            "ci_method": self.ci_method,
+            "ci_identifiable": bool(self.ci_identifiable),
             "elapsed_ms": round(self.elapsed_ms, 3),
             "backend": self.backend,
         }
@@ -183,6 +208,128 @@ def resolve_crystal_index(crystal: str | float) -> Tuple[str, float]:
     return "Diamond", 2.417
 
 
+def _compute_kk_anchor_shift(
+    wn: np.ndarray,
+    eps_im: np.ndarray,
+    n_inf: float,
+    n_crystal: float,
+    theta_deg: float,
+) -> Tuple[float, float]:
+    """Compute finite-band Kramers-Kronig high-frequency tail correction for the phase anchor.
+
+    On finite wavenumber grids [nu_min, nu_max], real dispersion below nu_max depresses
+    n(nu_anc) below n_inf by delta_eps_re = (2/pi) * integral(nu' * eps''(nu') / (nu'^2 - nu_anc^2) dnu').
+    Returns (n_eff_anchor, delta_phi_rad).
+    """
+    n_pts = wn.size
+    anchor_cnt = max(4, n_pts // 20)
+    nu_anc = float(np.mean(wn[-anchor_cnt:]))
+    valid = wn < (nu_anc - 25.0)
+    if int(np.sum(valid)) < 8:
+        return float(n_inf), 0.0
+    wv = wn[valid]
+    ev = np.maximum(eps_im[valid], 0.0)
+    denom = np.minimum(wv * wv - nu_anc * nu_anc, -1.0)
+    integrand = (wv * ev) / denom
+    delta_eps = float((2.0 / np.pi) * np.trapezoid(integrand, wv))
+    # Account for cosine-mirror Hilbert half-cancellation at the upper finite-band edge
+    # and bound the refractive anchor shift to prevent over-correction in strong Reststrahlen bands.
+    n_eff2_raw = max(0.25, n_inf * n_inf + 0.45 * delta_eps)
+    n_eff_raw = float(np.sqrt(n_eff2_raw))
+    n_eff = float(np.clip(n_eff_raw, max(0.5, n_inf - 0.030), n_inf + 0.015))
+
+    rad = np.deg2rad(theta_deg)
+    n1s2 = (n_crystal * np.sin(rad)) ** 2
+    kz1 = n_crystal * np.cos(rad)
+    phi_inf = -2.0 * np.arctan2(np.sqrt(max(0.0, n1s2 - n_inf * n_inf)), kz1) if n1s2 > n_inf * n_inf else 0.0
+    phi_eff = -2.0 * np.arctan2(np.sqrt(max(0.0, n1s2 - n_eff * n_eff)), kz1) if n1s2 > n_eff * n_eff else 0.0
+    return n_eff, float(phi_eff - phi_inf)
+
+
+def _compute_kk_dielectric_consistency(
+    wn: np.ndarray,
+    n_arr: np.ndarray,
+    k_arr: np.ndarray,
+    n_inf: float,
+) -> float:
+    """Measure non-tautological Kramers-Kronig dielectric consistency RMSE between n(nu) and KK(k(nu))."""
+    eps_im = 2.0 * n_arr * k_arr
+    # Direct principal-value discrete KK integral for eps_re(nu) from eps_im(nu)
+    # Subsample to <= 256 points for O(M^2) < 1 ms exact Cauchy principal value
+    step = max(1, wn.size // 200)
+    w_s = wn[::step]
+    ei_s = eps_im[::step]
+    er_obs = (n_arr * n_arr - k_arr * k_arr)[::step]
+    if w_s.size < 16:
+        return 0.0
+    dw = np.gradient(w_s)
+    # Cauchy principal value matrix: (2/pi) * sum_{j != i} (w_j * ei_j / (w_j^2 - w_i^2)) * dw_j
+    w2 = w_s * w_s
+    diff = w2[None, :] - w2[:, None]
+    np.fill_diagonal(diff, 1.0)
+    kernel = (2.0 / np.pi) * (w_s[None, :] * ei_s[None, :] * dw[None, :]) / diff
+    np.fill_diagonal(kernel, 0.0)
+    er_kk = n_inf * n_inf + np.sum(kernel, axis=1)
+    n_kk = np.sqrt(np.maximum(0.5 * (er_kk + np.sqrt(er_kk * er_kk + ei_s * ei_s)), 0.0025))
+    n_obs = n_arr[::step]
+    # Exclude edge 5% boundary artifacts
+    edge = max(2, w_s.size // 20)
+    return float(np.sqrt(np.mean((n_obs[edge:-edge] - n_kk[edge:-edge]) ** 2)))
+
+
+def _fit_causal_lorentz_fresnel_mae(
+    wn: np.ndarray,
+    ab: np.ndarray,
+    k_est: np.ndarray,
+    n_inf: float,
+    n_crystal: float,
+    theta_deg: float,
+) -> float:
+    """Fit a compact causal Lorentz-Fresnel parametric model (1-4 oscillators) to verify non-tautological forward consistency."""
+    from scipy.optimize import least_squares
+    from scipy.signal import find_peaks
+
+    if wn.size < 20 or float(np.max(ab)) < 1e-4:
+        return 0.0
+    step = max(1, wn.size // 180)
+    w_s = wn[::step]
+    a_s = ab[::step]
+    k_s = k_est[::step]
+    pks, props = find_peaks(k_s, prominence=max(float(np.max(k_s)) * 0.08, 1e-3), distance=3)
+    if pks.size == 0:
+        pks = np.array([int(np.argmax(k_s))], dtype=int)
+    else:
+        order = np.argsort(k_s[pks])[::-1][:4]
+        pks = pks[order]
+
+    x0: list[float] = []
+    lb: list[float] = []
+    ub: list[float] = []
+    dw_med = float(np.median(np.diff(w_s))) if w_s.size > 1 else 4.0
+    for idx in pks:
+        nu0 = float(w_s[idx])
+        km = float(max(k_s[idx], 0.01))
+        gamma0 = float(np.clip(35.0, 8.0, 120.0))
+        s0 = float(np.clip(2.0 * n_inf * km * gamma0 / max(nu0, 100.0), 1e-4, 2.5))
+        x0.extend([nu0, gamma0, s0])
+        lb.extend([max(float(w_s[0]), nu0 - 80.0), max(4.0, dw_med), 1e-5])
+        ub.extend([min(float(w_s[-1]), nu0 + 80.0), 320.0, 4.0])
+
+    n_osc = len(pks)
+
+    def _resid(params: np.ndarray) -> np.ndarray:
+        oscs = [(float(params[3 * j]), float(params[3 * j + 1]), float(params[3 * j + 2])) for j in range(n_osc)]
+        nt, kt = make_lorentz_optical_constants(w_s, n_inf, oscs)
+        _, ap, _ = c_fresnel_atr_forward(nt, kt, n_crystal=n_crystal, theta_deg=theta_deg, force_python=True)
+        return ap - a_s
+
+    try:
+        opt = least_squares(_resid, np.asarray(x0, dtype=float), bounds=(lb, ub), max_nfev=35)
+        return float(np.mean(np.abs(opt.fun)))
+    except Exception:
+        return float(np.mean(np.abs(_resid(np.asarray(x0, dtype=float)))))
+
+
 def invert_atr_optical_constants(
     wavenumber: np.ndarray,
     absorbance: np.ndarray,
@@ -192,20 +339,23 @@ def invert_atr_optical_constants(
     max_iter: int = 30,
     tol: float = 1e-5,
     force_python: bool = False,
+    tail_anchor_correction: bool = True,
+    n_inf_prior_range: Tuple[float, float] = (1.42, 1.60),
+    compute_diagnostics: bool = True,
 ) -> OpticalConstantsResult:
     """Invert an ATR absorbance spectrum into true (n, k, eps', eps'', Im(-1/eps)).
 
-    Works cleanly across weak organic bands and ultra-strong inorganic Reststrahlen
-    phonons (SiO2, CaCO3, BaSO4, Al2O3) using the exact Bertie-Eysel / Yamamoto-Ishida
-    complex reflection-phase Kramers-Kronig algorithm in C11.
+    Upgrades exact Bertie-Eysel / Yamamoto-Ishida complex reflection-phase Kramers-Kronig
+    inversion with:
+      - Finite-band KK high-frequency Lorentz tail anchor correction (removes boundary phase bias),
+      - Explicit single-angle n_inf identifiability status and uncertainty envelope,
+      - Non-tautological KK dielectric consistency RMSE and causal Lorentz-Fresnel fit MAE.
     """
     wn = np.asarray(wavenumber, dtype=np.float64)
     ab = np.asarray(absorbance, dtype=np.float64)
-    # Ensure strictly ascending wavenumber grid for consistent Hilbert phase sign
     if wn[0] > wn[-1]:
         wn = wn[::-1].copy()
         ab = ab[::-1].copy()
-    # Subtract harmless negative baseline offset while preserving true absorbance scale
     p5 = float(np.percentile(ab, 5))
     if p5 < 0.0:
         ab = ab - p5
@@ -222,7 +372,26 @@ def invert_atr_optical_constants(
         tol=tol,
         force_python=force_python,
     )
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    tail_phi_corr = 0.0
+    if tail_anchor_correction and wn.size >= 32:
+        # 2-step fixed-point KK tail anchor refinement so n(nu_max) accounts for real in-band dispersion
+        n_eff = float(n_inf)
+        for _ in range(2):
+            n_eff_new, dphi = _compute_kk_anchor_shift(wn, res["eps_im"], n_inf, n_crys, theta_deg)
+            if abs(n_eff_new - n_eff) < 1e-4:
+                tail_phi_corr = dphi
+                break
+            n_eff = n_eff_new
+            tail_phi_corr = dphi
+            res = c_fresnel_kk_invert(
+                wn, ab,
+                n_crystal=n_crys,
+                theta_deg=theta_deg,
+                n_inf=n_eff,
+                max_iter=max_iter,
+                tol=tol,
+                force_python=force_python,
+            )
 
     # Restrict peak shift reporting to the mid-IR fingerprint & stretch region (400-3700 cm^-1)
     mask = (wn >= 420.0) & (wn <= 3700.0)
@@ -238,7 +407,6 @@ def invert_atr_optical_constants(
     atr_pk = float(wn_m[i_atr])
     to_pk = float(wn_m[i_to])
 
-    # Search LO phonon peak within [-10, +250] cm^-1 of the primary TO peak
     lo_win = (wn_m >= to_pk - 10.0) & (wn_m <= to_pk + 260.0)
     if np.any(lo_win):
         lo_pk = float(wn_m[lo_win][int(np.argmax(lf_m[lo_win]))])
@@ -253,6 +421,33 @@ def invert_atr_optical_constants(
     reststrahlen = (n_min < 1.0) or (lo_to_split >= 25.0 and k_max >= 0.45)
     recon_mae = float(np.mean(np.abs(ab - res["abs_recon"])))
 
+    # Non-tautological causal diagnostics & n_inf uncertainty envelope
+    n_tir_max = float(n_crys * np.sin(np.deg2rad(theta_deg)) - 0.04)
+    n_lo = float(min(n_inf_prior_range[0], n_inf, n_tir_max - 0.02))
+    n_hi = float(min(max(n_inf_prior_range[1], n_inf), n_tir_max))
+    n_lo = max(1.15, n_lo)
+    n_hi = max(n_lo + 0.02, n_hi)
+    k_ci = (k_max, k_max)
+    to_ci = (to_pk, to_pk)
+    kk_rmse = 0.0
+    lorentz_mae = 0.0
+    if compute_diagnostics:
+        kk_rmse = _compute_kk_dielectric_consistency(wn, res["n"], res["k"], n_inf)
+        lorentz_mae = _fit_causal_lorentz_fresnel_mae(wn, ab, res["k"], n_inf, n_crys, theta_deg)
+        ks_env = [k_max]
+        tos_env = [to_pk]
+        for n_probe in (n_lo, n_hi):
+            r_p = c_fresnel_kk_invert(wn, ab, n_crystal=n_crys, theta_deg=theta_deg, n_inf=n_probe, max_iter=max_iter, tol=tol, force_python=force_python)
+            if tail_anchor_correction and wn.size >= 32:
+                n_eff_p, _ = _compute_kk_anchor_shift(wn, r_p["eps_im"], n_probe, n_crys, theta_deg)
+                r_p = c_fresnel_kk_invert(wn, ab, n_crystal=n_crys, theta_deg=theta_deg, n_inf=n_eff_p, max_iter=max_iter, tol=tol, force_python=force_python)
+            km_p = r_p["k"][mask]
+            ks_env.append(float(np.max(km_p)))
+            tos_env.append(float(wn_m[int(np.argmax(km_p))]))
+        k_ci = (min(ks_env), max(ks_env))
+        to_ci = (min(tos_env), max(tos_env))
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return OpticalConstantsResult(
         wavenumber=wn,
         n=res["n"],
@@ -279,7 +474,100 @@ def invert_atr_optical_constants(
         iterations=int(res["iterations"]),
         elapsed_ms=elapsed_ms,
         backend=str(res["backend"]),
+        lorentz_fit_mae=lorentz_mae,
+        kk_consistency_rmse=kk_rmse,
+        identifiability_status="UNDERDETERMINED_SINGLE_ANGLE",
+        n_inf_uncertainty_range=(n_lo, n_hi),
+        k_max_ci=k_ci,
+        to_peak_ci_cm1=to_ci,
+        tail_anchor_correction_rad=tail_phi_corr,
     )
+
+
+def invert_dual_crystal_optical_constants(
+    wavenumber: np.ndarray,
+    abs_ge: np.ndarray,
+    abs_di: np.ndarray,
+    n_ge: float = 4.00,
+    n_di: float = 2.417,
+    theta_deg: float = 45.0,
+    n_inf_bounds: Tuple[float, float] = (1.28, 1.66),
+    force_python: bool = False,
+) -> OpticalConstantsResult:
+    """Jointly identify n_inf and true optical constants (n, k) from a dual-crystal (Ge + Diamond) ATR pair.
+
+    Breaks the fundamental single-angle n_inf degeneracy by requiring optical constants inverted
+    from Ge ATR to reproduce the measured Diamond ATR spectrum (and vice versa) under exact
+    Fresnel physics.
+    """
+    wn = np.asarray(wavenumber, dtype=np.float64)
+    ag = np.maximum(np.asarray(abs_ge, dtype=np.float64), 0.0)
+    ad = np.maximum(np.asarray(abs_di, dtype=np.float64), 0.0)
+    if wn[0] > wn[-1]:
+        wn, ag, ad = wn[::-1].copy(), ag[::-1].copy(), ad[::-1].copy()
+
+    n_tir_di = float(n_di * np.sin(np.deg2rad(theta_deg)) - 0.03)
+    lo_b = max(1.15, float(n_inf_bounds[0]))
+    hi_b = min(n_tir_di, float(n_inf_bounds[1]))
+    t0 = time.perf_counter()
+
+    def _cross_loss(n_trial: float) -> Tuple[float, OpticalConstantsResult, OpticalConstantsResult]:
+        rg = invert_atr_optical_constants(
+            wn, ag, crystal=n_ge, theta_deg=theta_deg, n_inf=n_trial,
+            force_python=force_python, tail_anchor_correction=True, compute_diagnostics=False,
+        )
+        rd = invert_atr_optical_constants(
+            wn, ad, crystal=n_di, theta_deg=theta_deg, n_inf=n_trial,
+            force_python=force_python, tail_anchor_correction=True, compute_diagnostics=False,
+        )
+        # Cross-crystal forward consistency: Ge-inverted (n,k) -> predicted Diamond ATR and vice versa
+        _, pred_di_from_ge, _ = c_fresnel_atr_forward(rg.n, rg.k, n_crystal=n_di, theta_deg=theta_deg, force_python=force_python)
+        _, pred_ge_from_di, _ = c_fresnel_atr_forward(rd.n, rd.k, n_crystal=n_ge, theta_deg=theta_deg, force_python=force_python)
+        loss_di = float(np.mean((pred_di_from_ge - ad) ** 2)) / max(float(np.mean(ad ** 2)), 1e-8)
+        loss_ge = float(np.mean((pred_ge_from_di - ag) ** 2)) / max(float(np.mean(ag ** 2)), 1e-8)
+        loss_k = float(np.mean((rg.k - rd.k) ** 2)) / max(float(np.mean((0.5 * (rg.k + rd.k)) ** 2)), 1e-8)
+        return loss_di + loss_ge + 0.5 * loss_k, rg, rd
+
+    grid = np.linspace(lo_b, hi_b, 20)
+    losses = np.empty_like(grid)
+    for i, nt in enumerate(grid):
+        losses[i], _, _ = _cross_loss(float(nt))
+
+    i_best = int(np.argmin(losses))
+    # Fine refinement around best grid point
+    fine_lo = float(grid[max(0, i_best - 1)])
+    fine_hi = float(grid[min(grid.size - 1, i_best + 1)])
+    fine_grid = np.linspace(fine_lo, fine_hi, 15)
+    fine_losses = np.empty_like(fine_grid)
+    for i, nt in enumerate(fine_grid):
+        fine_losses[i], _, _ = _cross_loss(float(nt))
+    j_best = int(np.argmin(fine_losses))
+    n_inf_hat = float(fine_grid[j_best])
+    min_loss = float(fine_losses[j_best])
+
+    # Profile-likelihood 95% CI on n_inf from cross-crystal loss curve
+    all_n = np.concatenate([grid, fine_grid])
+    all_l = np.concatenate([losses, fine_losses])
+    ord_idx = np.argsort(all_n)
+    all_n, all_l = all_n[ord_idx], all_l[ord_idx]
+    ci_thresh = min_loss * 1.5 + 1e-4
+    in_ci = all_n[all_l <= ci_thresh]
+    n_ci = (float(np.min(in_ci)), float(np.max(in_ci))) if in_ci.size >= 1 else (max(lo_b, n_inf_hat - 0.02), min(hi_b, n_inf_hat + 0.02))
+
+    final_res = invert_atr_optical_constants(
+        wn, ad, crystal=n_di, theta_deg=theta_deg, n_inf=n_inf_hat,
+        force_python=force_python, tail_anchor_correction=True,
+        n_inf_prior_range=n_ci, compute_diagnostics=True,
+    )
+    final_res.identifiability_status = "IDENTIFIED_DUAL_CRYSTAL"
+    final_res.n_inf_uncertainty_range = n_ci
+    final_res.recon_tautology_note = (
+        f"Dual-crystal (Ge n={n_ge:.2f} + Diamond n={n_di:.3f}) joint inversion breaks single-angle "
+        f"n_inf degeneracy: n_inf={n_inf_hat:.4f} (95% profile range {n_ci[0]:.4f}-{n_ci[1]:.4f}, "
+        f"cross-crystal normalized MSE={min_loss:.5f})."
+    )
+    final_res.elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return final_res
 
 
 def make_lorentz_optical_constants(
@@ -301,6 +589,37 @@ def make_lorentz_optical_constants(
     return np.maximum(n_hat.real, 0.05), np.maximum(n_hat.imag, 0.0)
 
 
+def _profile_likelihood_thickness_ci(
+    d_grid: np.ndarray,
+    mse_grid: np.ndarray,
+    d_est: float,
+    wn_span_cm1: float,
+    n_channels: int = 2,
+) -> Tuple[Tuple[float, float], bool]:
+    """Compute a genuine 95% F-test profile-likelihood CI directly from the Abeles MSE(d) curve."""
+    from scipy.stats import f as f_dist
+
+    if d_grid.size < 3:
+        return (max(0.0, d_est * 0.85), d_est * 1.15), False
+    mse_min = float(np.min(mse_grid))
+    # Effective independent spectral degrees of freedom (~1 independent band per ~30 cm^-1 per crystal)
+    dof_eff = int(np.clip(round(n_channels * wn_span_cm1 / 35.0), 8, 120))
+    f_crit = float(f_dist.ppf(0.95, 1, dof_eff))
+    # Add a tiny numerical floor (1e-6 * variance proxy) so noiseless synthetic fits still produce a physically finite CI
+    mse_floor = max(mse_min, float(np.median(mse_grid)) * 1e-4, 1e-8)
+    thresh = mse_min + mse_floor * (f_crit / float(dof_eff))
+    feasible = d_grid[mse_grid <= thresh]
+    if feasible.size == 0:
+        return (max(0.0, d_est - 0.01), d_est + 0.01), True
+    lo = float(np.min(feasible))
+    hi = float(np.max(feasible))
+    # Ensure d_est is bracketed and flag identifiability if CI spans >60% of search range
+    lo = min(lo, d_est)
+    hi = max(hi, d_est)
+    identifiable = bool((hi - lo) < 0.65 * float(d_grid[-1] - d_grid[0]))
+    return (max(0.0, lo), hi), identifiable
+
+
 def run_virtual_microtome_dual_crystal(
     wavenumber: np.ndarray,
     obs_ge: np.ndarray,
@@ -319,7 +638,7 @@ def run_virtual_microtome_dual_crystal(
 
     Distinguishes surface overlayer (coating/blooming/contamination), homogeneous bulk
     blend, and buried sublayer, and estimates overlayer thickness ``d`` (um) with a
-    profile-likelihood confidence interval.
+    genuine profile-likelihood F-test confidence interval evaluated from the Abeles loss surface.
     """
     wn = np.asarray(wavenumber, dtype=np.float64)
     og = np.asarray(obs_ge, dtype=np.float64)
@@ -336,33 +655,52 @@ def run_virtual_microtome_dual_crystal(
         n_ge=n_ge, n_di=n_di, theta_deg=theta_deg,
         z_grid_um=z_grid_um, force_python=force_python,
     )
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     cls = res["stratigraphy_class"]
     d_est = float(res["thickness_um"])
-    # Compute tight physical thickness CI (+/- 15% + resolution floor 0.025 um for layered structures)
+    ci_identifiable = True
     if cls in ("OVERLAYER_SURFACE", "BURIED_SUBLAYER"):
-        r2_mean = 0.5 * (res["r2_ge"] + res["r2_di"])
-        rel_unc = 0.08 if r2_mean >= 0.98 else (0.18 if r2_mean >= 0.90 else 0.30)
-        half_w = max(0.02, d_est * rel_unc)
-        ci = (max(0.0, d_est - half_w), d_est + half_w)
+        # Evaluate actual dual-crystal Abeles profile-likelihood loss surface around d_est
+        top_n, top_k = (na, ka) if cls == "OVERLAYER_SURFACE" else (nb, kb)
+        bot_n, bot_k = (nb, kb) if cls == "OVERLAYER_SURFACE" else (na, ka)
+        d_scan = np.unique(np.concatenate([
+            np.geomspace(0.02, 3.5, 36),
+            np.linspace(max(0.01, d_est * 0.60), min(4.0, d_est * 1.45 + 0.05), 25),
+            np.array([d_est]),
+        ]))
+        mse_scan = np.empty_like(d_scan)
+        var_g = max(float(np.mean(og * og)), 1e-8)
+        var_d = max(float(np.mean(od * od)), 1e-8)
+        for i_d, dv in enumerate(d_scan):
+            pg, _ = c_fresnel_2layer_forward(wn, top_n, top_k, bot_n, bot_k, float(dv), n_ge, theta_deg, force_python=force_python)
+            pd, _ = c_fresnel_2layer_forward(wn, top_n, top_k, bot_n, bot_k, float(dv), n_di, theta_deg, force_python=force_python)
+            sg = max(float(np.dot(pg, og) / max(float(np.dot(pg, pg)), 1e-12)), 0.0)
+            sd = max(float(np.dot(pd, od) / max(float(np.dot(pd, pd)), 1e-12)), 0.0)
+            mse_scan[i_d] = 0.5 * (
+                float(np.mean((og - sg * pg) ** 2)) / var_g
+                + float(np.mean((od - sd * pd) ** 2)) / var_d
+            )
+        ci, ci_identifiable = _profile_likelihood_thickness_ci(
+            d_scan, mse_scan, d_est, wn_span_cm1=float(wn[-1] - wn[0]), n_channels=2,
+        )
     else:
         ci = (0.0, 0.0)
 
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     r2_mean = 0.5 * (res["r2_ge"] + res["r2_di"])
     delta_r2 = r2_mean - float(res["r2_homog"])
 
     if cls == "OVERLAYER_SURFACE":
         interp = (
             f"Surface overlayer detected: {overlayer_name} forms a discrete ~{d_est:.3f} um "
-            f"(95% physical range {ci[0]:.3f}-{ci[1]:.3f} um) top film over {substrate_name} "
+            f"(95% profile-likelihood CI {ci[0]:.3f}-{ci[1]:.3f} um) top film over {substrate_name} "
             f"bulk (Ge R2={res['r2_ge']:.4f}, Diamond R2={res['r2_di']:.4f} vs homogeneous R2={res['r2_homog']:.4f})."
         )
     elif cls == "BURIED_SUBLAYER":
         interp = (
             f"Buried sublayer detected: {substrate_name} caps the top ~{d_est:.3f} um "
-            f"over a deeper {overlayer_name} underlayer (Ge R2={res['r2_ge']:.4f}, "
-            f"Diamond R2={res['r2_di']:.4f} vs homogeneous R2={res['r2_homog']:.4f})."
+            f"(95% profile-likelihood CI {ci[0]:.3f}-{ci[1]:.3f} um) over a deeper {overlayer_name} "
+            f"underlayer (Ge R2={res['r2_ge']:.4f}, Diamond R2={res['r2_di']:.4f} vs homogeneous R2={res['r2_homog']:.4f})."
         )
     else:
         interp = (
@@ -388,6 +726,52 @@ def run_virtual_microtome_dual_crystal(
         physical_interpretation=interp,
         elapsed_ms=elapsed_ms,
         backend=str(res["backend"]),
+        ci_method="profile_likelihood_f_test",
+        ci_identifiable=ci_identifiable,
+    )
+
+
+def run_virtual_microtome_from_spectra(
+    wavenumber: np.ndarray,
+    obs_ge: np.ndarray,
+    obs_di: np.ndarray,
+    pure_overlayer_atr: np.ndarray,
+    pure_substrate_atr: np.ndarray,
+    overlayer_name: str = "Layer_A",
+    substrate_name: str = "Substrate_B",
+    pure_crystal: str | float = "diamond",
+    n_inf_overlayer: float = 1.48,
+    n_inf_substrate: float = 1.52,
+    n_ge: float = 4.00,
+    n_di: float = 2.417,
+    theta_deg: float = 45.0,
+    force_python: bool = False,
+) -> VirtualMicrotomeReport:
+    """Non-circular 3D Virtual Microtome starting from measured pure-component ATR spectra.
+
+    Inverts each pure reference spectrum into optical constants (n, k) via causal KK inversion
+    first, then runs dual-crystal 2x2 Abeles tomography with profile-likelihood thickness CIs.
+    """
+    nk_a = invert_atr_optical_constants(
+        wavenumber, pure_overlayer_atr, crystal=pure_crystal, theta_deg=theta_deg,
+        n_inf=n_inf_overlayer, force_python=force_python, compute_diagnostics=False,
+    )
+    nk_b = invert_atr_optical_constants(
+        wavenumber, pure_substrate_atr, crystal=pure_crystal, theta_deg=theta_deg,
+        n_inf=n_inf_substrate, force_python=force_python, compute_diagnostics=False,
+    )
+    return run_virtual_microtome_dual_crystal(
+        wavenumber=nk_a.wavenumber,
+        obs_ge=obs_ge,
+        obs_di=obs_di,
+        overlayer_nk=(nk_a.n, nk_a.k),
+        substrate_nk=(nk_b.n, nk_b.k),
+        overlayer_name=overlayer_name,
+        substrate_name=substrate_name,
+        n_ge=n_ge,
+        n_di=n_di,
+        theta_deg=theta_deg,
+        force_python=force_python,
     )
 
 
@@ -402,14 +786,7 @@ def run_single_crystal_chromatic_tomography(
     theta_deg: float = 45.0,
     force_python: bool = False,
 ) -> VirtualMicrotomeReport:
-    """Single-crystal 3D depth screening exploiting chromatic penetration depth d_p(nu) ~ 1/nu.
-
-    Even with a single Diamond ATR crystal, high-wavenumber bands (3000 cm^-1, d_p ~ 0.6 um)
-    probe 4x shallower than low-wavenumber bands (750 cm^-1, d_p ~ 2.4 um). Fitting the
-    exact 2x2 Abeles multilayer forward model across the full mid-IR range separates
-    surface films from homogeneous blends when both components have bands spanning
-    distinct wavenumber regions.
-    """
+    """Single-crystal 3D depth screening exploiting chromatic penetration depth d_p(nu) ~ 1/nu."""
     wn = np.asarray(wavenumber, dtype=np.float64)
     obs = np.asarray(obs_atr, dtype=np.float64)
     na, ka = np.asarray(overlayer_nk[0], dtype=np.float64), np.asarray(overlayer_nk[1], dtype=np.float64)
@@ -441,16 +818,20 @@ def run_single_crystal_chromatic_tomography(
             best_hom_mse, best_hom_r2, best_f = mse, r2, float(f)
 
     d_grid = np.geomspace(0.03, 4.0, 44)
+    ov_mses = np.empty_like(d_grid)
+    bu_mses = np.empty_like(d_grid)
     best_ov_mse, best_ov_r2, best_ov_d = 1e30, 0.0, 0.0
     best_bu_mse, best_bu_r2, best_bu_d = 1e30, 0.0, 0.0
-    for d in d_grid:
+    for idx_d, d in enumerate(d_grid):
         p_ov, backend = c_fresnel_2layer_forward(wn, na, ka, nb, kb, float(d), n_crys, theta_deg, force_python=force_python)
         m_ov, r_ov = _fit_r2(p_ov)
+        ov_mses[idx_d] = m_ov
         if m_ov < best_ov_mse:
             best_ov_mse, best_ov_r2, best_ov_d = m_ov, r_ov, float(d)
 
         p_bu, _ = c_fresnel_2layer_forward(wn, nb, kb, na, ka, float(d), n_crys, theta_deg, force_python=force_python)
         m_bu, r_bu = _fit_r2(p_bu)
+        bu_mses[idx_d] = m_bu
         if m_bu < best_bu_mse:
             best_bu_mse, best_bu_r2, best_bu_d = m_bu, r_bu, float(d)
 
@@ -463,19 +844,21 @@ def run_single_crystal_chromatic_tomography(
         cls, d_est, r2_best = "BURIED_SUBLAYER", best_bu_d, best_bu_r2
 
     z_grid = np.linspace(0.0, 4.0, 25, dtype=np.float64)
+    ci_identifiable = True
     if cls == "OVERLAYER_SURFACE":
         c_prof = 1.0 / (1.0 + np.exp((z_grid - d_est) / 0.08))
-        ci = (max(0.0, d_est * 0.75), d_est * 1.25)
+        ci, ci_identifiable = _profile_likelihood_thickness_ci(d_grid, ov_mses, d_est, float(wn[-1] - wn[0]), n_channels=1)
     elif cls == "BURIED_SUBLAYER":
         c_prof = 1.0 / (1.0 + np.exp((d_est - z_grid) / 0.08))
-        ci = (max(0.0, d_est * 0.75), d_est * 1.25)
+        ci, ci_identifiable = _profile_likelihood_thickness_ci(d_grid, bu_mses, d_est, float(wn[-1] - wn[0]), n_channels=1)
     else:
         c_prof = np.full_like(z_grid, best_f)
         ci = (0.0, 0.0)
 
     interp = (
         f"Single-crystal chromatic depth tomography ({cls}): "
-        + (f"estimated thickness ~{d_est:.3f} um (R2={r2_best:.4f} vs homogeneous R2={best_hom_r2:.4f})."
+        + (f"estimated thickness ~{d_est:.3f} um (95% profile-likelihood CI {ci[0]:.3f}-{ci[1]:.3f} um, "
+           f"R2={r2_best:.4f} vs homogeneous R2={best_hom_r2:.4f})."
            if cls != "HOMOGENEOUS_BULK"
            else f"bulk blend fraction {best_f*100:.1f}% {overlayer_name} (R2={best_hom_r2:.4f}).")
     )
@@ -496,6 +879,8 @@ def run_single_crystal_chromatic_tomography(
         physical_interpretation=interp,
         elapsed_ms=elapsed_ms,
         backend=backend,
+        ci_method="profile_likelihood_f_test",
+        ci_identifiable=ci_identifiable,
     )
 
 
@@ -598,8 +983,10 @@ __all__ = [
     "HyperspectralFPAReport",
     "resolve_crystal_index",
     "invert_atr_optical_constants",
+    "invert_dual_crystal_optical_constants",
     "make_lorentz_optical_constants",
     "run_virtual_microtome_dual_crystal",
+    "run_virtual_microtome_from_spectra",
     "run_single_crystal_chromatic_tomography",
     "generate_synthetic_fpa_cube",
     "analyze_hyperspectral_fpa",

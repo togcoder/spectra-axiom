@@ -112,6 +112,40 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     ]
     lib.sa_hyperspectral_fpa_map.restype = c_i32
 
+    if hasattr(lib, "sa_fabry_perot_defringe"):
+        lib.sa_fabry_perot_defringe.argtypes = [
+            c_dp, c_dp, c_i32, c_dbl, c_dbl, c_i32, c_dp, c_dp, c_dp,
+        ]
+        lib.sa_fabry_perot_defringe.restype = c_i32
+
+    if hasattr(lib, "sa_rmies_emsc_correct"):
+        lib.sa_rmies_emsc_correct.argtypes = [
+            c_dp, c_dp, c_i32, c_i32, c_i32, c_dp, c_dp, c_dp,
+        ]
+        lib.sa_rmies_emsc_correct.restype = c_i32
+
+    if hasattr(lib, "sa_kubelka_munk_convert"):
+        lib.sa_kubelka_munk_convert.argtypes = [
+            c_dp, c_i32, c_i32, c_dp, c_dp,
+        ]
+        lib.sa_kubelka_munk_convert.restype = c_i32
+
+    if hasattr(lib, "sa_irras_berreman_forward"):
+        lib.sa_irras_berreman_forward.argtypes = [
+            c_dp, c_dp, c_dp, c_i32, c_dbl, c_dbl, c_dbl, c_dbl, c_dp, c_dp,
+        ]
+        lib.sa_irras_berreman_forward.restype = c_i32
+
+    if hasattr(lib, "sa_stage5_score_archetypes"):
+        c_u8p = ctypes.POINTER(ctypes.c_uint8)
+        lib.sa_stage5_score_archetypes.argtypes = [
+            c_dp, c_dp, c_u8p, c_i32,
+            c_i32, c_i32p,
+            c_dp, c_dp, c_dp, c_dp, c_i32,
+            c_dp, c_dp, c_i32p, c_dp,
+        ]
+        lib.sa_stage5_score_archetypes.restype = c_i32
+
 
 def load_native_library(force_reload: bool = False) -> Optional[ctypes.CDLL]:
     """Load the compiled C11 physics core if available, caching the handle."""
@@ -131,7 +165,7 @@ def load_native_library(force_reload: bool = False) -> Optional[ctypes.CDLL]:
             try:
                 lib = ctypes.CDLL(str(resolved))
                 _configure_signatures(lib)
-                if int(lib.sa_core_version()) != 10000:
+                if int(lib.sa_core_version()) < 10000:
                     continue
                 _LIB_HANDLE = lib
                 _LIB_PATH = str(resolved)
@@ -271,11 +305,25 @@ def c_fresnel_kk_invert(
     k_cur = np.full(n, 0.01, dtype=np.float64)
     anchor_cnt = max(4, n // 20)
     it_done = 0
+    n_pow2 = _next_pow2(2 * n)
+    pad = (n_pow2 - n) // 2
+    mirror_len = min(n, pad)
+    taper_idx = np.arange(1, mirror_len + 1, dtype=np.float64)
+    taper = 0.5 * (1.0 + np.cos(np.pi * taper_idx / float(mirror_len + 1)))
+    left_src = np.minimum(np.arange(1, mirror_len + 1), n - 1)
+    right_src = np.maximum(n - 1 - np.arange(1, mirror_len + 1), 0)
+    right_slots = min(mirror_len, n_pow2 - (pad + n))
+
     for it in range(max_iter):
         it_done = it + 1
         ln_r = 0.5 * np.log(np.maximum(R_s, 1e-12))
-        padded = np.concatenate([np.zeros(n), ln_r, np.zeros(n)])
-        h_phi = np.imag(hilbert(padded))[n : 2 * n]
+        padded = np.zeros(n_pow2, dtype=np.float64)
+        padded[pad : pad + n] = ln_r
+        if mirror_len > 0:
+            padded[pad - np.arange(1, mirror_len + 1)] = ln_r[left_src] * taper
+            if right_slots > 0:
+                padded[pad + n : pad + n + right_slots] = ln_r[right_src[:right_slots]] * taper[:right_slots]
+        h_phi = np.imag(hilbert(padded))[pad : pad + n]
         h_anc = float(np.mean(h_phi[-anchor_cnt:] if w[-1] >= w[0] else h_phi[:anchor_cnt]))
         phi = phi_inf + phase_sign * (h_phi - h_anc)
         r_cpx = np.sqrt(np.maximum(R_s, 1e-12)) * np.exp(1j * phi)
@@ -722,3 +770,543 @@ def c_hyperspectral_fpa_map(
         "weights": weights.reshape(h, w_dim, n_basis) if cube.ndim == 3 else weights,
         "backend": "numpy_fallback",
     }
+
+
+# =============================================================================
+# North Star II (v1.2.0) — Field-Ready Optical Physics C11 Bridges + Fallbacks
+# =============================================================================
+
+def c_fabry_perot_defringe(
+    wn: np.ndarray,
+    y: np.ndarray,
+    n_film: float = 1.50,
+    theta_deg: float = 0.0,
+    force_apply: bool = False,
+    force_python: bool = False,
+) -> dict:
+    """Fabry-Perot interference fringe detector, thickness meter, and Huber-IRLS de-fringer."""
+    w = np.ascontiguousarray(wn, dtype=np.float64)
+    yv = np.ascontiguousarray(y, dtype=np.float64)
+    n = int(w.size)
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_fabry_perot_defringe") and n >= 32:
+        out_y = np.empty(n, dtype=np.float64)
+        out_m = np.zeros(6, dtype=np.float64)
+        n_pow2 = _next_pow2(2 * n)
+        work = np.empty(3 * n_pow2 + 4 * n, dtype=np.float64)
+        rc = lib.sa_fabry_perot_defringe(
+            w.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            yv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n, float(n_film), float(theta_deg), 1 if force_apply else 0,
+            out_y.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            work.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "y_clean": out_y,
+                "applied": bool(out_m[0] > 0.5),
+                "thickness_um": float(out_m[1]),
+                "delta_wn_cm1": float(out_m[2]),
+                "fringe_snr": float(out_m[3]),
+                "fringe_amplitude": float(out_m[4]),
+                "reduction_pct": float(out_m[5]),
+                "backend": "native_c11",
+            }
+
+    # Pure-NumPy fallback mirroring C11 cepstral + asymmetric Huber-IRLS solver
+    if n < 32:
+        return {
+            "y_clean": yv.copy(), "applied": False, "thickness_um": 0.0,
+            "delta_wn_cm1": 0.0, "fringe_snr": 0.0, "fringe_amplitude": 0.0,
+            "reduction_pct": 0.0, "backend": "numpy_fallback",
+        }
+    n_f = float(n_film) if n_film > 1.0 else 1.50
+    sin_tf = np.sin(np.deg2rad(max(0.0, min(88.0, theta_deg)))) / n_f
+    cos_tf = float(np.sqrt(max(1.0 - sin_tf * sin_tf, 1e-6)))
+    wn_min, wn_max = float(np.min(w)), float(np.max(w))
+    wn_span = wn_max - wn_min
+    if wn_span < 100.0:
+        return {
+            "y_clean": yv.copy(), "applied": False, "thickness_um": 0.0,
+            "delta_wn_cm1": 0.0, "fringe_snr": 0.0, "fringe_amplitude": 0.0,
+            "reduction_pct": 0.0, "backend": "numpy_fallback",
+        }
+    wn_mid, wn_half = 0.5 * (wn_min + wn_max), 0.5 * wn_span
+    dwn = wn_span / float(n - 1)
+    u = (w - wn_mid) / wn_half
+    X3 = np.column_stack([np.ones(n), u, u * u])
+    c3, *_ = np.linalg.lstsq(X3, yv, rcond=None)
+    detr = yv - X3 @ c3
+    rob_sig = max(float(np.mean(np.abs(detr))) * 1.2533, 1e-6)
+    clipped = np.clip(detr, -2.5 * rob_sig, 1.8 * rob_sig)
+    hann = 0.5 * (1.0 - np.cos(2.0 * np.pi * np.arange(n) / float(n - 1)))
+    n_pow2 = _next_pow2(2 * n)
+    spec_fft = np.fft.rfft(clipped * hann, n=n_pow2)
+    pwr = np.abs(spec_fft) ** 2
+
+    opd_min = 2.0 * n_f * cos_tf * 1.8e-4
+    opd_max = 2.0 * n_f * cos_tf * 150.0e-4
+    k_lo = max(4, int(opd_min * n_pow2 * dwn))
+    k_hi = min(n_pow2 // 2 - 4, int(opd_max * n_pow2 * dwn) + 1)
+    if k_hi <= k_lo + 4:
+        return {
+            "y_clean": yv.copy(), "applied": False, "thickness_um": 0.0,
+            "delta_wn_cm1": 0.0, "fringe_snr": 0.0, "fringe_amplitude": 0.0,
+            "reduction_pct": 0.0, "backend": "numpy_fallback",
+        }
+    band = pwr[k_lo : k_hi + 1]
+    best_k = k_lo + int(np.argmax(band))
+    best_p = float(pwr[best_k])
+    half_k = best_k // 2
+    if k_lo <= half_k <= k_hi:
+        lo_h, hi_h = max(k_lo, half_k - 1), min(k_hi, half_k + 1)
+        sub_h = pwr[lo_h : hi_h + 1]
+        if float(np.max(sub_h)) > 0.35 * best_p:
+            best_k = lo_h + int(np.argmax(sub_h))
+            best_p = float(pwr[best_k])
+    bg = max(float(np.median(band)), 1e-18)
+    fringe_snr = float(np.sqrt(best_p / bg))
+
+    def _fit_irls(ws: np.ndarray, ys: np.ndarray, opd_cm: float, h2: bool) -> tuple[np.ndarray, np.ndarray]:
+        us = (ws - wn_mid) / wn_half
+        phi = 2.0 * np.pi * opd_cm * ws
+        cols = [np.ones_like(ws), us, np.cos(phi), np.sin(phi)]
+        if h2:
+            cols.extend([np.cos(2.0 * phi), np.sin(2.0 * phi)])
+        B = np.column_stack(cols)
+        wt = np.ones_like(ys)
+        beta = np.zeros(B.shape[1])
+        for _ in range(6):
+            Bw = B * wt[:, None]
+            A = Bw.T @ B + 1e-9 * np.eye(B.shape[1])
+            beta = np.linalg.solve(A, Bw.T @ ys)
+            res = ys - B @ beta
+            sc = max(float(np.mean(np.abs(res))) * 1.2533, 1e-6)
+            wt = np.ones_like(ys)
+            pos = res > 0.75 * sc
+            wt[pos] = np.maximum(1.0 / ((res[pos] / (0.75 * sc)) ** 3), 1e-4)
+            neg = res < -1.8 * sc
+            wt[neg] = (1.8 * sc) / np.abs(res[neg])
+        return beta, wt
+
+    opd_step = 1.0 / (n_pow2 * dwn)
+    opd_best = best_k * opd_step
+    best_a2 = -1.0
+    for s in range(-12, 13):
+        opd_try = (best_k + s / 12.0) * opd_step
+        if opd_try <= 0.0:
+            continue
+        bt, _ = _fit_irls(w, yv, opd_try, False)
+        a2 = float(bt[2] ** 2 + bt[3] ** 2)
+        if a2 > best_a2:
+            best_a2, opd_best = a2, opd_try
+
+    mid = n // 2
+    b1, _ = _fit_irls(w[:mid], yv[:mid], opd_best, False)
+    b2, _ = _fit_irls(w[mid:], yv[mid:], opd_best, False)
+    a1, a2 = float(np.hypot(b1[2], b1[3])), float(np.hypot(b2[2], b2[3]))
+    phase_coh = float((b1[2] * b2[2] + b1[3] * b2[3]) / (a1 * a2 + 1e-12))
+    amp_ratio = float(min(a1, a2) / (max(a1, a2) + 1e-12))
+
+    bf, wt_f = _fit_irls(w, yv, opd_best, True)
+    fringe_amp = float(np.hypot(bf[2], bf[3]))
+    y_span = max(float(np.max(yv) - np.min(yv)), 1e-6)
+    pass_gate = bool(
+        force_apply
+        or (fringe_snr >= 4.2 and phase_coh >= 0.55 and amp_ratio >= 0.25 and fringe_amp >= max(0.004 * y_span, 0.0025))
+    )
+    if pass_gate:
+        phi = 2.0 * np.pi * opd_best * w
+        fr = bf[2] * np.cos(phi) + bf[3] * np.sin(phi) + bf[4] * np.cos(2.0 * phi) + bf[5] * np.sin(2.0 * phi)
+        y_clean = yv - fr
+        base = bf[0] + bf[1] * u
+        vb = float(np.sum(wt_f * (yv - base) ** 2))
+        va = float(np.sum(wt_f * (y_clean - base) ** 2))
+        red = max(0.0, (1.0 - va / max(vb, 1e-12)) * 100.0)
+    else:
+        y_clean = yv.copy()
+        red = 0.0
+    return {
+        "y_clean": y_clean,
+        "applied": pass_gate,
+        "thickness_um": float((opd_best * 1e4) / (2.0 * n_f * cos_tf)) if pass_gate else 0.0,
+        "delta_wn_cm1": float(1.0 / max(opd_best, 1e-12)) if pass_gate else 0.0,
+        "fringe_snr": fringe_snr,
+        "fringe_amplitude": fringe_amp,
+        "reduction_pct": float(red),
+        "backend": "numpy_fallback",
+    }
+
+
+def c_rmies_emsc_correct(
+    wn: np.ndarray,
+    y: np.ndarray,
+    max_iter: int = 5,
+    force_apply: bool = False,
+    force_python: bool = False,
+) -> dict:
+    """Iterative Resonant Mie Scattering EMSC (Van de Hulst basis + KK dispersion coupling)."""
+    w = np.ascontiguousarray(wn, dtype=np.float64)
+    yv = np.ascontiguousarray(y, dtype=np.float64)
+    n = int(w.size)
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_rmies_emsc_correct") and n >= 32:
+        out_y = np.empty(n, dtype=np.float64)
+        out_m = np.zeros(6, dtype=np.float64)
+        n_pow2 = _next_pow2(2 * n)
+        work = np.empty(3 * n_pow2 + 16 * n, dtype=np.float64)
+        rc = lib.sa_rmies_emsc_correct(
+            w.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            yv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n, int(max_iter), 1 if force_apply else 0,
+            out_y.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            work.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "y_clean": out_y,
+                "applied": bool(out_m[0] > 0.5),
+                "eff_diameter_um": float(out_m[1]),
+                "eff_n0": float(out_m[2]),
+                "scatter_energy_ratio": float(out_m[3]),
+                "disp_asym_before": float(out_m[4]),
+                "disp_asym_after": float(out_m[5]),
+                "backend": "native_c11",
+            }
+
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    from scipy.signal import hilbert
+
+    if n < 32:
+        return {
+            "y_clean": yv.copy(), "applied": False, "eff_diameter_um": 0.0,
+            "eff_n0": 0.0, "scatter_energy_ratio": 0.0,
+            "disp_asym_before": 0.0, "disp_asym_after": 0.0, "backend": "numpy_fallback",
+        }
+    wn_mid = 0.5 * (float(np.min(w)) + float(np.max(w)))
+    wn_half = max(0.5 * (float(np.max(w)) - float(np.min(w))), 10.0)
+    u = (w - wn_mid) / wn_half
+    mie_d = np.array([6.0, 9.5, 13.5, 18.0, 23.0, 29.0], dtype=np.float64)
+    mie_n = np.array([1.38, 1.44, 1.48, 1.42, 1.50, 1.46], dtype=np.float64)
+    Q = []
+    for dm, nm in zip(mie_d, mie_n):
+        rho = np.maximum(2.0 * np.pi * (dm * 1e-4) * (nm - 1.0) * w, 1e-4)
+        qv = 2.0 - (4.0 / rho) * np.sin(rho) + (4.0 / (rho * rho)) * (1.0 - np.cos(rho))
+        qv -= float(np.mean(qv))
+        qv /= max(float(np.sqrt(np.mean(qv * qv))), 1e-9)
+        Q.append(qv)
+    Q_mat = np.column_stack(Q)
+
+    quiet = ((w >= 2500.0) & (w <= 2750.0)) | ((w >= 3750.0) & (w <= 3950.0))
+    y_floor = float(np.mean(yv[quiet])) if int(np.sum(quiet)) >= 6 else float(yv[0])
+    d0 = yv - y_floor
+    disp_before = float(np.sum(d0[d0 < 0.0] ** 2) / (np.sum(d0[d0 >= 0.0] ** 2) + 1e-12))
+    z_ref = np.maximum(d0, 0.0)
+
+    pad = min(256, max(32, n // 4))
+    reg = np.diag([1e-6, 1e-6, 1e-6, 1e-6, 1e-6] + [1e-2] * 6)
+    beta = np.zeros(11)
+    z_cur = yv.copy()
+    for _ in range(max(1, min(12, int(max_iter)))):
+        h_ref = np.imag(hilbert(np.pad(z_ref, pad, mode="reflect")))[pad : pad + n]
+        X = np.column_stack([z_ref, h_ref, np.ones(n), u, u * u, Q_mat])
+        beta = np.linalg.solve(X.T @ X + reg, X.T @ yv)
+        b_sc = max(float(beta[0]), 0.25)
+        scat = beta[2] + beta[3] * u + beta[4] * u * u + beta[1] * h_ref + Q_mat @ beta[5:]
+        z_cur = (yv - scat) / b_sc
+        z_ref = np.maximum(z_cur, 0.0)
+
+    mie_only = beta[3] * u + beta[4] * u * u + Q_mat @ beta[5:]
+    scatter_ratio = float(np.sum(mie_only ** 2) / max(float(np.sum((yv - np.mean(yv)) ** 2)), 1e-12))
+    disp_after = float(np.sum(z_cur[z_cur < 0.0] ** 2) / (np.sum(z_cur[z_cur >= 0.0] ** 2) + 1e-12))
+    disp_coupling = float(abs(beta[1]) / (abs(beta[0]) + 1e-6))
+    wm = np.abs(beta[5:])
+    wsum = float(np.sum(wm))
+    d_est = float(np.dot(wm, mie_d) / wsum) if wsum > 1e-9 else 0.0
+    n0_est = float(np.dot(wm, mie_n) / wsum) if wsum > 1e-9 else 1.45
+
+    pass_gate = bool(
+        force_apply
+        or (disp_before >= 0.015 and disp_after <= 0.55 * disp_before and (disp_coupling >= 0.035 or scatter_ratio >= 0.06))
+        or (scatter_ratio >= 0.16 and (disp_coupling >= 0.04 or disp_before >= 0.010))
+    )
+    return {
+        "y_clean": np.maximum(z_cur, 0.0) if pass_gate else yv.copy(),
+        "applied": pass_gate,
+        "eff_diameter_um": d_est if pass_gate else 0.0,
+        "eff_n0": n0_est if pass_gate else 0.0,
+        "scatter_energy_ratio": scatter_ratio,
+        "disp_asym_before": disp_before,
+        "disp_asym_after": disp_after if pass_gate else disp_before,
+        "backend": "numpy_fallback",
+    }
+
+
+def c_kubelka_munk_convert(
+    r_in: np.ndarray,
+    is_percent: bool = False,
+    force_python: bool = False,
+) -> dict:
+    """Kubelka-Munk DRIFTS transform with Reststrahlen specular reflection diagnostic."""
+    rv = np.ascontiguousarray(r_in, dtype=np.float64)
+    n = int(rv.size)
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_kubelka_munk_convert") and n >= 4:
+        out_km = np.empty(n, dtype=np.float64)
+        out_m = np.zeros(4, dtype=np.float64)
+        rc = lib.sa_kubelka_munk_convert(
+            rv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n, 1 if is_percent else 0,
+            out_km.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "km": out_km,
+                "r_min": float(out_m[0]),
+                "r_max": float(out_m[1]),
+                "km_max": float(out_m[2]),
+                "reststrahlen_index": float(out_m[3]),
+                "backend": "native_c11",
+            }
+    r_raw = rv * (0.01 if is_percent else 1.0)
+    r_clip = np.clip(r_raw, 1e-4, 0.9999)
+    km = ((1.0 - r_clip) ** 2) / (2.0 * r_clip)
+    r_mean = float(np.mean(r_clip))
+    spec_pts = int(np.sum(r_raw > 0.985))
+    curv = 2.0 * r_raw[1:-1] - (r_raw[:-2] + r_raw[2:])
+    mask = (r_raw[1:-1] > r_mean + 0.15) & (r_raw[1:-1] > 0.85) & (curv > 0.002)
+    rest_idx = float(spec_pts / max(n, 1) + 3.0 * np.sum(mask) / max(n, 1) + 2.0 * np.sum(r_raw[1:-1][mask] - r_mean) / max(n, 1))
+    return {
+        "km": km,
+        "r_min": float(np.min(r_raw)),
+        "r_max": float(np.max(r_raw)),
+        "km_max": float(np.max(km)),
+        "reststrahlen_index": rest_idx,
+        "backend": "numpy_fallback",
+    }
+
+
+def c_irras_berreman_forward(
+    wn: np.ndarray,
+    n_film: np.ndarray,
+    k_film: np.ndarray,
+    d_nm: float = 20.0,
+    theta_deg: float = 80.0,
+    n_metal: float = 10.0,
+    k_metal: float = 60.0,
+    force_python: bool = False,
+) -> dict:
+    """Exact 3-medium Abeles p-polarized IRRAS / Berreman LO-mode forward solver on metal substrates."""
+    w = np.ascontiguousarray(wn, dtype=np.float64)
+    nf = np.ascontiguousarray(n_film, dtype=np.float64)
+    kf = np.ascontiguousarray(k_film, dtype=np.float64)
+    n = int(w.size)
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_irras_berreman_forward") and n >= 4:
+        out_abs = np.empty(n, dtype=np.float64)
+        out_lf = np.empty(n, dtype=np.float64)
+        rc = lib.sa_irras_berreman_forward(
+            w.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            nf.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            kf.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n, float(d_nm), float(theta_deg), float(n_metal), float(k_metal),
+            out_abs.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_lf.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "irras_absorbance": out_abs,
+                "loss_fn": out_lf,
+                "backend": "native_c11",
+            }
+    rad = np.deg2rad(theta_deg if 0.0 < theta_deg < 89.5 else 80.0)
+    sin2, cos_t = float(np.sin(rad) ** 2), float(np.cos(rad))
+    d_cm = max(float(d_nm), 0.0) * 1e-7
+    eps0, kz0 = 1.0 + 0j, cos_t + 0j
+    eps2 = (max(float(n_metal), 0.1) + 1j * max(float(k_metal), 0.1)) ** 2
+    kz2 = np.sqrt(eps2 - sin2)
+    if kz2.imag < 0:
+        kz2 = -kz2
+    Rp_bare = max(float(np.abs((eps2 * kz0 - eps0 * kz2) / (eps2 * kz0 + eps0 * kz2)) ** 2), 1e-12)
+    eps1 = (np.maximum(nf, 0.05) + 1j * np.maximum(kf, 0.0)) ** 2
+    loss_fn = eps1.imag / np.maximum(eps1.real ** 2 + eps1.imag ** 2, 1e-12)
+    if d_cm <= 1e-12:
+        return {"irras_absorbance": np.zeros(n, dtype=np.float64), "loss_fn": loss_fn, "backend": "numpy_fallback"}
+    kz1 = np.sqrt(eps1 - sin2)
+    kz1 = np.where(kz1.imag < 0, -kz1, kz1)
+    r01p = (eps1 * kz0 - eps0 * kz1) / (eps1 * kz0 + eps0 * kz1)
+    r12p = (eps2 * kz1 - eps1 * kz2) / (eps2 * kz1 + eps1 * kz2)
+    e2ib = np.exp(1j * 4.0 * np.pi * w * d_cm * kz1)
+    rp = (r01p + r12p * e2ib) / (1.0 + r01p * r12p * e2ib)
+    Rp = np.abs(rp) ** 2
+    irras_abs = -np.log10(np.maximum(Rp / Rp_bare, 1e-9))
+    return {"irras_absorbance": irras_abs, "loss_fn": loss_fn, "backend": "numpy_fallback"}
+
+
+def c_stage5_score_archetypes(
+    wn: np.ndarray,
+    y: np.ndarray,
+    arch_meta: np.ndarray,
+    band_lo: np.ndarray,
+    band_hi: np.ndarray,
+    band_min_h: np.ndarray,
+    band_weight: np.ndarray,
+    valid_mask: Optional[np.ndarray] = None,
+    force_python: bool = False,
+) -> dict:
+    """Fast C11/WASM Stage 5 archetype scorer across built-in and LocalLabPack archetypes."""
+    w = np.ascontiguousarray(wn, dtype=np.float64)
+    yv = np.ascontiguousarray(y, dtype=np.float64)
+    n = int(w.size)
+    vm = np.ones(n, dtype=np.uint8) if valid_mask is None else np.ascontiguousarray(valid_mask.astype(np.uint8), dtype=np.uint8)
+    am = np.ascontiguousarray(arch_meta, dtype=np.int32).ravel()
+    n_arch = int(am.size // 6)
+    blo = np.ascontiguousarray(band_lo, dtype=np.float64)
+    bhi = np.ascontiguousarray(band_hi, dtype=np.float64)
+    bmh = np.ascontiguousarray(band_min_h, dtype=np.float64)
+    bwt = np.ascontiguousarray(band_weight, dtype=np.float64)
+    n_bands = int(blo.size)
+
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_stage5_score_archetypes") and n >= 8 and n_arch > 0 and n_bands > 0:
+        out_scores = np.zeros(n_arch, dtype=np.float64)
+        out_cov = np.zeros(n_arch, dtype=np.float64)
+        out_forb = np.zeros(n_arch, dtype=np.int32)
+        out_sum = np.zeros(6, dtype=np.float64)
+        rc = lib.sa_stage5_score_archetypes(
+            w.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            yv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            vm.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
+            n,
+            n_arch,
+            am.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            blo.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            bhi.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            bmh.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            bwt.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_bands,
+            out_scores.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_cov.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_forb.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            out_sum.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "scores": out_scores,
+                "mandatory_coverage": out_cov,
+                "forbidden_violations": out_forb,
+                "best_index": int(round(out_sum[0])),
+                "second_index": int(round(out_sum[1])),
+                "best_score": float(out_sum[2]),
+                "margin": float(out_sum[3]),
+                "best_mandatory_coverage": float(out_sum[4]),
+                "tier_code": int(round(out_sum[5])),
+                "backend": "native_c11",
+            }
+
+    # Exact NumPy fallback mirroring sa_stage5_score_archetypes
+    vm_b = vm.astype(bool)
+    y_max = float(np.max(yv[vm_b])) if np.any(vm_b) else 0.0
+    out_scores = np.zeros(n_arch, dtype=np.float64)
+    out_cov = np.zeros(n_arch, dtype=np.float64)
+    out_forb = np.zeros(n_arch, dtype=np.int32)
+    if y_max < 1e-9 or n < 8 or n_arch <= 0:
+        return {
+            "scores": out_scores,
+            "mandatory_coverage": out_cov,
+            "forbidden_violations": out_forb,
+            "best_index": -1,
+            "second_index": -1,
+            "best_score": 0.0,
+            "margin": 0.0,
+            "best_mandatory_coverage": 0.0,
+            "tier_code": 0,
+            "backend": "numpy_fallback",
+        }
+    yn = yv / y_max
+    best_idx, second_idx = -1, -1
+    best_score, second_score, best_cov, best_forb = -1.0, -1.0, 0.0, 0
+    for a in range(n_arch):
+        m_off, m_cnt, s_off, s_cnt, f_off, f_cnt = (int(am[6 * a + k]) for k in range(6))
+        m_wsum = m_wscore = 0.0
+        m_testable = m_hits = 0
+        for b in range(m_off, min(m_off + m_cnt, n_bands)):
+            msk = vm_b & (w >= blo[b]) & (w <= bhi[b])
+            if not np.any(msk):
+                continue
+            m_testable += 1
+            h = max(0.0, float(np.max(yn[msk])))
+            mh = max(float(bmh[b]), 1e-4)
+            wt = float(bwt[b]) if bwt[b] > 0.0 else 1.0
+            if h >= mh:
+                m_hits += 1
+            m_wsum += wt
+            m_wscore += wt * min(1.0, h / mh)
+        mand_cov = m_hits / m_testable if m_testable > 0 else 0.0
+        mand_score = m_wscore / m_wsum if m_wsum > 1e-9 else 0.0
+
+        s_wsum = s_wscore = 0.0
+        for b in range(s_off, min(s_off + s_cnt, n_bands)):
+            msk = vm_b & (w >= blo[b]) & (w <= bhi[b])
+            if not np.any(msk):
+                continue
+            h = max(0.0, float(np.max(yn[msk])))
+            mh = max(float(bmh[b]), 1e-4)
+            wt = float(bwt[b]) if bwt[b] > 0.0 else 0.5
+            s_wsum += wt
+            s_wscore += wt * min(1.0, h / mh)
+        supp_score = s_wscore / s_wsum if s_wsum > 1e-9 else mand_score
+
+        f_pen = 0.0
+        f_viol = 0
+        for b in range(f_off, min(f_off + f_cnt, n_bands)):
+            msk = vm_b & (w >= blo[b]) & (w <= bhi[b])
+            if not np.any(msk):
+                continue
+            h = max(0.0, float(np.max(yn[msk])))
+            mh = max(float(bmh[b]), 1e-4)
+            wt = float(bwt[b]) if bwt[b] > 0.0 else 1.0
+            if h >= mh:
+                f_viol += 1
+                f_pen += 0.22 * wt * min(2.0, h / mh)
+
+        score = (0.68 * mand_score + 0.32 * supp_score) * (0.45 + 0.55 * mand_cov) - f_pen
+        if f_viol > 0 and score > 0.45:
+            score = 0.45
+        score = float(np.clip(score, 0.0, 1.0))
+        out_scores[a] = score
+        out_cov[a] = mand_cov
+        out_forb[a] = f_viol
+        if score > best_score:
+            second_score, second_idx = best_score, best_idx
+            best_score, best_idx, best_cov, best_forb = score, a, mand_cov, f_viol
+        elif score > second_score:
+            second_score, second_idx = score, a
+
+    margin = (best_score - second_score) if second_score >= 0.0 else best_score
+    tier_code = 0
+    if best_score >= 0.72 and margin >= 0.08 and best_cov >= 0.999 and best_forb == 0:
+        tier_code = 4
+    elif best_score >= 0.58 and margin >= 0.04 and best_cov >= 0.75 and best_forb == 0:
+        tier_code = 3
+    elif best_score >= 0.42 and best_cov >= 0.50:
+        tier_code = 2
+    elif best_score >= 0.25:
+        tier_code = 1
+    return {
+        "scores": out_scores,
+        "mandatory_coverage": out_cov,
+        "forbidden_violations": out_forb,
+        "best_index": best_idx,
+        "second_index": second_idx,
+        "best_score": max(0.0, best_score),
+        "margin": max(0.0, margin),
+        "best_mandatory_coverage": best_cov,
+        "tier_code": tier_code,
+        "backend": "numpy_fallback",
+    }
+
+

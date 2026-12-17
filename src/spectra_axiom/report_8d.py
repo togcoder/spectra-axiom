@@ -9,6 +9,7 @@ import html
 import re
 from typing import Any
 
+from spectra_axiom.diagnostic_codes import render_diagnostic
 from spectra_axiom.i18n import (
     localize_falsification_title,
     localize_family_name,
@@ -17,6 +18,7 @@ from spectra_axiom.i18n import (
 )
 from spectra_axiom.nomenclature import resolve_disposition, resolve_localized_label
 from spectra_axiom.opus_io import get_modality_label
+from spectra_axiom.plant_provenance import evaluate_plant_provenance
 
 _SAFE_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 _SAFE_DASH_RE = re.compile(r"^[0-9.,\s]+$")
@@ -350,6 +352,87 @@ def generate_8d_report_html(
                 </section>"""
             )
 
+        # Wrap all above verified spectroscopic blocks under explicit Section A banner
+        sec_a_hdr = render_diagnostic("PROV_SECTION_A_EVIDENCE", eff_lang)
+        body_sections.insert(0, f'<div class="sec-a-banner">{_esc(sec_a_hdr)}</div>')
+
+        # Optional Process Gauges & Golden-Lot QC inside Section A (direct physical measurements)
+        gauges_payload = payload.get("process_gauges") or []
+        if isinstance(gauges_payload, dict):
+            gauges_payload = gauges_payload.get("applicable_gauges") or []
+        if gauges_payload:
+            g_rows = "".join(
+                f"<tr><td><strong>{_esc(g.get('name') or g.get('gauge_id'))}</strong></td>"
+                f"<td><strong>{_esc(g.get('value'))} {_esc(g.get('unit',''))}</strong></td>"
+                f"<td>{_esc(g.get('status'))}</td><td>{_esc(g.get('interpretation'))}</td></tr>"
+                for g in gauges_payload if g.get("applicable", True)
+            )
+            if g_rows:
+                body_sections.append(
+                    f'<section class="sec"><h2>Process &amp; Cure Gauges (Section A)</h2>'
+                    f'<table><thead><tr><th>Gauge</th><th>Value</th><th>Status</th><th>Detail</th></tr></thead>'
+                    f'<tbody>{g_rows}</tbody></table></section>'
+                )
+
+        # SECTION B — Strictly separated Advisory Plant Root-Cause Hypotheses & Field Verification Checklist
+        prov_data = payload.get("plant_provenance")
+        if prov_data is None:
+            ver_sp = str(ep.get("verdict_label_en") or d.get("level3_material") or ax.get("de_novo_family") or "")
+            prov_obj = evaluate_plant_provenance(
+                verified_species_or_family=ver_sp,
+                verified_tier=ep_tier or str(d.get("decision_level") or ""),
+                optical_flags=payload.get("optical_flags") or (),
+                process_gauges=gauges_payload,
+                golden_lot_result=payload.get("golden_lot"),
+                tomography_class=payload.get("tomography_class"),
+                lang=eff_lang,
+            )
+            prov_data = prov_obj.to_dict()
+
+        if isinstance(prov_data, dict):
+            sec_b_hdr = str(prov_data.get("section_b_heading") or render_diagnostic("PROV_SECTION_B_ADVISORY", eff_lang))
+            sec_b_disc = str(prov_data.get("section_b_advisory_disclaimer") or render_diagnostic("PROV_ADVISORY_DISCLAIMER", eff_lang))
+            hyps = prov_data.get("section_b_hypotheses") or []
+            if hyps:
+                hyp_cards = []
+                for h in hyps[:4]:
+                    chk_items = ""
+                    for stp in (h.get("verification_checklist") or []):
+                        chk_items += (
+                            f"<tr><td><strong>{_esc(stp.get('station'))}</strong></td>"
+                            f"<td>{_esc(stp.get('action'))}</td>"
+                            f"<td>{_esc(stp.get('confirm_criterion'))}</td>"
+                            f"<td>{_esc(stp.get('falsify_criterion'))}</td></tr>"
+                        )
+                    chk_tbl = (
+                        f"<table><thead><tr><th>Station</th><th>Check Action</th><th>Confirm</th><th>Falsify</th></tr></thead><tbody>{chk_items}</tbody></table>"
+                        if chk_items else ""
+                    )
+                    hyp_cards.append(
+                        f"""<div class="advisory-card">
+                          <div class="adv-head">#{_esc(h.get('rank'))} [{_esc(h.get('advisory_label','ADVISORY_PLANT_HYPOTHESIS_UNVERIFIED'))}] {_esc(h.get('title'))}</div>
+                          <div class="muted">Zone: {_esc(h.get('plant_zone'))} &nbsp;|&nbsp; Form: {_esc(h.get('physical_form_clue'))}</div>
+                          <p class="note"><strong>Sources:</strong> {_esc(h.get('likely_sources'))}</p>
+                          <p class="note"><strong>Impact:</strong> {_esc(h.get('risk_impact'))}</p>
+                          {chk_tbl}
+                        </div>"""
+                    )
+                body_sections.append(
+                    f"""<section class="sec sec-b-wrap">
+                    <div class="sec-b-banner">{_esc(sec_b_hdr)}</div>
+                    <div class="advisory-disclaimer">{_esc(sec_b_disc)}</div>
+                    {"".join(hyp_cards)}
+                    </section>"""
+                )
+            else:
+                body_sections.append(
+                    f"""<section class="sec sec-b-wrap">
+                    <div class="sec-b-banner">{_esc(sec_b_hdr)}</div>
+                    <div class="advisory-disclaimer">{_esc(sec_b_disc)}</div>
+                    <p class="muted">—</p>
+                    </section>"""
+                )
+
     elif mode == "subtract":
         sub = payload["subtraction"]
         res = payload["residual_analysis"]
@@ -559,6 +642,12 @@ def generate_8d_report_html(
   .sig-box {{ border: 1px dashed #cbd5e1; border-radius: 6px; padding: 10px; min-height: 68px; font-size: 11.5px; }}
   .sig-title {{ font-weight: 700; color: #334155; }}
   .footer {{ margin-top: 12px; font-size: 10.5px; color: #64748b; display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 6px; }}
+  .sec-a-banner {{ background: #1e3a8a; color: #ffffff; font-weight: 700; font-size: 11.5px; padding: 6px 10px; border-radius: 5px; margin-bottom: 10px; letter-spacing: 0.3px; }}
+  .sec-b-wrap {{ border-top: 2px dashed #d97706; padding-top: 12px; margin-top: 16px; }}
+  .sec-b-banner {{ background: #b45309; color: #ffffff; font-weight: 700; font-size: 11.5px; padding: 6px 10px; border-radius: 5px; margin-bottom: 8px; letter-spacing: 0.3px; }}
+  .advisory-disclaimer {{ background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 7px 10px; border-radius: 6px; font-size: 11.3px; margin-bottom: 10px; }}
+  .advisory-card {{ background: #fffdf5; border: 1px solid #fde68a; border-radius: 6px; padding: 9px 11px; margin-bottom: 10px; page-break-inside: avoid; }}
+  .adv-head {{ font-weight: 700; color: #92400e; font-size: 12.2px; margin-bottom: 3px; }}
   @media print {{
     body {{ background: #fff; }}
     .toolbar {{ display: none !important; }}

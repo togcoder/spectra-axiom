@@ -1,0 +1,5 @@
+audit_suite,n_evaluated,metric_primary,metric_secondary,mean_latency_ms,pass
+Plant_Provenance_&_8D_Split_Report,4,"rules=8, 4lang_XSS_CSP_pass=4/4",Section A (Verified FTIR) strictly separated from Section B (Advisory),2.5,True
+NonRegression_FF247_Real_OPUS (n=247),247,"readable=247/247 (0 crashes), tiers={'T1_DE_NOVO_STRUCTURAL_SKETCH': 17, 'T2_CHEMICAL_SUBCLASS': 37, 'T3_COMPOSITE_BLEND': 27, 'T3_POLYMER_FAMILY': 77, 'T4_EXACT_SPECIES': 89}","identified(T1-T4)=247/247 (100.0%), tier_match_vs_PR2=231/247 (93.5%)",153.15,True
+Metadata_Audit_FTIR_Plastics_6000,6000,"total_records=6000, unique_XY_sha256=5039 (duplicates=961)",classes=6 (metadata log verified; raw XY not in CSV),0.0,True
+C11_Stage5_Throughput_Real_FF247 (n=2470 evals),2470,total_time=2.48 s (998 spectra/sec),mean_latency=1.002 ms/spectrum (< 100 ms invariant),1.002,True

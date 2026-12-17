@@ -478,9 +478,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-shift", action="store_true", help="Disable +-6 cm^-1 shift-elastic component alignment.")
     parser.add_argument("--no-perturbation-audit", action="store_true", help="Skip Stage 5 F3 perturbation/ablation fragility check for faster batch runs.")
     parser.add_argument("--optical-invert", action="store_true", help="v1.0.0 Exact Bertie-Eysel Maxwell-Fresnel optical constant inversion (n, k, LO/TO).")
+    parser.add_argument("--field-optics", action="store_true", help="v1.2.0 North Star II Field-Ready Optical Physics (Fabry-Perot de-fringing, RMieS-EMSC, Multi-Angle ATR, DRIFTS K-M).")
+    parser.add_argument("--process-gauges", action="store_true", help="v1.2.0 North Star IV 6 Industrial Process Gauges (Epoxy/PU/Silicone/UV-Acrylate cure, Carbonyl Index, Crystallinity).")
+    parser.add_argument("--provenance", action="store_true", help="v1.2.0 North Star VII Split Section A (Verified FTIR) / Section B (Advisory Plant Provenance & Checklist).")
+    parser.add_argument("--golden-lot-dir", metavar="REF_DIR", help="v1.2.0 North Star III Train Golden-Lot envelope from REF_DIR and screen input spectrum.")
     parser.add_argument("--crystal", default="diamond", help="ATR crystal for --optical-invert (diamond, ge, znse, si).")
     parser.add_argument("--n-inf", type=float, default=1.50, help="High-frequency refractive index n_inf for --optical-invert (default: 1.50).")
-    parser.add_argument("--denovo", action="store_true", help="v1.0.0 Wilson-GF Voigt deconvolution & Analysis-by-Synthesis De Novo structure inference.")
+    parser.add_argument("--denovo", action="store_true", help="v1.0.0 Wilson-GF Voigt deconvolution & Compositional Fragment De Novo structure inference.")
     parser.add_argument("--microtome-demo", action="store_true", help="v1.0.0 Run 2x2 Abeles 3D Virtual Microtome depth tomography demonstration.")
     parser.add_argument("--fpa-demo", action="store_true", help="v1.0.0 Run 64x64 (4,096-pixel) OpenMP FPA hyperspectral chemical imaging benchmark.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
@@ -737,6 +741,51 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
+    if args.field_optics:
+        from spectra_axiom.optical_field import auto_condition_field_optics
+
+        _, f_rep = auto_condition_field_optics(spec, n_film=args.n_inf)
+        if args.json or args.agent_json:
+            print(json.dumps({"sample": src_path.name, "field_optics": f_rep.to_dict()}, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"[North Star II Field Optics] {src_path.name} | clean_locked={f_rep.clean_locked} | transforms={f_rep.applied_transforms}"
+            )
+        return 0
+
+    if args.golden_lot_dir:
+        from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+
+        gl = evaluate_folder_golden_lot(
+            Path(args.golden_lot_dir),
+            material_name=Path(args.golden_lot_dir).name,
+            test_files=[src_path],
+            lang=args.lang,
+        )
+        if args.json or args.agent_json:
+            print(json.dumps(gl, indent=2, ensure_ascii=False))
+        else:
+            dec0 = gl["decisions"][0]
+            print(
+                f"[North Star III Golden-Lot QC] {src_path.name} vs {args.golden_lot_dir} (n_train={gl['n_train']})\n"
+                f"  Verdict: {dec0['verdict']} | T2={dec0['hotelling_t2']:.2f}/{dec0['t2_limit']:.2f} | Q={dec0['q_residual']:.4f}/{dec0['q_limit']:.4f} | MaxGLRT-Z={dec0['max_glrt_z']:.2f}"
+            )
+        return 0
+
+    if args.process_gauges:
+        from spectra_axiom.quant_assay import compute_industrial_process_gauges
+
+        _, dec_tmp = analyze_with_lab_pack(spec, lab_pack, basis=basis, enable_perturbation_audit=False)
+        pg = compute_industrial_process_gauges(spec, material_family=dec_tmp.level3_material or "")
+        if args.json or args.agent_json:
+            print(json.dumps({"sample": src_path.name, "process_gauges": pg.to_dict()}, indent=2, ensure_ascii=False))
+        else:
+            print(f"[North Star IV Industrial Process Gauges] {src_path.name} (material={dec_tmp.level3_material})")
+            for g in pg.all_gauges:
+                if g.applicable:
+                    print(f"  - {g.gauge_id}: {g.value:.3f} {g.unit} [{g.status}]")
+        return 0
+
     if args.denovo:
         dn = infer_denovo_structure(spec.wavenumbers, spec.absorbance)
         if args.json or args.agent_json:
@@ -758,6 +807,18 @@ def main(argv: list[str] | None = None) -> int:
         bom_expected_slots=bom_slots,
         enable_perturbation_audit=not args.no_perturbation_audit,
     )
+    prov_dict = None
+    if args.provenance:
+        from spectra_axiom.plant_provenance import evaluate_plant_provenance
+
+        tax = lab_pack.plant_provenance if (lab_pack is not None and lab_pack.plant_provenance is not None) else None
+        prov_rep = evaluate_plant_provenance(
+            verified_species_or_family=decision.level3_material or "",
+            taxonomy=tax,
+            lang=args.lang,
+        )
+        prov_dict = prov_rep.to_dict()
+
     if args.agent_json:
         env = build_agent_envelope(
             spec,
@@ -767,19 +828,32 @@ def main(argv: list[str] | None = None) -> int:
             file_path=src_path,
             lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
         )
+        if prov_dict is not None:
+            env["plant_provenance_advisory"] = prov_dict
         if args.output_json:
             out_p = Path(args.output_json)
             out_p.parent.mkdir(parents=True, exist_ok=True)
             out_p.write_text(json.dumps(env, indent=2, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(env, indent=2, ensure_ascii=False))
     elif args.json:
-        print(json.dumps({"level1": asdict(report), "decision": asdict(decision)}, indent=2, ensure_ascii=False))
+        out_obj = {"level1": asdict(report), "decision": asdict(decision)}
+        if prov_dict is not None:
+            out_obj["plant_provenance_advisory"] = prov_dict
+        print(json.dumps(out_obj, indent=2, ensure_ascii=False))
     else:
         print(_format_report(args.opus_file, report, decision, lang=args.lang))
+        if prov_dict is not None:
+            print(f"\n[SECTION B — ADVISORY PLANT PROVENANCE ({args.lang})]")
+            print(f"  Disclaimer: {prov_dict['section_b_advisory_disclaimer']}")
+            for h in prov_dict["section_b_hypotheses"]:
+                print(f"  - {h['title']} | {h['likely_sources']}")
+    payload_8d = _single_8d_payload(spec, src_path.name, report, decision, basis)
+    if prov_dict is not None:
+        payload_8d["plant_provenance"] = prov_dict
     _write_8d_if_requested(
         args,
         mode="single",
-        payload=_single_8d_payload(spec, src_path.name, report, decision, basis),
+        payload=payload_8d,
         source_path=src_path,
     )
     return 0

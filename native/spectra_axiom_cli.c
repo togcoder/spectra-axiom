@@ -223,6 +223,254 @@ static int load_spectrum_native(const char *path, NativeSpectrum *out) {
         return 0;
     }
 
+    /* Case 3: Thermo OMNIC binary (.spa / .spg) */
+    if (fsz >= 320L && (strncmp((const char *)buf, "Spectral Data File", 18) == 0 ||
+                        strncmp((const char *)buf, "Spectral Group File", 19) == 0)) {
+        uint16_t n_sec = (uint16_t)buf[294] | ((uint16_t)buf[295] << 8);
+        if (n_sec == 0u || n_sec > 4096u) { free(buf); return -9; }
+        uint32_t hdr_off = 0, hdr_len = 0, dat_off = 0, dat_len = 0;
+        for (uint16_t s = 0; s < n_sec; ++s) {
+            uint64_t pos = 304ULL + (uint64_t)s * 16ULL;
+            if (pos + 16ULL > ufsz) break;
+            uint16_t key = (uint16_t)buf[pos] | ((uint16_t)buf[pos + 1] << 8);
+            uint32_t off = rd_u32(buf + pos + 2);
+            uint32_t len = rd_u32(buf + pos + 6);
+            if ((uint64_t)off < ufsz && (uint64_t)len > 0ULL && (uint64_t)off + (uint64_t)len <= ufsz) {
+                if (key == 0x02 && hdr_off == 0) { hdr_off = off; hdr_len = len; }
+                if (key == 0x03 && dat_off == 0) { dat_off = off; dat_len = len; }
+            }
+        }
+        if (dat_off == 0 || dat_len < 40u) { free(buf); return -10; }
+        int32_t n_floats = (int32_t)(dat_len / 4u);
+        double wn_first = 4000.0, wn_last = 400.0;
+        int is_tr = 0;
+        int32_t npt = n_floats;
+        if (hdr_off > 0 && hdr_len >= 28u) {
+            uint32_t h_npts = rd_u32(buf + hdr_off + 4);
+            uint32_t y_unit = rd_u32(buf + hdr_off + 12);
+            double wf = (double)rd_f32(buf + hdr_off + 16);
+            double wl = (double)rd_f32(buf + hdr_off + 20);
+            if (wf >= 10.0 && wf <= 25000.0 && wl >= 10.0 && wl <= 25000.0 && fabs(wf - wl) > 5.0) {
+                wn_first = wf; wn_last = wl;
+            }
+            if (h_npts >= 10u && (int32_t)h_npts <= n_floats) npt = (int32_t)h_npts;
+            if (y_unit == 0x0Fu || y_unit == 0x1Au) is_tr = 1;
+        }
+        if (npt < 10 || npt > 1048576) { free(buf); return -10; }
+        out->n = npt;
+        out->wn = (double *)malloc((size_t)npt * sizeof(double));
+        out->y  = (double *)malloc((size_t)npt * sizeof(double));
+        if (!out->wn || !out->y) { free_spectrum(out); free(buf); return -3; }
+        out->is_transmittance = is_tr;
+        int reverse = (wn_first > wn_last) ? 1 : 0;
+        for (int32_t i = 0; i < npt; ++i) {
+            int32_t dst = reverse ? (npt - 1 - i) : i;
+            out->wn[dst] = wn_first + ((double)i / (double)(npt - 1)) * (wn_last - wn_first);
+            double v = (double)rd_f32(buf + dat_off + (uint32_t)i * 4u);
+            if (is_tr) {
+                double t = v > 1.5 ? v / 100.0 : v;
+                if (t < 1e-4) t = 1e-4;
+                v = -log10(t);
+            }
+            out->y[dst] = v;
+        }
+        free(buf);
+        return 0;
+    }
+
+    /* Case 4: Galactic / Agilent / Thermo GRAMS (.spc 0x4B new format) */
+    if (fsz >= 544L && buf[1] == 0x4B) {
+        uint8_t ftflgs = buf[0];
+        int8_t fexp = (int8_t)buf[3];
+        uint32_t fnpts = rd_u32(buf + 4);
+        double ffirst = rd_f64(buf + 8);
+        double flast = rd_f64(buf + 16);
+        uint8_t fytype = buf[29];
+        int is_16bit = (ftflgs & 0x01) ? 1 : 0;
+        int has_txvals = (ftflgs & 0x80) ? 1 : 0;
+        int has_txyxys = (ftflgs & 0x40) ? 1 : 0;
+        if (fnpts >= 10u && fnpts <= 1048576u && isfinite(ffirst) && isfinite(flast)) {
+            uint64_t pos = 512ULL;
+            double *gx = NULL;
+            if (has_txvals && !has_txyxys) {
+                if (pos + (uint64_t)fnpts * 4ULL > ufsz) { free(buf); return -11; }
+                gx = (double *)malloc((size_t)fnpts * sizeof(double));
+                if (!gx) { free(buf); return -3; }
+                for (uint32_t i = 0; i < fnpts; ++i) gx[i] = (double)rd_f32(buf + pos + (uint64_t)i * 4ULL);
+                pos += (uint64_t)fnpts * 4ULL;
+            }
+            if (pos + 32ULL <= ufsz) {
+                uint8_t sub_flgs = buf[pos];
+                int8_t sub_exp = (int8_t)buf[pos + 1];
+                uint32_t sub_npts = rd_u32(buf + pos + 16);
+                pos += 32ULL;
+                uint32_t npt = (has_txyxys && sub_npts >= 10u && sub_npts <= 1048576u) ? sub_npts : fnpts;
+                int eff_exp = (fexp == -128) ? -128 : ((sub_exp != 0 || fexp == 0) ? (int)sub_exp : (int)fexp);
+                double *xtmp = (double *)malloc((size_t)npt * sizeof(double));
+                double *ytmp = (double *)malloc((size_t)npt * sizeof(double));
+                if (!xtmp || !ytmp) { free(gx); free(xtmp); free(ytmp); free(buf); return -3; }
+                if (has_txyxys) {
+                    if (pos + (uint64_t)npt * 4ULL > ufsz) { free(gx); free(xtmp); free(ytmp); free(buf); return -11; }
+                    for (uint32_t i = 0; i < npt; ++i) xtmp[i] = (double)rd_f32(buf + pos + (uint64_t)i * 4ULL);
+                    pos += (uint64_t)npt * 4ULL;
+                } else if (gx) {
+                    for (uint32_t i = 0; i < npt; ++i) xtmp[i] = gx[i];
+                } else {
+                    for (uint32_t i = 0; i < npt; ++i) xtmp[i] = ffirst + ((double)i / (double)(npt - 1)) * (flast - ffirst);
+                }
+                free(gx);
+                int use16 = is_16bit && !(sub_flgs & 0x08);
+                uint64_t ybytes = (eff_exp == -128 || !use16) ? ((uint64_t)npt * 4ULL) : ((uint64_t)npt * 2ULL);
+                if (pos + ybytes > ufsz) { free(xtmp); free(ytmp); free(buf); return -11; }
+                double scale = (eff_exp == -128) ? 1.0 : ldexp(1.0, eff_exp - (use16 ? 16 : 32));
+                int is_tr = (fytype == 4 || fytype == 5 || fytype == 9 || fytype == 10) ? 1 : 0;
+                for (uint32_t i = 0; i < npt; ++i) {
+                    double v;
+                    if (eff_exp == -128) {
+                        v = (double)rd_f32(buf + pos + (uint64_t)i * 4ULL);
+                    } else if (use16) {
+                        int16_t iv = (int16_t)((uint16_t)buf[pos + (uint64_t)i * 2ULL] | ((uint16_t)buf[pos + (uint64_t)i * 2ULL + 1ULL] << 8));
+                        v = (double)iv * scale;
+                    } else {
+                        v = (double)rd_i32(buf + pos + (uint64_t)i * 4ULL) * scale;
+                    }
+                    if (is_tr) {
+                        double t = v > 1.5 ? v / 100.0 : v;
+                        if (t < 1e-4) t = 1e-4;
+                        v = -log10(t);
+                    }
+                    ytmp[i] = v;
+                }
+                out->n = (int32_t)npt;
+                out->wn = (double *)malloc((size_t)npt * sizeof(double));
+                out->y  = (double *)malloc((size_t)npt * sizeof(double));
+                if (!out->wn || !out->y) { free(xtmp); free(ytmp); free_spectrum(out); free(buf); return -3; }
+                out->is_transmittance = is_tr;
+                int reverse = (xtmp[0] > xtmp[npt - 1]) ? 1 : 0;
+                for (uint32_t i = 0; i < npt; ++i) {
+                    uint32_t dst = reverse ? (npt - 1u - i) : i;
+                    out->wn[dst] = xtmp[i];
+                    out->y[dst] = ytmp[i];
+                }
+                free(xtmp); free(ytmp); free(buf);
+                return 0;
+            }
+            free(gx);
+        }
+    }
+
+    /* Case 5: PerkinElmer binary PEPE (.sp) */
+    if (fsz >= 52L && memcmp(buf, "PEPE", 4) == 0) {
+        uint64_t pos = 44ULL;
+        double x0 = 4000.0, x1 = 400.0, dx = 0.0;
+        int has_range = 0, has_dx = 0;
+        int32_t npt_hdr = 0, y_cnt = 0;
+        uint64_t y_off = 0;
+        for (int step = 0; step < 50000 && pos + 6ULL <= ufsz; ++step) {
+            uint16_t bid = (uint16_t)buf[pos] | ((uint16_t)buf[pos + 1] << 8);
+            int32_t blen = rd_i32(buf + pos + 2);
+            pos += 6ULL;
+            if (blen < 0 || pos + (uint64_t)blen > ufsz) break;
+            if (bid >= 120 && bid <= 126) continue; /* descend into container block */
+            const uint8_t *blk = buf + pos;
+            if (bid == 29983 && blen >= 16) {
+                int off = (blen >= 18) ? 2 : 0;
+                x0 = rd_f64(blk + off); x1 = rd_f64(blk + off + 8); has_range = 1;
+            } else if (bid == 29984 && blen >= 8) {
+                dx = rd_f64(blk + ((blen >= 10) ? 2 : 0)); has_dx = 1;
+            } else if (bid == 29985 && blen >= 4) {
+                npt_hdr = rd_i32(blk + ((blen >= 6) ? 2 : 0));
+            } else if (bid == 29987 && blen >= 80) {
+                uint64_t aoff = 0;
+                int32_t cnt = blen / 8;
+                if (blen >= 6) {
+                    uint16_t tag = (uint16_t)blk[0] | ((uint16_t)blk[1] << 8);
+                    int32_t dlen = rd_i32(blk + 2);
+                    if ((tag == 29974 || tag == 29987 || (tag >= 1 && tag <= 5)) &&
+                        dlen > 0 && dlen <= blen - 6 && (dlen % 8) == 0) {
+                        aoff = 6ULL; cnt = dlen / 8;
+                    }
+                }
+                if (cnt >= 10 && cnt <= 1048576) { y_off = pos + aoff; y_cnt = cnt; }
+            }
+            pos += (uint64_t)blen;
+        }
+        if (y_cnt >= 10 && y_off > 0) {
+            int32_t npt = (npt_hdr >= 10 && npt_hdr <= y_cnt) ? npt_hdr : y_cnt;
+            out->n = npt;
+            out->wn = (double *)malloc((size_t)npt * sizeof(double));
+            out->y  = (double *)malloc((size_t)npt * sizeof(double));
+            if (!out->wn || !out->y) { free_spectrum(out); free(buf); return -3; }
+            double wf = x0, wl = has_range ? x1 : (has_dx ? (x0 + (double)(npt - 1) * dx) : 400.0);
+            int reverse = (wf > wl) ? 1 : 0;
+            for (int32_t i = 0; i < npt; ++i) {
+                int32_t dst = reverse ? (npt - 1 - i) : i;
+                out->wn[dst] = wf + ((double)i / (double)(npt - 1)) * (wl - wf);
+                out->y[dst] = rd_f64(buf + y_off + (uint64_t)i * 8ULL);
+            }
+            free(buf);
+            return 0;
+        }
+    }
+
+    /* Case 6: Delimited ASCII tabular (.csv / .tsv / .txt / .asc / .dpt / PE ASCII #DATA) */
+    {
+        int32_t cap = 4096, cnt = 0;
+        double *xs = (double *)malloc((size_t)cap * sizeof(double));
+        double *ys = (double *)malloc((size_t)cap * sizeof(double));
+        if (!xs || !ys) { free(xs); free(ys); free(buf); return -3; }
+        int is_tr = 0;
+        char *line = strtok((char *)buf, "\r\n");
+        while (line) {
+            if (strstr(line, "%T") || strstr(line, "TRANSMIT") || strstr(line, "Transmit")) is_tr = 1;
+            char *p = line;
+            while (*p && isspace((unsigned char)*p)) ++p;
+            if (*p && (isdigit((unsigned char)*p) || *p == '-' || *p == '+' || *p == '.')) {
+                char *e1 = NULL;
+                double xv = strtod(p, &e1);
+                if (e1 != p) {
+                    char *q = e1;
+                    while (*q && (isspace((unsigned char)*q) || *q == ',' || *q == ';' || *q == '\t')) ++q;
+                    char *e2 = NULL;
+                    double yv = strtod(q, &e2);
+                    if (e2 != q && isfinite(xv) && isfinite(yv) && xv >= 10.0 && xv <= 25000.0) {
+                        if (cnt >= cap && cap < 1048576) {
+                            int32_t nc = cap <= 524288 ? cap * 2 : 1048576;
+                            double *nx = (double *)realloc(xs, (size_t)nc * sizeof(double));
+                            double *ny = (double *)realloc(ys, (size_t)nc * sizeof(double));
+                            if (!nx || !ny) { free(nx ? nx : xs); free(ny ? ny : ys); free(buf); return -3; }
+                            xs = nx; ys = ny; cap = nc;
+                        }
+                        if (cnt < cap) { xs[cnt] = xv; ys[cnt] = yv; ++cnt; }
+                    }
+                }
+            }
+            line = strtok(NULL, "\r\n");
+        }
+        if (cnt >= 16) {
+            out->n = cnt;
+            out->wn = (double *)malloc((size_t)cnt * sizeof(double));
+            out->y  = (double *)malloc((size_t)cnt * sizeof(double));
+            if (!out->wn || !out->y) { free(xs); free(ys); free_spectrum(out); free(buf); return -3; }
+            out->is_transmittance = is_tr;
+            int reverse = (xs[0] > xs[cnt - 1]) ? 1 : 0;
+            for (int32_t i = 0; i < cnt; ++i) {
+                int32_t dst = reverse ? (cnt - 1 - i) : i;
+                out->wn[dst] = xs[i];
+                double v = ys[i];
+                if (is_tr) {
+                    double t = v > 1.5 ? v / 100.0 : v;
+                    if (t < 1e-4) t = 1e-4;
+                    v = -log10(t);
+                }
+                out->y[dst] = v;
+            }
+            free(xs); free(ys); free(buf);
+            return 0;
+        }
+        free(xs); free(ys);
+    }
+
     free(buf);
     return -8;
 }
@@ -466,13 +714,47 @@ int main(int argc, char **argv) {
             if (k_rec[i] > k_rec[ip_k]) ip_k = i;
             if (lfn[i] > lfn[ip_lo]) ip_lo = i;
         }
-        printf("{\"engine\":\"spectra-axiom-native-c11\",\"version\":\"1.0.0\",\"n_points\":%d,\"wn_min\":%.2f,\"wn_max\":%.2f,\"obs_peak_cm1\":%.2f,\"true_k_peak_cm1\":%.2f,\"lo_phonon_peak_cm1\":%.2f,\"dispersion_shift_cm1\":%.2f,\"iters\":%d,\"elapsed_ms\":%.3f}\n",
-               n, sp.wn[0], sp.wn[n - 1], sp.wn[ip_obs], sp.wn[ip_k], sp.wn[ip_lo], sp.wn[ip_k] - sp.wn[ip_obs], iters, dt);
+        printf("{\"engine\":\"spectra-axiom-native-c11\",\"version\":\"1.2.0\",\"abi\":%d,\"n_points\":%d,\"wn_min\":%.2f,\"wn_max\":%.2f,\"obs_peak_cm1\":%.2f,\"true_k_peak_cm1\":%.2f,\"lo_phonon_peak_cm1\":%.2f,\"dispersion_shift_cm1\":%.2f,\"iters\":%d,\"elapsed_ms\":%.3f}\n",
+               sa_core_version(), n, sp.wn[0], sp.wn[n - 1], sp.wn[ip_obs], sp.wn[ip_k], sp.wn[ip_lo], sp.wn[ip_k] - sp.wn[ip_obs], iters, dt);
 
         free(cond); free(n_rec); free(k_rec); free(er); free(ei); free(lfn); free(arec); free(wbuf);
         free_spectrum(&sp);
         return 0;
     }
-    fprintf(stderr, "Usage: spectra-axiom-native [--demo | --optical-invert <file.0> | --bench-fpa <side>]\n");
+    if (strcmp(argv[1], "--field-optics") == 0 && argc >= 3) {
+        double n_film = 1.50, theta = 0.0;
+        int32_t force = 0;
+        for (int i = 3; i < argc; ++i) {
+            if (strcmp(argv[i], "--n-film") == 0 && i + 1 < argc) n_film = atof(argv[++i]);
+            else if (strcmp(argv[i], "--theta") == 0 && i + 1 < argc) theta = atof(argv[++i]);
+            else if (strcmp(argv[i], "--force") == 0) force = 1;
+        }
+        NativeSpectrum sp;
+        double t0 = wall_ms();
+        int rc = load_spectrum_native(argv[2], &sp);
+        if (rc != 0) { fprintf(stderr, "Failed to parse spectrum %s (rc=%d)\n", argv[2], rc); return 2; }
+        int32_t n = sp.n, np2 = 1;
+        while (np2 < 2 * n) np2 <<= 1;
+        double *y_fp  = (double *)malloc((size_t)n * sizeof(double));
+        double *y_mie = (double *)malloc((size_t)n * sizeof(double));
+        double *wbuf  = (double *)malloc((size_t)(3 * np2 + 16 * n) * sizeof(double));
+        if (!y_fp || !y_mie || !wbuf) {
+            fprintf(stderr, "Out of memory\n");
+            free(y_fp); free(y_mie); free(wbuf); free_spectrum(&sp);
+            return 3;
+        }
+        double fp_m[6] = {0}, mie_m[6] = {0};
+        int32_t rc1 = sa_fabry_perot_defringe(sp.wn, sp.y, n, n_film, theta, force, y_fp, fp_m, wbuf);
+        int32_t rc2 = sa_rmies_emsc_correct(sp.wn, y_fp, n, 6, force, y_mie, mie_m, wbuf);
+        double dt = wall_ms() - t0;
+        printf("{\"engine\":\"spectra-axiom-native-c11\",\"version\":\"1.2.0\",\"abi\":%d,\"n_points\":%d,\"wn_min\":%.2f,\"wn_max\":%.2f,\"fp_applied\":%s,\"fp_thickness_um\":%.3f,\"fp_reduction_pct\":%.2f,\"rmies_applied\":%s,\"rmies_diameter_um\":%.2f,\"rmies_disp_before\":%.5f,\"rmies_disp_after\":%.5f,\"rc_fp\":%d,\"rc_rmies\":%d,\"elapsed_ms\":%.3f}\n",
+               sa_core_version(), n, sp.wn[0], sp.wn[n - 1],
+               fp_m[0] > 0.5 ? "true" : "false", fp_m[1], fp_m[5],
+               mie_m[0] > 0.5 ? "true" : "false", mie_m[1], mie_m[4], mie_m[5],
+               rc1, rc2, dt);
+        free(y_fp); free(y_mie); free(wbuf); free_spectrum(&sp);
+        return (rc1 == 0 && rc2 == 0) ? 0 : 5;
+    }
+    fprintf(stderr, "Usage: spectra-axiom-native [--demo | --optical-invert <file> | --field-optics <file> | --bench-fpa <side>]\n");
     return 1;
 }

@@ -205,6 +205,151 @@ class ExpertProtocolReport:
     kk_shadow_recovered: bool = False
     kk_phase_deg: float | None = None
     kk_neg_reduction_pct: float | None = None
+    # Scientific honesty, IR equivalence classes, microstructure & component-wise uncertainty
+    verdict_specificity: str = "UNSPECIFIED"
+    is_ir_equivalence_class: bool = False
+    equivalence_class_id: str | None = None
+    equivalence_members: list[str] = field(default_factory=list)
+    microstructure_subtype: str | None = None
+    microstructure_confidence: float | None = None
+    microstructure_evidence_vi: str | None = None
+    uncertainty_decomposition: dict[str, Any] = field(default_factory=dict)
+
+
+# Physical IR equivalence classes: archetypes whose members share identical mid-IR functional-group
+# backbones and therefore cannot be separated as a unique chemical species by single-point mid-IR alone.
+IR_EQUIVALENCE_CLASSES: dict[str, dict[str, Any]] = {
+    "polyethylene_wax": {
+        "class_id": "EC_ALIPHATIC_CH2_CHAIN",
+        "members": ["HDPE", "LDPE", "LLDPE", "Paraffin Wax", "Mineral Hydrocarbon Oil"],
+        "orthogonal_test_vi": "Đo DSC (sáp ~55–70°C, LDPE ~105–115°C, HDPE ~128–135°C) hoặc xét cặp đỉnh kết tinh 730/720 cm⁻¹ ở độ phân giải ≤ 4 cm⁻¹.",
+    },
+    "polyester_aromatic": {
+        "class_id": "EC_AROMATIC_TEREPHTHALATE_ESTER",
+        "members": ["PET", "PBT", "PEN", "TPEE"],
+        "orthogonal_test_vi": "Kiểm tra đỉnh trans-glycol 1340 cm⁻¹ (PET), 917 cm⁻¹ (PBT), 766 cm⁻¹ (PEN) hoặc điểm chảy DSC.",
+    },
+    "polyamide_nylon": {
+        "class_id": "EC_ALIPHATIC_POLYAMIDE",
+        "members": ["PA6", "PA66", "PA610", "PA12"],
+        "orthogonal_test_vi": "Đo nhiệt độ nóng chảy DSC (PA12 ~178°C, PA6 ~220°C, PA66 ~262°C).",
+    },
+    "inorganic_silicate": {
+        "class_id": "EC_BROAD_SIO_SILICATE",
+        "members": ["Amorphous Silica (SiO2)", "Glass Fiber", "Mica", "General Silicate Filler"],
+        "orthogonal_test_vi": "Kiểm tra nguyên tố Mg/Al/K/Ca bằng SEM-EDS hoặc XRF và hình thái hạt dưới kính hiển vi.",
+    },
+    "acrylic_methacrylate": {
+        "class_id": "EC_ALIPHATIC_ACRYLATE_METHACRYLATE",
+        "members": ["PMMA", "PBMA / PEA", "Cured Acrylic Adhesive (SGA)"],
+        "orthogonal_test_vi": "Xác nhận ester mạch nhánh bằng Py-GC-MS hoặc nhiệt độ chuyển thủy tinh Tg (DSC).",
+    },
+    "polyurethane_pu": {
+        "class_id": "EC_POLYURETHANE_ELASTOMER",
+        "members": ["Polyether-PU", "Polyester-PU", "TPU"],
+        "orthogonal_test_vi": "Đánh giá tỷ lệ C=O 1730/1700 cm⁻¹ và C–O–C 1100 vs 1170 cm⁻¹ hoặc Py-GC-MS.",
+    },
+    "ptfe_fep": {
+        "class_id": "EC_PERFLUOROPOLYMER",
+        "members": ["PTFE (Teflon)", "FEP", "PFA"],
+        "orthogonal_test_vi": "Kiểm tra đỉnh 982 cm⁻¹ (CF3 của FEP) hoặc nhiệt độ chảy DSC (FEP ~260°C, PFA ~305°C, PTFE ~327°C).",
+    },
+    "epoxy_bpa": {
+        "class_id": "EC_AROMATIC_BPA_EPOXY_PHENOLIC",
+        "members": ["Bisphenol-A Epoxy", "Novolac Epoxy", "Phenolic Resin"],
+        "orthogonal_test_vi": "Kiểm tra 915 cm⁻¹ (oxirane chưa đóng rắn) hoặc phân tích chất đóng rắn bằng Py-GC-MS.",
+    },
+}
+
+
+def _discriminate_pe_microstructure(spec: Spectrum) -> tuple[str | None, float | None, str | None]:
+    """Resolution-aware orthorhombic crystallinity discriminator for HDPE vs LDPE via 730/720 cm^-1 doublet.
+
+    Operates on un-interpolated raw wavenumbers when available so 2 cm^-1 conditioning resampling
+    never blurs the narrow 10 cm^-1 orthorhombic crystal-field splitting doublet.
+    """
+    wn = spec.raw_wavenumbers if spec.raw_wavenumbers is not None and spec.raw_wavenumbers.size >= 50 else spec.wavenumbers
+    y = spec.raw_absorbance if spec.raw_absorbance is not None and spec.raw_absorbance.size == wn.size else spec.corrected
+    if wn[0] > wn[-1]:
+        wn = wn[::-1]
+        y = y[::-1]
+    if float(wn[0]) > 700.0 or float(wn[-1]) < 755.0:
+        return None, None, None
+
+    # Local linear baseline across 700-710 cm^-1 and 742-752 cm^-1
+    m_lo = (wn >= 700.0) & (wn <= 710.0)
+    m_hi = (wn >= 742.0) & (wn <= 752.0)
+    m_win = (wn >= 705.0) & (wn <= 748.0)
+    if int(np.sum(m_lo)) < 2 or int(np.sum(m_hi)) < 2 or int(np.sum(m_win)) < 8:
+        return None, None, None
+
+    x1, y1 = float(np.median(wn[m_lo])), float(np.median(y[m_lo]))
+    x2, y2 = float(np.median(wn[m_hi])), float(np.median(y[m_hi]))
+    slope = (y2 - y1) / max(x2 - x1, 1e-6)
+    base_win = y1 + slope * (wn[m_win] - x1)
+    y_loc = y[m_win] - base_win
+    w_loc = wn[m_win]
+
+    m_720 = (w_loc >= 717.0) & (w_loc <= 723.0)
+    m_730 = (w_loc >= 728.0) & (w_loc <= 733.0)
+    if not np.any(m_720) or not np.any(m_730):
+        return None, None, None
+    h720 = float(np.max(y_loc[m_720]))
+    h730 = float(np.max(y_loc[m_730]))
+    if h720 <= max(4.0 * spec.sigma_noise, 1e-4):
+        return None, None, None
+
+    ratio = float(h730 / h720)
+    m_val = (w_loc >= 723.5) & (w_loc <= 727.5)
+    valley_dip = float((min(h730, h720) - float(np.min(y_loc[m_val]))) / h720) if np.any(m_val) else 0.0
+    raw_dx = float(np.median(np.diff(wn)))
+    if raw_dx > 3.2:
+        return (
+            "PE_RESOLUTION_LIMITED",
+            0.35,
+            f"Bước số sóng thô ({raw_dx:.2f} cm⁻¹) không đủ tách cặp đỉnh kết tinh trực thoi 730/720 cm⁻¹ (tỷ lệ={ratio:.2f}).",
+        )
+
+    # Resolution-aware orthorhombic doublet thresholds on local-baseline-subtracted absorbance:
+    # At fine resolution (raw_dx <= 1.35 cm^-1, ~4 cm^-1), orthorhombic HDPE shows both elevated
+    # local-baseline I730/I720 (>= 0.51) and a resolved trough at ~725 cm^-1 (valley_dip >= 0.06).
+    # At medium resolution (~8 cm^-1, raw_dx ~1.9 cm^-1), instrumental broadening raises the 730 wing
+    # (threshold shifts to ~0.555) and smears the 725 cm^-1 valley, so confidence is capped <= 0.80.
+    fine_res = raw_dx <= 1.35
+    thr = 0.51 if fine_res else 0.555
+    margin = ratio - thr
+    max_conf = 0.95 if fine_res else 0.80
+    conf = float(min(max_conf, max(0.50, 0.50 + (max_conf - 0.50) * min(1.0, abs(margin) / 0.14))))
+    if (fine_res and ((margin >= 0.03 and valley_dip >= 0.04) or (ratio >= 0.48 and valley_dip >= 0.12))) or (
+        (not fine_res) and margin >= 0.03
+    ):
+        if fine_res and valley_dip >= 0.12:
+            conf = float(min(0.95, max(conf, 0.78 + 0.17 * min(1.0, (valley_dip - 0.12) / 0.18))))
+        res_note = (
+            f"rãnh tách 725 cm⁻¹ rõ (dip={valley_dip:.2f})"
+            if fine_res
+            else "lưu ý độ phân giải ~8 cm⁻¹ làm mờ rãnh 725 cm⁻¹"
+        )
+        return (
+            "HDPE_HIGH_CRYSTALLINITY",
+            round(conf, 3),
+            f"Cặp đỉnh kết tinh trực thoi 730/720 cm⁻¹ rõ nét (I₇₃₀/I₇₂₀={ratio:.3f} ≥ {thr:.2f}, {res_note} ở bước {raw_dx:.2f} cm⁻¹): gợi ý mạnh HDPE kết tinh cao (vẫn thuộc lớp tương đương IR PE/Wax, xác nhận bằng DSC).",
+        )
+    if (margin <= -0.03 and (not fine_res or valley_dip < 0.10)) or (
+        fine_res and valley_dip <= 0.02 and ratio < 0.58
+    ):
+        if fine_res and valley_dip <= 0.02:
+            conf = float(min(0.92, max(conf, 0.72 + 0.20 * min(1.0, max(0.0, 0.58 - ratio) / 0.20))))
+        return (
+            "LDPE_LOW_CRYSTALLINITY_BRANCHED",
+            round(conf, 3),
+            f"Vai 730 cm⁻¹ yếu/không tách rãnh 725 cm⁻¹ so với đỉnh 720 cm⁻¹ (I₇₃₀/I₇₂₀={ratio:.3f}, dip={valley_dip:.2f} ở bước {raw_dx:.2f} cm⁻¹): gợi ý LDPE / LLDPE độ kết tinh thấp hơn (xác nhận thêm bằng DSC).",
+        )
+    return (
+        "PE_AMBIGUOUS_CRYSTALLINITY",
+        round(conf, 3),
+        f"Tỷ lệ cặp đỉnh 730/720 cm⁻¹ nằm vùng chuyển tiếp (I₇₃₀/I₇₂₀={ratio:.3f} ≈ {thr:.2f}, dip={valley_dip:.2f}): không thể tách chắc HDPE vs LDPE/LLDPE chỉ từ phổ IR đơn lẻ.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -336,9 +481,14 @@ def _evaluate_band(
     local_h = float(y_obs[local_idx] / max(scale, 1e-8))
     local_wn = float(wn_obs[local_idx])
 
-    # Require SNR above noise floor
+    # Require SNR above noise floor; apply Harrick ATR 1/nu observability scaling for organic C-H stretch region (2800-3160 cm^-1)
     noise_rel = float(4.0 * sigma / max(scale, 1e-8))
-    eff_min = max(spec_band.min_rel_h, noise_rel)
+    band_center = 0.5 * (spec_band.lo + spec_band.hi)
+    atr_scale_factor = 1.0
+    if modality in ("diamond_atr", "ge_atr", "znse_atr") and role in ("mandatory", "supporting"):
+        if 2800.0 <= band_center <= 3160.0:
+            atr_scale_factor = 0.55
+    eff_min = max(spec_band.min_rel_h * atr_scale_factor, noise_rel)
 
     if best_pk is not None:
         pk_wn, pk_h, pk_prom, pk_fwhm = best_pk
@@ -1337,7 +1487,10 @@ def evaluate_expert_protocol(
         f1_en = f"Modus Tollens PASS: all mandatory bands for {top.archetype.name_en} are present ({top.mandatory_observed_frac*100:.0f}%)."
 
     # If NNLS committed to a component whose ontology archetype FAILS Modus Tollens, escalate F1!
+    # Distinguish primary/dominant falsified NNLS components from minor (<35%) baseline hallucinations
+    # when the primary NNLS component cleanly agrees with a verified non-eliminated top archetype.
     nnls_falsified_components: list[str] = []
+    nnls_minor_falsified: list[str] = []
     active_nnls_comps = [c for c in decision.components if c.weight_fraction >= 0.22] if nnls_committed else []
     if nnls_committed and active_nnls_comps:
         # Build union of bands for each active NNLS component whose mandatory bands are present
@@ -1394,11 +1547,31 @@ def evaluate_expert_protocol(
                             mixture_rescued = True
                             break
                 if not mixture_rescued:
-                    nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
+                    is_minor_hallucination = (
+                        idx_c > 0
+                        and comp.weight_fraction < 0.35
+                        and nnls_agrees_top
+                        and not top.eliminated
+                        and top.mandatory_observed_frac >= 0.80
+                        and top.support_score >= 0.70
+                    )
+                    if is_minor_hallucination:
+                        nnls_minor_falsified.append(f"{comp.material_label} ({comp.slot_id}, {comp.weight_fraction*100:.0f}%)")
+                    else:
+                        nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
     if nnls_falsified_components:
         f1_status = "FAIL"
         f1_vi = f"TỰ PHÁT HIỆN SAI LỖI NNLS: Kết quả giải trộn đề xuất {', '.join(nnls_falsified_components)} nhưng bị bác bỏ bởi thiếu đỉnh vật lý bắt buộc!"
         f1_en = f"SELF-ERROR CAUGHT: NNLS proposed {', '.join(nnls_falsified_components)}, falsified by missing mandatory bands!"
+    elif nnls_minor_falsified and f1_status == "PASS":
+        f1_vi = (
+            f"Đạt Modus Tollens cho pha chính ({top.archetype.name_vi}, {top.mandatory_observed_frac*100:.0f}%); "
+            f"đã loại bỏ thành phần phụ NNLS nghi nhiễu nền: {', '.join(nnls_minor_falsified)}."
+        )
+        f1_en = (
+            f"Modus Tollens PASS for primary phase ({top.archetype.name_en}); "
+            f"pruned unverified minor NNLS component(s): {', '.join(nnls_minor_falsified)}."
+        )
 
     checks.append(FalsificationCheck("F1_MODUS_TOLLENS", "Kiểm chứng Đỉnh Bắt buộc (Modus Tollens)", "Mandatory-Band Modus Tollens", f1_status, round(f1_metric, 3), f1_vi, f1_en))
 
@@ -1479,7 +1652,10 @@ def evaluate_expert_protocol(
                     lobo_top2_fams = top2_fams
                     if top.archetype.family_id != ev_lobo[0].archetype.family_id:
                         if top.archetype.family_id in top2_fams:
-                            fragility += 0.20
+                            if shift_flips == 0 and top.mandatory_observed_frac >= 0.95 and top.support_score >= 0.80:
+                                fragility += 0.08
+                            else:
+                                fragility += 0.20
                             frag_notes_vi.append(f"tụt xuống hạng 2 khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹")
                         else:
                             fragility += 0.45
@@ -1577,7 +1753,7 @@ def evaluate_expert_protocol(
     )
 
     # ------------------------------------------------------------------
-    # Step 2.6: MCT >= 635 cm^-1 Plasticized-PVC Cutoff Interceptor
+    # Step 2.6: Physical Blind-Spot & Structural Fingerprint Interceptors
     # ------------------------------------------------------------------
     plasticized_pvc_cutoff_alert = False
     pvc_shoulder_hints: list[float] = []
@@ -1598,6 +1774,25 @@ def evaluate_expert_protocol(
             for p_wn, p_h, _, _ in all_peaks:
                 if (1420.0 <= p_wn <= 1442.0 or 1318.0 <= p_wn <= 1344.0 or 680.0 <= p_wn <= 706.0) and p_h >= 0.08:
                     pvc_shoulder_hints.append(round(p_wn, 1))
+
+    # MCT >= 620 cm^-1 Alumina / TiO2 far-IR degeneracy guard (preserves T4 at DTGS 400 cm^-1!)
+    alumina_mct_cutoff_alert = (
+        top.archetype.species_id == "alumina_oxide"
+        and work_spec.min_wn >= 620.0
+    )
+
+    # Isotactic PP vs Cyclo-Olefin Polymer (COP/COC) helical fingerprint guard
+    pp_missing_fingerprint = False
+    if top.archetype.species_id == "polypropylene_pp" and work_spec.min_wn <= 950.0:
+        min_pp_sig = max(0.025 * scale, 3.0 * sigma)
+        def _win_max(lo_w: float, hi_w: float) -> float:
+            mw = valid & (wn >= lo_w) & (wn <= hi_w)
+            return float(np.max(y[mw])) if np.any(mw) else 0.0
+        has_973 = _win_max(964.0, 984.0) >= min_pp_sig
+        has_997 = _win_max(988.0, 1008.0) >= min_pp_sig
+        has_1167 = _win_max(1155.0, 1180.0) >= min_pp_sig
+        if (not has_973) and (not has_997) and (not has_1167):
+            pp_missing_fingerprint = True
 
     # ------------------------------------------------------------------
     # Step 3: Smooth Calibrated Reliability Probability (no P=0.52 step cliff)
@@ -1629,6 +1824,8 @@ def evaluate_expert_protocol(
         cal_prob = min(cal_prob, 0.91)
     if self_error_detected:
         cal_prob = min(cal_prob, 0.42)
+    if pp_missing_fingerprint:
+        cal_prob = min(cal_prob, 0.56)
     cal_prob = round(cal_prob, 3)
 
     # ------------------------------------------------------------------
@@ -1653,6 +1850,16 @@ def evaluate_expert_protocol(
             "reason_vi": (
                 f"Đầu dò cắt ở {work_spec.min_wn:.0f} cm⁻¹ (MCT) che hoàn toàn vùng C–Cl 616 cm⁻¹: "
                 "không thể loại trừ nền PVC hóa dẻo đậm ẩn dưới lớp Phthalate/Ester rỉ bề mặt."
+            ),
+        })
+    if alumina_mct_cutoff_alert and not any("440" in b["band_cm1"] for b in blind_spots):
+        blind_spots.append({
+            "band_cm1": "440–640",
+            "assignment_vi": "Vùng dao động mạng oxit kim loại xa hồng ngoại (Al–O vs Ti–O)",
+            "assignment_en": "Far-IR metal oxide lattice band (Al-O vs Ti-O)",
+            "reason_vi": (
+                f"Đầu dò MCT cắt ở {work_spec.min_wn:.0f} cm⁻¹ che mất vùng mạng oxit 440–640 cm⁻¹: "
+                "không thể phân biệt chắc Al₂O₃ với TiO₂/ZnO chỉ từ đuôi hấp thụ > 650 cm⁻¹."
             ),
         })
     for f in l1_report.present_groups:
@@ -1751,9 +1958,11 @@ def evaluate_expert_protocol(
         sub_id = top.archetype.subclass_id
         abst_vi = composite_hyp.explanation_vi
         abst_en = composite_hyp.explanation_en
-    # T4: Exact Species Commitment (strictest gate; vetoed on MCT-650 PVC alert OR Auto-KK shadow recovery!)
+    # T4: Exact Species Commitment (strictest gate; vetoed on MCT-650 PVC/Al2O3 cutoff, PP missing fingerprint, or Auto-KK shadow recovery!)
     elif (
         not plasticized_pvc_cutoff_alert
+        and not alumina_mct_cutoff_alert
+        and not pp_missing_fingerprint
         and not kk_shadow_recovered
         and f1_status == "PASS"
         and f2_status == "PASS"
@@ -1774,7 +1983,8 @@ def evaluate_expert_protocol(
         sub_id = top.archetype.subclass_id
     # T3: Material / Mineral / Polymer Family Commitment (enum kept as T3_POLYMER_FAMILY for schema compatibility)
     elif (
-        f1_status != "FAIL"
+        not pp_missing_fingerprint
+        and f1_status != "FAIL"
         and f2_status != "FAIL"
         and f3_status != "FAIL"
         and f4_status != "FAIL"
@@ -1810,6 +2020,10 @@ def evaluate_expert_protocol(
             reasons_t3.append(
                 f"phổ gốc bị méo tán sắc Kramers–Kronig và được giải méo pha tự động (φ={kk_phase_deg:+.1f}°), nên hệ thống khóa trần an toàn ở T3 chờ xác nhận bằng Ge ATR"
             )
+        if alumina_mct_cutoff_alert:
+            lbl_vi = f"{top.archetype.family_vi} (CẢNH BÁO MCT ≥ {work_spec.min_wn:.0f} cm⁻¹: không tách được Al₂O₃ vs TiO₂/ZnO)"
+            lbl_en = f"{top.archetype.family_en} (MCT >= {work_spec.min_wn:.0f} cm^-1 cutoff: Al2O3 vs TiO2/ZnO degenerate)"
+            reasons_t3.append(f"ngưỡng cắt MCT ≥ {work_spec.min_wn:.0f} cm⁻¹ che vùng mạng oxit 440–640 cm⁻¹ nên không thể khóa riêng Al₂O₃ khỏi TiO₂/oxit kim loại khác")
         if plasticized_pvc_cutoff_alert and top.archetype.species_id == "phthalate_plasticizer":
             lbl_vi = f"{top.archetype.family_vi} (CẢNH BÁO: nghi PVC hóa dẻo đậm bị cắt mù C–Cl < 650 cm⁻¹)"
             lbl_en = f"{top.archetype.family_en} (WARNING: suspected heavily plasticized PVC with C-Cl < 650 cm^-1 clipped)"
@@ -1840,11 +2054,21 @@ def evaluate_expert_protocol(
         sp_id = None
         fam_id = None
         sub_id = top.archetype.subclass_id
-        abst_vi = (
-            f"Chỉ đủ bằng chứng kết luận ở mức Lớp Hóa học rộng ({top.archetype.subclass_vi}); "
-            f"ứng viên gần nhất là {top.archetype.name_vi} (điểm={top.support_score:.2f}, chênh họ={family_margin:.2f})."
-        )
-        abst_en = f"Evidence supports Broad Chemical Subclass ({top.archetype.subclass_en}) only; nearest candidate {top.archetype.name_en}."
+        if pp_missing_fingerprint:
+            abst_vi = (
+                "Phát hiện khung hydrocarbon bão hòa CH₂/CH₃ nhưng THIẾU hoàn toàn bộ ba dấu vân tay xoắn isotactic PP "
+                "(1167, 997, 973 cm⁻¹) — nghi nhựa vòng cyclo-olefin (COP/COC) hoặc polyolefin đồng trùng hợp, giữ an toàn ở T2."
+            )
+            abst_en = (
+                "Saturated aliphatic CH2/CH3 backbone lacks isotactic PP helical fingerprint (1167/997/973 cm^-1); "
+                "suspected cyclo-olefin polymer (COP/COC) or copolymer — capped safely at T2."
+            )
+        else:
+            abst_vi = (
+                f"Chỉ đủ bằng chứng kết luận ở mức Lớp Hóa học rộng ({top.archetype.subclass_vi}); "
+                f"ứng viên gần nhất là {top.archetype.name_vi} (điểm={top.support_score:.2f}, chênh họ={family_margin:.2f})."
+            )
+            abst_en = f"Evidence supports Broad Chemical Subclass ({top.archetype.subclass_en}) only; nearest candidate {top.archetype.name_en}."
 
     if should_abstain or cal_prob < 0.45:
         rel_band = "ABSTAIN" if should_abstain else "LOW"
@@ -1854,6 +2078,56 @@ def evaluate_expert_protocol(
         rel_band = "MODERATE"
     else:
         rel_band = "LOW"
+
+    # ------------------------------------------------------------------
+    # Step 4.5: IR Equivalence-Class Disclosure, PE Microstructure & Uncertainty Decomposition
+    # ------------------------------------------------------------------
+    eq_info = IR_EQUIVALENCE_CLASSES.get(top.archetype.species_id)
+    is_ir_equiv = bool(eq_info is not None and not should_abstain and tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"))
+    equiv_class_id = eq_info["class_id"] if is_ir_equiv and eq_info is not None else None
+    equiv_members = list(eq_info["members"]) if is_ir_equiv and eq_info is not None else []
+
+    if tier == "T4_EXACT_SPECIES":
+        verdict_specificity = "IR_EQUIVALENCE_CLASS" if is_ir_equiv else "UNIQUE_SPECIES"
+    elif tier == "T3_COMPOSITE_BLEND":
+        verdict_specificity = "COMPOSITE_MIXTURE"
+    elif tier == "T3_POLYMER_FAMILY":
+        verdict_specificity = "FAMILY_LEVEL"
+    elif tier == "T2_CHEMICAL_SUBCLASS":
+        verdict_specificity = "SUBCLASS_LEVEL"
+    elif tier == "T1_DE_NOVO_STRUCTURAL_SKETCH":
+        verdict_specificity = "DE_NOVO_SKETCH"
+    else:
+        verdict_specificity = "ABSTAIN"
+
+    micro_subtype: str | None = None
+    micro_conf: float | None = None
+    micro_ev_vi: str | None = None
+    if not should_abstain and (top.archetype.species_id == "polyethylene_wax" or fam_id == "polyethylene"):
+        micro_subtype, micro_conf, micro_ev_vi = _discriminate_pe_microstructure(spec)
+
+    snr_risk = round(float(np.clip((25.0 - forensics.raw_snr) / 25.0, 0.0, 1.0)), 3) if forensics is not None else 0.0
+    mod_risk = 0.0 if getattr(spec, "modality_verified", True) else 0.15
+    blind_risk = round(float(top.mandatory_unobservable_frac), 3)
+    comp_ambig = round(float(np.clip(1.0 - max(0.0, family_margin) / 0.20, 0.0, 1.0)), 3)
+    frag_risk = round(float(fragility), 3)
+    unexp_risk = round(float(np.clip(eff_max_unexp_h / 0.40, 0.0, 1.0)), 3)
+    risk_components = {
+        "measurement_snr_risk": snr_risk,
+        "modality_unverified_risk": mod_risk,
+        "blind_spot_fraction": blind_risk,
+        "competitor_ambiguity": comp_ambig,
+        "perturbation_fragility": frag_risk,
+        "unexplained_innovation_risk": unexp_risk,
+    }
+    dom_src, dom_val = max(risk_components.items(), key=lambda kv: kv[1])
+    uncertainty_decomp: dict[str, Any] = {
+        **risk_components,
+        "equivalence_class_degeneracy": is_ir_equiv,
+        "dominant_uncertainty_source": dom_src if dom_val >= 0.15 else "none_low_uncertainty",
+        "modality_provenance": getattr(spec, "modality_provenance", "explicit"),
+        "modality_verified": bool(getattr(spec, "modality_verified", True)),
+    }
 
     # ------------------------------------------------------------------
     # Step 5: Assemble Fakt-Style Epistemic Claims & Next Lab Experiments
@@ -1892,6 +2166,26 @@ def evaluate_expert_protocol(
                 evidence_wavenumbers=ev_wns,
             )
         )
+        if is_ir_equiv and eq_info is not None:
+            claims.append(
+                EpistemicClaim(
+                    epistemic_status="UNOBSERVABLE",
+                    status_vi="Lớp tương đương hồng ngoại (Giới hạn vật lý mid-IR)",
+                    claim_vi=f"Lưu ý giới hạn vật lý IR ({equiv_class_id}): phổ mid-IR đơn điểm không tách riêng tuyệt đối giữa {', '.join(equiv_members)}. {eq_info['orthogonal_test_vi']}",
+                    claim_en=f"IR equivalence class ({equiv_class_id}): single-point mid-IR cannot uniquely separate {', '.join(equiv_members)}.",
+                    evidence_wavenumbers=[],
+                )
+            )
+        if micro_ev_vi is not None:
+            claims.append(
+                EpistemicClaim(
+                    epistemic_status="DEDUCED",
+                    status_vi="Phân biệt vi cấu trúc tinh thể (730/720 cm⁻¹)",
+                    claim_vi=micro_ev_vi,
+                    claim_en=f"PE crystallinity microstructure estimate: {micro_subtype} (confidence={micro_conf}).",
+                    evidence_wavenumbers=[720.0, 730.0],
+                )
+            )
     else:
         claims.append(
             EpistemicClaim(
@@ -1980,6 +2274,14 @@ def evaluate_expert_protocol(
             "Migrated phthalate plasticizer dominates surface ATR spectra while MCT >= 650 cm^-1 clips the diagnostic 616 cm^-1 C-Cl band of PVC.",
         ))
         prio += 1
+    if alumina_mct_cutoff_alert:
+        next_exps.append(NextExperimentStep(
+            prio, "Đo lại trên detector DTGS xuống 400 cm⁻¹ hoặc xác nhận nguyên tố Al/Ti/Zn bằng SEM-EDS / XRF",
+            "Re-measure on DTGS down to 400 cm^-1 or confirm Al/Ti/Zn via SEM-EDS / XRF",
+            "Ngưỡng cắt MCT ≥ 620 cm⁻¹ che mất vùng mạng oxit 440–640 cm⁻¹ khiến Al₂O₃ và TiO₂ bị suy biến quang phổ.",
+            "MCT >= 620 cm^-1 clips 440-640 cm^-1 oxide lattice modes making Al2O3 and TiO2 spectrally degenerate.",
+        ))
+        prio += 1
     if any(u.lo >= 1900 and u.hi <= 2260 for u in top.unobservable_bands):
         next_exps.append(NextExperimentStep(
             prio, "Đo lại bằng đầu đo Germanium (Ge ATR) để mở vùng 1900–2250 cm⁻¹",
@@ -1988,7 +2290,7 @@ def evaluate_expert_protocol(
             "Diamond two-phonon absorption obscures C≡N (2237 cm^-1) and N=C=O (2270 cm^-1).",
         ))
         prio += 1
-    if not plasticized_pvc_cutoff_alert and (any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning):
+    if not plasticized_pvc_cutoff_alert and not alumina_mct_cutoff_alert and (any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning):
         next_exps.append(NextExperimentStep(
             prio, "Mở rộng vùng đo xuống 400 cm⁻¹ bằng detector DTGS",
             "Extend low-wavenumber cutoff down to 400 cm^-1 using DTGS",
@@ -2095,4 +2397,12 @@ def evaluate_expert_protocol(
         kk_shadow_recovered=kk_shadow_recovered,
         kk_phase_deg=kk_phase_deg,
         kk_neg_reduction_pct=kk_neg_reduction_pct,
+        verdict_specificity=verdict_specificity,
+        is_ir_equivalence_class=is_ir_equiv,
+        equivalence_class_id=equiv_class_id,
+        equivalence_members=equiv_members,
+        microstructure_subtype=micro_subtype,
+        microstructure_confidence=micro_conf,
+        microstructure_evidence_vi=micro_ev_vi,
+        uncertainty_decomposition=uncertainty_decomp,
     )

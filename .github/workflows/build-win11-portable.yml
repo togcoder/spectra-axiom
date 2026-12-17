@@ -38,6 +38,7 @@ jobs:
 
       - name: Compile Bare-Metal WebAssembly (wasm32 -nostdlib) & Build Air-Gapped Studio HTML
         run: |
+          python3 native/sync_stage5_to_wasm.py web/spectra-axiom-studio.html
           clang --target=wasm32 -O3 -nostdlib -fno-builtin \
             -Wl,--no-entry -Wl,--export-dynamic -Wl,--initial-memory=16777216 \
             native/spectra_axiom_core.c -o dist/spectra-axiom-core.wasm
@@ -108,6 +109,12 @@ jobs:
             --hidden-import spectra_axiom.native_bridge `
             --hidden-import spectra_axiom.maxwell_tomography `
             --hidden-import spectra_axiom.denovo_physics `
+            --hidden-import spectra_axiom.vendor_io `
+            --hidden-import spectra_axiom.optical_field `
+            --hidden-import spectra_axiom.golden_lot `
+            --hidden-import spectra_axiom.quant_assay `
+            --hidden-import spectra_axiom.diagnostic_codes `
+            --hidden-import spectra_axiom.plant_provenance `
             --hidden-import spectra_axiom.i18n `
             src/spectra_axiom/cli.py
 
@@ -128,6 +135,12 @@ jobs:
             --hidden-import spectra_axiom.native_bridge `
             --hidden-import spectra_axiom.maxwell_tomography `
             --hidden-import spectra_axiom.denovo_physics `
+            --hidden-import spectra_axiom.vendor_io `
+            --hidden-import spectra_axiom.optical_field `
+            --hidden-import spectra_axiom.golden_lot `
+            --hidden-import spectra_axiom.quant_assay `
+            --hidden-import spectra_axiom.diagnostic_codes `
+            --hidden-import spectra_axiom.plant_provenance `
             --hidden-import spectra_axiom.i18n `
             src/spectra_axiom/cli.py
 
