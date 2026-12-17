@@ -1,0 +1,10 @@
+format_case,vendor_format,n_spectra,n_points,y_scale_detected,expected_scale,max_abs_error,rmse,decode_ms,pass
+Thermo OMNIC .spa (AB f32),thermo_spa,1,1801,AB,AB,3e-08,0.0,0.227,True
+Thermo OMNIC .spa (%T f32),thermo_spa,1,1801,TR_PERCENT,TR_PERCENT,2e-08,1e-08,1.001,True
+GRAMS .spc (IEEE f32),grams_spc,1,1801,AB,AB,3e-08,0.0,0.386,True
+GRAMS .spc (Fixed-Point i32),grams_spc,1,1801,AB,AB,0.0,0.0,0.142,True
+GRAMS .spc (Uneven X + 3 Subfiles),grams_spc,3,1801,AB,AB,3e-08,0.0,0.14,True
+PerkinElmer .sp (PEPE Binary f64),perkinelmer_sp_binary,1,1801,AB,AB,0.0,0.0,0.427,True
+Shimadzu/JASCO .csv (%T),tabular_text,1,1801,TR_PERCENT,TR_PERCENT,1.1e-07,2e-08,5.181,True
+JASCO/Agilent .tsv (AB),tabular_jasco,1,1801,AB,AB,5e-07,2.9e-07,6.445,True
+Bruker OPUS Pure-Python Fallback (n=20 FF247),bruker_opus_pure_python,20,1801,AB/TR_AUTO,AB/TR_AUTO,0.0,0.0,0.177,True

@@ -1,0 +1,14 @@
+suite,case,loo_r2,loo_rmsep,predicted_value,ci95_or_unit,status,pass
+Quant_band_ratio,Test 22.0 wt% VA (In-Range),1.0,0.002,21.999,"[21.99, 22.00] wt%",CERTIFIED_IN_RANGE,True
+Quant_band_ratio,Interlock: Extrapolation 70.0 wt% VA,1.0,0.002,,REFUSED (cert=None),REFUSED_OOD_EXTRAPOLATION,True
+Quant_band_ratio,Interlock: OOD Material (PDMS Silicone),1.0,0.002,,REFUSED (cert=None),REFUSED_OOD_EXTRAPOLATION,True
+Quant_band_ratio,Interlock: Upstream Golden-Lot FAIL,1.0,0.002,,REFUSED (cert=None),REFUSED_QC_FAIL,True
+Quant_spectral_ridge,Test 22.0 wt% VA (In-Range),0.9995,0.279,22.025,"[20.97, 23.08] wt%",CERTIFIED_IN_RANGE,True
+Quant_spectral_ridge,Interlock: Extrapolation 70.0 wt% VA,0.9995,0.279,,REFUSED (cert=None),REFUSED_OOD_EXTRAPOLATION,True
+Quant_spectral_ridge,Interlock: OOD Material (PDMS Silicone),0.9995,0.279,,REFUSED (cert=None),REFUSED_OOD_EXTRAPOLATION,True
+Quant_spectral_ridge,Interlock: Upstream Golden-Lot FAIL,0.9995,0.279,,REFUSED (cert=None),REFUSED_QC_FAIL,True
+Process_Gauge,Epoxy (Cured) -> epoxy_oxirane_ratio,,,0.042,ratio,CURED (spurious=0),True
+Process_Gauge,PU (Under-cured residual NCO) -> pu_residual_nco,,,0.1722,ratio,UNDER_CURED (spurious=1),False
+Process_Gauge,Silicone (Residual Si-H) -> silicone_sih_cure,,,0.5103,ratio,UNDER_CURED (spurious=0),True
+Process_Gauge,UV-Acrylate (Cured) -> uv_acrylate_cc_ratio,,,0.0094,ratio,CURED (spurious=0),True
+Process_Gauge,PP (Thermally Aged / Oxidized) -> carbonyl_oxidation_index,,,0.6929,ratio,AGED_OXIDIZED (spurious=0),True

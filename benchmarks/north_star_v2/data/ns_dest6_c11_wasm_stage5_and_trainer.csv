@@ -1,0 +1,6 @@
+component,metric_1,metric_2,c11_ms,python_ms,speedup_x,pass
+C11_Stage5_50_Archetypes (n=25 FF247),max_abs_diff=0.00e+00,top1_agreement=25/25 (100.0%),1.213,12.138,10.01,True
+Native_C11_CLI (--demo: Maxwell+Microtome+FPA64x64),exit_code=0,"ABI=10200, 0 warnings, -nostdlib WASM-ready",151.28,,,True
+"60s_Plant_Trainer (Distinct Cyanoacrylate, n=3)",highest_risk=HIGH,"4lang_msgs=4, mand_bands=4",246.78,246.78,1.0,True
+60s_Plant_Trainer (Sibling Collision vs PDMS),top_collision=silicone_pdms,overlap=100% (HIGH),104.45,104.45,1.0,True
+4Lang_Codes_&_Tier0_Studio_Parity,"missing_i18n=0, studio_kb=96","synced_arch=50, external_urls=0",0.0,0.0,1.0,True

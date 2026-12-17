@@ -1,0 +1,17 @@
+physics_module,scenario,true_param,recovered_param,error_pct,quality_metric_before,quality_metric_after,c11_vs_py_diff,backend,elapsed_ms,pass
+Clean_Self_Lock,Clean PET Transmission (No artifact),0.0 (clean),transforms=0,0.0,1.0,1.0,0.0,native_c11,101.79,True
+Fabry_Perot_Defringe,PET film d=10 um (n=1.575),10.00 um,9.91 um,0.858,121.12,91.76,6.94e-17,native_c11,69.73,True
+Fabry_Perot_Defringe,PET film d=25 um (n=1.575),25.00 um,24.96 um,0.148,73.19,81.93,2.22e-16,native_c11,61.7,True
+Fabry_Perot_Defringe,PET film d=50 um (n=1.575),50.00 um,49.99 um,0.019,61.15,86.9,1.11e-16,native_c11,145.41,True
+RMieS_EMSC,Microsphere d=8 um (n0=1.46),asym=0.0657,asym=0.0000 (-100.0%),0.03,0.7462,0.7955,4.15e-05,native_c11,83.48,True
+RMieS_EMSC,Microsphere d=14 um (n0=1.46),asym=0.0553,asym=0.0000 (-99.9%),0.05,0.8995,0.9355,4.12e-05,native_c11,81.24,True
+RMieS_EMSC,Microsphere d=22 um (n0=1.46),asym=0.0338,asym=0.0004 (-98.8%),1.16,0.9031,0.9198,0.000272,native_c11,62.59,True
+Multi_Angle_ATR,DIAMOND theta=35 deg (theta_c=38.4),subcrit=True,"dp@1000=999.00 um, risk=True",0.0,-3.36,0.9564,0.0,native_c11,100.45,True
+Multi_Angle_ATR,DIAMOND theta=45 deg (theta_c=38.4),subcrit=False,"dp@1000=1.94 um, risk=False",0.0,6.64,1.0,0.0,native_c11,89.13,True
+Multi_Angle_ATR,GE theta=45 deg (theta_c=22.0),subcrit=False,"dp@1000=0.66 um, risk=False",0.0,22.98,1.0,0.0,native_c11,78.31,True
+Multi_Angle_ATR,GE theta=60 deg (theta_c=22.0),subcrit=False,"dp@1000=0.51 um, risk=False",0.0,37.98,1.0,0.0,native_c11,91.83,True
+DRIFTS_Kubelka_Munk,Diluted 3% KBr Powder (Valid K-M),reststrahlen=False,reststrahlen=False (idx=0.000),0.0,0.395,0.463,0.0,native_c11,94.37,True
+DRIFTS_Kubelka_Munk,Neat Specular SiO2 (Reststrahlen Inversion),reststrahlen=True,reststrahlen=True (idx=0.179),0.0,1.0,0.179,0.0,native_c11,91.75,True
+IRRAS_Berreman,"SiO2 10 nm on Gold (80 deg, shift=+22.0 cm^-1)",10.0 nm,10.0 nm,0.0,0.6583,1.0,9.72e-14,native_c11,14.43,True
+IRRAS_Berreman,"SiO2 20 nm on Gold (80 deg, shift=+22.0 cm^-1)",20.0 nm,20.0 nm,0.0,0.6563,1.0,1.87e-13,native_c11,15.39,True
+IRRAS_Berreman,"SiO2 40 nm on Gold (80 deg, shift=+22.0 cm^-1)",40.0 nm,38.3 nm,4.17,0.6503,1.0,3.41e-13,native_c11,14.04,True

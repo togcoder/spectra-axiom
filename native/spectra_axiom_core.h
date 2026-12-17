@@ -146,6 +146,62 @@ SA_EXPORT int32_t sa_hyperspectral_fpa_map(
     float *out_weights
 );
 
+/* ============================================================================
+ * North Star II (v1.2.0) — Field-Ready Optical Physics Kernels (-nostdlib)
+ * ============================================================================ */
+
+/* Fabry-Perot interference fringe detector, thickness meter, and Huber-IRLS de-fringer.
+ * out_metrics[6] = {applied (0/1), thickness_um, delta_wn_cm1, fringe_snr, fringe_amp, reduction_pct}.
+ * work_buf length >= 3 * n_pow2 + 4 * n (where n_pow2 = next_pow2(2 * n)). */
+SA_EXPORT int32_t sa_fabry_perot_defringe(
+    const double *wn, const double *y, int32_t n,
+    double n_film, double theta_deg, int32_t force_apply,
+    double *out_y, double *out_metrics,
+    double *work_buf
+);
+
+/* Iterative Resonant Mie Scattering EMSC (Van de Hulst basis + Kramers-Kronig dispersion coupling).
+ * out_metrics[6] = {applied (0/1), eff_diameter_um, eff_n0, scatter_energy_ratio, disp_asym_before, disp_asym_after}.
+ * work_buf length >= 3 * n_pow2 + 16 * n. */
+SA_EXPORT int32_t sa_rmies_emsc_correct(
+    const double *wn, const double *y, int32_t n,
+    int32_t max_iter, int32_t force_apply,
+    double *out_y, double *out_metrics,
+    double *work_buf
+);
+
+/* Kubelka-Munk DRIFTS reflectance converter with Reststrahlen specular reflection diagnostic.
+ * out_metrics[4] = {r_min, r_max, km_max, reststrahlen_index}. */
+SA_EXPORT int32_t sa_kubelka_munk_convert(
+    const double *r_in, int32_t n, int32_t is_percent,
+    double *out_km, double *out_metrics
+);
+
+/* Exact 3-medium Abeles p-polarized IRRAS / Berreman LO-mode forward solver on metal substrates.
+ * Computes grazing-incidence reflectance-absorbance -log10(Rp / Rp_bare) and dielectric energy-loss
+ * function Im(-1 / eps(nu)). */
+SA_EXPORT int32_t sa_irras_berreman_forward(
+    const double *wn, const double *n_film, const double *k_film, int32_t n,
+    double d_nm, double theta_deg, double n_metal, double k_metal,
+    double *out_irras_abs, double *out_loss_fn
+);
+
+/* ============================================================================
+ * North Star VI (v1.2.0) — Unified Stage 5 Epistemic Scoring Kernel (-nostdlib)
+ * ============================================================================ */
+
+/* Fast C11/WASM Stage 5 archetype scorer (50+ built-in + LocalLabPack custom archetypes).
+ * arch_meta[6 * a + 0..5] = {mand_off, mand_cnt, supp_off, supp_cnt, forb_off, forb_cnt}.
+ * out_summary[6] = {best_idx, second_idx, best_score, margin, best_mand_cov, tier_code (0..4)}. */
+SA_EXPORT int32_t sa_stage5_score_archetypes(
+    const double *wn, const double *y, const uint8_t *valid_mask, int32_t n,
+    int32_t n_arch, const int32_t *arch_meta,
+    const double *band_lo, const double *band_hi,
+    const double *band_min_h, const double *band_weight, int32_t n_bands,
+    double *out_scores, double *out_mand_cov, int32_t *out_forb_viol,
+    double *out_summary
+);
+
 #ifdef __cplusplus
 }
 #endif

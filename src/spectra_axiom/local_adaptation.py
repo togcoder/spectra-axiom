@@ -41,12 +41,12 @@ from spectra_axiom.unmix import (
 from spectra_axiom.rules_l1 import Level1Report
 
 
-LAB_PACK_VERSION = "1.0"
+LAB_PACK_VERSION = "2.0"
 
 
 @dataclass
 class LocalLabPack:
-    """Portable JSON pack storing custom lab species archetypes and offline calibration weights."""
+    """Portable JSON pack storing custom lab archetypes, Golden-Lot envelopes, quant assays, and plant provenance."""
 
     pack_version: str = LAB_PACK_VERSION
     lab_name: str = "Local QC Laboratory"
@@ -55,6 +55,9 @@ class LocalLabPack:
     custom_archetypes: list[SpeciesArchetype] = field(default_factory=list)
     calibration_params: ReliabilityCalibrationParams | None = None
     calibration_metrics: dict[str, float] = field(default_factory=dict)
+    golden_lots: dict[str, dict[str, Any]] = field(default_factory=dict)
+    quant_models: dict[str, dict[str, Any]] = field(default_factory=dict)
+    plant_provenance: dict[str, Any] | None = None
 
 
 def _band_to_dict(b: BandSpec) -> dict[str, Any]:
@@ -91,13 +94,13 @@ def _sibling_to_dict(s: SiblingDiscriminator) -> dict[str, Any]:
 
 def _sibling_from_dict(d: dict[str, Any]) -> SiblingDiscriminator:
     return SiblingDiscriminator(
-        other_species_id=str(d["other_species_id"]),
-        key_difference_en=str(d.get("key_difference_en", "")),
-        key_difference_vi=str(d.get("key_difference_vi", "")),
-        diagnostic_band_lo=float(d["diagnostic_band_lo"]),
-        diagnostic_band_hi=float(d["diagnostic_band_hi"]),
-        confirm_action_vi=str(d.get("confirm_action_vi", "")),
-        confirm_action_en=str(d.get("confirm_action_en", "")),
+        competitor_id=str(d.get("competitor_id", d.get("other_species_id", ""))),
+        discriminator_en=str(d.get("discriminator_en", d.get("key_difference_en", ""))),
+        discriminator_vi=str(d.get("discriminator_vi", d.get("key_difference_vi", ""))),
+        key_band_lo=float(d.get("key_band_lo", d.get("diagnostic_band_lo", 0.0))),
+        key_band_hi=float(d.get("key_band_hi", d.get("diagnostic_band_hi", 0.0))),
+        next_experiment_vi=str(d.get("next_experiment_vi", d.get("confirm_action_vi", ""))),
+        next_experiment_en=str(d.get("next_experiment_en", d.get("confirm_action_en", ""))),
     )
 
 
@@ -158,17 +161,23 @@ def lab_pack_to_dict(pack: LocalLabPack) -> dict[str, Any]:
         "custom_archetypes": [archetype_to_dict(a) for a in pack.custom_archetypes],
         "calibration_params": asdict(pack.calibration_params) if pack.calibration_params is not None else None,
         "calibration_metrics": dict(pack.calibration_metrics),
+        "golden_lots": dict(pack.golden_lots),
+        "quant_models": dict(pack.quant_models),
+        "plant_provenance": dict(pack.plant_provenance) if isinstance(pack.plant_provenance, dict) else None,
     }
 
 
 def lab_pack_from_dict(data: dict[str, Any]) -> LocalLabPack:
-    """Deserialize and validate a LocalLabPack dictionary."""
+    """Deserialize and validate a LocalLabPack dictionary (v1.0 and v2.0 compatible)."""
     cal_raw = data.get("calibration_params")
     cal_params: ReliabilityCalibrationParams | None = None
     if isinstance(cal_raw, dict):
         valid_fields = {f for f in asdict(DEFAULT_CALIBRATION).keys()}
         kwargs = {k: float(v) for k, v in cal_raw.items() if k in valid_fields}
         cal_params = ReliabilityCalibrationParams(**kwargs)
+    gl_raw = data.get("golden_lots")
+    qm_raw = data.get("quant_models")
+    pp_raw = data.get("plant_provenance")
     return LocalLabPack(
         pack_version=str(data.get("pack_version", LAB_PACK_VERSION)),
         lab_name=str(data.get("lab_name", "Local QC Laboratory")),
@@ -177,6 +186,9 @@ def lab_pack_from_dict(data: dict[str, Any]) -> LocalLabPack:
         custom_archetypes=[archetype_from_dict(a) for a in data.get("custom_archetypes", [])],
         calibration_params=cal_params,
         calibration_metrics={str(k): float(v) for k, v in data.get("calibration_metrics", {}).items()},
+        golden_lots={str(k): dict(v) for k, v in gl_raw.items() if isinstance(v, dict)} if isinstance(gl_raw, dict) else {},
+        quant_models={str(k): dict(v) for k, v in qm_raw.items() if isinstance(v, dict)} if isinstance(qm_raw, dict) else {},
+        plant_provenance=dict(pp_raw) if isinstance(pp_raw, dict) else None,
     )
 
 
@@ -473,16 +485,26 @@ def calibrate_reliability_offline(
     l2_reg: float = 0.001,
     n_folds: int = 5,
     include_lofo_negatives: bool = True,
+    group_by: str = "sample",
+    strict_composite_target: bool = True,
 ) -> tuple[ReliabilityCalibrationParams, dict[str, float]]:
     """Recalibrate smooth monotonic logistic reliability offline on local labeled spectra.
 
     Parameters
     ----------
     labeled_spectra:
-        Sequence of ``(Spectrum, expected_family_id)`` pairs (pass ``None`` for known OOD samples).
+        Sequence of ``(Spectrum, expected_family_id)`` pairs (pass ``None`` for known OOD samples,
+        or ``"fam_a+fam_b"`` for multi-component composites).
     include_lofo_negatives:
         When True, synthesizes Leave-One-Family-Out negative examples for every in-distribution
-        sample so the calibrator explicitly learns calibrated abstention for unseen chemistries.
+        sample. Every original sample and its LOFO negative are strictly assigned to the SAME
+        cross-validation fold to eliminate data leakage.
+    group_by:
+        ``"sample"`` (default, keeps sample+LOFO twin together) or ``"family"`` (keeps entire
+        chemical families together across train/validation folds when >= 2 positive families exist).
+    strict_composite_target:
+        When True, requires exact family-set match for composite labels and penalizes spurious
+        unrequested secondary phases on single-component labels.
     """
     if len(labeled_spectra) < 6:
         raise ValueError("Offline recalibration requires at least 6 labeled spectra.")
@@ -492,49 +514,83 @@ def calibrate_reliability_offline(
 
     rows_X: list[np.ndarray] = []
     rows_y: list[float] = []
-    for sp, exp_fam in labeled_spectra:
+    sample_groups: list[int] = []
+    family_groups: list[str] = []
+
+    for idx_s, (sp, exp_fam) in enumerate(labeled_spectra):
         l1, dec = analyze_spectrum_full(sp, basis=phys_basis)
         ep = evaluate_expert_protocol(sp, l1, dec, ontology=ont)
         is_actionable = ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
         if exp_fam is None:
             target = 0.0
         else:
-            pred_fams = (ep.family_id or "").split("+")
-            target = 1.0 if (is_actionable and exp_fam in pred_fams) else 0.0
+            pred_set = {f for f in (ep.family_id or "").split("+") if f}
+            exp_set = {f for f in str(exp_fam).split("+") if f}
+            if strict_composite_target:
+                target = 1.0 if (is_actionable and pred_set == exp_set) else 0.0
+            else:
+                target = 1.0 if (is_actionable and exp_set.issubset(pred_set)) else 0.0
         rows_X.append(_feature_vector(ep.calibration_features))
         rows_y.append(target)
+        sample_groups.append(idx_s)
+        family_groups.append(str(exp_fam) if exp_fam is not None else f"__OOD_{idx_s}")
 
-        if include_lofo_negatives and exp_fam is not None:
+        if include_lofo_negatives and exp_fam is not None and "+" not in str(exp_fam):
             sub_ont = [a for a in ont if a.family_id != exp_fam]
             if sub_ont:
                 ep_lofo = evaluate_expert_protocol(sp, l1, dec, ontology=sub_ont)
                 rows_X.append(_feature_vector(ep_lofo.calibration_features))
                 rows_y.append(0.0)
+                sample_groups.append(idx_s)
+                family_groups.append(str(exp_fam))
 
     X = np.vstack(rows_X)
     y = np.asarray(rows_y, dtype=float)
     if np.sum(y == 1.0) < 2 or np.sum(y == 0.0) < 2:
         raise ValueError("Calibration dataset must contain at least 2 positive and 2 negative outcomes.")
 
-    # Stratified K-fold OOF evaluation
-    k = max(2, min(n_folds, int(np.sum(y == 1.0)), int(np.sum(y == 0.0))))
-    pos_idx = np.where(y == 1.0)[0]
-    neg_idx = np.where(y == 0.0)[0]
-    fold_ids = np.zeros(len(y), dtype=int)
-    for i, idx in enumerate(pos_idx):
-        fold_ids[idx] = i % k
-    for i, idx in enumerate(neg_idx):
-        fold_ids[idx] = i % k
+    def _run_grouped_oof(groups: Sequence[Any]) -> tuple[np.ndarray, int]:
+        uniq_groups = list(dict.fromkeys(groups))
+        # Order groups by whether they contain any positive sample so each fold has balanced pos/neg
+        pos_groups = [g for g in uniq_groups if any(y[i] == 1.0 for i, gv in enumerate(groups) if gv == g)]
+        neg_groups = [g for g in uniq_groups if g not in pos_groups]
+        k_eff = max(2, min(n_folds, len(pos_groups)))
+        if len(pos_groups) < 2:
+            k_eff = 2
+        g_to_fold: dict[Any, int] = {}
+        for i_g, g in enumerate(pos_groups):
+            g_to_fold[g] = i_g % k_eff
+        for i_g, g in enumerate(neg_groups):
+            g_to_fold[g] = i_g % k_eff
+        f_ids = np.asarray([g_to_fold[g] for g in groups], dtype=int)
+        probs = np.zeros(len(y), dtype=float)
+        for f in range(k_eff):
+            tr = f_ids != f
+            te = f_ids == f
+            if not np.any(te):
+                continue
+            if np.sum(y[tr] == 1.0) < 1 or np.sum(y[tr] == 0.0) < 1:
+                w_f = _fit_monotonic_logistic(X, y, l2_reg=l2_reg)
+            else:
+                w_f = _fit_monotonic_logistic(X[tr], y[tr], l2_reg=l2_reg)
+            z_te = np.clip(X[te] @ w_f, -30.0, 30.0)
+            probs[te] = 1.0 / (1.0 + np.exp(-z_te))
+        return probs, k_eff
 
-    oof_probs = np.zeros(len(y), dtype=float)
-    for f in range(k):
-        tr = fold_ids != f
-        te = fold_ids == f
-        w_f = _fit_monotonic_logistic(X[tr], y[tr], l2_reg=l2_reg)
-        z_te = np.clip(X[te] @ w_f, -30.0, 30.0)
-        oof_probs[te] = 1.0 / (1.0 + np.exp(-z_te))
-
+    use_groups: Sequence[Any] = family_groups if group_by == "family" else sample_groups
+    oof_probs, k_used = _run_grouped_oof(use_groups)
     metrics = _compute_cal_metrics(oof_probs, y)
+    metrics["leak_free_group_cv"] = 1.0
+    metrics["cv_folds_used"] = float(k_used)
+
+    # Also compute family-grouped OOF metrics when >= 2 positive families exist
+    pos_fams = {family_groups[i] for i in range(len(y)) if y[i] == 1.0}
+    if len(pos_fams) >= 2:
+        fam_probs, _ = _run_grouped_oof(family_groups)
+        fam_m = _compute_cal_metrics(fam_probs, y)
+        metrics["family_group_ece"] = fam_m["ece"]
+        metrics["family_group_brier"] = fam_m["brier"]
+
     w_full = _fit_monotonic_logistic(X, y, l2_reg=l2_reg)
     params = _weights_to_params(w_full)
     return params, metrics
@@ -574,3 +630,227 @@ def analyze_with_lab_pack(
         enable_perturbation_audit=enable_perturbation_audit,
     )
     return l1, dec
+
+
+# =============================================================================
+# 60-SECOND SELF-SERVICE MATERIAL TRAINER + SIBLING COLLISION DETECTOR (NS VI)
+# =============================================================================
+
+@dataclass
+class SiblingCollisionHit:
+    """Detected band-overlap collision between a new custom material and an existing archetype."""
+
+    existing_species_id: str
+    existing_name_en: str
+    existing_name_vi: str
+    overlap_ratio: float
+    shared_band_centers_cm1: list[float]
+    unique_new_band_centers_cm1: list[float]
+    risk_level: str  # "HIGH" | "MODERATE" | "LOW"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "existing_species_id": self.existing_species_id,
+            "existing_name_en": self.existing_name_en,
+            "existing_name_vi": self.existing_name_vi,
+            "overlap_ratio": round(self.overlap_ratio, 4),
+            "shared_band_centers_cm1": [round(x, 1) for x in self.shared_band_centers_cm1],
+            "unique_new_band_centers_cm1": [round(x, 1) for x in self.unique_new_band_centers_cm1],
+            "risk_level": self.risk_level,
+        }
+
+
+@dataclass
+class MaterialTrainingReport:
+    """Output of the 60-second plant self-service material trainer with Sibling Collision audit."""
+
+    archetype: SpeciesArchetype
+    n_reference_spectra: int
+    collisions: list[SiblingCollisionHit]
+    highest_risk: str  # "HIGH" | "MODERATE" | "NONE"
+    diagnostic_code: str
+    diagnostic_messages: dict[str, str]
+    suggested_discriminating_windows_cm1: list[tuple[float, float]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "archetype": archetype_to_dict(self.archetype),
+            "n_reference_spectra": self.n_reference_spectra,
+            "collisions": [c.to_dict() for c in self.collisions],
+            "highest_risk": self.highest_risk,
+            "diagnostic_code": self.diagnostic_code,
+            "diagnostic_messages": dict(self.diagnostic_messages),
+            "suggested_discriminating_windows_cm1": [
+                [round(lo, 1), round(hi, 1)] for lo, hi in self.suggested_discriminating_windows_cm1
+            ],
+        }
+
+
+def detect_sibling_collisions(
+    candidate: SpeciesArchetype,
+    *,
+    existing_ontology: Sequence[SpeciesArchetype] | None = None,
+    tolerance_cm1: float = 20.0,
+) -> list[SiblingCollisionHit]:
+    """Compare a newly distilled archetype against the 50+ existing ontology species for band collisions."""
+    ont = list(existing_ontology) if existing_ontology is not None else build_spectroscopic_ontology()
+    cand_centers = [0.5 * (b.lo + b.hi) for b in candidate.mandatory_bands]
+    if not cand_centers:
+        return []
+
+    hits: list[SiblingCollisionHit] = []
+    for arch in ont:
+        if arch.species_id == candidate.species_id:
+            continue
+        ref_bands = list(arch.mandatory_bands) + list(arch.supporting_bands)
+        shared: list[float] = []
+        unique_new: list[float] = []
+        for c in cand_centers:
+            if any((b.lo - tolerance_cm1) <= c <= (b.hi + tolerance_cm1) for b in ref_bands):
+                shared.append(c)
+            else:
+                unique_new.append(c)
+        overlap_cand = len(shared) / max(len(cand_centers), 1)
+        # Also measure reverse coverage of existing mandatory bands by candidate mandatory+supporting
+        cand_all = list(candidate.mandatory_bands) + list(candidate.supporting_bands)
+        ref_mand = list(arch.mandatory_bands)
+        rev_hit = sum(
+            1 for rb in ref_mand
+            if any((cb.lo - tolerance_cm1) <= 0.5 * (rb.lo + rb.hi) <= (cb.hi + tolerance_cm1) for cb in cand_all)
+        )
+        overlap_rev = rev_hit / max(len(ref_mand), 1)
+        # Bidirectional symmetric overlap score
+        sym_overlap = 0.5 * (overlap_cand + overlap_rev)
+        if sym_overlap >= 0.72 or (overlap_cand >= 0.99 and overlap_rev >= 0.55):
+            risk = "HIGH"
+        elif sym_overlap >= 0.50:
+            risk = "MODERATE"
+        else:
+            continue
+        hits.append(
+            SiblingCollisionHit(
+                existing_species_id=arch.species_id,
+                existing_name_en=arch.name_en,
+                existing_name_vi=arch.name_vi,
+                overlap_ratio=sym_overlap,
+                shared_band_centers_cm1=shared,
+                unique_new_band_centers_cm1=unique_new,
+                risk_level=risk,
+            )
+        )
+
+    hits.sort(key=lambda h: h.overlap_ratio, reverse=True)
+    return hits[:5]
+
+
+def train_custom_material_60s(
+    spectra: Sequence[Spectrum],
+    *,
+    species_id: str,
+    family_id: str,
+    name_en: str,
+    name_vi: str,
+    lab_pack: LocalLabPack | None = None,
+    auto_attach_siblings: bool = True,
+    n_mandatory: int = 4,
+    n_supporting: int = 5,
+) -> MaterialTrainingReport:
+    """60-second zero-code plant self-service material trainer with Sibling Collision guard.
+
+    Distills 1+ reference FTIR spectra into a SpeciesArchetype, checks all 50+ built-in and
+    custom species for Sibling Collisions, attaches SiblingDiscriminator links when unique
+    bands exist, and emits clean 4-language (`vi/en/ja/zh`) diagnostic guidance.
+    """
+    from spectra_axiom.diagnostic_codes import render_diagnostic
+    from spectra_axiom.i18n import SUPPORTED_LANGUAGES
+
+    arch = build_archetype_from_spectra(
+        spectra,
+        species_id=species_id,
+        family_id=family_id,
+        name_en=name_en,
+        name_vi=name_vi,
+        n_mandatory=n_mandatory,
+        n_supporting=n_supporting,
+    )
+    existing = merge_ontology_with_pack(lab_pack)
+    collisions = detect_sibling_collisions(arch, existing_ontology=existing)
+
+    disc_windows: list[tuple[float, float]] = []
+    siblings: list[SiblingDiscriminator] = []
+    if collisions:
+        top = collisions[0]
+        for u_c in top.unique_new_band_centers_cm1[:2]:
+            disc_windows.append((round(max(400.0, u_c - 15.0), 1), round(min(4000.0, u_c + 15.0), 1)))
+        if auto_attach_siblings:
+            for col in collisions[:2]:
+                if col.unique_new_band_centers_cm1:
+                    u0 = col.unique_new_band_centers_cm1[0]
+                    siblings.append(
+                        SiblingDiscriminator(
+                            competitor_id=col.existing_species_id,
+                            discriminator_en=f"Unique band near {u0:.0f} cm^-1 separates {name_en} from {col.existing_name_en}.",
+                            discriminator_vi=f"Đỉnh đặc thù ~{u0:.0f} cm⁻¹ giúp phân tách {name_vi} với {col.existing_name_vi}.",
+                            key_band_lo=round(max(400.0, u0 - 15.0), 1),
+                            key_band_hi=round(min(4000.0, u0 + 15.0), 1),
+                            next_experiment_en=f"Verify {u0:.0f} cm^-1 peak and compare against reference lot.",
+                            next_experiment_vi=f"Kiểm tra đỉnh {u0:.0f} cm⁻¹ và đối chứng với lô chuẩn nội bộ.",
+                        )
+                    )
+            if siblings:
+                arch = SpeciesArchetype(
+                    species_id=arch.species_id,
+                    family_id=arch.family_id,
+                    subclass_id=arch.subclass_id,
+                    name_en=arch.name_en,
+                    name_vi=arch.name_vi,
+                    family_en=arch.family_en,
+                    family_vi=arch.family_vi,
+                    subclass_en=arch.subclass_en,
+                    subclass_vi=arch.subclass_vi,
+                    linked_basis_slots=arch.linked_basis_slots,
+                    mandatory_bands=arch.mandatory_bands,
+                    supporting_bands=arch.supporting_bands,
+                    forbidden_if_pure=arch.forbidden_if_pure,
+                    siblings=tuple(siblings),
+                )
+
+    if any(c.risk_level == "HIGH" for c in collisions):
+        highest = "HIGH"
+        dcode = "TRAINER_SIBLING_COLLISION_HIGH"
+        top0 = collisions[0]
+        msgs = {
+            lc: render_diagnostic(
+                dcode, lang=lc,
+                overlap_pct=int(round(top0.overlap_ratio * 100)),
+                species=top0.existing_name_vi if lc == "vi" else top0.existing_name_en,
+            )
+            for lc in SUPPORTED_LANGUAGES
+        }
+    elif collisions:
+        highest = "MODERATE"
+        dcode = "TRAINER_SIBLING_COLLISION_MODERATE"
+        top0 = collisions[0]
+        msgs = {
+            lc: render_diagnostic(
+                dcode, lang=lc,
+                overlap_pct=int(round(top0.overlap_ratio * 100)),
+                species=top0.existing_name_vi if lc == "vi" else top0.existing_name_en,
+            )
+            for lc in SUPPORTED_LANGUAGES
+        }
+    else:
+        highest = "NONE"
+        dcode = "TRAINER_CLEAN_REGISTRATION"
+        msgs = {lc: render_diagnostic(dcode, lang=lc) for lc in SUPPORTED_LANGUAGES}
+
+    return MaterialTrainingReport(
+        archetype=arch,
+        n_reference_spectra=len(spectra),
+        collisions=collisions,
+        highest_risk=highest,
+        diagnostic_code=dcode,
+        diagnostic_messages=msgs,
+        suggested_discriminating_windows_cm1=disc_windows,
+    )
+

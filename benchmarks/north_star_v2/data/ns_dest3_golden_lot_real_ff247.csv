@@ -1,0 +1,17 @@
+lot_source,condition,spike_level_pct,verdict_or_fpr,hotelling_t2,q_residual,max_glrt_z,glrt_limit,detected_anomalies_cm1,pass
+"Real_FF247 (FF-F.Adhesive, n_train=6)",Unspiked Holdout OK (n=4),0.0,"PASS=2, WARN=1, FAIL=1 (FPR=25.0%)",1.79,0.0044,17.91,11.87,-,False
+Real_FF247 (FF-F.Adhesive),Real Lot + PDMS_Silicone,1.0,PASS,0.79,0.002,7.85,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + PDMS_Silicone,2.0,PASS,0.78,0.0022,8.37,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + PDMS_Silicone,3.0,PASS,0.78,0.0025,9.1,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + PDMS_Silicone,5.0,WARNING,0.79,0.0033,11.04,11.87,1262(Z=11.0),False
+Real_FF247 (FF-F.Adhesive),Real Lot + PDMS_Silicone,10.0,FAIL_OUT_OF_SPEC,0.94,0.0068,17.95,11.87,"796(Z=17.9),1258(Z=16.2)",True
+Real_FF247 (FF-F.Adhesive),Real Lot + Ester_Plasticizer,1.0,PASS,0.9,0.0019,8.15,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + Ester_Plasticizer,2.0,PASS,0.99,0.0021,8.82,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + Ester_Plasticizer,3.0,PASS,1.08,0.0022,9.39,11.87,-,True
+Real_FF247 (FF-F.Adhesive),Real Lot + Ester_Plasticizer,5.0,PASS,1.25,0.0026,9.98,11.87,-,False
+Real_FF247 (FF-F.Adhesive),Real Lot + Ester_Plasticizer,10.0,FAIL_OUT_OF_SPEC,1.78,0.0047,13.53,11.87,1250(Z=13.5),True
+Controlled_PP (n_train=12),Unspiked Holdout OK (n=50),0.0,"PASS=45, WARN=3, FAIL=2 (FPR=4.0%)",0.0,0.0,6.39,6.0,-,True
+Controlled_PP (n_train=12),PP + PDMS_Silicone,0.5,FAIL_OUT_OF_SPEC,1.83,0.0001,7.3,6.0,797(Z=7.3),True
+Controlled_PP (n_train=12),PP + PDMS_Silicone,1.0,FAIL_OUT_OF_SPEC,1.22,0.0001,13.64,6.0,"801(Z=13.6),1263(Z=9.2),1028(Z=8.0)",True
+Controlled_PP (n_train=12),PP + PDMS_Silicone,2.0,FAIL_OUT_OF_SPEC,5.05,0.0003,25.58,6.0,"797(Z=25.6),1263(Z=18.5),1019(Z=11.5)",True
+Controlled_PP (n_train=12),PP + PDMS_Silicone,3.0,FAIL_OUT_OF_SPEC,7.26,0.001,46.59,6.0,"1081(Z=46.6),1024(Z=43.8),797(Z=40.4)",True
