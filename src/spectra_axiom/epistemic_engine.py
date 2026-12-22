@@ -2088,15 +2088,25 @@ def build_analytical_dual_space_bank(ontology: list[SpeciesArchetype]) -> dict[s
             d1_trans[i] = savgol_filter(y_tr, window_length=11, polyorder=2, deriv=1)
             d1_atr[i] = savgol_filter(y_at, window_length=11, polyorder=2, deriv=1)
 
+    fam_names = [a.family_id for a in ontology]
+    fam_map: dict[str, int] = {}
+    fam_ids_i32 = np.empty(len(ontology), dtype=np.int32)
+    for idx_f, fname in enumerate(fam_names):
+        if fname not in fam_map:
+            fam_map[fname] = len(fam_map)
+        fam_ids_i32[idx_f] = fam_map[fname]
+
     return {
         "sp_idx": sp_idx,
         "species_ids": [a.species_id for a in ontology],
-        "family_ids": [a.family_id for a in ontology],
-        "env_trans": env_trans,
-        "env_atr": env_atr,
-        "d1_trans": d1_trans,
-        "d1_atr": d1_atr,
+        "family_ids": fam_names,
+        "fam_ids_i32": np.ascontiguousarray(fam_ids_i32, dtype=np.int32),
+        "env_trans": np.ascontiguousarray(env_trans, dtype=np.float64),
+        "env_atr": np.ascontiguousarray(env_atr, dtype=np.float64),
+        "d1_trans": np.ascontiguousarray(d1_trans, dtype=np.float64),
+        "d1_atr": np.ascontiguousarray(d1_atr, dtype=np.float64),
         "footprint": footprint,
+        "footprint_u8": np.ascontiguousarray(footprint.astype(np.uint8), dtype=np.uint8),
     }
 
 
@@ -2118,10 +2128,9 @@ def compute_dual_space_metrics(
     sp_b: str = "",
 ) -> dict[str, Any]:
     """Compute continuous full-spectrum Envelope Cosine, 1st-Derivative Cosine,
-    Unexplained Energy Fraction, and 2-Component Analytical NNLS cosine (< 1.2 ms/spectrum).
+    Unexplained Energy Fraction, and 2-Component Analytical NNLS cosine
+    (accelerated via C11 ABI 10400 sa_dual_space_score, < 0.2 ms/spectrum).
     """
-    from scipy.optimize import nnls
-
     is_atr = spec.modality in ("diamond_atr", "ge_atr", "znse_atr")
     B_env = bank["env_atr"] if is_atr else bank["env_trans"]
     B_d1 = bank["d1_atr"] if is_atr else bank["d1_trans"]
@@ -2143,6 +2152,44 @@ def compute_dual_space_metrics(
     }
     if int(np.sum(v_g)) < 60:
         return empty_out
+
+    ia = int(sp_idx[sp_a]) if sp_a in sp_idx else -1
+    ib = int(sp_idx[sp_b]) if (sp_b in sp_idx and sp_b != sp_a) else -1
+    fp_u8 = bank.get("footprint_u8")
+    fp_a = fp_u8[ia] if (ia >= 0 and fp_u8 is not None) else (fp[ia] if ia >= 0 else None)
+
+    try:
+        from .native_bridge import c_dual_space_score
+        res = c_dual_space_score(
+            y_g,
+            v_g,
+            B_env,
+            B_d1,
+            fam_ids=bank.get("fam_ids_i32"),
+            fp_a=fp_a,
+            idx_a=ia,
+            idx_b=ib,
+        )
+        if not res["valid"]:
+            return empty_out
+        top1_i = int(res["ds_top1_idx"])
+        return {
+            "env_cos": round(float(res["env_cos"]), 4),
+            "d1_cos": round(float(res["d1_cos"]), 4),
+            "unexp_e": round(float(res["unexp_e"]), 4),
+            "ds_r2": round(float(res["ds_r2"]), 4),
+            "ds_top1_sp": bank["species_ids"][top1_i] if top1_i >= 0 else "",
+            "ds_top1_fam": bank["family_ids"][top1_i] if top1_i >= 0 else "",
+            "ds_top1_score": round(float(res["ds_top1_score"]), 4),
+            "ds_margin": round(float(res["ds_margin"]), 4),
+            "comp_r2": round(float(res["comp_r2"]), 4),
+            "comp_gain": round(float(res["comp_gain"]), 4),
+            "comp_cos": round(float(res["comp_cos"]), 4),
+        }
+    except Exception:
+        pass
+
+    from scipy.optimize import nnls
 
     y_v = y_g[v_g]
     y_norm = float(np.linalg.norm(y_v))
@@ -2177,7 +2224,6 @@ def compute_dual_space_metrics(
     env_cos = d1_cos = ds_r2 = 0.0
     unexp_e = 1.0
     if sp_a in sp_idx:
-        ia = sp_idx[sp_a]
         env_cos = float(env_cos_all[ia])
         d1_cos = float(d1_cos_all[ia])
         outside = v_g & (~fp[ia])
@@ -2186,7 +2232,6 @@ def compute_dual_space_metrics(
 
     comp_r2 = comp_gain = comp_cos = 0.0
     if sp_a in sp_idx and sp_b in sp_idx and sp_a != sp_b:
-        ia, ib = sp_idx[sp_a], sp_idx[sp_b]
         M = np.column_stack([B_env[ia, v_g], B_env[ib, v_g]])
         coef, _ = nnls(M, y_v)
         yhat = M @ coef

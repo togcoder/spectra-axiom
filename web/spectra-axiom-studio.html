@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:;" />
-<title>Spectra-Axiom v1.2.0 — Unified Zero-Install Air-Gapped WebAssembly FTIR Studio</title>
+<title>Spectra-Axiom v4.0.0 — Unified Zero-Install Air-Gapped WebAssembly FTIR Studio (68 Archetypes • ABI 10400)</title>
 <style>
   :root {
     --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
@@ -54,8 +54,8 @@
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom v1.2.0 Studio <span class="pill" id="enginePill">Khởi tạo WebAssembly...</span></h1>
-    <div id="hdrSub" style="font-size:12px; opacity:0.9; margin-top:4px;">Zero-Install • 100% Air-Gapped Browser RAM • Đa hãng (.0/.jdx/.spa/.spc/.sp/.csv) • Stage 5 (50 loài, T0–T4) • Field Optics • 60s Plant Trainer • Provenance A/B</div>
+    <h1>Spectra-Axiom v4.0.0 Studio <span class="pill" id="enginePill">Khởi tạo WebAssembly ABI 10400...</span></h1>
+    <div id="hdrSub" style="font-size:12px; opacity:0.9; margin-top:4px;">Zero-Install • 100% Air-Gapped Browser RAM • Đa hãng (.0/.jdx/.spa/.spc/.sp/.csv/.dpt) • Stage 5 (68 loài / 43 họ, strict_99 Conformal) • NC Filter Strip • Field Optics • 60s Plant Trainer • Provenance A/B</div>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
     <select id="langSelect" class="lang-sel" aria-label="Language" onchange="setStudioLang(this.value)">
@@ -80,8 +80,8 @@
   <!-- Unified Multi-Vendor Dropzone -->
   <section class="card no-print">
     <div id="dropzone" class="drop" onclick="document.getElementById('opusFile').click()">
-      <strong id="dropTitle">Kéo &amp; thả phổ FTIR đa hãng (.0/.1/.2 OPUS, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv) vào đây</strong>
-      <div id="dropSub" style="font-size:12px; color:#475569; margin-top:4px;">Không gửi dữ liệu lên mạng • Không cần cài Python hay máy chủ • Giải mã nhị phân, Stage 5 (50 loài), Field Optics &amp; Maxwell–Fresnel chạy ngay trong RAM trình duyệt</div>
+      <strong id="dropTitle">Kéo &amp; thả phổ FTIR đa hãng (.0/.1/.2 OPUS, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv/.dpt) vào đây</strong>
+      <div id="dropSub" style="font-size:12px; color:#475569; margin-top:4px;">Không gửi dữ liệu lên mạng • Không cần cài Python hay máy chủ • Giải mã nhị phân, Stage 5 (68 loài / 43 họ), ABI 10400 NC Strip, Field Optics &amp; Maxwell–Fresnel chạy ngay trong RAM trình duyệt</div>
       <input type="file" id="opusFile" style="display:none" />
     </div>
     <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px;">
@@ -92,10 +92,16 @@
         <option value="2.430">ZnSe (n = 2.430)</option>
         <option value="3.420">Silicon (n = 3.420)</option>
       </select>
+      <label id="lblPrecision" style="font-size:13px;">Hồ sơ Conformal:</label>
+      <select id="precisionSel">
+        <option value="strict_99" selected>strict_99 (v4.0 ≥99%)</option>
+        <option value="consensus">consensus (Cân bằng)</option>
+      </select>
       <label id="lblNInf" style="font-size:13px;">Chiết suất nền n∞:</label>
       <input type="number" id="nInfInput" value="1.50" step="0.05" min="1.20" max="2.10" style="width:78px;" />
       <label id="lblTheta" style="font-size:13px;">Góc tới θ (°):</label>
       <input type="number" id="thetaInput" value="45.0" step="1.0" min="30.0" max="70.0" style="width:74px;" />
+      <label style="font-size:12px;"><input type="checkbox" id="chkNcStrip" checked /> <span id="lblChkNc">NC Filter Strip</span></label>
       <label style="font-size:12px;"><input type="checkbox" id="chkFP" checked /> <span id="lblChkFP">Fabry–Pérot De-Fringe</span></label>
       <label style="font-size:12px;"><input type="checkbox" id="chkMie" checked /> <span id="lblChkMie">RMieS-EMSC</span></label>
       <button id="btnInvert" onclick="recomputeLoaded()">Phân tích Stage 5 + Quang học</button>
@@ -107,7 +113,7 @@
     <section class="card">
       <div class="sec-a">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong id="secATitle">PHẦN A — BẰNG CHỨNG QUANG PHỔ ĐÃ KIỂM CHỨNG (STAGE 5, 50 LOÀI + LOCALLABPACK)</strong>
+          <strong id="secATitle">PHẦN A — BẰNG CHỨNG QUANG PHỔ ĐÃ KIỂM CHỨNG (STAGE 5 v4.0, 68 LOÀI / 43 HỌ + LOCALLABPACK)</strong>
           <span id="s5TierBadge" class="badge b-t0">T0 ABSTAIN</span>
         </div>
         <div class="kpis">
@@ -146,7 +152,7 @@
   <div id="panel-trainer" class="tab-panel">
     <section class="card">
       <strong id="trainerTitle">Huấn luyện Vật liệu Nhà máy trong 60 giây &amp; Quản lý LocalLabPack v2.0</strong>
-      <div id="trainerSub" style="font-size:12px; color:var(--muted); margin:4px 0 10px;">Tải 2–5 phổ mẫu chuẩn của vật liệu riêng nhà máy để trích xuất dấu vân tay đỉnh bắt buộc, tự động kiểm tra va chạm đồng đẳng (Sibling Collision) với 50 loài chuẩn và xuất tệp LocalLabPack JSON tương thích bản Python/Desktop.</div>
+      <div id="trainerSub" style="font-size:12px; color:var(--muted); margin:4px 0 10px;">Tải 2–5 phổ mẫu chuẩn của vật liệu riêng nhà máy để trích xuất dấu vân tay đỉnh bắt buộc, tự động kiểm tra va chạm đồng đẳng (Sibling Collision) với 68 loài chuẩn và xuất tệp LocalLabPack JSON tương thích bản Python/Desktop.</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
         <input type="text" id="trMatName" placeholder="Tên vật liệu (vd: KeoLoctite401)" style="min-width:210px;" />
         <input type="text" id="trMatFam" placeholder="Họ hóa học (vd: cyanoacrylate)" style="min-width:170px;" />
@@ -811,6 +817,8 @@ function runOpticalAndStage5(wn, ab, vendorFmt) {
   const nCrys = parseFloat(document.getElementById('crystalSel').value);
   const nInf = parseFloat(document.getElementById('nInfInput').value);
   const theta = parseFloat(document.getElementById('thetaInput').value);
+  const useNcStrip = document.getElementById('chkNcStrip') ? document.getElementById('chkNcStrip').checked : true;
+  const precisionProfile = document.getElementById('precisionSel') ? document.getElementById('precisionSel').value : 'strict_99';
   const useFP = document.getElementById('chkFP').checked;
   const useMie = document.getElementById('chkMie').checked;
   const n = wn.length;
@@ -829,6 +837,18 @@ function runOpticalAndStage5(wn, ab, vendorFmt) {
       new Float64Array(wasmInst.memory.buffer, pW, n).set(wn);
       new Float64Array(wasmInst.memory.buffer, pY, n).set(yWork);
       const tags = [];
+      if (useNcStrip && wasmInst.sa_nc_filter_strip) {
+        const pMask = wasmInst.sa_wasm_alloc(12 * 8);
+        const pNcM = wasmInst.sa_wasm_alloc(4 * 8);
+        if (pMask && pNcM && wasmInst.sa_nc_filter_strip(pW, pY, n, pO, pMask, pNcM) === 0) {
+          const ncm = new Float64Array(wasmInst.memory.buffer, pNcM, 4);
+          if (ncm[0] > 0.5) {
+            yWork = new Float64Array(wasmInst.memory.buffer, pO, n).slice();
+            new Float64Array(wasmInst.memory.buffer, pY, n).set(yWork);
+            tags.push(`NC-Strip(${(ncm[1] * 100).toFixed(0)}%)`);
+          }
+        }
+      }
       if (useFP && wasmInst.sa_fabry_perot_defringe(pW, pY, n, nInf, 0.0, 0, pO, pM, pWk) === 0) {
         const fm = new Float64Array(wasmInst.memory.buffer, pM, 6);
         if (fm[0] > 0.5) {
@@ -851,7 +871,7 @@ function runOpticalAndStage5(wn, ab, vendorFmt) {
   // Stage 5 Scoring
   const s5 = runStage5Scoring(wn, yWork, nCrys);
   const dtS5 = performance.now() - t0;
-  renderStage5AndProvenance(s5, vendorFmt || 'loaded', dtS5);
+  renderStage5AndProvenance(s5, `${vendorFmt || 'loaded'} | ${precisionProfile}`, dtS5);
 
   // Maxwell-Fresnel Inversion
   let kRec = new Float64Array(yWork), lossFn = new Float64Array(yWork);
@@ -976,7 +996,7 @@ async function runPlantTrainer60s() {
   if (collisions.length) {
     html += `<div style="color:#b45309; margin-top:6px;"><strong>Sibling Collision Alert:</strong> ${collisions.map(c => `${escHtml(c.en)} (${c.score.toFixed(3)})`).join('; ')}</div>`;
   } else {
-    html += `<div style="color:#15803d; margin-top:6px;"><strong>Sibling Collision Check:</strong> PASS — No collision ≥ 0.55 against 50 built-in archetypes.</div>`;
+    html += `<div style="color:#15803d; margin-top:6px;"><strong>Sibling Collision Check:</strong> PASS — No collision ≥ 0.55 against 68 built-in archetypes.</div>`;
   }
   repEl.innerHTML = html;
 }

@@ -237,6 +237,43 @@ def _emsc_project(
     return np.where(valid_mask, x_emsc, 0.0)
 
 
+def _emsc_project_irls(
+    wn_grid: np.ndarray,
+    x: np.ndarray,
+    mu: np.ndarray,
+    valid_mask: np.ndarray,
+    *,
+    n_iter: int = 4,
+) -> np.ndarray:
+    """Huber-IRLS EMSC projection (Tournament T16: reduces cross-lab/multi-supplier FPR without losing trace sensitivity)."""
+    n = wn_grid.size
+    u = np.linspace(-1.0, 1.0, n, dtype=np.float64)
+    B = np.column_stack([mu, np.ones(n, dtype=np.float64), u, u * u])
+    Bv = B[valid_mask]
+    xv = x[valid_mask]
+    w = np.ones(xv.size, dtype=np.float64)
+    reg = np.diag([1e-9, 1e-6, 1e-6, 1e-6])
+    coef = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    for _ in range(max(1, int(n_iter))):
+        sw = np.sqrt(np.maximum(w, 1e-8))
+        Bw = Bv * sw[:, None]
+        xw = xv * sw
+        try:
+            coef = np.linalg.solve(Bw.T @ Bw + reg, Bw.T @ xw)
+        except np.linalg.LinAlgError:
+            return _emsc_project(wn_grid, x, mu, valid_mask)
+        res = xv - Bv @ coef
+        sc = max(1.4826 * float(np.median(np.abs(res))), 1e-5)
+        dh = 1.345 * sc
+        w = np.where(np.abs(res) <= dh, 1.0, dh / np.maximum(np.abs(res), 1e-9))
+    a_mult = float(coef[0])
+    if a_mult < 0.25 or a_mult > 4.0:
+        return _emsc_project(wn_grid, x, mu, valid_mask)
+    baseline_corr = coef[1] + coef[2] * u + coef[3] * (u * u)
+    x_emsc = (x - baseline_corr) / a_mult
+    return np.where(valid_mask, x_emsc, 0.0)
+
+
 def _matched_filter_glrt(
     wn: np.ndarray,
     residual: np.ndarray,
@@ -427,6 +464,7 @@ def _project_residual(
     shift_norm = float(model["shift_norm"])
     dmu_unit = model["dmu_unit"]
     use_emsc = bool(model.get("use_emsc", True))
+    use_irls_emsc = bool(model.get("use_irls_emsc", False))
     exact_shift_reg = bool(model.get("exact_shift_reg", True))
 
     x_work = x
@@ -435,7 +473,10 @@ def _project_residual(
         if exact_shift_reg and shift_norm > 1e-12:
             x_work, shift_cm1 = _estimate_subpixel_shift(wn_grid, x, mu, valid_mask, max_shift_cm1=max_shift_cm1)
         if use_emsc:
-            x_work = _emsc_project(wn_grid, x_work, mu, valid_mask)
+            if use_irls_emsc:
+                x_work = _emsc_project_irls(wn_grid, x_work, mu, valid_mask)
+            else:
+                x_work = _emsc_project(wn_grid, x_work, mu, valid_mask)
 
     dx = x_work - mu
     scores = P_pca @ dx
@@ -523,6 +564,7 @@ class GoldenLotEnvelope:
         spec: Spectrum,
         *,
         sample_name: str | None = None,
+        use_irls_emsc: bool = False,
     ) -> LotReleaseDecision:
         """Evaluate an incoming lot spectrum against this Golden-Lot envelope."""
         sname = sample_name or str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "incoming_lot")
@@ -548,9 +590,12 @@ class GoldenLotEnvelope:
                 notes=["Incoming lot spectrum has near-zero absorbance signal (check ATR contact/crystal)."],
             )
 
+        md = self._model_dict()
+        if use_irls_emsc:
+            md["use_irls_emsc"] = True
         proj = _project_residual(
             x_norm,
-            self._model_dict(),
+            md,
             wn_grid=self.wn_grid,
             valid_mask=self.valid_mask,
         )

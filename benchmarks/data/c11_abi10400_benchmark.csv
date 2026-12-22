@@ -1,0 +1,4 @@
+kernel,abi_version,n_samples,c11_ms_per_spec,python_ms_per_spec,speedup_x,max_abs_error,exact_match_pct
+sa_nc_filter_strip,10400,160,0.788,0.8962,1.14,5.551e-17,100.0
+sa_dual_space_score,10400,60,0.1876,2.653,14.14,5.995e-15,100.0
+e2e_strict99_analyze_ff247,10400,60,206.39,262.71,1.0,0.000e+00,100.0

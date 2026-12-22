@@ -595,6 +595,7 @@ def analyze_spectrum_full(
     bom_expected_slots: list[str] | None = None,
     enable_expert_protocol: bool = True,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
 ) -> tuple[Level1Report, HierarchicalDecision]:
     """Run complete Stage 1.5 (Forensics) -> Stage 2 -> Stage 2.5 (Axioms + Microstructure) -> Stage 3 -> Stage 4 -> Stage 5 (Epistemic Protocol)."""
     forensics = evaluate_measurement_forensics(spec)
@@ -650,7 +651,11 @@ def analyze_spectrum_full(
             from spectra_axiom.epistemic_engine import evaluate_expert_protocol
 
             decision.expert_protocol = evaluate_expert_protocol(
-                spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+                spec,
+                l1_report,
+                decision,
+                enable_perturbation_audit=enable_perturbation_audit,
+                precision_profile=precision_profile,
             )
         return l1_report, decision
 
@@ -880,7 +885,11 @@ def analyze_spectrum_full(
         from spectra_axiom.epistemic_engine import evaluate_expert_protocol
 
         ep = evaluate_expert_protocol(
-            spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+            spec,
+            l1_report,
+            decision,
+            enable_perturbation_audit=enable_perturbation_audit,
+            precision_profile=precision_profile,
         )
         decision.expert_protocol = ep
 

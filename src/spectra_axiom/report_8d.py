@@ -354,9 +354,41 @@ def generate_8d_report_html(
 
         # Wrap all above verified spectroscopic blocks under explicit Section A banner
         sec_a_hdr = render_diagnostic("PROV_SECTION_A_EVIDENCE", eff_lang)
-        body_sections.insert(0, f'<div class="sec-a-banner">{_esc(sec_a_hdr)}</div>')
+        s_meta = payload.get("sample_meta") or {}
+        prof_tag = str(payload.get("precision_profile") or ep.get("precision_profile") or "strict_99")
+        v40_badges = [f'<span class="v4-pill">Dual-Space Conformal: {_esc(prof_tag)}</span>']
+        if s_meta.get("nc_filter_stripped"):
+            nc_pct = float(s_meta.get("nc_filter_fraction", 0.0)) * 100.0
+            v40_badges.append(f'<span class="v4-pill">NC Membrane Filter Stripped ({nc_pct:.1f}%)</span>')
+        if s_meta.get("nc_filter_drowned"):
+            v40_badges.append('<span class="v4-pill">NC Filter Drowned Guard</span>')
+        body_sections.insert(
+            0,
+            f'<div class="sec-a-banner">{_esc(sec_a_hdr)} &nbsp; {" ".join(v40_badges)}</div>',
+        )
 
-        # Optional Process Gauges & Golden-Lot QC inside Section A (direct physical measurements)
+        # Optional Field Optics & Golden-Lot QC inside Section A (direct physical measurements)
+        f_opt = payload.get("field_optics")
+        if isinstance(f_opt, dict) and f_opt:
+            tr_list = ", ".join(str(x) for x in (f_opt.get("applied_transforms") or [])) or "NONE (Clean Locked)"
+            body_sections.append(
+                f'<section class="sec"><h2>Field Optics Conditioning (Section A)</h2>'
+                f'<p class="note"><strong>Clean Locked:</strong> {_esc(f_opt.get("clean_locked"))} &nbsp;|&nbsp; '
+                f'<strong>Applied Transforms:</strong> {_esc(tr_list)}</p></section>'
+            )
+
+        gl_payload = payload.get("golden_lot")
+        if isinstance(gl_payload, dict) and gl_payload:
+            body_sections.append(
+                f'<section class="sec"><h2>Golden-Lot Incoming QC (Section A)</h2>'
+                f'<table><thead><tr><th>Verdict</th><th>Hotelling T²</th><th>Q Residual</th><th>Max GLRT-Z</th></tr></thead>'
+                f'<tbody><tr><td><strong>{_esc(gl_payload.get("verdict", "-"))}</strong></td>'
+                f'<td>{_esc(gl_payload.get("hotelling_t2", "-"))} / {_esc(gl_payload.get("t2_limit", "-"))}</td>'
+                f'<td>{_esc(gl_payload.get("q_residual", "-"))} / {_esc(gl_payload.get("q_limit", "-"))}</td>'
+                f'<td>{_esc(gl_payload.get("max_glrt_z", "-"))}</td></tr></tbody></table></section>'
+            )
+
+        # Optional Process Gauges inside Section A (direct physical measurements)
         gauges_payload = payload.get("process_gauges") or []
         if isinstance(gauges_payload, dict):
             gauges_payload = gauges_payload.get("applicable_gauges") or []

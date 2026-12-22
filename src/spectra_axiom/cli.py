@@ -433,15 +433,22 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Library-free FTIR v0.10 Epistemic & Multi-Agent Lab (50-Archetype Organic/Inorganic Ontology, Unified Stage-5 Authority, 3-Component Orthogonal Peeling, Auto-KK Shadow Recovery, Local Adaptation Packs, MCP Stdio & Local REST /api/v1).",
+        description="Spectra-Axiom v4.0.0 Library-Free FTIR Physics & Epistemic Lab (68-Archetype / 43-Family Ontology, C11 ABI 10400 Dual-Space Mondrian Conformal strict_99, NC Filter Strip, Field Optics, Golden-Lot IRLS, 6 Process Gauges, 60s Dual-Space Trainer, Blind MCR-ALS, 15 MCP Tools & Local REST /api/v1).",
     )
-    parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0) or JCAMP-DX file.")
+    parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0), JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or CSV/TSV/DPT file.")
     parser.add_argument(
         "--modality",
         default="auto",
         choices=MODALITY_CHOICES,
         help="Measurement crystal/modality (auto, diamond_atr, ge_atr, znse_atr, micro_mct, transmission).",
     )
+    parser.add_argument(
+        "--precision-profile",
+        default="strict_99",
+        choices=("strict_99", "consensus"),
+        help="v3.0/v4.0 Dual-Space Mondrian Conformal operating profile (default: strict_99).",
+    )
+    parser.add_argument("--no-strip-nc-filter", action="store_true", help="Disable automatic Nitrocellulose (NC) membrane filter stripping.")
     parser.add_argument("--ref-modality", default="auto", choices=MODALITY_CHOICES, help="Modality for --subtract or --compare reference file.")
     parser.add_argument("--micro-mode", action="store_true", help="Enable micro-particle mode (adaptive Mie baseline + water-vapor suppression).")
     parser.add_argument("--no-denoise", action="store_true", help="Disable SNR-adaptive Savitzky-Golay denoising.")
@@ -449,21 +456,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--subtract", metavar="REF_FILE", help="Subtract known glue/matrix spectrum B from sample A and analyze residual R.")
     parser.add_argument("--alpha", type=float, default=None, help="Manual subtraction factor alpha for --subtract (omit for auto).")
     parser.add_argument("--compare", metavar="REF_FILE", help="Deep A-vs-B / Ge-vs-Di formula & batch-drift comparison against REF_FILE.")
-    parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across .0/.1/.2/.jdx files.")
+    parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across multi-vendor FTIR files.")
     parser.add_argument("--audit-dir", metavar="FOLDER", help="Stage 5.3 automated corpus label-hygiene, OOD, composite, duplicate & MCT-650 cutoff audit across a directory tree.")
     parser.add_argument("--audit-json", metavar="OUT_JSON", help="Optional JSON output path for --audit-dir.")
     parser.add_argument("--batch-dir", metavar="FOLDER", help="Stage 6 headless folder batch analysis emitting fixed spectra-axiom.v1 JSON envelopes.")
     parser.add_argument("--output-json", metavar="OUT_JSON", help="Output JSON path for --batch-dir or single-file --agent-json.")
     parser.add_argument("--report-8d-dir", metavar="OUT_DIR", help="Optional directory to emit standalone A4 8D HTML reports during --batch-dir.")
-    parser.add_argument("--lab-pack", metavar="PACK_JSON", help="Stage 5.4 LocalLabPack JSON path (custom lab archetypes & offline calibration weights).")
+    parser.add_argument("--lab-pack", metavar="PACK_JSON", help="Stage 5.4 LocalLabPack JSON path (custom lab archetypes, Dual-Space prototypes & offline calibration weights).")
+    parser.add_argument("--train-60s", nargs="+", metavar="SPEC_FILE", help="v4.0 60s Dual-Space Plant Trainer: build a LocalLabPack custom material prototype from 3+ spectra.")
+    parser.add_argument("--pack-out", metavar="PACK_JSON", help="Output LocalLabPack JSON path for --train-60s.")
+    parser.add_argument("--material-name", default="Custom_Plant_Material", help="Material name for --train-60s.")
     parser.add_argument("--agent-json", action="store_true", help="Output fixed versioned spectra-axiom.v1 JSON envelope for single-file analysis.")
     parser.add_argument("--serve-api", action="store_true", help="Stage 6 headless local HTTP REST server (/api/v1/*) without opening a browser window.")
     parser.add_argument("--port", type=int, default=None, help="TCP port for --serve-api (default: 8765) or --gui (default: auto).")
-    parser.add_argument("--mcp-stdio", action="store_true", help="Stage 6 zero-dependency MCP JSON-RPC 2.0 stdio server for external AI agents.")
+    parser.add_argument("--mcp-stdio", action="store_true", help="Stage 6 zero-dependency MCP JSON-RPC 2.0 stdio server (15 tools) for external AI agents.")
     parser.add_argument("--top-k", type=int, default=8, help="Number of top hits for --search-dir (default: 8).")
     parser.add_argument("--kk-recover", action="store_true", help="Run inverse Kramers-Kronig dispersion phase recovery before identification.")
     parser.add_argument("--phase-deg", type=float, default=None, help="Manual KK phase angle in degrees (-85..+85) for --kk-recover.")
     parser.add_argument("--mcr-als", nargs="+", metavar="SPOT_FILE", help="Blind multi-point MCR-ALS unmixing across 2+ spatial spot files (no reference B needed).")
+    parser.add_argument("--blind-mcr-v4", action="store_true", help="Use v4.0 T19 Champion SIMPLISMA+NNLS Blind MCR-ALS solver with --mcr-als.")
     parser.add_argument("--n-components", type=int, default=None, help="Target component count K (2-4) for --mcr-als (omit for SVD auto-rank).")
     parser.add_argument("--report-8d", metavar="OUT_HTML", help="Export 100%% offline printable A4 8D Forensic QC Report HTML.")
     parser.add_argument("--case-id", default="8D-FTIR-AUTO", help="8D case ID for --report-8d.")
@@ -478,13 +489,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-shift", action="store_true", help="Disable +-6 cm^-1 shift-elastic component alignment.")
     parser.add_argument("--no-perturbation-audit", action="store_true", help="Skip Stage 5 F3 perturbation/ablation fragility check for faster batch runs.")
     parser.add_argument("--optical-invert", action="store_true", help="v1.0.0 Exact Bertie-Eysel Maxwell-Fresnel optical constant inversion (n, k, LO/TO).")
-    parser.add_argument("--field-optics", action="store_true", help="v1.2.0 North Star II Field-Ready Optical Physics (Fabry-Perot de-fringing, RMieS-EMSC, Multi-Angle ATR, DRIFTS K-M).")
-    parser.add_argument("--process-gauges", action="store_true", help="v1.2.0 North Star IV 6 Industrial Process Gauges (Epoxy/PU/Silicone/UV-Acrylate cure, Carbonyl Index, Crystallinity).")
-    parser.add_argument("--provenance", action="store_true", help="v1.2.0 North Star VII Split Section A (Verified FTIR) / Section B (Advisory Plant Provenance & Checklist).")
-    parser.add_argument("--golden-lot-dir", metavar="REF_DIR", help="v1.2.0 North Star III Train Golden-Lot envelope from REF_DIR and screen input spectrum.")
+    parser.add_argument("--field-optics", action="store_true", help="v4.0 North Star II Field-Ready Optical Physics (Silent-Window FP de-fringer, ATR-Locked RMieS-EMSC, DRIFTS K-M).")
+    parser.add_argument("--process-gauges", action="store_true", help="v4.0 North Star IV 6 Industrial Process Gauges (Epoxy/PU/Silicone/UV-Acrylate cure, Carbonyl Index, PET Crystallinity).")
+    parser.add_argument("--provenance", action="store_true", help="v4.0 North Star VII Split Section A (Verified FTIR) / Section B (Advisory Plant Provenance & Checklist).")
+    parser.add_argument("--golden-lot-dir", metavar="REF_DIR", help="v4.0 North Star III Train Golden-Lot envelope from REF_DIR and screen input spectrum.")
+    parser.add_argument("--golden-lot-irls", action="store_true", help="Use opt-in Huber-IRLS EMSC for multi-supplier cross-lab Golden-Lot screening.")
     parser.add_argument("--crystal", default="diamond", help="ATR crystal for --optical-invert (diamond, ge, znse, si).")
     parser.add_argument("--n-inf", type=float, default=1.50, help="High-frequency refractive index n_inf for --optical-invert (default: 1.50).")
-    parser.add_argument("--denovo", action="store_true", help="v1.0.0 Wilson-GF Voigt deconvolution & Compositional Fragment De Novo structure inference.")
+    parser.add_argument("--denovo", action="store_true", help="v4.0 Wilson-GF Voigt deconvolution & Expanded Heteroatom De Novo structure inference.")
     parser.add_argument("--microtome-demo", action="store_true", help="v1.0.0 Run 2x2 Abeles 3D Virtual Microtome depth tomography demonstration.")
     parser.add_argument("--fpa-demo", action="store_true", help="v1.0.0 Run 64x64 (4,096-pixel) OpenMP FPA hyperspectral chemical imaging benchmark.")
     parser.add_argument("--demo", action="store_true", help="Run built-in synthetic QC scenarios.")
@@ -511,6 +523,56 @@ def main(argv: list[str] | None = None) -> int:
             basis_path=args.basis,
             lab_pack_path=args.lab_pack,
         )
+        return 0
+
+    if args.train_60s:
+        from spectra_axiom.local_adaptation import (
+            LocalLabPack,
+            lab_pack_to_dict,
+            save_lab_pack,
+            train_custom_material_60s,
+        )
+
+        train_specs = [
+            load_opus_file(
+                Path(p),
+                modality=args.modality,
+                auto_denoise=not args.no_denoise,
+                suppress_water_vapor=not args.no_wv_suppress,
+                micro_mode=args.micro_mode,
+                auto_strip_nc_filter=not args.no_strip_nc_filter,
+            )
+            for p in args.train_60s
+        ]
+        mat_slug = args.material_name.lower().replace(" ", "_")
+        pack = lab_pack if lab_pack is not None else LocalLabPack(lab_name="plant_local_pack")
+        tr_rep = train_custom_material_60s(
+            train_specs,
+            species_id=f"custom_{mat_slug}",
+            family_id=f"custom_{mat_slug}",
+            name_en=args.material_name,
+            name_vi=args.material_name,
+            lab_pack=pack,
+            auto_register=True,
+        )
+        if args.pack_out:
+            save_lab_pack(pack, args.pack_out)
+        out_obj = {
+            "trained_species_id": tr_rep.archetype.species_id,
+            "n_train_spectra": len(train_specs),
+            "highest_collision_risk": tr_rep.highest_risk,
+            "training_report": tr_rep.to_dict(),
+            "pack_out": args.pack_out or "",
+            "lab_pack": lab_pack_to_dict(pack),
+        }
+        if args.json or args.agent_json:
+            print(json.dumps(out_obj, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"[60s Dual-Space Trainer] Trained '{args.material_name}' ({tr_rep.archetype.species_id}) "
+                f"from {len(train_specs)} spectra | collision_risk={tr_rep.highest_risk}"
+                + (f" -> saved to {args.pack_out}" if args.pack_out else "")
+            )
         return 0
 
     if args.microtome_demo:
@@ -543,6 +605,7 @@ def main(argv: list[str] | None = None) -> int:
         and not args.mcr_als
         and not args.audit_dir
         and not args.batch_dir
+        and not args.train_60s
     ):
         from spectra_axiom.gui_app import launch_gui
 
@@ -563,6 +626,8 @@ def main(argv: list[str] | None = None) -> int:
             basis=basis_obj,
             modality=args.modality,
             enable_perturbation_audit=not args.no_perturbation_audit,
+            precision_profile=args.precision_profile,
+            auto_strip_nc_filter=not args.no_strip_nc_filter,
         )
         if args.json or args.agent_json or not args.output_json:
             print(json.dumps(batch_payload, indent=2, ensure_ascii=False))
@@ -608,9 +673,32 @@ def main(argv: list[str] | None = None) -> int:
                 auto_denoise=not args.no_denoise,
                 suppress_water_vapor=not args.no_wv_suppress,
                 micro_mode=args.micro_mode,
+                auto_strip_nc_filter=not args.no_strip_nc_filter,
             )
             for p in spot_paths
         ]
+        if args.blind_mcr_v4:
+            from spectra_axiom.lab_tools import unmix_multispot_blind_mcr_als
+
+            _, mcr_rep_v4 = unmix_multispot_blind_mcr_als(
+                spots,
+                n_components=args.n_components or 2,
+            )
+            mcr_v4 = mcr_rep_v4.to_dict()
+            mcr_dict = {
+                "solver": "v4.0_simplisma_nnls",
+                "n_spots": len(spots),
+                "spot_labels": [p.name for p in spot_paths],
+                **mcr_v4,
+            }
+            if args.json or args.agent_json:
+                print(json.dumps(mcr_dict, indent=2, ensure_ascii=False))
+            else:
+                print(
+                    f"[v4.0 Blind MCR-ALS SIMPLISMA+NNLS] n_spots={len(spots)} | K={mcr_v4['n_components']} | "
+                    f"ExplVar={mcr_v4['explained_variance_pct']:.2f}% | iters={mcr_v4['iterations']}"
+                )
+            return 0
         _, mcr_rep = blind_mcr_als_unmix(
             spots,
             labels=[p.name for p in spot_paths],
@@ -632,6 +720,7 @@ def main(argv: list[str] | None = None) -> int:
         auto_denoise=not args.no_denoise,
         suppress_water_vapor=not args.no_wv_suppress,
         micro_mode=args.micro_mode,
+        auto_strip_nc_filter=not args.no_strip_nc_filter,
     )
 
     if args.kk_recover:
@@ -644,6 +733,7 @@ def main(argv: list[str] | None = None) -> int:
             enable_shift_alignment=not args.no_shift,
             bom_expected_slots=bom_slots,
             enable_perturbation_audit=not args.no_perturbation_audit,
+            precision_profile=args.precision_profile,
         )
         kk_payload = {
             "kk": asdict(kk_rep),
@@ -664,6 +754,7 @@ def main(argv: list[str] | None = None) -> int:
             modality=args.ref_modality,
             auto_denoise=not args.no_denoise,
             suppress_water_vapor=not args.no_wv_suppress,
+            auto_strip_nc_filter=not args.no_strip_nc_filter,
         )
         res_spec, sub_rep = subtract_reference_spectrum(spec, ref_spec, alpha=args.alpha)
         res_l1, res_dec = analyze_with_lab_pack(
@@ -674,6 +765,7 @@ def main(argv: list[str] | None = None) -> int:
             enable_shift_alignment=not args.no_shift,
             bom_expected_slots=bom_slots,
             enable_perturbation_audit=not args.no_perturbation_audit,
+            precision_profile=args.precision_profile,
         )
         sub_payload = {
             "subtraction": asdict(sub_rep),
@@ -704,6 +796,7 @@ def main(argv: list[str] | None = None) -> int:
             modality=args.ref_modality,
             auto_denoise=not args.no_denoise,
             suppress_water_vapor=not args.no_wv_suppress,
+            auto_strip_nc_filter=not args.no_strip_nc_filter,
         )
         comp_rep = compare_spectra(spec, ref_spec, label_a=src_path.name, label_b=Path(args.compare).name)
         comp_dict = asdict(comp_rep)
@@ -761,13 +854,14 @@ def main(argv: list[str] | None = None) -> int:
             material_name=Path(args.golden_lot_dir).name,
             test_files=[src_path],
             lang=args.lang,
+            use_irls_emsc=args.golden_lot_irls,
         )
         if args.json or args.agent_json:
             print(json.dumps(gl, indent=2, ensure_ascii=False))
         else:
             dec0 = gl["decisions"][0]
             print(
-                f"[North Star III Golden-Lot QC] {src_path.name} vs {args.golden_lot_dir} (n_train={gl['n_train']})\n"
+                f"[North Star III Golden-Lot QC | {'IRLS-EMSC' if args.golden_lot_irls else 'OLS-EMSC'}] {src_path.name} vs {args.golden_lot_dir} (n_train={gl['n_train']})\n"
                 f"  Verdict: {dec0['verdict']} | T2={dec0['hotelling_t2']:.2f}/{dec0['t2_limit']:.2f} | Q={dec0['q_residual']:.4f}/{dec0['q_limit']:.4f} | MaxGLRT-Z={dec0['max_glrt_z']:.2f}"
             )
         return 0
@@ -775,7 +869,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.process_gauges:
         from spectra_axiom.quant_assay import compute_industrial_process_gauges
 
-        _, dec_tmp = analyze_with_lab_pack(spec, lab_pack, basis=basis, enable_perturbation_audit=False)
+        _, dec_tmp = analyze_with_lab_pack(
+            spec,
+            lab_pack,
+            basis=basis,
+            enable_perturbation_audit=False,
+            precision_profile=args.precision_profile,
+        )
         pg = compute_industrial_process_gauges(spec, material_family=dec_tmp.level3_material or "")
         if args.json or args.agent_json:
             print(json.dumps({"sample": src_path.name, "process_gauges": pg.to_dict()}, indent=2, ensure_ascii=False))
@@ -806,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_shift_alignment=not args.no_shift,
         bom_expected_slots=bom_slots,
         enable_perturbation_audit=not args.no_perturbation_audit,
+        precision_profile=args.precision_profile,
     )
     prov_dict = None
     if args.provenance:
@@ -827,6 +928,7 @@ def main(argv: list[str] | None = None) -> int:
             sample_name=src_path.name,
             file_path=src_path,
             lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
+            precision_profile=args.precision_profile,
         )
         if prov_dict is not None:
             env["plant_provenance_advisory"] = prov_dict
@@ -848,6 +950,11 @@ def main(argv: list[str] | None = None) -> int:
             for h in prov_dict["section_b_hypotheses"]:
                 print(f"  - {h['title']} | {h['likely_sources']}")
     payload_8d = _single_8d_payload(spec, src_path.name, report, decision, basis)
+    payload_8d["precision_profile"] = args.precision_profile
+    payload_8d["sample_meta"] = {
+        "nc_filter_stripped": bool(spec.metadata.get("nc_filter_stripped", False)),
+        "nc_filter_fraction": round(float(spec.metadata.get("nc_filter_fraction", 0.0)), 4),
+    }
     if prov_dict is not None:
         payload_8d["plant_provenance"] = prov_dict
     _write_8d_if_requested(

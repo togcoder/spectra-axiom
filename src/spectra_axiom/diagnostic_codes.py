@@ -385,6 +385,31 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
         "ja": "連続解析 NNLS による2成分複合体精査 (cos={comp_cos}, R²={nnls_r2}): 広帯域スポンジ由来の偽ブレンドを排除。",
         "zh": "双组分共混物已通过连续解析 NNLS 核验（cos={comp_cos}，R²={nnls_r2}）：已拦截宽带填料伪共混。",
     },
+    # --- v4.0 Full-Platform Tournament Champions (T15-T19) ---
+    "OPT_FP_SILENT_HARMONIC": {
+        "vi": "Khử vân giao thoa Fabry-Pérot bằng cửa sổ lặng điều hòa v4.0 (d={thickness_um} µm, Δν={delta_wn} cm⁻¹, giảm {reduction_pct}% vân giao thoa, 0% báo động giả trên màng sạch).",
+        "en": "v4.0 Silent-window harmonic Fabry-Pérot de-fringer applied (d={thickness_um} µm, Δν={delta_wn} cm⁻¹, {reduction_pct}% fringe reduction, 0% clean-spectrum FPR).",
+        "ja": "v4.0 サイレント窓高調波ファブリ・ペロー干渉縞除去を適用（膜厚 {thickness_um} µm、Δν={delta_wn} cm⁻¹、干渉縞 {reduction_pct}% 低減、清浄スペクトル誤検出率 0%）。",
+        "zh": "已应用 v4.0 静默窗谐波法布里-珀罗干涉条纹消除（膜厚 {thickness_um} µm，Δν={delta_wn} cm⁻¹，条纹衰减 {reduction_pct}%，洁净谱图误报率 0%）。",
+    },
+    "OPT_RMIES_ATR_LOCKED": {
+        "vi": "Khóa an toàn tự động RMieS trên ATR bản phẳng ({modality}): giữ nguyên phổ gốc để tránh méo dải hấp thụ.",
+        "en": "Flat-slab ATR RMieS self-lock ({modality}): Mie scattering EMSC safely bypassed to preserve true ATR lineshapes.",
+        "ja": "平面 ATR モダリティ自動ロック ({modality}): 真の ATR 吸収線形状を保護するため共鳴ミー散乱補正を安全にバイパス。",
+        "zh": "平板 ATR 模态自动锁定（{modality}）：已安全跳过共振米氏散射校正以保护真实 ATR 峰形。",
+    },
+    "TRAINER_DUALSPACE_VERIFIED": {
+        "vi": "Xác nhận vật liệu nhà máy qua Nguyên mẫu Dual-Space 60 giây '{species}' (DS={ds_score}, raw={raw_cos}, d1={d1_cos}).",
+        "en": "Factory custom material verified via 60s Dual-Space Prototype '{species}' (DS={ds_score}, raw={raw_cos}, d1={d1_cos}).",
+        "ja": "60秒デュアルスペース原型プロトタイプにより工場独自材料 '{species}' を検証（DS={ds_score}, raw={raw_cos}, d1={d1_cos}）。",
+        "zh": "已通过 60 秒双空间原型验证工厂自定义材料 '{species}'（DS={ds_score}，raw={raw_cos}，d1={d1_cos}）。",
+    },
+    "MCR_BLIND_UNMIX_OK": {
+        "vi": "Tách mù đa điểm MCR-ALS không cần thư viện thành công: {n_comp} cấu tử tinh khiết không âm (sai số khôi phục LOF={lof_pct}%).",
+        "en": "Library-free multi-spot Blind MCR-ALS succeeded: {n_comp} non-negative pure components extracted (LOF={lof_pct}%).",
+        "ja": "ライブラリ不要の多点ブラインド MCR-ALS 分離に成功: {n_comp} 個の非負純成分を抽出（LOF={lof_pct}%）。",
+        "zh": "无谱库多点盲源 MCR-ALS 解混成功：已提取 {n_comp} 个非负纯组分（拟合残差 LOF={lof_pct}%）。",
+    },
 }
 
 

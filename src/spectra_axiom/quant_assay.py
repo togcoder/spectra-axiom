@@ -1043,11 +1043,15 @@ def compute_industrial_process_gauges(
                 interpretation=f"Zerbi PE crystallinity proxy X_c = {x_c:.1f}% (shared-baseline raw A730/A720 = {ratio_ab:.3f}; HDPE typically >60%, LDPE 35-50%).",
             ))
 
-    # 6c. PET: trans-glycol crystalline 1340 vs gauche amorphous 1370 cm^-1
-    if bool(toks & {"pet", "polyester"}) and not bool(toks & {"lcp", "pla"}):
-        a_1340, _ = _band_area(wn, y, valid, 1326.0, 1354.0)
-        a_1370, _ = _band_area(wn, y, valid, 1356.0, 1384.0)
-        if (a_1340 + a_1370) > 1e-6:
+    # 6c. PET: trans-glycol crystalline 1340 vs gauche amorphous 1370 cm^-1 (T17 dual-gate: exclude PAR/PEN/PBT/TPC)
+    is_pet_candidate = bool(toks & {"pet", "polyester"}) and not bool(
+        toks & {"lcp", "pla", "pbt", "pen", "par", "polyarylate", "tpc", "hytrel", "pelprene", "pga", "pcl"}
+    )
+    if is_pet_candidate:
+        a_1340, h_1340 = _band_area(wn, y, valid, 1326.0, 1354.0)
+        a_1370, h_1370 = _band_area(wn, y, valid, 1356.0, 1384.0)
+        # Dual-gate: genuine PET has an observable ethylene-glycol CH2 wagging doublet at 1340/1370 cm^-1
+        if (a_1340 + a_1370) > 1e-6 and max(h_1340, h_1370) >= 0.04 * y_max and (a_1340 > 1e-5 or "pet" in toks):
             trans_frac = (a_1340 / (a_1340 + a_1370)) * 100.0
             st_pet = "HIGH_CRYSTALLINITY" if trans_frac >= 65.0 else ("LOW_CRYSTALLINITY" if trans_frac < 35.0 else "NOMINAL")
             gauges.append(ProcessGaugeReading(

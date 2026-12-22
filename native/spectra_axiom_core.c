@@ -186,7 +186,7 @@ static int32_t next_pow2(int32_t m) {
 }
 
 SA_EXPORT int32_t sa_core_version(void) {
-    return 10300; /* v3.0.0 Dual-Space Mondrian Conformal & 68-Archetype Core */
+    return 10400; /* v4.0.0 Full-Platform NC Filter Strip + Dual-Space 2x2 NNLS + 68-Archetype Core */
 }
 
 /* ============================================================================
@@ -1937,5 +1937,530 @@ SA_EXPORT int32_t sa_stage5_score_archetypes(
     out_summary[5] = tier_code;
     return 0;
 }
+
+/* ============================================================================
+ * 10. NORTH STAR v4.0 (ABI 10400) — NC FILTER STRIPPER & DUAL-SPACE SCORER
+ * ============================================================================ */
+
+static void sa_heapsort_double(double *a, int32_t n) {
+    for (int32_t start = (n - 2) / 2; start >= 0; --start) {
+        int32_t root = start;
+        while (2 * root + 1 < n) {
+            int32_t child = 2 * root + 1;
+            int32_t sw = root;
+            if (a[sw] < a[child]) sw = child;
+            if (child + 1 < n && a[sw] < a[child + 1]) sw = child + 1;
+            if (sw == root) break;
+            double tmp = a[root]; a[root] = a[sw]; a[sw] = tmp;
+            root = sw;
+        }
+    }
+    for (int32_t end = n - 1; end > 0; --end) {
+        double tmp = a[end]; a[end] = a[0]; a[0] = tmp;
+        int32_t root = 0;
+        while (2 * root + 1 < end) {
+            int32_t child = 2 * root + 1;
+            int32_t sw = root;
+            if (a[sw] < a[child]) sw = child;
+            if (child + 1 < end && a[sw] < a[child + 1]) sw = child + 1;
+            if (sw == root) break;
+            double t2 = a[root]; a[root] = a[sw]; a[sw] = t2;
+            root = sw;
+        }
+    }
+}
+
+static void sa_nc_band_peak(
+    const double *wn, const double *y0, double inv_ymax, int32_t n,
+    double lo, double hi, double *out_h, double *out_c, double *out_prom
+) {
+    int32_t first_i = -1, last_i = -1, best_i = -1;
+    double best_v = -1.0;
+    for (int32_t i = 0; i < n; ++i) {
+        if (wn[i] >= lo && wn[i] <= hi) {
+            if (first_i < 0) first_i = i;
+            last_i = i;
+            if (y0[i] > best_v) {
+                best_v = y0[i];
+                best_i = i;
+            }
+        }
+    }
+    if (best_i < 0) {
+        *out_h = 0.0;
+        *out_c = 0.5 * (lo + hi);
+        *out_prom = 0.0;
+        return;
+    }
+    double h = best_v * inv_ymax;
+    double e0 = y0[first_i] * inv_ymax;
+    double e1 = y0[last_i] * inv_ymax;
+    double edge = e0 < e1 ? e0 : e1;
+    *out_h = h;
+    *out_c = wn[best_i];
+    *out_prom = h - edge;
+}
+
+static double sa_nc_nearest_y0(const double *wn, const double *y0, int32_t n, double target) {
+    int32_t best_i = 0;
+    double best_d = SA_FABS(wn[0] - target);
+    for (int32_t i = 1; i < n; ++i) {
+        double d = SA_FABS(wn[i] - target);
+        if (d < best_d) {
+            best_d = d;
+            best_i = i;
+        }
+    }
+    return y0[best_i];
+}
+
+static double sa_nc_est_hwhm(const double *wn, const double *y0, int32_t n, double center, double default_g) {
+    double lo = center - 45.0, hi = center + 45.0;
+    double pk = -1.0;
+    int32_t found = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        if (wn[i] >= lo && wn[i] <= hi) {
+            found = 1;
+            if (y0[i] > pk) pk = y0[i];
+        }
+    }
+    if (!found) return default_g;
+    double thr = 0.5 * pk;
+    int32_t cnt = 0;
+    double first_x = 0.0, last_x = 0.0;
+    for (int32_t i = 0; i < n; ++i) {
+        if (wn[i] >= lo && wn[i] <= hi && y0[i] >= thr) {
+            if (cnt == 0) first_x = wn[i];
+            last_x = wn[i];
+            ++cnt;
+        }
+    }
+    if (cnt >= 2) {
+        double g = 0.5 * (last_x - first_x);
+        if (g < 8.0) g = 8.0;
+        if (g > 42.0) g = 42.0;
+        return g;
+    }
+    return default_g;
+}
+
+static double sa_nc_pvoigt(double x, double center, double gamma, double eta) {
+    const double LN2 = 0.69314718055994530942;
+    double u = (x - center) / gamma;
+    double u2 = u * u;
+    double g = SA_EXP(-LN2 * u2);
+    double l = 1.0 / (1.0 + u2);
+    return eta * l + (1.0 - eta) * g;
+}
+
+SA_EXPORT int32_t sa_nc_filter_strip(
+    const double *wn, const double *y, int32_t n,
+    double *out_y, double *out_mask_lo, double *out_mask_hi,
+    double *out_metrics, double *work_buf
+) {
+    if (!wn || !y || !out_y || !out_mask_lo || !out_mask_hi || !out_metrics || !work_buf || n <= 0) {
+        return -1;
+    }
+    out_metrics[0] = 0.0;
+    out_metrics[1] = 0.0;
+    out_metrics[2] = 0.0;
+    out_metrics[3] = 0.0;
+    for (int32_t k = 0; k < 6; ++k) {
+        out_mask_lo[k] = 0.0;
+        out_mask_hi[k] = 0.0;
+    }
+
+    if (n < 20) {
+        for (int32_t i = 0; i < n; ++i) out_y[i] = y[i];
+        return 0;
+    }
+    double wn_min = wn[0], wn_max = wn[0];
+    for (int32_t i = 1; i < n; ++i) {
+        if (wn[i] < wn_min) wn_min = wn[i];
+        if (wn[i] > wn_max) wn_max = wn[i];
+    }
+    if (wn_min > 820.0 || wn_max < 1700.0) {
+        for (int32_t i = 0; i < n; ++i) out_y[i] = y[i];
+        return 0;
+    }
+
+    double *y0 = work_buf;
+    double *ysort = work_buf + n;
+    for (int32_t i = 0; i < n; ++i) ysort[i] = y[i];
+    sa_heapsort_double(ysort, n);
+    double pos = 0.03 * (double)(n - 1);
+    int32_t idx_lo = (int32_t)pos;
+    int32_t idx_hi = (idx_lo + 1 < n) ? (idx_lo + 1) : idx_lo;
+    double p3 = ysort[idx_lo] + (pos - (double)idx_lo) * (ysort[idx_hi] - ysort[idx_lo]);
+
+    double ymax = 0.0;
+    for (int32_t i = 0; i < n; ++i) {
+        double v = y[i] - p3;
+        if (v < 0.0) v = 0.0;
+        y0[i] = v;
+        if (v > ymax) ymax = v;
+    }
+    if (ymax < 1e-5) {
+        for (int32_t i = 0; i < n; ++i) out_y[i] = y[i];
+        return 0;
+    }
+    double inv_ymax = 1.0 / ymax;
+
+    double h836, c836, p836, h1276, c1276, p1276, h1646, c1646, p1646;
+    double h1062, c1062, p1062, h750, c750, p750;
+    sa_nc_band_peak(wn, y0, inv_ymax, n, 820.0, 852.0, &h836, &c836, &p836);
+    sa_nc_band_peak(wn, y0, inv_ymax, n, 1262.0, 1292.0, &h1276, &c1276, &p1276);
+    sa_nc_band_peak(wn, y0, inv_ymax, n, 1630.0, 1664.0, &h1646, &c1646, &p1646);
+    sa_nc_band_peak(wn, y0, inv_ymax, n, 1044.0, 1084.0, &h1062, &c1062, &p1062);
+    sa_nc_band_peak(wn, y0, inv_ymax, n, 738.0, 762.0, &h750, &c750, &p750);
+
+    double denom = h1276 > 1e-6 ? h1276 : 1e-6;
+    double r836 = h836 / denom;
+    double r1646 = h1646 / denom;
+    int32_t is_nc = (
+        h836 >= 0.28 && p836 >= 0.14 &&
+        h1276 >= 0.34 && p1276 >= 0.16 &&
+        h1646 >= 0.28 && p1646 >= 0.14 &&
+        h1062 >= 0.24 && p1062 >= 0.08 &&
+        h750 >= 0.08 &&
+        r836 >= 0.42 && r836 <= 1.35 &&
+        r1646 >= 0.45 && r1646 <= 1.45
+    );
+    if (!is_nc) {
+        for (int32_t i = 0; i < n; ++i) out_y[i] = y[i];
+        return 0;
+    }
+
+    double y_c836 = sa_nc_nearest_y0(wn, y0, n, c836);
+    double y_c1276 = sa_nc_nearest_y0(wn, y0, n, c1276);
+    double y_c1646 = sa_nc_nearest_y0(wn, y0, n, c1646);
+    double y_c1062 = sa_nc_nearest_y0(wn, y0, n, c1062);
+    double y_c750 = sa_nc_nearest_y0(wn, y0, n, c750);
+    double y_686 = sa_nc_nearest_y0(wn, y0, n, 686.0);
+
+    double alpha_nc = y_c836 / 1.00;
+    double a2 = y_c1276 / 1.15;
+    double a3 = y_c1646 / 1.05;
+    if (a2 < alpha_nc) alpha_nc = a2;
+    if (a3 < alpha_nc) alpha_nc = a3;
+
+    double g836 = sa_nc_est_hwhm(wn, y0, n, c836, 20.0);
+    double g1276 = sa_nc_est_hwhm(wn, y0, n, c1276, 16.0);
+    double g1646 = sa_nc_est_hwhm(wn, y0, n, c1646, 20.0);
+    double g1062 = sa_nc_est_hwhm(wn, y0, n, c1062, 30.0);
+
+    double a_836 = y_c836 < 1.05 * alpha_nc ? y_c836 : 1.05 * alpha_nc;
+    double a_1276 = y_c1276 < 1.32 * alpha_nc ? y_c1276 : 1.32 * alpha_nc;
+    double a_1646 = y_c1646 < 1.30 * alpha_nc ? y_c1646 : 1.30 * alpha_nc;
+    double a_1062 = y_c1062 < 1.45 * alpha_nc ? y_c1062 : 1.45 * alpha_nc;
+    double a_750 = y_c750 < 0.42 * alpha_nc ? y_c750 : 0.42 * alpha_nc;
+    double a_686 = 0.22 * alpha_nc < y_686 ? 0.22 * alpha_nc : y_686;
+
+    for (int32_t i = 0; i < n; ++i) {
+        double x = wn[i];
+        double b_adapt =
+            a_836 * sa_nc_pvoigt(x, c836, g836, 0.72) +
+            a_1276 * sa_nc_pvoigt(x, c1276, g1276, 0.68) +
+            a_1646 * sa_nc_pvoigt(x, c1646, g1646, 0.68) +
+            a_1062 * sa_nc_pvoigt(x, c1062, g1062, 0.58) +
+            0.35 * a_1062 * sa_nc_pvoigt(x, c1062 - 58.0, 24.0, 0.50) +
+            a_750 * sa_nc_pvoigt(x, c750, 12.0, 0.65) +
+            a_686 * sa_nc_pvoigt(x, 686.0, 16.0, 0.60);
+        double yc = y0[i] - 0.96 * b_adapt;
+        out_y[i] = yc > 0.0 ? yc : 0.0;
+    }
+
+    double win_lo[6] = {c836 - 32.0, c1276 - 24.0, c1646 - 26.0, c1062 - 42.0, c750 - 14.0, 668.0};
+    double win_hi[6] = {c836 + 32.0, c1276 + 28.0, c1646 + 32.0, c1062 + 34.0, c750 + 16.0, 706.0};
+    double win_h[6] = {
+        a_836, a_1276, a_1646, a_1062, a_750,
+        (0.20 * alpha_nc > 1e-6 ? 0.20 * alpha_nc : 1e-6)
+    };
+
+    double ps700_max = -1.0;
+    int32_t has_ps700 = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        if (wn[i] >= 694.0 && wn[i] <= 706.0) {
+            has_ps700 = 1;
+            if (y0[i] > ps700_max) ps700_max = y0[i];
+        }
+    }
+
+    int32_t n_masks = 0;
+    for (int32_t k = 0; k < 6; ++k) {
+        double lo_w = win_lo[k], hi_w = win_hi[k];
+        double mc_max = -1.0;
+        int32_t mc_any = 0;
+        for (int32_t i = 0; i < n; ++i) {
+            if (wn[i] >= lo_w && wn[i] <= hi_w) {
+                mc_any = 1;
+                if (out_y[i] > mc_max) mc_max = out_y[i];
+            }
+        }
+        if (!mc_any) continue;
+        if (lo_w < 680.0 && has_ps700 && ps700_max > 0.38 * alpha_nc) continue;
+        if (mc_max < 0.42 * win_h[k]) {
+            out_mask_lo[n_masks] = lo_w;
+            out_mask_hi[n_masks] = hi_w;
+            ++n_masks;
+        }
+    }
+
+    double rem_max = -1.0;
+    double all_max = 0.0;
+    int32_t any_unmasked = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        if (out_y[i] > all_max) all_max = out_y[i];
+        int32_t masked = 0;
+        for (int32_t k = 0; k < n_masks; ++k) {
+            if (wn[i] >= out_mask_lo[k] && wn[i] <= out_mask_hi[k]) {
+                masked = 1;
+                break;
+            }
+        }
+        if (!masked) {
+            any_unmasked = 1;
+            if (out_y[i] > rem_max) rem_max = out_y[i];
+        }
+    }
+    if (!any_unmasked) rem_max = all_max;
+
+    double ymax_safe = ymax > 1e-9 ? ymax : 1e-9;
+    double filter_frac = 1.0 - (rem_max / ymax_safe);
+    if (filter_frac < 0.0) filter_frac = 0.0;
+    if (filter_frac > 1.0) filter_frac = 1.0;
+    if (filter_frac < 0.20) {
+        for (int32_t i = 0; i < n; ++i) out_y[i] = y[i];
+        for (int32_t k = 0; k < 6; ++k) {
+            out_mask_lo[k] = 0.0;
+            out_mask_hi[k] = 0.0;
+        }
+        return 0;
+    }
+
+    out_metrics[0] = 1.0;
+    out_metrics[1] = filter_frac;
+    out_metrics[2] = (double)n_masks;
+    out_metrics[3] = alpha_nc;
+    return 0;
+}
+
+SA_EXPORT int32_t sa_dual_space_score(
+    const double *y_g, const uint8_t *v_g, int32_t n_grid,
+    int32_t n_arch, const double *b_env, const double *b_d1,
+    const int32_t *fam_ids, const uint8_t *fp_a,
+    int32_t idx_a, int32_t idx_b,
+    double *out_env_cos, double *out_d1_cos,
+    double *out_summary, double *work_buf
+) {
+    if (!y_g || !v_g || !b_env || !b_d1 || !out_env_cos || !out_d1_cos ||
+        !out_summary || !work_buf || n_grid < 11 || n_arch <= 0) {
+        return -1;
+    }
+    for (int32_t k = 0; k < 12; ++k) out_summary[k] = 0.0;
+    out_summary[0] = -1.0;
+    out_summary[5] = 1.0; /* unexp_e default */
+
+    int32_t n_valid = 0;
+    double y_norm2 = 0.0;
+    for (int32_t i = 0; i < n_grid; ++i) {
+        if (v_g[i]) {
+            ++n_valid;
+            y_norm2 += y_g[i] * y_g[i];
+        }
+    }
+    double y_norm = SA_SQRT(y_norm2);
+    if (n_valid < 60 || y_norm < 1e-8) {
+        for (int32_t a = 0; a < n_arch; ++a) {
+            out_env_cos[a] = 0.0;
+            out_d1_cos[a] = 0.0;
+        }
+        return -1;
+    }
+
+    /* Exact 11-point quadratic Savitzky-Golay 1st derivative (mode='interp' parity < 1e-15) */
+    static const double SG_LEFT[5][11] = {
+        {-945.0, -456.0,  -67.0,  222.0,  411.0,  500.0,  489.0,  378.0,  167.0, -144.0, -555.0},
+        {-795.0, -396.0,  -77.0,  162.0,  321.0,  400.0,  399.0,  318.0,  157.0,  -84.0, -405.0},
+        {-645.0, -336.0,  -87.0,  102.0,  231.0,  300.0,  309.0,  258.0,  147.0,  -24.0, -255.0},
+        {-495.0, -276.0,  -97.0,   42.0,  141.0,  200.0,  219.0,  198.0,  137.0,   36.0, -105.0},
+        {-345.0, -216.0, -107.0,  -18.0,   51.0,  100.0,  129.0,  138.0,  127.0,   96.0,   45.0}
+    };
+    const double inv_4290 = 1.0 / 4290.0;
+    const double inv_110 = 1.0 / 110.0;
+    double *d1_g = work_buf;
+
+    for (int32_t i = 0; i < 5; ++i) {
+        double s = 0.0;
+        for (int32_t j = 0; j < 11; ++j) s += SG_LEFT[i][j] * y_g[j];
+        d1_g[i] = s * inv_4290;
+    }
+    for (int32_t i = 5; i < n_grid - 5; ++i) {
+        d1_g[i] = (
+            -5.0 * y_g[i - 5] - 4.0 * y_g[i - 4] - 3.0 * y_g[i - 3] - 2.0 * y_g[i - 2] - y_g[i - 1]
+            + y_g[i + 1] + 2.0 * y_g[i + 2] + 3.0 * y_g[i + 3] + 4.0 * y_g[i + 4] + 5.0 * y_g[i + 5]
+        ) * inv_110;
+    }
+    for (int32_t k = 0; k < 5; ++k) {
+        int32_t i = n_grid - 1 - k;
+        double s = 0.0;
+        for (int32_t j = 0; j < 11; ++j) s += SG_LEFT[k][j] * y_g[n_grid - 1 - j];
+        d1_g[i] = -s * inv_4290;
+    }
+
+    double d1_norm2 = 0.0;
+    for (int32_t i = 0; i < n_grid; ++i) {
+        if (v_g[i]) d1_norm2 += d1_g[i] * d1_g[i];
+    }
+    double d1_norm = SA_SQRT(d1_norm2) + 1e-12;
+
+    int32_t top1_i = 0;
+    double top1_ds = -1.0;
+
+#ifndef __wasm__
+  #ifdef _OPENMP
+    #pragma omp parallel for schedule(static) if(n_arch >= 32)
+  #endif
+#endif
+    for (int32_t a = 0; a < n_arch; ++a) {
+        const double *row_e = b_env + (size_t)a * (size_t)n_grid;
+        const double *row_d = b_d1 + (size_t)a * (size_t)n_grid;
+        double dot_e = 0.0, bn2 = 0.0;
+        double dot_d = 0.0, dn2 = 0.0;
+        for (int32_t i = 0; i < n_grid; ++i) {
+            if (v_g[i]) {
+                double ev = row_e[i];
+                double dv = row_d[i];
+                dot_e += ev * y_g[i];
+                bn2 += ev * ev;
+                dot_d += dv * d1_g[i];
+                dn2 += dv * dv;
+            }
+        }
+        out_env_cos[a] = dot_e / ((SA_SQRT(bn2) + 1e-12) * y_norm);
+        out_d1_cos[a] = dot_d / ((SA_SQRT(dn2) + 1e-12) * d1_norm);
+    }
+
+    for (int32_t a = 0; a < n_arch; ++a) {
+        double ec = out_env_cos[a] > 0.0 ? out_env_cos[a] : 0.0;
+        double dc = out_d1_cos[a] > 0.0 ? out_d1_cos[a] : 0.0;
+        double ds = 0.55 * ec + 0.45 * dc;
+        if (ds > top1_ds) {
+            top1_ds = ds;
+            top1_i = a;
+        }
+    }
+    int32_t top1_fam = fam_ids ? fam_ids[top1_i] : top1_i;
+    double runner_ds = 0.0;
+    for (int32_t a = 0; a < n_arch; ++a) {
+        int32_t f_id = fam_ids ? fam_ids[a] : a;
+        if (f_id == top1_fam) continue;
+        double ec = out_env_cos[a] > 0.0 ? out_env_cos[a] : 0.0;
+        double dc = out_d1_cos[a] > 0.0 ? out_d1_cos[a] : 0.0;
+        double ds = 0.55 * ec + 0.45 * dc;
+        if (ds > runner_ds) runner_ds = ds;
+    }
+    double ds_margin = top1_ds - runner_ds;
+
+    double env_cos_a = 0.0, d1_cos_a = 0.0, unexp_e_a = 1.0, ds_r2_a = 0.0;
+    if (idx_a >= 0 && idx_a < n_arch) {
+        env_cos_a = out_env_cos[idx_a];
+        d1_cos_a = out_d1_cos[idx_a];
+        double ec_pos = env_cos_a > 0.0 ? env_cos_a : 0.0;
+        ds_r2_a = ec_pos * ec_pos;
+        if (fp_a) {
+            double out_e = 0.0;
+            for (int32_t i = 0; i < n_grid; ++i) {
+                if (v_g[i] && !fp_a[i]) out_e += y_g[i] * y_g[i];
+            }
+            double denom_y2 = y_norm2 > 1e-12 ? y_norm2 : 1e-12;
+            unexp_e_a = out_e / denom_y2;
+        }
+    }
+
+    double comp_r2 = 0.0, comp_gain = 0.0, comp_cos = 0.0, nnls_c0 = 0.0, nnls_c1 = 0.0;
+    if (idx_a >= 0 && idx_a < n_arch && idx_b >= 0 && idx_b < n_arch && idx_a != idx_b) {
+        const double *u = b_env + (size_t)idx_a * (size_t)n_grid;
+        const double *v = b_env + (size_t)idx_b * (size_t)n_grid;
+        double aa = 0.0, ab = 0.0, bb = 0.0, uy = 0.0, vy = 0.0;
+        for (int32_t i = 0; i < n_grid; ++i) {
+            if (v_g[i]) {
+                double ui = u[i], vi = v[i], yi = y_g[i];
+                aa += ui * ui;
+                ab += ui * vi;
+                bb += vi * vi;
+                uy += ui * yi;
+                vy += vi * yi;
+            }
+        }
+        /* Exact closed-form 4-case KKT 2x2 NNLS solver */
+        double cand_c0[4] = {0.0, 0.0, 0.0, 0.0};
+        double cand_c1[4] = {0.0, 0.0, 0.0, 0.0};
+        int32_t n_cand = 1; /* case 0: (0, 0) */
+        if (aa > 1e-24 && uy > 0.0) {
+            cand_c0[n_cand] = uy / aa;
+            cand_c1[n_cand] = 0.0;
+            ++n_cand;
+        }
+        if (bb > 1e-24 && vy > 0.0) {
+            cand_c0[n_cand] = 0.0;
+            cand_c1[n_cand] = vy / bb;
+            ++n_cand;
+        }
+        double det = aa * bb - ab * ab;
+        if (det > 1e-18 * (aa * bb + 1e-30)) {
+            double c0_int = (bb * uy - ab * vy) / det;
+            double c1_int = (aa * vy - ab * uy) / det;
+            if (c0_int >= 0.0 && c1_int >= 0.0) {
+                cand_c0[n_cand] = c0_int;
+                cand_c1[n_cand] = c1_int;
+                ++n_cand;
+            }
+        }
+        double best_obj = y_norm2;
+        for (int32_t k = 1; k < n_cand; ++k) {
+            double c0 = cand_c0[k], c1 = cand_c1[k];
+            double obj = y_norm2 - 2.0 * (c0 * uy + c1 * vy) + c0 * c0 * aa + 2.0 * c0 * c1 * ab + c1 * c1 * bb;
+            if (obj < best_obj) {
+                best_obj = obj;
+                nnls_c0 = c0;
+                nnls_c1 = c1;
+            }
+        }
+        double ss_res = 0.0, yhat_n2 = 0.0, dot_yh = 0.0;
+        for (int32_t i = 0; i < n_grid; ++i) {
+            if (v_g[i]) {
+                double yh = nnls_c0 * u[i] + nnls_c1 * v[i];
+                double r = y_g[i] - yh;
+                ss_res += r * r;
+                yhat_n2 += yh * yh;
+                dot_yh += y_g[i] * yh;
+            }
+        }
+        double ss_tot = y_norm2 + 1e-12;
+        comp_r2 = 1.0 - ss_res / ss_tot;
+        if (comp_r2 < 0.0) comp_r2 = 0.0;
+        double ea = out_env_cos[idx_a] > 0.0 ? out_env_cos[idx_a] : 0.0;
+        double eb = out_env_cos[idx_b] > 0.0 ? out_env_cos[idx_b] : 0.0;
+        double r2_single = (ea * ea > eb * eb) ? (ea * ea) : (eb * eb);
+        comp_gain = comp_r2 - r2_single;
+        comp_cos = dot_yh / (y_norm * (SA_SQRT(yhat_n2) + 1e-12));
+    }
+
+    out_summary[0] = (double)top1_i;
+    out_summary[1] = top1_ds;
+    out_summary[2] = ds_margin;
+    out_summary[3] = env_cos_a;
+    out_summary[4] = d1_cos_a;
+    out_summary[5] = unexp_e_a;
+    out_summary[6] = ds_r2_a;
+    out_summary[7] = comp_r2;
+    out_summary[8] = comp_gain;
+    out_summary[9] = comp_cos;
+    out_summary[10] = nnls_c0;
+    out_summary[11] = nnls_c1;
+    return 0;
+}
+
 
 

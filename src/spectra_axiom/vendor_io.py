@@ -673,8 +673,10 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
     y_hint = ""
     vendor_tag = ""
 
-    # Separate metadata header lines from numeric data rows
-    num_row_re = re.compile(r"^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[\s,;]+[-+]?(?:\d+\.?\d*|\.\d+)")
+    # Separate metadata header lines from numeric data rows (supports both '.' and European ',' decimals)
+    num_row_re = re.compile(
+        r"^\s*[-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eE][-+]?\d+)?[\s,;]+[-+]?(?:\d+[.,]?\d*|[.,]\d+)"
+    )
     started_data = False
     for line in lines:
         s = line.strip()
@@ -754,6 +756,7 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         meta["reader"] = f"tabular_{vendor_tag.lower()}"
 
     delim = _sniff_delimiter(numeric_lines[:20])
+    eu_decimal_comma = delim in (";", "\t", None)
     rows_parsed: list[list[float]] = []
     n_cols_expected: int | None = None
     for ln in numeric_lines:
@@ -762,7 +765,12 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         ok = True
         for tok in toks:
             try:
-                vals.append(float(tok))
+                tok_norm = tok.replace(",", ".") if (eu_decimal_comma and "," in tok and "." not in tok) else tok
+                v_f = float(tok_norm)
+                if not np.isfinite(v_f):
+                    ok = False
+                    break
+                vals.append(v_f)
             except ValueError:
                 ok = False
                 break

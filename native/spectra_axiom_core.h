@@ -202,6 +202,44 @@ SA_EXPORT int32_t sa_stage5_score_archetypes(
     double *out_summary
 );
 
+/* ============================================================================
+ * North Star v4.0 (ABI 10400) — Adaptive NC Filter Stripper & Dual-Space Scorer
+ * ============================================================================ */
+
+/* Adaptive Nitrocellulose (NC) membrane filter detector & 7-oscillator pseudo-Voigt stripper.
+ * Zero external spectra embedded (-nostdlib WASM-safe).
+ * work_buf length >= 2 * n.
+ * out_mask_lo / out_mask_hi: length 6 each (substrate-dominated mask windows).
+ * out_metrics[4] = {detected (0/1), filter_frac, n_mask_wins, alpha_nc}. */
+SA_EXPORT int32_t sa_nc_filter_strip(
+    const double *wn, const double *y, int32_t n,
+    double *out_y, double *out_mask_lo, double *out_mask_hi,
+    double *out_metrics, double *work_buf
+);
+
+/* Dual-Space Envelope + 11-pt Quadratic Savitzky-Golay 1st-Derivative Cosine & Exact 2x2 NNLS.
+ * Mirrors epistemic_engine.compute_dual_space_metrics (-nostdlib WASM-safe).
+ * y_g: length n_grid (non-negative spectrum on uniform Dual-Space grid).
+ * v_g: uint8_t length n_grid (valid mask with CO2 excluded).
+ * b_env, b_d1: row-major [n_arch * n_grid] analytical reference banks.
+ * fam_ids: int32_t length n_arch (integer family IDs for cross-family runner-up margin).
+ * fp_a: optional uint8_t length n_grid (footprint mask for idx_a; NULL if unused).
+ * work_buf: length >= n_grid.
+ * out_env_cos, out_d1_cos: length n_arch.
+ * out_summary[12] = {
+ *   ds_top1_idx, ds_top1_score, ds_margin,
+ *   env_cos_a, d1_cos_a, unexp_e_a, ds_r2_a,
+ *   comp_r2, comp_gain, comp_cos, nnls_c0, nnls_c1
+ * }. */
+SA_EXPORT int32_t sa_dual_space_score(
+    const double *y_g, const uint8_t *v_g, int32_t n_grid,
+    int32_t n_arch, const double *b_env, const double *b_d1,
+    const int32_t *fam_ids, const uint8_t *fp_a,
+    int32_t idx_a, int32_t idx_b,
+    double *out_env_cos, double *out_d1_cos,
+    double *out_summary, double *work_buf
+);
+
 #ifdef __cplusplus
 }
 #endif

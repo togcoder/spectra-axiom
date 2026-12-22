@@ -146,6 +146,26 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
         ]
         lib.sa_stage5_score_archetypes.restype = c_i32
 
+    if hasattr(lib, "sa_nc_filter_strip"):
+        lib.sa_nc_filter_strip.argtypes = [
+            c_dp, c_dp, c_i32,
+            c_dp, c_dp, c_dp,
+            c_dp, c_dp,
+        ]
+        lib.sa_nc_filter_strip.restype = c_i32
+
+    if hasattr(lib, "sa_dual_space_score"):
+        c_u8p = ctypes.POINTER(ctypes.c_uint8)
+        lib.sa_dual_space_score.argtypes = [
+            c_dp, c_u8p, c_i32,
+            c_i32, c_dp, c_dp,
+            c_i32p, c_u8p,
+            c_i32, c_i32,
+            c_dp, c_dp,
+            c_dp, c_dp,
+        ]
+        lib.sa_dual_space_score.restype = c_i32
+
 
 def load_native_library(force_reload: bool = False) -> Optional[ctypes.CDLL]:
     """Load the compiled C11 physics core if available, caching the handle."""
@@ -1308,5 +1328,345 @@ def c_stage5_score_archetypes(
         "tier_code": tier_code,
         "backend": "numpy_fallback",
     }
+
+
+def c_nc_filter_strip(
+    wn: np.ndarray,
+    y: np.ndarray,
+    force_python: bool = False,
+) -> dict:
+    """Fast C11/WASM adaptive Nitrocellulose (NC) membrane filter detector & 7-oscillator stripper."""
+    w = np.ascontiguousarray(wn, dtype=np.float64)
+    yv = np.ascontiguousarray(y, dtype=np.float64)
+    n = int(w.size)
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_nc_filter_strip") and n >= 20:
+        out_y = np.empty(n, dtype=np.float64)
+        out_lo = np.zeros(6, dtype=np.float64)
+        out_hi = np.zeros(6, dtype=np.float64)
+        out_m = np.zeros(4, dtype=np.float64)
+        work = np.empty(2 * n, dtype=np.float64)
+        rc = lib.sa_nc_filter_strip(
+            w.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            yv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n,
+            out_y.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_lo.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_hi.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            work.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            detected = bool(out_m[0] >= 0.5)
+            n_masks = int(round(out_m[2])) if detected else 0
+            mask_wins = [(float(out_lo[k]), float(out_hi[k])) for k in range(max(0, min(6, n_masks)))]
+            return {
+                "y_clean": out_y,
+                "detected": detected,
+                "filter_fraction": float(out_m[1]) if detected else 0.0,
+                "mask_windows": mask_wins,
+                "alpha_nc": float(out_m[3]) if detected else 0.0,
+                "backend": "native_c11",
+            }
+
+    # Exact pure-NumPy fallback mirroring sa_nc_filter_strip / opus_io.detect_and_strip_nc_filter
+    if n < 20 or float(w.min()) > 820.0 or float(w.max()) < 1700.0:
+        return {
+            "y_clean": yv.copy(),
+            "detected": False,
+            "filter_fraction": 0.0,
+            "mask_windows": [],
+            "alpha_nc": 0.0,
+            "backend": "numpy_fallback",
+        }
+    y0 = np.clip(yv - float(np.percentile(yv, 3)), 0.0, None)
+    ymax = float(np.max(y0))
+    if ymax < 1e-5:
+        return {
+            "y_clean": yv.copy(),
+            "detected": False,
+            "filter_fraction": 0.0,
+            "mask_windows": [],
+            "alpha_nc": 0.0,
+            "backend": "numpy_fallback",
+        }
+    yn = y0 / ymax
+
+    def _bp(lo: float, hi: float):
+        m = (w >= lo) & (w <= hi)
+        if not np.any(m):
+            return 0.0, 0.5 * (lo + hi), 0.0
+        sw, sy = w[m], yn[m]
+        i = int(np.argmax(sy))
+        edge = min(float(sy[0]), float(sy[-1]))
+        return float(sy[i]), float(sw[i]), float(sy[i] - edge)
+
+    h836, c836, p836 = _bp(820.0, 852.0)
+    h1276, c1276, p1276 = _bp(1262.0, 1292.0)
+    h1646, c1646, p1646 = _bp(1630.0, 1664.0)
+    h1062, c1062, p1062 = _bp(1044.0, 1084.0)
+    h750, c750, _ = _bp(738.0, 762.0)
+    r836 = h836 / max(h1276, 1e-6)
+    r1646 = h1646 / max(h1276, 1e-6)
+    is_nc = (
+        h836 >= 0.28 and p836 >= 0.14
+        and h1276 >= 0.34 and p1276 >= 0.16
+        and h1646 >= 0.28 and p1646 >= 0.14
+        and h1062 >= 0.24 and p1062 >= 0.08
+        and h750 >= 0.08
+        and 0.42 <= r836 <= 1.35
+        and 0.45 <= r1646 <= 1.45
+    )
+    if not is_nc:
+        return {
+            "y_clean": yv.copy(),
+            "detected": False,
+            "filter_fraction": 0.0,
+            "mask_windows": [],
+            "alpha_nc": 0.0,
+            "backend": "numpy_fallback",
+        }
+
+    def _pv(x: np.ndarray, c: float, g: float, eta: float) -> np.ndarray:
+        u2 = ((x - c) / g) ** 2
+        return eta / (1.0 + u2) + (1.0 - eta) * np.exp(-np.log(2.0) * u2)
+
+    y_c836 = float(y0[int(np.argmin(np.abs(w - c836)))])
+    y_c1276 = float(y0[int(np.argmin(np.abs(w - c1276)))])
+    y_c1646 = float(y0[int(np.argmin(np.abs(w - c1646)))])
+    y_c1062 = float(y0[int(np.argmin(np.abs(w - c1062)))])
+    y_c750 = float(y0[int(np.argmin(np.abs(w - c750)))])
+    alpha_nc = min(y_c836 / 1.00, y_c1276 / 1.15, y_c1646 / 1.05)
+
+    def _hwhm(c: float, dg: float) -> float:
+        m = (w >= c - 45.0) & (w <= c + 45.0)
+        if not np.any(m):
+            return dg
+        xw, yw = w[m], y0[m]
+        above = xw[yw >= 0.5 * float(np.max(yw))]
+        return float(np.clip(0.5 * (above[-1] - above[0]), 8.0, 42.0)) if above.size >= 2 else dg
+
+    a_836 = min(y_c836, 1.05 * alpha_nc)
+    a_1276 = min(y_c1276, 1.32 * alpha_nc)
+    a_1646 = min(y_c1646, 1.30 * alpha_nc)
+    a_1062 = min(y_c1062, 1.45 * alpha_nc)
+    a_750 = min(y_c750, 0.42 * alpha_nc)
+    b_adapt = (
+        a_836 * _pv(w, c836, _hwhm(c836, 20.0), 0.72)
+        + a_1276 * _pv(w, c1276, _hwhm(c1276, 16.0), 0.68)
+        + a_1646 * _pv(w, c1646, _hwhm(c1646, 20.0), 0.68)
+        + a_1062 * _pv(w, c1062, _hwhm(c1062, 30.0), 0.58)
+        + 0.35 * a_1062 * _pv(w, c1062 - 58.0, 24.0, 0.50)
+        + a_750 * _pv(w, c750, 12.0, 0.65)
+        + min(0.22 * alpha_nc, float(y0[int(np.argmin(np.abs(w - 686.0)))])) * _pv(w, 686.0, 16.0, 0.60)
+    )
+    y_clean = np.clip(y0 - 0.96 * b_adapt, 0.0, None)
+    mask_wins = []
+    nc_wins = [
+        (c836 - 32.0, c836 + 32.0, a_836),
+        (c1276 - 24.0, c1276 + 28.0, a_1276),
+        (c1646 - 26.0, c1646 + 32.0, a_1646),
+        (c1062 - 42.0, c1062 + 34.0, a_1062),
+        (c750 - 14.0, c750 + 16.0, a_750),
+        (668.0, 706.0, max(0.20 * alpha_nc, 1e-6)),
+    ]
+    m_ps700 = (w >= 694.0) & (w <= 706.0)
+    for lo_w, hi_w, orig_h in nc_wins:
+        mc = (w >= lo_w) & (w <= hi_w)
+        if np.any(mc):
+            if lo_w < 680.0 and np.any(m_ps700) and float(np.max(y0[m_ps700])) > 0.38 * alpha_nc:
+                continue
+            if float(np.max(y_clean[mc])) < 0.42 * orig_h:
+                mask_wins.append((lo_w, hi_w))
+    unmasked = np.ones_like(w, dtype=bool)
+    for lo_w, hi_w in mask_wins:
+        unmasked &= ~((w >= lo_w) & (w <= hi_w))
+    rem_max = float(np.max(y_clean[unmasked])) if np.any(unmasked) else float(np.max(y_clean))
+    filter_frac = float(np.clip(1.0 - (rem_max / max(ymax, 1e-9)), 0.0, 1.0))
+    if filter_frac < 0.20:
+        return {
+            "y_clean": yv.copy(),
+            "detected": False,
+            "filter_fraction": 0.0,
+            "mask_windows": [],
+            "alpha_nc": 0.0,
+            "backend": "numpy_fallback",
+        }
+    return {
+        "y_clean": y_clean,
+        "detected": True,
+        "filter_fraction": filter_frac,
+        "mask_windows": mask_wins,
+        "alpha_nc": alpha_nc,
+        "backend": "numpy_fallback",
+    }
+
+
+def c_dual_space_score(
+    y_g: np.ndarray,
+    v_g: np.ndarray,
+    b_env: np.ndarray,
+    b_d1: np.ndarray,
+    fam_ids: Optional[np.ndarray] = None,
+    fp_a: Optional[np.ndarray] = None,
+    idx_a: int = -1,
+    idx_b: int = -1,
+    force_python: bool = False,
+) -> dict:
+    """Fast C11/WASM Dual-Space Envelope + 11-pt SG 1st-Derivative Cosine & Exact 2x2 NNLS scorer."""
+    yg = np.ascontiguousarray(y_g, dtype=np.float64)
+    vg = np.ascontiguousarray(v_g.astype(np.uint8), dtype=np.uint8)
+    be = np.ascontiguousarray(b_env, dtype=np.float64)
+    bd = np.ascontiguousarray(b_d1, dtype=np.float64)
+    n_arch, n_grid = int(be.shape[0]), int(be.shape[1])
+    fids = (
+        np.ascontiguousarray(fam_ids, dtype=np.int32)
+        if fam_ids is not None
+        else np.arange(n_arch, dtype=np.int32)
+    )
+    fpa = (
+        np.ascontiguousarray(fp_a.astype(np.uint8), dtype=np.uint8)
+        if fp_a is not None
+        else None
+    )
+
+    lib = None if force_python else load_native_library()
+    if lib is not None and hasattr(lib, "sa_dual_space_score") and n_grid >= 11 and n_arch > 0:
+        out_env = np.zeros(n_arch, dtype=np.float64)
+        out_d1 = np.zeros(n_arch, dtype=np.float64)
+        out_sum = np.zeros(12, dtype=np.float64)
+        work = np.empty(n_grid, dtype=np.float64)
+        c_u8p = ctypes.POINTER(ctypes.c_uint8)
+        fp_ptr = fpa.ctypes.data_as(c_u8p) if fpa is not None else ctypes.cast(0, c_u8p)
+        rc = lib.sa_dual_space_score(
+            yg.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            vg.ctypes.data_as(c_u8p),
+            n_grid,
+            n_arch,
+            be.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            bd.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            fids.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            fp_ptr,
+            int(idx_a),
+            int(idx_b),
+            out_env.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_d1.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            out_sum.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            work.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        )
+        if rc == 0:
+            return {
+                "valid": True,
+                "env_cos_all": out_env,
+                "d1_cos_all": out_d1,
+                "ds_top1_idx": int(round(out_sum[0])),
+                "ds_top1_score": float(out_sum[1]),
+                "ds_margin": float(out_sum[2]),
+                "env_cos": float(out_sum[3]),
+                "d1_cos": float(out_sum[4]),
+                "unexp_e": float(out_sum[5]),
+                "ds_r2": float(out_sum[6]),
+                "comp_r2": float(out_sum[7]),
+                "comp_gain": float(out_sum[8]),
+                "comp_cos": float(out_sum[9]),
+                "nnls_coef": (float(out_sum[10]), float(out_sum[11])),
+                "backend": "native_c11",
+            }
+        return {
+            "valid": False,
+            "env_cos_all": out_env,
+            "d1_cos_all": out_d1,
+            "ds_top1_idx": -1,
+            "ds_top1_score": 0.0,
+            "ds_margin": 0.0,
+            "env_cos": 0.0,
+            "d1_cos": 0.0,
+            "unexp_e": 1.0,
+            "ds_r2": 0.0,
+            "comp_r2": 0.0,
+            "comp_gain": 0.0,
+            "comp_cos": 0.0,
+            "nnls_coef": (0.0, 0.0),
+            "backend": "native_c11",
+        }
+
+    # Pure-NumPy / SciPy fallback
+    from scipy.optimize import nnls
+    from scipy.signal import savgol_filter
+
+    vb = vg.astype(bool)
+    out_env = np.zeros(n_arch, dtype=np.float64)
+    out_d1 = np.zeros(n_arch, dtype=np.float64)
+    if int(np.sum(vb)) < 60:
+        return {
+            "valid": False, "env_cos_all": out_env, "d1_cos_all": out_d1,
+            "ds_top1_idx": -1, "ds_top1_score": 0.0, "ds_margin": 0.0,
+            "env_cos": 0.0, "d1_cos": 0.0, "unexp_e": 1.0, "ds_r2": 0.0,
+            "comp_r2": 0.0, "comp_gain": 0.0, "comp_cos": 0.0,
+            "nnls_coef": (0.0, 0.0), "backend": "numpy_fallback",
+        }
+    y_v = yg[vb]
+    y_norm = float(np.linalg.norm(y_v))
+    if y_norm < 1e-8:
+        return {
+            "valid": False, "env_cos_all": out_env, "d1_cos_all": out_d1,
+            "ds_top1_idx": -1, "ds_top1_score": 0.0, "ds_margin": 0.0,
+            "env_cos": 0.0, "d1_cos": 0.0, "unexp_e": 1.0, "ds_r2": 0.0,
+            "comp_r2": 0.0, "comp_gain": 0.0, "comp_cos": 0.0,
+            "nnls_coef": (0.0, 0.0), "backend": "numpy_fallback",
+        }
+    d1_g = savgol_filter(yg, window_length=11, polyorder=2, deriv=1)
+    d1_v = d1_g[vb]
+    d1_norm = float(np.linalg.norm(d1_v)) + 1e-12
+    Bv = be[:, vb]
+    out_env = (Bv @ y_v) / ((np.linalg.norm(Bv, axis=1) + 1e-12) * y_norm)
+    Dv = bd[:, vb]
+    out_d1 = (Dv @ d1_v) / ((np.linalg.norm(Dv, axis=1) + 1e-12) * d1_norm)
+    ds_all = 0.55 * np.maximum(out_env, 0.0) + 0.45 * np.maximum(out_d1, 0.0)
+    top1_i = int(np.argmax(ds_all))
+    top1_score = float(ds_all[top1_i])
+    top1_fam = int(fids[top1_i])
+    diff_mask = fids != top1_fam
+    runner = float(np.max(ds_all[diff_mask])) if np.any(diff_mask) else 0.0
+    env_cos_a = d1_cos_a = ds_r2_a = 0.0
+    unexp_e_a = 1.0
+    if 0 <= idx_a < n_arch:
+        env_cos_a = float(out_env[idx_a])
+        d1_cos_a = float(out_d1[idx_a])
+        ds_r2_a = float(max(0.0, env_cos_a) ** 2)
+        if fpa is not None:
+            outside = vb & (~fpa.astype(bool))
+            unexp_e_a = float(np.sum(yg[outside] ** 2) / max(float(np.sum(y_v ** 2)), 1e-12))
+    comp_r2 = comp_gain = comp_cos = 0.0
+    nnls_c = (0.0, 0.0)
+    if 0 <= idx_a < n_arch and 0 <= idx_b < n_arch and idx_a != idx_b:
+        M = np.column_stack([be[idx_a, vb], be[idx_b, vb]])
+        coef, _ = nnls(M, y_v)
+        nnls_c = (float(coef[0]), float(coef[1]))
+        yhat = M @ coef
+        ss_tot = float(np.sum(y_v ** 2)) + 1e-12
+        ss_res = float(np.sum((y_v - yhat) ** 2))
+        comp_r2 = float(max(0.0, 1.0 - ss_res / ss_tot))
+        r2_single = max(float(max(0.0, out_env[idx_a]) ** 2), float(max(0.0, out_env[idx_b]) ** 2))
+        comp_gain = float(comp_r2 - r2_single)
+        comp_cos = float(np.dot(y_v, yhat) / (y_norm * (float(np.linalg.norm(yhat)) + 1e-12)))
+    return {
+        "valid": True,
+        "env_cos_all": out_env,
+        "d1_cos_all": out_d1,
+        "ds_top1_idx": top1_i,
+        "ds_top1_score": top1_score,
+        "ds_margin": top1_score - runner,
+        "env_cos": env_cos_a,
+        "d1_cos": d1_cos_a,
+        "unexp_e": unexp_e_a,
+        "ds_r2": ds_r2_a,
+        "comp_r2": comp_r2,
+        "comp_gain": comp_gain,
+        "comp_cos": comp_cos,
+        "nnls_coef": nnls_c,
+        "backend": "numpy_fallback",
+    }
+
 
 

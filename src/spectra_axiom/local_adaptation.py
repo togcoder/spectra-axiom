@@ -58,6 +58,7 @@ class LocalLabPack:
     golden_lots: dict[str, dict[str, Any]] = field(default_factory=dict)
     quant_models: dict[str, dict[str, Any]] = field(default_factory=dict)
     plant_provenance: dict[str, Any] | None = None
+    custom_prototypes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _band_to_dict(b: BandSpec) -> dict[str, Any]:
@@ -164,6 +165,7 @@ def lab_pack_to_dict(pack: LocalLabPack) -> dict[str, Any]:
         "golden_lots": dict(pack.golden_lots),
         "quant_models": dict(pack.quant_models),
         "plant_provenance": dict(pack.plant_provenance) if isinstance(pack.plant_provenance, dict) else None,
+        "custom_prototypes": dict(pack.custom_prototypes),
     }
 
 
@@ -178,6 +180,7 @@ def lab_pack_from_dict(data: dict[str, Any]) -> LocalLabPack:
     gl_raw = data.get("golden_lots")
     qm_raw = data.get("quant_models")
     pp_raw = data.get("plant_provenance")
+    cp_raw = data.get("custom_prototypes")
     return LocalLabPack(
         pack_version=str(data.get("pack_version", LAB_PACK_VERSION)),
         lab_name=str(data.get("lab_name", "Local QC Laboratory")),
@@ -189,6 +192,7 @@ def lab_pack_from_dict(data: dict[str, Any]) -> LocalLabPack:
         golden_lots={str(k): dict(v) for k, v in gl_raw.items() if isinstance(v, dict)} if isinstance(gl_raw, dict) else {},
         quant_models={str(k): dict(v) for k, v in qm_raw.items() if isinstance(v, dict)} if isinstance(qm_raw, dict) else {},
         plant_provenance=dict(pp_raw) if isinstance(pp_raw, dict) else None,
+        custom_prototypes={str(k): dict(v) for k, v in cp_raw.items() if isinstance(v, dict)} if isinstance(cp_raw, dict) else {},
     )
 
 
@@ -596,6 +600,91 @@ def calibrate_reliability_offline(
     return params, metrics
 
 
+_CUSTOM_PROTO_GRID = np.linspace(600.0, 3800.0, 321, dtype=np.float64)
+
+
+def _compute_dual_space_vectors(spec: Spectrum, wn_grid: np.ndarray = _CUSTOM_PROTO_GRID) -> tuple[np.ndarray, np.ndarray]:
+    """Compute unit-normalized raw + 1st-derivative spectral vectors on a canonical 10 cm^-1 grid."""
+    ws = spec.wavenumbers.astype(np.float64, copy=False)
+    ys = np.maximum(spec.corrected.astype(np.float64, copy=False), 0.0)
+    if ws[0] > ws[-1]:
+        ws, ys = ws[::-1], ys[::-1]
+    yi = np.interp(wn_grid, ws, ys, left=0.0, right=0.0)
+    mask = ~((wn_grid >= 1900.0) & (wn_grid <= 2350.0))
+    y_m = np.where(mask, yi, 0.0)
+    nr = float(np.linalg.norm(y_m))
+    v_raw = y_m / nr if nr > 1e-9 else np.zeros_like(y_m)
+    d1 = np.gradient(yi)
+    d1_m = np.where(mask, d1, 0.0)
+    nd = float(np.linalg.norm(d1_m))
+    v_d1 = d1_m / nd if nd > 1e-9 else np.zeros_like(d1_m)
+    return v_raw, v_d1
+
+
+def build_custom_prototype_from_spectra(spectra: Sequence[Spectrum]) -> dict[str, Any]:
+    """Build a compact JSON-serializable Dual-Space prototype (raw + 1st-derivative) from 1+ reference spectra."""
+    raws = []
+    d1s = []
+    for sp in spectra:
+        vr, vd = _compute_dual_space_vectors(sp)
+        raws.append(vr)
+        d1s.append(vd)
+    m_raw = np.mean(np.vstack(raws), axis=0)
+    m_d1 = np.mean(np.vstack(d1s), axis=0)
+    m_raw = m_raw / max(float(np.linalg.norm(m_raw)), 1e-9)
+    m_d1 = m_d1 / max(float(np.linalg.norm(m_d1)), 1e-9)
+    return {
+        "grid_lo": float(_CUSTOM_PROTO_GRID[0]),
+        "grid_hi": float(_CUSTOM_PROTO_GRID[-1]),
+        "n_pts": int(_CUSTOM_PROTO_GRID.size),
+        "raw_unit": [round(float(v), 5) for v in m_raw],
+        "d1_unit": [round(float(v), 5) for v in m_d1],
+    }
+
+
+def _match_custom_prototypes_dual_space(
+    spec: Spectrum,
+    lab_pack: LocalLabPack,
+) -> tuple[str | None, float, float, float]:
+    """Match a spectrum against custom_prototypes in LocalLabPack with +/-4 cm^-1 shift alignment."""
+    if not lab_pack.custom_prototypes:
+        return None, 0.0, 0.0, 0.0
+    ws = spec.wavenumbers.astype(np.float64, copy=False)
+    ys = np.maximum(spec.corrected.astype(np.float64, copy=False), 0.0)
+    if ws[0] > ws[-1]:
+        ws, ys = ws[::-1], ys[::-1]
+    mask = ~((_CUSTOM_PROTO_GRID >= 1900.0) & (_CUSTOM_PROTO_GRID <= 2350.0))
+
+    q_vecs: list[tuple[np.ndarray, np.ndarray]] = []
+    for sh in (-4.0, -2.0, 0.0, 2.0, 4.0):
+        yi = np.interp(_CUSTOM_PROTO_GRID + sh, ws, ys, left=0.0, right=0.0)
+        ym = np.where(mask, yi, 0.0)
+        vr = ym / max(float(np.linalg.norm(ym)), 1e-9)
+        dm = np.where(mask, np.gradient(yi), 0.0)
+        vd = dm / max(float(np.linalg.norm(dm)), 1e-9)
+        q_vecs.append((vr, vd))
+
+    best_id: str | None = None
+    best_ds = 0.0
+    best_raw = 0.0
+    best_d1 = 0.0
+    for sp_id, proto in lab_pack.custom_prototypes.items():
+        p_raw = np.asarray(proto.get("raw_unit", []), dtype=np.float64)
+        p_d1 = np.asarray(proto.get("d1_unit", []), dtype=np.float64)
+        if p_raw.size != _CUSTOM_PROTO_GRID.size or p_d1.size != _CUSTOM_PROTO_GRID.size:
+            continue
+        for vr, vd in q_vecs:
+            c_raw = float(np.dot(vr, p_raw))
+            c_d1 = float(np.dot(vd, p_d1))
+            ds = 0.50 * c_raw + 0.50 * c_d1
+            if ds > best_ds:
+                best_ds = ds
+                best_raw = c_raw
+                best_d1 = c_d1
+                best_id = sp_id
+    return best_id, best_ds, best_raw, best_d1
+
+
 def analyze_with_lab_pack(
     spec: Spectrum,
     lab_pack: LocalLabPack | None,
@@ -605,8 +694,9 @@ def analyze_with_lab_pack(
     enable_shift_alignment: bool = True,
     bom_expected_slots: Sequence[str] | None = None,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
 ) -> tuple[Level1Report, HierarchicalDecision]:
-    """Run full Stage 1-5 analysis using a LocalLabPack's merged ontology and calibration parameters."""
+    """Run full Stage 1-5 analysis using a LocalLabPack's merged ontology, prototypes, and v3.0/v4.0 precision profile."""
     phys_basis = list(basis) if basis is not None else build_default_physics_basis()
     l1, dec = analyze_spectrum_full(
         spec,
@@ -616,19 +706,67 @@ def analyze_with_lab_pack(
         bom_expected_slots=bom_expected_slots,
         enable_expert_protocol=(lab_pack is None),
         enable_perturbation_audit=enable_perturbation_audit,
+        precision_profile=precision_profile,
     )
     if lab_pack is None:
         return l1, dec
     ont = merge_ontology_with_pack(lab_pack)
     cal = lab_pack.calibration_params if lab_pack.calibration_params is not None else DEFAULT_CALIBRATION
-    dec.expert_protocol = evaluate_expert_protocol(
+    ep = evaluate_expert_protocol(
         spec,
         l1,
         dec,
         ontology=ont,
         calibration_params=cal,
         enable_perturbation_audit=enable_perturbation_audit,
+        precision_profile=precision_profile,
     )
+
+    if lab_pack.custom_prototypes:
+        best_cid, ds_val, raw_c, d1_c = _match_custom_prototypes_dual_space(spec, lab_pack)
+        if best_cid is not None and ds_val >= 0.90 and raw_c >= 0.88 and d1_c >= 0.85:
+            arch_map = {a.species_id: a for a in lab_pack.custom_archetypes}
+            arch = arch_map.get(best_cid)
+            if arch is not None:
+                cf = ep.calibration_features or {}
+                builtin_ds = 0.55 * float(cf.get("dual_space_env_cos", 0.0) or 0.0) + 0.45 * float(cf.get("dual_space_d1_cos", 0.0) or 0.0)
+                if (
+                    ep.species_id == best_cid
+                    or (ds_val >= max(0.90, builtin_ds + 0.05) and (ep.should_abstain or ep.verdict_tier != "T4_EXACT_SPECIES" or ds_val >= 0.94))
+                ):
+                    ep.species_id = arch.species_id
+                    ep.family_id = arch.family_id
+                    ep.verdict_label_en = arch.name_en
+                    ep.verdict_label_vi = arch.name_vi
+                    ep.should_abstain = False
+                    ep.abstention_explanation_en = None
+                    ep.abstention_explanation_vi = None
+                    if ds_val >= 0.94:
+                        ep.verdict_tier = "T4_EXACT_SPECIES"
+                        ep.verdict_tier_vi = "Bậc 4 — Xác nhận loài vật liệu cụ thể (LocalLabPack Dual-Space)"
+                        ep.reliability_band = "HIGH"
+                    elif ep.verdict_tier in ("T0_ABSTAIN_INSUFFICIENT_EVIDENCE", "T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS"):
+                        ep.verdict_tier = "T3_POLYMER_FAMILY"
+                        ep.verdict_tier_vi = "Bậc 3 — Xác nhận họ vật liệu (LocalLabPack Dual-Space)"
+                        ep.reliability_band = "MODERATE"
+                    ep.calibrated_reliability = round(max(float(ep.calibrated_reliability or 0.0), min(0.99, ds_val)), 4)
+                    ep.calibration_features["custom_prototype_ds"] = round(ds_val, 4)
+                    ep.calibration_features["custom_prototype_raw_cos"] = round(raw_c, 4)
+                    ep.calibration_features["custom_prototype_d1_cos"] = round(d1_c, 4)
+                    ep.top_candidates = [
+                        {
+                            "species_id": arch.species_id,
+                            "family_id": arch.family_id,
+                            "name_en": arch.name_en,
+                            "name_vi": arch.name_vi,
+                            "support_score": round(ds_val, 4),
+                            "dual_space_raw_cos": round(raw_c, 4),
+                            "dual_space_d1_cos": round(d1_c, 4),
+                            "source": "local_lab_pack_dual_space",
+                        }
+                    ] + [c for c in ep.top_candidates if c.get("species_id") != arch.species_id]
+
+    dec.expert_protocol = ep
     return l1, dec
 
 
@@ -671,6 +809,7 @@ class MaterialTrainingReport:
     diagnostic_code: str
     diagnostic_messages: dict[str, str]
     suggested_discriminating_windows_cm1: list[tuple[float, float]]
+    dual_space_prototype: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -683,6 +822,7 @@ class MaterialTrainingReport:
             "suggested_discriminating_windows_cm1": [
                 [round(lo, 1), round(hi, 1)] for lo, hi in self.suggested_discriminating_windows_cm1
             ],
+            "has_dual_space_prototype": bool(self.dual_space_prototype),
         }
 
 
@@ -752,14 +892,16 @@ def train_custom_material_60s(
     name_vi: str,
     lab_pack: LocalLabPack | None = None,
     auto_attach_siblings: bool = True,
+    auto_register: bool = False,
     n_mandatory: int = 4,
     n_supporting: int = 5,
 ) -> MaterialTrainingReport:
-    """60-second zero-code plant self-service material trainer with Sibling Collision guard.
+    """60-second zero-code plant self-service material trainer with Sibling Collision guard & Dual-Space prototype.
 
-    Distills 1+ reference FTIR spectra into a SpeciesArchetype, checks all 50+ built-in and
-    custom species for Sibling Collisions, attaches SiblingDiscriminator links when unique
-    bands exist, and emits clean 4-language (`vi/en/ja/zh`) diagnostic guidance.
+    Distills 1+ reference FTIR spectra into a SpeciesArchetype + compact Dual-Space (raw + D1)
+    prototype, checks all 68+ built-in and custom species for Sibling Collisions, attaches
+    SiblingDiscriminator links when unique bands exist, and emits clean 4-language (`vi/en/ja/zh`)
+    diagnostic guidance.
     """
     from spectra_axiom.diagnostic_codes import render_diagnostic
     from spectra_axiom.i18n import SUPPORTED_LANGUAGES
@@ -773,6 +915,7 @@ def train_custom_material_60s(
         n_mandatory=n_mandatory,
         n_supporting=n_supporting,
     )
+    proto = build_custom_prototype_from_spectra(spectra)
     existing = merge_ontology_with_pack(lab_pack)
     collisions = detect_sibling_collisions(arch, existing_ontology=existing)
 
@@ -844,6 +987,11 @@ def train_custom_material_60s(
         dcode = "TRAINER_CLEAN_REGISTRATION"
         msgs = {lc: render_diagnostic(dcode, lang=lc) for lc in SUPPORTED_LANGUAGES}
 
+    if auto_register and lab_pack is not None:
+        lab_pack.custom_archetypes = [a for a in lab_pack.custom_archetypes if a.species_id != arch.species_id]
+        lab_pack.custom_archetypes.append(arch)
+        lab_pack.custom_prototypes[arch.species_id] = proto
+
     return MaterialTrainingReport(
         archetype=arch,
         n_reference_spectra=len(spectra),
@@ -852,5 +1000,6 @@ def train_custom_material_60s(
         diagnostic_code=dcode,
         diagnostic_messages=msgs,
         suggested_discriminating_windows_cm1=disc_windows,
+        dual_space_prototype=proto,
     )
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-axiom"
-version = "1.1.0"
-description = "Spectra-Axiom v1.0 (Maxwell-Wilson-Popper): Zero-dependency compiled C11/WASM electromagnetic physics core, exact Bertie-Eysel Fresnel optical constant inversion (n, k, LO/TO), 2x2 Abeles 3D Virtual Microtome depth tomography, OpenMP hyperspectral FPA chemical imaging, Wilson-GF De Novo OOD structure inference, 50-archetype organic/inorganic epistemic ontology, 9 MCP tools & /api/v1/*."
+version = "4.0.0"
+description = "Spectra-Axiom v4.0 (Full-Platform Precision & Subsystem Parity): Zero-dependency compiled C11/WASM core (ABI 10400), Dual-Space Conformal 99% strict verification, NC-filter stripping, 68-archetype/43-family ontology, Field Optics (FP/RMieS), Golden-Lot OLS/IRLS-EMSC QC, Small-N PLS1+Conformal Quant & 6 Process Gauges, Voigt De Novo + Plant Provenance 8D, 60s Dual-Space Plant Trainer, Blind MCR-ALS, 15 MCP tools & /api/v1/*."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

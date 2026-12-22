@@ -379,6 +379,21 @@ def detect_and_strip_nc_filter(
     if wn.size < 20 or float(wn.min()) > 820.0 or float(wn.max()) < 1700.0:
         return y, False, 0.0, []
 
+    try:
+        from .native_bridge import c_nc_filter_strip
+        res = c_nc_filter_strip(wn, y)
+        if res.get("backend") == "native_c11":
+            if not res["detected"]:
+                return y, False, 0.0, []
+            return (
+                np.asarray(res["y_clean"], dtype=float),
+                True,
+                float(res["filter_fraction"]),
+                list(res["mask_windows"]),
+            )
+    except Exception:
+        pass
+
     y0 = np.clip(y - float(np.percentile(y, 3)), 0.0, None)
     ymax = float(np.max(y0))
     if ymax < 1e-5:
@@ -771,6 +786,7 @@ def _load_jcamp_dx(
     auto_denoise: bool = True,
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
 ) -> Spectrum:
     """Parse ASCII JCAMP-DX files faithfully preserving non-uniform XYPOINTS and row-anchored XYDATA grids."""
     text = file_path.read_text(encoding="latin-1", errors="replace")
@@ -889,6 +905,7 @@ def _load_jcamp_dx(
         auto_denoise=auto_denoise,
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
+        auto_strip_nc_filter=auto_strip_nc_filter,
         metadata=meta,
     )
 
@@ -965,6 +982,7 @@ def _condition_raw_vendor(
     auto_denoise: bool = True,
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
 ) -> Spectrum:
     from spectra_axiom.vendor_io import convert_y_to_absorbance
 
@@ -980,6 +998,7 @@ def _condition_raw_vendor(
         auto_denoise=auto_denoise,
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
+        auto_strip_nc_filter=auto_strip_nc_filter,
         metadata=meta,
     )
     sp.source_unit = scale_tag
@@ -994,6 +1013,7 @@ def load_spectrum_collection(
     auto_denoise: bool = True,
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
 ) -> list[Spectrum]:
     """Load one or more FTIR spectra from any supported vendor format (.0/.1/.2, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv/.txt)."""
     from spectra_axiom.vendor_io import (
@@ -1030,6 +1050,7 @@ def load_spectrum_collection(
                 auto_denoise=auto_denoise,
                 suppress_water_vapor=suppress_water_vapor,
                 micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
             )
         ]
 
@@ -1043,6 +1064,7 @@ def load_spectrum_collection(
                 auto_denoise=auto_denoise,
                 suppress_water_vapor=suppress_water_vapor,
                 micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
             )
         ]
 
@@ -1057,6 +1079,7 @@ def load_spectrum_collection(
                 auto_denoise=auto_denoise,
                 suppress_water_vapor=suppress_water_vapor,
                 micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
             )
             for r in raw_list
         ]
@@ -1072,6 +1095,7 @@ def load_spectrum_collection(
                 auto_denoise=auto_denoise,
                 suppress_water_vapor=suppress_water_vapor,
                 micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
             )
             for r in raw_list
         ]
@@ -1087,6 +1111,7 @@ def load_spectrum_collection(
                 auto_denoise=auto_denoise,
                 suppress_water_vapor=suppress_water_vapor,
                 micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
             )
             for r in raw_list
         ]
@@ -1103,6 +1128,7 @@ def load_spectrum_collection(
                     auto_denoise=auto_denoise,
                     suppress_water_vapor=suppress_water_vapor,
                     micro_mode=micro_mode,
+                    auto_strip_nc_filter=auto_strip_nc_filter,
                 )
                 for r in raw_list
             ]
@@ -1123,6 +1149,7 @@ def load_opus_file(
     auto_denoise: bool = True,
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
 ) -> Spectrum:
     """Load any supported FTIR spectrum file offline (OPUS .0/.1/.2, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, CSV/TSV/TXT)."""
     file_path = Path(path)
@@ -1145,6 +1172,7 @@ def load_opus_file(
             auto_denoise=auto_denoise,
             suppress_water_vapor=suppress_water_vapor,
             micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
         )
 
     if not head.startswith(OPUS_MAGIC_PREFIX):
@@ -1156,6 +1184,7 @@ def load_opus_file(
             auto_denoise=auto_denoise,
             suppress_water_vapor=suppress_water_vapor,
             micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
         )
         return col[0]
 
@@ -1203,6 +1232,7 @@ def load_opus_file(
             auto_denoise=auto_denoise,
             suppress_water_vapor=suppress_water_vapor,
             micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
             metadata=meta,
         )
     except ImportError:
@@ -1240,6 +1270,7 @@ def load_opus_file(
             auto_denoise=auto_denoise,
             suppress_water_vapor=suppress_water_vapor,
             micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
             metadata=meta,
         )
     except ImportError:
@@ -1257,6 +1288,7 @@ def load_opus_file(
         auto_denoise=auto_denoise,
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
+        auto_strip_nc_filter=auto_strip_nc_filter,
     )
 
 

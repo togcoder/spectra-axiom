@@ -1012,6 +1012,35 @@ _VIBRATIONAL_FRAGMENTS: Tuple[_VibrationalFragment, ...] = (
         heteroatom_risk=0.07,
         physics_note="Broad trigonal BO3 (~1365 cm^-1) + tetrahedral BO4 (~955 cm^-1) network modes.",
     ),
+    # --- Tournament T18 Champion Exotic Heteroatom / Cumulene / Alkyne Fragments (v4.0) ---
+    _VibrationalFragment(
+        "organic_azide_n3", "Organic Azide (-N=N+=N-)", "nitrogen", "*N=[N+]=[N-]", ("N",),
+        ((2115.0, 28.0, 0.22, True, "azide -N3 asym stretch (~2090-2160 cm^-1, k~1630 N/m)"),
+         (1285.0, 28.0, 0.10, False, "azide -N3 sym stretch (~1260-1310 cm^-1)")),
+        forbidden_windows=((3275.0, 3325.0, 0.30, "sharp 3300 cm^-1 favors terminal alkyne C#C-H"),),
+        heteroatom_risk=0.05,
+        physics_note="Intense diagnostic organic azide cumulene stretch (2090-2160 cm^-1) paired with sym ~1285 cm^-1.",
+    ),
+    _VibrationalFragment(
+        "terminal_alkyne_cch", "Terminal Alkyne (-C#C-H)", "hydrocarbon", "*C#C", ("C", "H"),
+        ((3300.0, 24.0, 0.22, True, "sharp sp #C-H stretch (~3280-3320 cm^-1, k~595 N/m)"),
+         (2120.0, 22.0, 0.12, True, "terminal C#C triple-bond stretch (~2100-2145 cm^-1)"),
+         (645.0, 35.0, 0.14, False, "alkyne #C-H bend (~620-680 cm^-1)")),
+        primary_max_fwhm=60.0,
+        physics_note="Unmistakable sharp sp #C-H (3300 cm^-1) paired with C#C triple bond (2120 cm^-1).",
+    ),
+    _VibrationalFragment(
+        "borate_ester_bo", "Borate / Boronic Ester (B-O-C)", "heteroatom", "*OB(O*)O*", ("B", "O"),
+        ((1360.0, 48.0, 0.28, True, "trigonal B-O asym stretch (~1315-1415 cm^-1)"),
+         (1040.0, 35.0, 0.12, False, "B-O-C / tetrahedral B-O stretch")),
+        forbidden_windows=(
+            (1510.0, 1560.0, 0.22, "strong 1525 cm^-1 favors nitro -NO2"),
+            (1640.0, 1785.0, 0.22, "carbonyl C=O rules out simple borate ester"),
+        ),
+        incompatible_with=("inorganic_borate",),
+        heteroatom_risk=0.06,
+        physics_note="Very intense trigonal B-O stretch (1340-1400 cm^-1) + B-O-C (~1040 cm^-1) without nitro 1525 cm^-1.",
+    ),
 )
 
 

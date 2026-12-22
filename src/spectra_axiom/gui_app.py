@@ -77,7 +77,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v1.1.0 — Maxwell–Wilson–Popper C11/WASM Optical Physics, 3D Microtome, De Novo &amp; 50-Archetype Epistemic FTIR Lab (Offline Green App)</title>
+<title>Spectra-Axiom v4.0.0 — Full-Platform C11 ABI 10400, Dual-Space strict_99 Conformal, Field Optics, Golden-Lot &amp; 68-Archetype Epistemic FTIR Lab</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -98,7 +98,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .tab-pane.active { display: grid; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .panel.first-tab { border-top-left-radius: 0; }
-  .controls { display: grid; grid-template-columns: 1.3fr 1.2fr 1.1fr auto auto; gap: 10px; align-items: end; }
+  .controls { display: grid; grid-template-columns: 1.2fr 1.1fr 1.1fr 1.1fr auto auto; gap: 10px; align-items: end; }
   .controls3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; align-items: end; }
   label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
   input[type=text], input[type=number], select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: #fff; }
@@ -151,8 +151,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v1.1.0 Maxwell–Wilson–Popper</span> <span class="badge b-lab">C11 Core • /api/v1</span></h1>
-    <span data-i18n="hdrSub">Lõi Vật lý C11/WASM • Nghịch đảo Hằng số Quang học (n, k, LO/TO) • Cắt lớp 3D Abeles • De Novo Wilson-GF • Siêu phổ FPA • 50 Hình mẫu • 9 MCP Tools</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v4.0.0 Full-Platform</span> <span class="badge b-lab">C11 ABI 10400 • /api/v1</span></h1>
+    <span data-i18n="hdrSub">Lõi Vật lý C11/WASM ABI 10400 • Dual-Space strict_99 Conformal • 68 Hình mẫu / 43 Họ • Lọc màng NC • Field Optics • Golden-Lot • 6 Thước đo Quy trình • 15 MCP Tools</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
     <select id="langSelect" class="lang-select" aria-label="Language" onchange="applyGuiLanguage(this.value)">
@@ -184,8 +184,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <div id="tabSingle" class="tab-pane active">
     <section class="panel first-tab">
       <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
-        <strong data-i18n="drop1Title">Kéo &amp; thả một hoặc nhiều tệp Bruker OPUS (.0, .1, .2, .JDX) vào đây</strong>
-        <div class="muted" data-i18n="drop1Sub" style="margin-top:4px;">Tự động khử nhiễu SNR thấp, triệt hơi nước khí quyển, bắt bóng âm tinh thể bẩn, méo tán sắc Carbon Black và phổ phẳng kim loại</div>
+        <strong data-i18n="drop1Title">Kéo &amp; thả một hoặc nhiều tệp Bruker OPUS (.0, .1, .2, .JDX, .SPA, .SPC, .SP, .CSV/.DPT) vào đây</strong>
+        <div class="muted" data-i18n="drop1Sub" style="margin-top:4px;">Tự động khử nhiễu SNR thấp, bóc màng lọc Nitrocellulose, triệt hơi nước khí quyển, bắt bóng âm tinh thể bẩn, méo tán sắc Carbon Black và phổ phẳng kim loại</div>
         <input type="file" id="fileInput" multiple style="display:none" />
       </div>
       <div class="controls" style="margin-top:14px;">
@@ -201,11 +201,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
           </select>
         </div>
         <div>
-          <label data-i18n="lblSignalMode">Bảo vệ Vi mẫu &amp; Khử nhiễu (v0.5)</label>
+          <label data-i18n="lblSignalMode">Bảo vệ Vi mẫu &amp; Lọc màng NC (v4.0)</label>
           <select id="signalModeSelect">
-            <option value="auto" data-i18n="sigAuto" selected>Tự động (SNR-Adaptive + Khử hơi nước)</option>
-            <option value="micro" data-i18n="sigMicro">Vi mẫu siêu nhỏ (Bật lọc Mie + Khử hơi nước)</option>
-            <option value="raw" data-i18n="sigRaw">Phổ thô (Tắt tự động lọc nhiễu)</option>
+            <option value="auto" data-i18n="sigAuto" selected>Tự động (SNR + Hơi nước + Bóc NC)</option>
+            <option value="micro" data-i18n="sigMicro">Vi mẫu siêu nhỏ (Mie + Hơi nước + Bóc NC)</option>
+            <option value="raw" data-i18n="sigRaw">Phổ thô (Tắt lọc nhiễu &amp; bóc NC)</option>
+          </select>
+        </div>
+        <div>
+          <label>Hồ sơ Độ chính xác (v4.0 Conformal)</label>
+          <select id="precisionProfileSelect">
+            <option value="strict_99" selected>strict_99 (Mặc định ≥99%)</option>
+            <option value="consensus">consensus (Cân bằng)</option>
           </select>
         </div>
         <div>
@@ -226,7 +233,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <button class="btn sec" data-i18n="btnResetBasis" onclick="resetPhysicsBasis()">Về cơ sở vật lý</button>
         </div>
       </div>
-      <div id="statusBar" class="row-meta" data-i18n-html="statusDefault">Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn (18 họ không cần thư viện)</strong></div>
+      <div id="statusBar" class="row-meta" data-i18n-html="statusDefault">Cơ sở đang dùng: <strong>Cơ sở vật lý chuẩn v4.0 (68 hình mẫu / 43 họ không cần thư viện)</strong></div>
       <div id="basisAuditBox" class="audit-box"></div>
     </section>
 
@@ -1356,6 +1363,7 @@ async function handleFiles(fileList) {
   if (!files.length) return;
   const modality = document.getElementById('modalitySelect').value;
   const sigMode = document.getElementById('signalModeSelect').value;
+  const precisionProfile = document.getElementById('precisionProfileSelect') ? document.getElementById('precisionProfileSelect').value : 'strict_99';
   const bom = document.getElementById('bomInput').value;
   const tilt = document.getElementById('tiltSelect').value === 'true';
 
@@ -1369,9 +1377,11 @@ async function handleFiles(fileList) {
         modality,
         bom,
         harrick_tilt: tilt,
+        precision_profile: precisionProfile,
         micro_mode: sigMode === 'micro',
         auto_denoise: sigMode !== 'raw',
-        suppress_water_vapor: sigMode !== 'raw'
+        suppress_water_vapor: sigMode !== 'raw',
+        auto_strip_nc_filter: sigMode !== 'raw'
       })
     });
     const data = await resp.json();
@@ -2323,6 +2333,7 @@ def _load_b64_spectrum(
     auto_denoise: bool = True,
     suppress_water_vapor: bool = True,
     micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
 ) -> tuple[str, Spectrum]:
     fname = Path(str(item.get("filename", "sample.0"))).name or "sample.0"
     b64_val = item.get("content_b64")
@@ -2345,6 +2356,7 @@ def _load_b64_spectrum(
             auto_denoise=auto_denoise,
             suppress_water_vapor=suppress_water_vapor,
             micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
         )
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -2587,6 +2599,12 @@ def create_server(
                             "POST /api/v1/tomography",
                             "POST /api/v1/denovo_physics",
                             "POST /api/v1/hyperspectral_demo",
+                            "POST /api/v1/field_optics",
+                            "POST /api/v1/process_gauges",
+                            "POST /api/v1/golden_lot",
+                            "POST /api/v1/plant_provenance",
+                            "POST /api/v1/blind_mcr_als",
+                            "POST /api/v1/train_60s",
                         ],
                     },
                 )
@@ -2659,20 +2677,28 @@ def create_server(
                 try:
                     req = json.loads(raw.decode("utf-8"))
                     modality = str(req.get("modality", "auto"))
+                    precision_profile = str(req.get("precision_profile", "strict_99"))
+                    auto_strip_nc = bool(req.get("auto_strip_nc_filter", True))
                     lp = _active_pack(req.get("lab_pack_path"))
                     enable_pert = bool(req.get("enable_perturbation_audit", True))
                     fp_arg = req.get("file_path")
                     if fp_arg:
                         fp = _validate_path(str(fp_arg))
                         fname = fp.name
-                        spec = load_opus_file(fp, modality=modality)
+                        spec = load_opus_file(fp, modality=modality, auto_strip_nc_filter=auto_strip_nc)
                     elif req.get("content_b64"):
                         fp = None
-                        fname, spec = _load_b64_spectrum(req, modality=modality)
+                        fname, spec = _load_b64_spectrum(
+                            req, modality=modality, auto_strip_nc_filter=auto_strip_nc
+                        )
                     else:
                         raise ValueError("Provide either 'file_path' or ('filename' + 'content_b64').")
                     l1, dec = analyze_with_lab_pack(
-                        spec, lp, basis=cur_basis, enable_perturbation_audit=enable_pert
+                        spec,
+                        lp,
+                        basis=cur_basis,
+                        enable_perturbation_audit=enable_pert,
+                        precision_profile=precision_profile,
                     )
                     env = build_agent_envelope(
                         spec,
@@ -2681,6 +2707,7 @@ def create_server(
                         sample_name=fname,
                         file_path=fp,
                         lab_pack_name=lp.lab_name if lp is not None else None,
+                        precision_profile=precision_profile,
                     )
                     self._send_json(200, env)
                 except PermissionError as exc:
@@ -2708,6 +2735,8 @@ def create_server(
                         modality=str(req.get("modality", "auto")),
                         recursive=bool(req.get("recursive", True)),
                         enable_perturbation_audit=bool(req.get("enable_perturbation_audit", True)),
+                        precision_profile=str(req.get("precision_profile", "strict_99")),
+                        auto_strip_nc_filter=bool(req.get("auto_strip_nc_filter", True)),
                     )
                     self._send_json(200, res)
                 except PermissionError as exc:
@@ -2998,6 +3027,220 @@ def create_server(
                     self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
                 return
 
+            if self.path == "/api/v1/field_optics":
+                try:
+                    from spectra_axiom.optical_field import auto_condition_field_optics
+
+                    req = json.loads(raw.decode("utf-8"))
+                    if req.get("file_path"):
+                        fp = _validate_path(str(req["file_path"]))
+                        fname = fp.name
+                        sp = load_opus_file(fp, modality=str(req.get("modality", "auto")))
+                    else:
+                        fname, sp = _load_b64_spectrum(req, modality=str(req.get("modality", "auto")))
+                    n_film = float(np.clip(float(req.get("n_film", 1.50)), 1.0, 4.0))
+                    _, f_rep = auto_condition_field_optics(sp, n_film=n_film)
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "sample_name": fname,
+                            "field_optics": f_rep.to_dict(),
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/process_gauges":
+                try:
+                    from spectra_axiom.quant_assay import compute_industrial_process_gauges
+
+                    req = json.loads(raw.decode("utf-8"))
+                    if req.get("file_path"):
+                        fp = _validate_path(str(req["file_path"]))
+                        fname = fp.name
+                        sp = load_opus_file(fp, modality=str(req.get("modality", "auto")))
+                    else:
+                        fname, sp = _load_b64_spectrum(req, modality=str(req.get("modality", "auto")))
+                    mat_fam = str(req.get("material_family", "")).strip()
+                    if not mat_fam:
+                        _, dec_tmp = analyze_with_lab_pack(
+                            sp, _active_pack(req.get("lab_pack_path")), basis=cur_basis, enable_perturbation_audit=False
+                        )
+                        mat_fam = dec_tmp.level3_material or ""
+                    pg = compute_industrial_process_gauges(sp, material_family=mat_fam)
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "sample_name": fname,
+                            "material_family": mat_fam,
+                            "process_gauges": pg.to_dict(),
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/golden_lot":
+                try:
+                    from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+
+                    req = json.loads(raw.decode("utf-8"))
+                    ref_dir = _validate_path(str(req.get("reference_dir", "")).strip())
+                    test_fps = [_validate_path(str(p)) for p in (req.get("test_file_paths") or [])]
+                    gl = evaluate_folder_golden_lot(
+                        ref_dir,
+                        material_name=str(req.get("material_name", ref_dir.name)),
+                        test_files=test_fps if test_fps else None,
+                        lang=normalize_lang(req.get("lang", "vi")),
+                        use_irls_emsc=bool(req.get("use_irls_emsc", False)),
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "golden_lot": gl,
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/plant_provenance":
+                try:
+                    from spectra_axiom.plant_provenance import evaluate_plant_provenance
+
+                    req = json.loads(raw.decode("utf-8"))
+                    species = str(req.get("verified_species_or_family", "")).strip()
+                    if not species:
+                        raise ValueError("Missing 'verified_species_or_family'.")
+                    lp = _active_pack(req.get("lab_pack_path"))
+                    tax = lp.plant_provenance if (lp is not None and lp.plant_provenance is not None) else None
+                    opt_flags = req.get("optical_flags") or ()
+                    prov = evaluate_plant_provenance(
+                        verified_species_or_family=species,
+                        optical_flags=opt_flags,
+                        taxonomy=tax if not isinstance(tax, dict) else None,
+                        lang=normalize_lang(req.get("lang", "vi")),
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "plant_provenance": prov.to_dict(),
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/blind_mcr_als":
+                try:
+                    from spectra_axiom.lab_tools import unmix_multispot_blind_mcr_als
+
+                    req = json.loads(raw.decode("utf-8"))
+                    fp_list = req.get("file_paths") or []
+                    b64_list = req.get("files") or []
+                    if len(fp_list) + len(b64_list) < 2:
+                        raise ValueError("Provide at least 2 spot spectra in 'file_paths' or 'files'.")
+                    if len(fp_list) + len(b64_list) > MAX_MCR_FILES:
+                        raise ValueError(f"MCR-ALS supports at most {MAX_MCR_FILES} spot files.")
+                    spots_v4: list[Spectrum] = []
+                    for fp_str in fp_list:
+                        spots_v4.append(load_opus_file(_validate_path(str(fp_str)), modality=str(req.get("modality", "auto"))))
+                    for item in b64_list:
+                        _, sp_i = _load_b64_spectrum(item, modality=str(req.get("modality", "auto")))
+                        spots_v4.append(sp_i)
+                    n_comp = int(np.clip(int(req.get("n_components", 2)), 2, 4))
+                    _, mcr_rep_v4 = unmix_multispot_blind_mcr_als(spots_v4, n_components=n_comp)
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "solver": "v4.0_simplisma_nnls",
+                            "n_spots": len(spots_v4),
+                            "mcr_als": mcr_rep_v4.to_dict(),
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if self.path == "/api/v1/train_60s":
+                try:
+                    from spectra_axiom.local_adaptation import train_custom_material_60s
+
+                    req = json.loads(raw.decode("utf-8"))
+                    mat_name = str(req.get("material_name", "")).strip()
+                    if not mat_name:
+                        raise ValueError("Missing 'material_name'.")
+                    fp_list = req.get("file_paths") or []
+                    b64_list = req.get("files") or []
+                    if len(fp_list) + len(b64_list) < 2:
+                        raise ValueError("Provide at least 2 reference spectra in 'file_paths' or 'files'.")
+                    if len(fp_list) + len(b64_list) > MAX_UPLOAD_FILES:
+                        raise ValueError(f"Too many reference files (max {MAX_UPLOAD_FILES}).")
+                    specs_tr: list[Spectrum] = []
+                    for fp_str in fp_list:
+                        specs_tr.append(load_opus_file(_validate_path(str(fp_str)), modality=str(req.get("modality", "auto"))))
+                    for item in b64_list:
+                        _, sp_i = _load_b64_spectrum(item, modality=str(req.get("modality", "auto")))
+                        specs_tr.append(sp_i)
+                    save_to = _validate_path(str(req["save_to_pack"])) if req.get("save_to_pack") else None
+                    trained_pack = _active_pack() or LocalLabPack(
+                        lab_name=str(req.get("lab_name", "Local QC Laboratory"))
+                    )
+                    mat_slug = mat_name.lower().replace(" ", "_")
+                    fam_id = str(req.get("family_id", f"custom_{mat_slug}")).strip() or f"custom_{mat_slug}"
+                    tr_rep = train_custom_material_60s(
+                        specs_tr,
+                        species_id=f"custom_{mat_slug}",
+                        family_id=fam_id,
+                        name_en=mat_name,
+                        name_vi=str(req.get("material_name_vi", mat_name)),
+                        lab_pack=trained_pack,
+                        auto_register=True,
+                    )
+                    if save_to is not None:
+                        save_lab_pack(trained_pack, save_to)
+                    with state_lock:
+                        state["lab_pack"] = trained_pack
+                    self._send_json(
+                        200,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "engine_version": ENGINE_VERSION,
+                            "ok": True,
+                            "trained_species_id": tr_rep.archetype.species_id,
+                            "highest_collision_risk": tr_rep.highest_risk,
+                            "training_report": tr_rep.to_dict(),
+                            "saved_pack_path": str(save_to) if save_to else None,
+                            "lab_pack": lab_pack_to_dict(trained_pack),
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception as exc:
+                    self._send_json(400, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
+                return
+
             # ---------------- Existing Interactive Green App Routes (/api/*) ----------------
             if self.path == "/api/reset_basis":
                 new_b = build_default_physics_basis()
@@ -3083,12 +3326,14 @@ def create_server(
                 try:
                     req = json.loads(raw.decode("utf-8"))
                     modality = str(req.get("modality", "auto"))
+                    precision_profile = str(req.get("precision_profile", "strict_99"))
                     bom_str = str(req.get("bom", "")).strip()
                     bom_slots = [s.strip() for s in bom_str.split(",") if s.strip()] if bom_str else None
                     tilt = bool(req.get("harrick_tilt", False))
                     micro_mode = bool(req.get("micro_mode", False))
                     auto_denoise = bool(req.get("auto_denoise", True))
                     suppress_wv = bool(req.get("suppress_water_vapor", True))
+                    auto_strip_nc = bool(req.get("auto_strip_nc_filter", True))
 
                     fname, spec = _load_b64_spectrum(
                         req,
@@ -3096,6 +3341,7 @@ def create_server(
                         auto_denoise=auto_denoise,
                         suppress_water_vapor=suppress_wv,
                         micro_mode=micro_mode,
+                        auto_strip_nc_filter=auto_strip_nc,
                     )
                     l1, dec = analyze_with_lab_pack(
                         spec,
@@ -3103,12 +3349,18 @@ def create_server(
                         basis=cur_basis,
                         enable_harrick_tilt=tilt,
                         bom_expected_slots=bom_slots,
+                        precision_profile=precision_profile,
                     )
                     self._send_json(
                         200,
                         {
                             "filename": fname,
                             "source_sha256": spec.metadata.get("source_sha256", ""),
+                            "precision_profile": precision_profile,
+                            "sample_meta": {
+                                "nc_filter_stripped": bool(spec.metadata.get("nc_filter_stripped", False)),
+                                "nc_filter_fraction": round(float(spec.metadata.get("nc_filter_fraction", 0.0)), 4),
+                            },
                             "level1": asdict(l1),
                             "decision": asdict(dec),
                             "plot": _build_plot_payload(spec, dec.components, cur_basis),
@@ -3323,7 +3575,7 @@ def launch_gui(
     actual_port = server.server_address[1]
     eff_lang = normalize_lang(lang)
     url = f"http://127.0.0.1:{actual_port}/" + (f"?lang={eff_lang}" if eff_lang != "vi" else "")
-    print(f"Spectra-Axiom v1.1.0 Maxwell-Wilson-Popper Epistemic & Agent Lab running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
+    print(f"Spectra-Axiom v4.0.0 Full-Platform Epistemic & Agent Lab (C11 ABI 10400) running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -3344,7 +3596,7 @@ def serve_api_only(
     server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     print(
-        f"Spectra-Axiom v1.1.0 Headless Agent REST API listening on http://{host}:{actual_port}/api/v1/health "
+        f"Spectra-Axiom v4.0.0 Headless Agent REST API (C11 ABI 10400) listening on http://{host}:{actual_port}/api/v1/health "
         f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
         flush=True,
     )
