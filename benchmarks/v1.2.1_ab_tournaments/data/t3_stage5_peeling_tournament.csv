@@ -1,0 +1,6 @@
+Method,Axis1_InOntRec_%,Axis2_RealComp_%,Axis3_RealMix_%,Axis4_PureSpec_%,Axis5_OODQuar_%,Pure_FalseComp,OOD_Leaks,Mean_ms,Tournament_Score
+OptD_HardenedJointTopK,71.4,80.0,50.0,100.0,100.0,0,0,123.6,77.36
+OptA_PhysicsBands_Top1Peel,57.1,80.0,33.3,100.0,100.0,0,0,109.28,69.62
+Baseline_v120,0.0,80.0,33.3,100.0,100.0,0,0,72.5,55.33
+OptB_JointTopK_BeerLambert,71.4,80.0,50.0,91.7,85.7,1,1,126.52,53.55
+OptC_JointTopK_EnergyGate,71.4,80.0,50.0,91.7,85.7,1,1,120.93,53.55

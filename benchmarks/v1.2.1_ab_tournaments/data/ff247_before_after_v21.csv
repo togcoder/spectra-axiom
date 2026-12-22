@@ -1,0 +1,248 @@
+folder,filename,modality,old_tier,new_tier,old_top_species,new_top_species,new_species_id,new_family_id,old_raw_score,new_raw_score,old_composite,new_composite,runtime_ms
+FF-A.Resin,A1-01_PE(Polyethylene).0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyethylene_wax,polyethylene_wax,polyethylene_wax,polyolefin,0.0,0.92,,,173.46
+FF-A.Resin,A1-02_PP(Polypropylene).0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.9418,,,165.52
+FF-A.Resin,A1-03_COP(Cyclo Olefin PolymerZEONEX).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.7698,,,154.44
+FF-A.Resin,A1-04_PS(Polystyrene GPPS Type A).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polystyrene_ps,polystyrene_ps,polystyrene_ps,styrenic,0.0,0.983,,,158.3
+FF-A.Resin,A1-05_PS(Polystyrene  GPPS Type B).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polystyrene_ps,,styrenic,0.0,1.0,,,162.81
+FF-A.Resin,A1-06_SPS(Syndiotactic Polystyrene).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polystyrene_ps,,styrenic,0.0,0.966,,,159.04
+FF-A.Resin,A1-07_HIPS(High Impact Polystyrene).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polystyrene_ps,,styrenic,0.0,1.0,,,170.34
+FF-A.Resin,A1-08_ABS(Acrylonitrile Butadiene Styrene).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,abs_copolymer,abs_copolymer,abs_copolymer,styrenic,0.0,0.98,,,157.17
+FF-A.Resin,A1-09_ABS(Acrylonitrile Butadiene Styrene).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,abs_copolymer,abs_copolymer,abs_copolymer,styrenic,0.0,0.98,,,224.84
+FF-A.Resin,A1-10_HR-ABS(Heat Resistant ABS).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,polyimide_pi_pei,,styrenic+acrylic,0.0,0.7511,,polystyrene_ps+acrylic_methacrylate,264.91
+FF-A.Resin,A1-11_MS(PMMA+PS).JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T2_CHEMICAL_SUBCLASS,,acrylic_methacrylate,,,0.0,0.8195,,acrylic_methacrylate+polystyrene_ps,210.08
+FF-A.Resin,A1-12_MBS(PMMA+BS).JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,phthalate_plasticizer,,acrylic+styrenic,0.0,0.9037,,acrylic_methacrylate+abs_copolymer,246.5
+FF-A.Resin,A1-13_MABS(PMMA+ABS).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.8579,,,173.83
+FF-A.Resin,A1-14_m-PPE(Modified Polyphenylene Ether PPE+PS XYRON).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,sbs_sbr_elastomer,,,0.0,0.5354,,,160.85
+FF-A.Resin,A1-15_PC+ABS.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polycarbonate_bpa,,polycarbonate,0.0,0.958,,,167.43
+FF-A.Resin,A1-16_PC(Polycarbonate).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polycarbonate_bpa,polycarbonate_bpa,polycarbonate_bpa,polycarbonate,0.0,1.0,,,173.84
+FF-A.Resin,A1-17_PC(Polycarbonate).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polycarbonate_bpa,polycarbonate_bpa,polycarbonate_bpa,polycarbonate,0.0,0.94,,,165.81
+FF-A.Resin,A1-18_PC+PAR.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polycarbonate_bpa,,polycarbonate+pvac_eva,0.0,0.9462,,polycarbonate_bpa+pvac_eva,178.86
+FF-A.Resin,A1-18_PC+PAR.JDX.1,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polycarbonate_bpa,,polycarbonate+pvac_eva,0.0,0.9462,,polycarbonate_bpa+pvac_eva,179.9
+FF-A.Resin,A1-18_PC+PAR.JDX.2,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polycarbonate_bpa,,polycarbonate+pvac_eva,0.0,0.9462,,polycarbonate_bpa+pvac_eva,178.02
+FF-A.Resin,A1-19_PC+LCP.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polycarbonate_bpa,polycarbonate_bpa,polycarbonate_bpa,polycarbonate,0.0,0.994,,,168.99
+FF-A.Resin,A1-20_PC+PET.JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polycarbonate_bpa,,polycarbonate+polyester,0.0,0.883,,polycarbonate_bpa+polyester_aromatic,178.43
+FF-A.Resin,A1-21_PET(Polyethylene Terephthalate).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyester_aromatic,polyester_aromatic,polyester_aromatic,polyester,0.0,0.9788,,,171.1
+FF-A.Resin,A1-22_PET(Polyethylene Terephthalate).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyester_aromatic,polyester_aromatic,polyester_aromatic,polyester,0.0,0.9673,,,160.01
+FF-A.Resin,A1-23_PBT(Polybutylene Terephthalate).0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyester_aromatic,polyester_aromatic,polyester_aromatic,polyester,0.0,0.9086,,,161.21
+FF-A.Resin,A1-24_PEN(Polyethylene Naphthalate).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyester_aromatic,,polyester,0.0,0.8019,,,188.45
+FF-A.Resin,A1-25_PMMA(Poly Methyl Methacrylate).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+elastomer_diene,0.0,0.8791,,acrylic_methacrylate+sbs_sbr_elastomer,198.5
+FF-A.Resin,A1-26_PMMA(Poly Methyl Methacrylate).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.9023,,,162.92
+FF-A.Resin,A1-27_PA6(Polyamide 6NYLON6).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyamide_nylon,polyamide_nylon,polyamide_nylon,polyamide,0.0,0.968,,,221.79
+FF-A.Resin,A1-28_PA12(Polyamide 12 NYLON12).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyamide_nylon,polyamide_nylon,polyamide_nylon,polyamide,0.0,0.968,,,156.61
+FF-A.Resin,A1-29_POM(Polyacetal Polyoxymethylene DURACON).JDX.0,diamond_atr,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,acrylic_methacrylate,,,0.0,0.493,,,62.12
+FF-A.Resin,A1-30_PEI(Polyetherimide).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9766,,,170.12
+FF-A.Resin,A1-31_PEI(Superio UT mitsubishi m-PEI).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9766,,,175.58
+FF-A.Resin,A1-32_KAPTON-H(Polyimide PI).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9658,,,169.57
+FF-A.Resin,A1-33_KAPTON-H(Polyimide PI)2.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9946,,,173.48
+FF-A.Resin,A1-34_CHINA Polyimide(PICommon name).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9946,,,181.03
+FF-A.Resin,A1-35_Midfil(PI Kurabo Polyimide).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,0.9604,,,183.1
+FF-A.Resin,A1-36_UPILEX RN(PI Ube Polyimide).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyimide_pi_pei,polyimide_pi_pei,polyimide_pi_pei,polyimide,0.0,1.0,,,173.08
+FF-A.Resin,A1-37_UPILEX S(PI Ube Polyimide).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyimide_pi_pei,,polyimide,0.0,0.9928,,,171.33
+FF-A.Resin,A1-38_PPS(Polyphenylene Sulfide).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,butyl_rubber_pib,,,0.0,0.5465,,,191.11
+FF-A.Resin,A1-39_PEEK(Polyetheretherketone).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,epoxy_bpa,,,0.0,0.6834,,,160.36
+FF-A.Resin,A1-40_PES(Polyethersulfone).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polysulfone_psu_pes,polysulfone_psu_pes,polysulfone_psu_pes,polysulfone,0.0,1.0,,,155.88
+FF-A.Resin,A1-41_PSU PSF(Polysulfone).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,polysulfone_psu_pes,,polysulfone+fluoropolymer,0.0,1.0,,polysulfone_psu_pes+pvdf_fluoropolymer,212.57
+FF-A.Resin,A1-42_PAR(Polyarylate).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,lcp_aromatic_polyester,,polyester,0.0,0.8518,,,167.27
+FF-A.Resin,A1-43_LCP TypeA(TORAY SIVERAS L201-E).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,lcp_aromatic_polyester,lcp_aromatic_polyester,lcp_aromatic_polyester,polyester,0.0,0.978,,,165.81
+FF-A.Resin,A1-44_LCP TypeA(DIC OCTA LA-250).JDX.0,micro_mct,T3_POLYMER_FAMILY,T4_EXACT_SPECIES,,lcp_aromatic_polyester,lcp_aromatic_polyester,polyester,0.0,0.975,,,166.35
+FF-A.Resin,A1-45_LCP TypeB(GORE LCP).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T4_EXACT_SPECIES,,lcp_aromatic_polyester,lcp_aromatic_polyester,polyester,0.0,0.992,,,197.39
+FF-A.Resin,A1-46_LCP TypeB(KURARAY Vecstar).JDX.0,micro_mct,T3_POLYMER_FAMILY,T4_EXACT_SPECIES,,lcp_aromatic_polyester,lcp_aromatic_polyester,polyester,0.0,0.983,,,175.53
+FF-A.Resin,A1-47_LCP+PC(DIC LCP+PC).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polycarbonate_bpa,polycarbonate_bpa,polycarbonate_bpa,polycarbonate,0.0,0.994,,,170.94
+FF-A.Resin,A1-48_PLA(Polylactide).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,pla_aliphatic_polyester,,polyester,0.0,1.0,,,168.49
+FF-A.Resin,A1-49_PVA(Polyvinyl Alcohol).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,pva_pvoh,pva_pvoh,pva_pvoh,pva_pvoh,0.0,1.0,,,203.73
+FF-A.Resin,A1-50_PVC-PVAc Copolymer.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,pvc_plasticized,,pvc_vinyl,0.0,0.9557,,,199.71
+FF-A.Resin,A1-51_PVF(Polyvinyl Fluoride Tedlar).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,butyl_rubber_pib,,,0.0,0.5521,,,158.53
+FF-A.Resin,A1-52_PTFE(PolyTetraFluoroEthylene Teflon).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,ptfe_fep,ptfe_fep,ptfe_fep,fluoropolymer,0.0,0.9429,,,148.88
+FF-A.Resin,A1-53_PSFA(PerfluoroSulfonic Acid Nafion).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ptfe_fep,,fluoropolymer,0.0,0.9588,,,153.89
+FF-A.Resin,A3-01_Rec PP-(GF25+PD15)_TOYOINK.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polypropylene_pp,,polyolefin,0.0,0.9107,,,161.7
+FF-A.Resin,A3-02_Rec PP-(GF25+PD15)_SEK.JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.9055,,,161.32
+FF-A.Resin,A3-03_Rec PP-(PD)_Pellet A(Smooth)_ISONO.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polypropylene_pp,,polyolefin+silicate_mineral,0.0,0.824,,polypropylene_pp+inorganic_silicate,162.75
+FF-A.Resin,A3-04_Rec PP-(GF)_Pellet B(Rough)_ISONO.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.92,,,150.62
+FF-A.Resin,A3-05_Rec PP-(GF25+PD15)_Molded(Mixed)_ISONO.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.9055,,,156.74
+FF-B.Elastomer,B1-01TPSTPE-S_StyrenicElastomerTONEX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyethylene_wax,,polyolefin,0.0,0.7839,,,156.2
+FF-B.Elastomer,B1-02TPOTPE-O_OlefinElastomerMitsubishi3885N.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyethylene_wax,,polyolefin,0.0,0.7839,,,147.54
+FF-B.Elastomer,B1-03TPUThermoplasticPolyurethaneEsterMost typical.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyurethane_pu,polyurethane_pu,polyurethane_pu,polyurethane,0.0,0.9636,,,162.23
+FF-B.Elastomer,B1-04_TPUThermoplasticPolyurethaneCustomA.JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyurethane_pu,polyurethane_pu,polyurethane_pu,polyurethane,0.0,0.9309,,,168.88
+FF-B.Elastomer,B1-05_TPUThermoplasticPolyurethaneCustom B.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,polyurethane_pu,,polyurethane+cellulose_fiber,0.0,0.9309,,polyurethane_pu+carbohydrate_starch_sugar,186.11
+FF-B.Elastomer,B1-06_TPUThermoplasticPolyurethaneCustom C.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyurethane_pu,,polyurethane,0.0,0.9079,,,174.14
+FF-B.Elastomer,B1-07_TPUThermoplasticPolyurethaneCustom D.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyurethane_pu,polyurethane_pu,polyurethane_pu,polyurethane,0.0,0.9758,,,173.92
+FF-B.Elastomer,B1-08_TPCThermoplasticCo-polyesterHytrel 4057.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyester_aromatic,polyester_aromatic,polyester_aromatic,polyester,0.0,0.9282,,,169.84
+FF-B.Elastomer,B1-09_TPCThermoplasticCo-polyesterHytrel SB704.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyester_aromatic,,polyester,0.0,0.9771,,,233.58
+FF-B.Elastomer,B1-10_TPCThermoplasticCo-polyesterPELPRENE P-40B.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyester_aromatic,,polyester,0.0,0.9491,,,186.86
+FF-B.Elastomer,B1-11_TPCThermoplasticCo-polyesterPELPRENE Stype6001.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,polyester_aromatic,,polyester+carbonate_caco3,0.0,0.9271,,polyester_aromatic+dolomite_magnesium_carbonate,177.83
+FF-B.Elastomer,B2-01_NRNatural Rubber+Talc+Silica FF-Rubber finger.JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,polypropylene_pp,,silicate_mineral+polyolefin,0.0,0.8495,,inorganic_silicate+polypropylene_pp,185.65
+FF-B.Elastomer,B2-02_SBRStyrene-Butadiene Rubber CEMEDINE G Clear.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,0.9636,,,161.4
+FF-B.Elastomer,B2-03_IIRIsobutylene-Isoprene Rubber Butyl Rubber DB5115.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,butyl_rubber_pib,butyl_rubber_pib,butyl_rubber_pib,elastomer_diene,0.0,0.84,,,149.8
+FF-B.Elastomer,B2-04_FKM Fluoro Rubber O-Ring ATR.JDX.0,ge_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,pvdf_fluoropolymer,,fluoropolymer,0.0,0.8308,,,157.21
+FF-B.Elastomer,B2-05_Q Silicone Rubber RTV.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,silicone_pdms,silicone_pdms,silicone_pdms,silicone_pdms,0.0,0.84,,,160.66
+FF-B.Elastomer,B2-06_Q Silicone Rubber RTV High Tear Resist.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,silicone_pdms,silicone_pdms,silicone_pdms,silicone_pdms,0.0,0.84,,,148.21
+FF-B.Elastomer,B2-07_ACM Acrylic Rubber.JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+polyester,0.0,0.8387,,acrylic_methacrylate+polyester_aromatic,175.58
+FF-B.Elastomer,B3-01_TPVC PVC+Plasticizer+CaCO3_1.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,phthalate_plasticizer,,carbonate_caco3+phthalate_plasticizer,0.0,0.8226,,calcium_carbonate_caco3+phthalate_plasticizer,183.34
+FF-B.Elastomer,B3-02_TPVC PVC+Plasticizer+CaCO3_2.JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,dolomite_magnesium_carbonate,,carbonate_caco3+polyurethane,0.0,0.6324,,dolomite_magnesium_carbonate+polyurethane_pu,170.89
+FF-B.Elastomer,B4-01_BBP_CAS.JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,phthalate_plasticizer,,,0.0,0.9934,,,254.92
+FF-B.Elastomer,B4-02_DBP_CAS.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,phthalate_plasticizer,,phthalate_plasticizer,0.0,0.9934,,,183.96
+FF-B.Elastomer,B4-03_DEHPDOP_CAS.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T4_EXACT_SPECIES,,phthalate_plasticizer,phthalate_plasticizer,phthalate_plasticizer,0.0,0.9934,,,181.56
+FF-B.Elastomer,B4-04_DIBP_CAS.JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T4_EXACT_SPECIES,,phthalate_plasticizer,phthalate_plasticizer,phthalate_plasticizer,0.0,0.9934,,,188.14
+FF-D.Inorganic,D001_Calcium_carbonate(CaCO3).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,calcium_carbonate_caco3,calcium_carbonate_caco3,calcium_carbonate_caco3,carbonate_caco3,0.0,0.92,,,152.41
+FF-D.Inorganic,D002_Silica_filler(SiO2 AEROSIL).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8737,,,112.93
+FF-D.Inorganic,D003_Talc(TD Magnesium silicate filler NK_48).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8821,,,113.36
+FF-D.Inorganic,D004_Synthetic_Mica(PD Layered aluminosilicate PDM_10B).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8611,,,130.64
+FF-D.Inorganic,D006_Gold_Mica(PD Layered aluminosilicate W_40H).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,inorganic_silicate,,silicate_mineral,0.0,0.811,,,117.99
+FF-D.Inorganic,D007_Glass_fiber(GF Requires_grinding_for_FTIR_detectable).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8849,,,115.93
+FF-D.Inorganic,D008_Alumina(Al2O3).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,alumina_oxide,,alumina_oxide,0.0,0.84,,,115.92
+FF-D.Inorganic,D009_Aluminum_Hydroxide(AlOH3 Fire resistant additive).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T4_EXACT_SPECIES,,metal_hydroxide_ath,metal_hydroxide_ath,alumina_hydroxide,0.0,1.0,,,154.51
+FF-D.Inorganic,D010_Magnesium_Oxide_FR_additive(MgO).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,basic_magnesium_carbonate_aragonite,basic_magnesium_carbonate_aragonite,basic_magnesium_carbonate_aragonite,carbonate_caco3,0.0,0.9779,,,160.97
+FF-D.Inorganic,D011_Titanium_Dioxide(TiO2 Whitener).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,alumina_oxide,,alumina_oxide,0.0,0.7979,,,152.76
+FF-F.Adhesive,F01-01_DB-4378FY(CR+Phenolic_resin).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ppo_alkyl_ether,,ppo_phenolic,0.0,0.9738,,,175.74
+FF-F.Adhesive,F01-02_DX-4378FY(CR+Phenolic_resin).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,ppo_alkyl_ether,,ppo_phenolic+metal_carboxylate,0.0,0.9727,,ppo_alkyl_ether+organic_carboxylate_salt,181.62
+FF-F.Adhesive,F01-03_DB-4378FB(CR+Phenolic_resin).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ppo_alkyl_ether,,ppo_phenolic,0.0,0.9488,,,188.81
+FF-F.Adhesive,F01-04_DX-4378FB(CR+Phenolic_resin).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ppo_alkyl_ether,,ppo_phenolic,0.0,0.9695,,,180.57
+FF-F.Adhesive,F01-05_DX-4378FB(CR+Phenolic_resin)_2021.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ppo_alkyl_ether,,ppo_phenolic,0.0,0.9768,,,183.16
+FF-F.Adhesive,F01-06_DX-4378FBN(CR+Phenolic_resin)_2021.JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,ppo_alkyl_ether,,ppo_phenolic,0.0,0.9777,,,181.15
+FF-F.Adhesive,F01-07_DX-1620FRB(CR+Ph+AlOH)_FR(Al).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,ppo_alkyl_ether,,elastomer_diene+ppo_phenolic,0.0,0.8974,,butyl_rubber_pib+ppo_alkyl_ether,181.96
+FF-F.Adhesive,F01-08_DX-1622NFRB(CR+Ph+AlOH)_FR(Al).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,ppo_alkyl_ether,,,0.0,0.9453,,,188.73
+FF-F.Adhesive,F01-09_DX-1663(CR+PPhenolic resin)_ATR.JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,ppo_alkyl_ether,,,0.0,0.9689,,,197.93
+FF-F.Adhesive,F01-10_1603HFR(CR+Ph+Sb2O3)_FR(Sb).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,ppo_alkyl_ether,,,0.0,0.9423,,,174.63
+FF-F.Adhesive,F01-11_CEMEDINE 575(CR+Phenolic resin).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,ppo_alkyl_ether,,,0.0,0.947,,,177.7
+FF-F.Adhesive,F02-01_CEMEDINE G Clear(SBR).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,0.9636,,,156.82
+FF-F.Adhesive,F02-02_DB-1101SY(SBR99%).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,159.41
+FF-F.Adhesive,F02-03_DX-1101(SBR99%).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+epoxy_phenolic,0.0,1.0,,sbs_sbr_elastomer+epoxy_bpa,165.57
+FF-F.Adhesive,F02-04_DB-5119(SBR99%).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,164.79
+FF-F.Adhesive,F02-05_DB-1105SB(SBR+)_curr_DX1105TB.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,sbs_sbr_elastomer,,elastomer_diene,0.0,1.0,,,168.05
+FF-F.Adhesive,F02-06_DX-1105TB(SBR+)_fla_DB1105SB.JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,styrenic+pvac_eva,0.0,1.0,,polystyrene_ps+pvac_eva,223.31
+FF-F.Adhesive,F02-07_DX-1108B(SBR+).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+acrylic,0.0,0.8975,,sbs_sbr_elastomer+acrylic_methacrylate,173.16
+FF-F.Adhesive,F02-08_DX-1122FB(SBR+PD+).JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+silicate_mineral,0.0,0.8267,,sbs_sbr_elastomer+inorganic_silicate,172.75
+FF-F.Adhesive,F02-09_DB-1112C(SBR+Ph)_curr_DX1106CX.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,0.8282,,,155.45
+FF-F.Adhesive,F02-10_DB-1112C(SBR+Ph)_curr_DX1106CX.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,159.58
+FF-F.Adhesive,F02-11_DX-1106CX(SBR+Ph)_fla_DB1112C.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+silicate_mineral,0.0,0.9425,,sbs_sbr_elastomer+inorganic_silicate,165.24
+FF-F.Adhesive,F02-12_DX-1106CX(SBR+Ph)_fla_DB1112C.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,styrenic+elastomer_diene,0.0,0.9488,,polystyrene_ps+sbs_sbr_elastomer,230.46
+FF-F.Adhesive,F02-13_DX-1106CX(SBR+Ph)_fla_DB1112C.JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,168.8
+FF-F.Adhesive,F02-14_DB-1112B(SBR+Ph)_curr_DX1106BX.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,156.11
+FF-F.Adhesive,F02-15_DX-1106BX(SBR+Ph)_fla_DB1112B.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+ppo_phenolic,0.0,0.9728,,sbs_sbr_elastomer+ppo_alkyl_ether,173.35
+FF-F.Adhesive,F02-16_DX-1154N(SBR+a)_ATR.JDX.0,diamond_atr,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,polypropylene_pp,,,0.0,0.6677,,,186.4
+FF-F.Adhesive,F02-17_DX-1155MN(SBR+Ph).JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,polyethylene_wax,,polyolefin+fluoropolymer,0.0,0.72,,polyethylene_wax+ptfe_fep,164.32
+FF-F.Adhesive,F02-18_DB-1113C(SBR+Ph).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,sbs_sbr_elastomer,sbs_sbr_elastomer,sbs_sbr_elastomer,elastomer_diene,0.0,1.0,,,179.59
+FF-F.Adhesive,F02-19_DX-846N(SBR+)_fla_DB5115(IIR).JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,sbs_sbr_elastomer,,elastomer_diene+acrylic,0.0,0.7476,,sbs_sbr_elastomer+acrylic_methacrylate,203.28
+FF-F.Adhesive,F03-01_DB-5115(IIR)_curr_DX846N(SBR+).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,butyl_rubber_pib,butyl_rubber_pib,butyl_rubber_pib,elastomer_diene,0.0,0.84,,,148.39
+FF-F.Adhesive,F03-02_DX-1128(IIR EPM SBR or Other)_for NRF IIR.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,polypropylene_pp,,polyolefin+fluoropolymer,0.0,0.7923,,polypropylene_pp+ptfe_fep,161.78
+FF-F.Adhesive,F03-03_DX-1158(IIR EPM SBR or Other)_for NRF IIR.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyethylene_wax,,polyolefin,0.0,0.7839,,,144.46
+FF-F.Adhesive,F03-04_BOND G103(NBR+Phenolic_resin).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,nitrile_rubber_nbr,,polyurethane+elastomer_diene,0.0,0.8445,,polyurethane_pu+nitrile_rubber_nbr,195.04
+FF-F.Adhesive,F04-01_BOND7(BA-Most common acrylic emulsion)_curr_9A26.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.8982,,,174.6
+FF-F.Adhesive,F04-02_DX-9A26(BA-Most common acrylic emulsion)_fla_BOND7.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.8816,,,162.45
+FF-F.Adhesive,F04-03_AD-1(BA+PVC+Plasticizer)_for damping.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,phthalate_plasticizer,,phthalate_plasticizer,0.0,0.9214,,,158.17
+FF-F.Adhesive,F04-04_DA-829A(BA+Epoxy)_for damping.JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,lcp_aromatic_polyester,,acrylic+epoxy_phenolic,0.0,0.8018,,acrylic_methacrylate+epoxy_bpa,181.62
+FF-F.Adhesive,F04-05_DA-891(Acrylic copolymer).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.8803,,,162.53
+FF-F.Adhesive,F04-06_SC-717(BA-Most common acrylic emulsion).JDX.0,micro_mct,T4_EXACT_SPECIES,T3_POLYMER_FAMILY,acrylic_methacrylate,acrylic_methacrylate,,acrylic,0.0,0.8691,,,154.79
+FF-F.Adhesive,F04-07_SC-801(SBR+NBR Emulsion)_curr_1181F.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,abs_copolymer,,styrenic,0.0,1.0,,,176.64
+FF-F.Adhesive,F04-08_LACSTAR 1181F(SBR+NBR Emulsion)_fla_SC801.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,sbs_sbr_elastomer,,elastomer_diene,0.0,0.9636,,,167.56
+FF-F.Adhesive,F04-09_PVA GLUE(PVAL Polyvinyl Alcohol)_Office glue.JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,pva_pvoh,,pva_pvoh+pvac_eva,0.0,0.8411,,pva_pvoh+pvac_eva,177.29
+FF-F.Adhesive,F04-10_KONISHI_Wood Glue(PVAc Polyvinyl Acetate).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,pvac_eva,,pvac_eva,0.0,0.9249,,,172.86
+FF-F.Adhesive,F08-01_C-315-F3(SGA Methacrylates+Elast)_Cured_For MagCirc.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9179,,,161.8
+FF-F.Adhesive,F08-02_C-315-F3 A (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+cellulose_fiber,0.0,0.9917,,acrylic_methacrylate+carbohydrate_starch_sugar,175.8
+FF-F.Adhesive,F08-03_C-315-F3 B (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9834,,,173.05
+FF-F.Adhesive,"F08-04_Surface Layer_C-315-F3(SGA, WAX+).JDX.0",micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+elastomer_diene,0.0,0.7983,,acrylic_methacrylate+sbs_sbr_elastomer,174.13
+FF-F.Adhesive,F08-05_C-317-03(SGA Methacrylates+Elast)_Cured_For MagCirc.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.9127,,,156.45
+FF-F.Adhesive,F08-06_C-317-03 A (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9751,,,175.8
+FF-F.Adhesive,F08-07_C-317-03 B (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9751,,,173.21
+FF-F.Adhesive,F08-08_Surface Layer_C-317-03(SGA WAX+).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+elastomer_diene,0.0,0.889,,acrylic_methacrylate+sbs_sbr_elastomer,181.58
+FF-F.Adhesive,F08-09_C-320-F3(SGA Methacrylates+Elast)_Cured_For MagCirc.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.902,,,171.99
+FF-F.Adhesive,F08-10_C-320-F3 A (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+cellulose_fiber,0.0,0.9917,,acrylic_methacrylate+carbohydrate_starch_sugar,178.77
+FF-F.Adhesive,F08-11_C-320-F3 B (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9751,,,176.14
+FF-F.Adhesive,F08-12_Surface Layer_C-320-F3(SGA WAX+).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,acrylic_methacrylate,,,0.0,0.8619,,,191.31
+FF-F.Adhesive,F08-13_C-322-F3(SGA PMMA+NBR)_Cured_For MagCirc.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9564,,,166.85
+FF-F.Adhesive,F08-14_C-322-F3 A (SGA PMMA+NBR)_For MagCirc.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylic,0.0,0.9543,,,172.27
+FF-F.Adhesive,F08-15_C-322-F3 B (SGA PMMA+NBR)_For MagCirc.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9771,,,181.24
+FF-F.Adhesive,F08-17_G-53-03(SGA Methacrylates+Elast)_Cured_For VC Neck.JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+pva_pvoh,0.0,0.9595,,acrylic_methacrylate+pva_pvoh,169.24
+FF-F.Adhesive,F08-18_G-53-03 A (SGA Methacrylates+Elast).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylic,0.0,0.9829,,,177.76
+FF-F.Adhesive,F08-19_G-53-03 B (SGA Methacrylates+Elast).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylic,0.0,0.9819,,,178.97
+FF-F.Adhesive,F08-20_Surface Layer_G-53-03(SGA WAX+).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,polyurethane+acrylic,0.0,0.9449,,polyurethane_pu+acrylate_uncured_oligomer,210.86
+FF-F.Adhesive,F08-21_G-53-07(SGA Methacrylates+Elast)_Cured_For VC Neck.JDX.0,micro_mct,T4_EXACT_SPECIES,T3_POLYMER_FAMILY,acrylate_uncured_oligomer,acrylate_uncured_oligomer,,acrylic,0.0,0.9152,,,233.1
+FF-F.Adhesive,F08-22_G-53-07 A (SGA Methacrylates+Elast).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylate_uncured_oligomer,acrylic,0.0,0.9381,,,176.83
+FF-F.Adhesive,F08-23_G-53-07 B (SGA Methacrylates+Elast).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylate_uncured_oligomer,,acrylic,0.0,0.921,,,173.39
+FF-F.Adhesive,F08-25_G-55-03(SGA Methacrylates+Elast)_Cured_For Plastics.JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.8902,,,167.11
+FF-F.Adhesive,F08-26_G-55-03 A (SGA Methacrylates+Elast).JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,acrylate_uncured_oligomer,,acrylic+styrenic,0.0,0.8891,,acrylate_uncured_oligomer+abs_copolymer,181.18
+FF-F.Adhesive,F08-27_G-55-03 B (SGA Methacrylates+Elast).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.9605,,,174.86
+FF-F.Adhesive,F08-29_G-64-02(SGA  PMMA+NBR+MBS)_Cured_For VC Neck.JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,acrylic_methacrylate,acrylic_methacrylate,acrylic_methacrylate,acrylic,0.0,0.9065,,,172.95
+FF-F.Adhesive,F08-30_G-64-02 A (SGA PMMA+NBR+MBS).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylate_uncured_oligomer,,acrylic,0.0,0.9276,,,185.5
+FF-F.Adhesive,F08-31_G-64-02 B (SGA PMMA+NBR+MBS).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.9719,,,177.59
+FF-F.Adhesive,F08-32_Surface Layer_G-64-02(SGA WAX+).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.8893,,,175.82
+FF-H.Foreign,"H1-01_Human Dandruff Head Flakes (Protein, Sebum).JDX.0",micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polyamide_nylon,,polyamide+pva_pvoh,0.0,0.9182,,polyamide_nylon+pva_pvoh,173.99
+FF-H.Foreign,H1-02_Human Body Hair (Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,protein_biological,,biological_protein,0.0,0.88,,,158.24
+FF-H.Foreign,H1-03_Human Nail (Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,protein_biological,,biological_protein,0.0,1.0,,,163.25
+FF-H.Foreign,H1-04_Human Skin (Protein Sebum).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,protein_biological,protein_biological,protein_biological,biological_protein,0.0,1.0,,,162.9
+FF-H.Foreign,H1-05_Nose Sebum (Triglyceride  Squalene  Wax Ester).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,polyethylene_wax,,,0.0,0.52,,,62.81
+FF-H.Foreign,H1-06_Wet Earwax (Lipid Protein).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,protein_biological,,,0.0,0.8205,,,161.03
+FF-H.Foreign,H1-07_Dry Earwax (Protein Lipid).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,polyamide_nylon,,,0.0,0.6949,,,161.06
+FF-H.Foreign,H1-08_Fungus Mold on Damper (Chitin Protein).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T2_CHEMICAL_SUBCLASS,,protein_biological,,,0.0,0.8382,,protein_biological+carbohydrate_starch_sugar,171.13
+FF-H.Foreign,H1-09_Fungus Mold on Speaker Cone Paper (Chitin  Protein Cellulose).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.7789,,,163.47
+FF-H.Foreign,H1-10_Fungus Mold on Stock Product (Chitin Protein).JDX.0,micro_mct,T4_EXACT_SPECIES,T2_CHEMICAL_SUBCLASS,organic_carboxylate_salt,organic_carboxylate_salt,,,0.0,0.8666,,,159.07
+FF-H.Foreign,H1-11_Snack-like Fungus Mold (Chitin Protein).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,polyamide_nylon,,polyamide+cellulose_fiber,0.0,0.8502,,polyamide_nylon+cellulose_polysaccharide,180.12
+FF-H.Foreign,H1-12_Natural Spider Silk (Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T2_CHEMICAL_SUBCLASS,,protein_biological,,,0.0,0.8116,,,159.07
+FF-H.Foreign,H2-01_Paper Wipe (Cellulose).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.9926,,,170.01
+FF-H.Foreign,H2-02_Copy Paper (Cellulose).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.9851,,,161.42
+FF-H.Foreign,H2-03_Copy Paper (Cellulose ATR).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.9717,,,172.49
+FF-H.Foreign,H2-04_Glossy Photo Paper (Kaolin Calcium Carbonate Cellulose ATR).JDX.0,diamond_atr,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,kaolin_clay,,silicate_mineral+carbonate_caco3,0.0,0.8898,,kaolin_clay+calcium_carbonate_caco3,167.63
+FF-H.Foreign,H2-05_Cardboard (Cellulose FV).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.9675,,,168.7
+FF-H.Foreign,H2-06_Cardboard (Cellulose Shanghai HUB Warehouse).JDX.0,diamond_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,cellulose_polysaccharide,,cellulose_fiber,0.0,0.9675,,,166.04
+FF-H.Foreign,H2-07_Cotton from Cotton Swab (Cellulose).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,carbohydrate_starch_sugar,,cellulose_fiber,0.0,0.9083,,,148.94
+FF-H.Foreign,H2-08_Cotton from Cotton Swab (Cellulose ATR).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,cellulose_polysaccharide,cellulose_polysaccharide,cellulose_polysaccharide,cellulose_fiber,0.0,0.9658,,,161.82
+FF-H.Foreign,H2-09_Wool (Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,protein_biological,,biological_protein,0.0,0.8744,,,157.14
+FF-H.Foreign,H2-10_Dry Leaf (Cellulose Lignin).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,acrylic_methacrylate,,,0.0,0.7765,,,177.42
+FF-H.Foreign,H2-11_Birch Toothpick (Cellulose Lignin).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,carbohydrate_starch_sugar,,cellulose_fiber+pvac_eva,0.0,0.8421,,carbohydrate_starch_sugar+pvac_eva,170.23
+FF-H.Foreign,H3-01_Aloe Skin Cream (Water Glycerin Mineral Oil).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,polyester_aromatic,,polyester+cellulose_fiber,0.0,0.7837,,polyester_aromatic+carbohydrate_starch_sugar,193.61
+FF-H.Foreign,H3-02_Liquid Foundation R20 (Silicone  TiO2 ZnO).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,silicone_pdms,,silicone_pdms+acrylic,0.0,0.9748,,silicone_pdms+acrylic_methacrylate,173.64
+FF-H.Foreign,H3-03_Liquid Foundation R20 (Silicone  TiO2 ZnO ATR).JDX.0,diamond_atr,T4_EXACT_SPECIES,T4_EXACT_SPECIES,silicone_pdms,silicone_pdms,silicone_pdms,silicone_pdms,0.0,1.0,,,160.14
+FF-H.Foreign,H3-04_NIVEA Cream Tube Oil Component (Mineral Oil Vaseline).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,polyethylene_wax,,,0.0,0.7282,,,146.59
+FF-H.Foreign,H3-05_NIVEA Cream Tube All Ingredients (Water  Mineral Oil Vaseline Glycerin).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,polyethylene_wax,,,0.0,0.7222,,polyethylene_wax+carbohydrate_starch_sugar,158.82
+FF-H.Foreign,H3-06_NIVEA Cream Tube All Ingredients (Water Mineral Oil Vaseline Glycerin ATR).JDX.0,diamond_atr,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,carbohydrate_starch_sugar,,,0.0,0.7461,,carbohydrate_starch_sugar+silicone_pdms,168.89
+FF-H.Foreign,H3-07_Vaseline Petroleum Jelly (Petrolatum).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyethylene_wax,,polyolefin,0.0,0.7839,,,146.45
+FF-H.Foreign,H3-08_Banana Boat Sport Sunscreen SPF30 (Chemical UV Filters Silicone Oil Water).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,butyl_rubber_pib,,,0.0,0.6689,,,190.26
+FF-H.Foreign,H3-09_Atrix Hand Cream (Water Glycerin Mineral Oil Dimethicone).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,carbohydrate_starch_sugar,carbohydrate_starch_sugar,carbohydrate_starch_sugar,cellulose_fiber,0.0,0.8849,,,154.29
+FF-H.Foreign,H3-10_Sunscreen Milk SPF30 (Silicone  TiO2 ZnO).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,silicone_pdms,,acrylic+cellulose_fiber,0.0,0.848,,acrylic_methacrylate+carbohydrate_starch_sugar,208.4
+FF-H.Foreign,H3-11_NIVEA Body Skin Milk (Water Glycerin Mineral Oil).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,phthalate_plasticizer,,,0.0,0.6703,,,172.55
+FF-H.Foreign,H3-12_Dishwashing Liquid (Surfactant Alkyl Ether Sulfate).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,carbohydrate_starch_sugar,,,0.0,0.882,,,218.68
+FF-H.Foreign,H3-13_Laundry Detergent Powder (Surfactant Zeolite Na2CO3).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,cellulose_polysaccharide,,cellulose_fiber+polyurethane,0.0,0.8168,,cellulose_polysaccharide+polyurethane_pu,208.34
+FF-H.Foreign,H4-01_Machine Oil (Hydrocarbon Mineral Oil).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,acrylic_methacrylate,,,0.0,0.6753,,,181.49
+FF-H.Foreign,H4-02_Cutting Oil (Hydrocarbon Mineral Oil Additives).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,polyethylene_wax,,,0.0,0.7576,,,161.62
+FF-H.Foreign,H4-03_Copper Stearate (Copper Stearate).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,metal_stearate_soap,metal_stearate_soap,metal_stearate_soap,metal_carboxylate,0.0,1.0,,,164.65
+FF-H.Foreign,H4-04_Stearic Acid (Stearic Acid).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,pvc_vinyl,,,0.0,0.7844,,pvc_vinyl+acrylic_methacrylate,194.21
+FF-H.Foreign,H4-05_Double-Sided Tape DIC-8616S (Acrylic Resin).JDX.0,micro_mct,T4_EXACT_SPECIES,T3_POLYMER_FAMILY,acrylic_methacrylate,acrylic_methacrylate,,acrylic,0.0,0.9034,,,173.11
+FF-H.Foreign,H4-06_Solder Flux (Rosin).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,butyl_rubber_pib,,,0.0,0.6307,,,183.7
+FF-H.Foreign,H4-07_Plastic Zip Bag PE Bag (Polyethylene).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyethylene_wax,polyethylene_wax,polyethylene_wax,polyolefin,0.0,0.92,,,357.14
+FF-H.Foreign,H4-08_Plastic Bag (Polyethylene).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyethylene_wax,polyethylene_wax,polyethylene_wax,polyolefin,0.0,0.92,,,252.8
+FF-H.Foreign,H4-09_Wax for Tinsel Wire (Paraffin Wax MAEDEN).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polyethylene_wax,polyethylene_wax,polyethylene_wax,polyolefin,0.0,0.92,,,261.15
+FF-H.Foreign,H4-10_Carbon Tape 732 (Nisshin-EM) (Carbon Acrylic Resin ATR).JDX.0,ge_atr,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,acrylic_methacrylate,,acrylic,0.0,0.8899,,,422.4
+FF-H.Foreign,H4-11_Squalene Reagent (Squalene).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,polypropylene_pp,polypropylene_pp,polypropylene_pp,polyolefin,0.0,0.8472,,,234.5
+FF-H.Foreign,H4-12_Oxidized Squalene (Squalene Oxide).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,acrylic_methacrylate,,acrylic+cellulose_fiber,0.0,0.8822,,acrylic_methacrylate+carbohydrate_starch_sugar,201.03
+FF-H.Foreign,H4-13_Liquid Paraffin (Liquid Paraffin).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,polyethylene_wax,,polyolefin,0.0,0.7839,,,169.02
+FF-H.Foreign,H5-01_E-Glass Fiber (Si-Na-Al-Ca-C-O).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8849,,,147.2
+FF-H.Foreign,H5-02_Soda-Lime Slide Glass (Si-Na-Ca-C-O).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,inorganic_silicate,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8849,,,118.32
+FF-H.Foreign,H5-03_Soda-Lime Slide Glass (Si-Na-Ca-C-O ATR).JDX.0,diamond_atr,T1_DE_NOVO_STRUCTURAL_SKETCH,T4_EXACT_SPECIES,,inorganic_silicate,inorganic_silicate,silicate_mineral,0.0,0.8945,,,124.14
+FF-H.Foreign,H6-01_Olive Oil (Triglyceride Oleic Acid).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,triglyceride_lipid,triglyceride_lipid,triglyceride_lipid,lipid_oil,0.0,1.0,,,155.98
+FF-H.Foreign,H6-02_Lard (Triglyceride Palmitic Acid Oleic Acid).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,triglyceride_lipid,triglyceride_lipid,triglyceride_lipid,lipid_oil,0.0,0.96,,,172.48
+FF-H.Foreign,H6-03_Vegetable Oil (Triglyceride Linoleic Acid Oleic Acid).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,triglyceride_lipid,,lipid_oil+pvac_eva,0.0,0.9697,,triglyceride_lipid+pvac_eva,186.81
+FF-H.Foreign,H6-04_Cookie (Starch Triglyceride).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,pva_pvoh,,acrylic+alumina_hydroxide,0.0,0.8729,,acrylic_methacrylate+metal_hydroxide_ath,273.46
+FF-H.Foreign,H6-05_Chocolate (Triglyceride Cocoa Butter Sucrose).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T3_COMPOSITE_BLEND,,pva_pvoh,,acrylic+alumina_hydroxide,0.0,0.8555,,acrylic_methacrylate+metal_hydroxide_ath,269.8
+FF-H.Foreign,H6-06_Dried Milk (Protein Lactose Lipid).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,cellulose_polysaccharide,,cellulose_fiber+metal_carboxylate+lipid_oil,0.0,0.7137,,cellulose_polysaccharide+metal_stearate_soap+triglyceride_lipid,304.04
+FF-H.Foreign,H6-07_Coffee Black (Chlorogenic AcidCaffeine Melanoidins).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,polyurethane_pu,,,0.0,0.6196,,,186.94
+FF-H.Foreign,H6-08_Coffee with Sugar and Cream (Sucrose Triglyceride Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_POLYMER_FAMILY,,carbohydrate_starch_sugar,,cellulose_fiber,0.0,0.9668,,,180.48
+FF-H.Foreign,H6-09_Sugar (Sucrose).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,carbohydrate_starch_sugar,,,0.0,0.9844,,,248.35
+FF-H.Foreign,H7-01_Food Compound Yellow (Starch Protein Lipid).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,carbohydrate_starch_sugar,,cellulose_fiber+metal_carboxylate,0.0,0.9097,,carbohydrate_starch_sugar+organic_carboxylate_salt,184.55
+FF-H.Foreign,H7-02_Cola Juice (Sucrose Fructose Citric Acid).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,inorganic_silicate,,,0.0,0.5742,,,164.24
+FF-H.Foreign,H7-03_Passion Fruit Juice (Fructose Glucose Sucrose).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,metal_hydroxide_ath,,,0.0,0.6666,,,202.31
+FF-H.Foreign,H7-04_Potato (Starch).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,acrylic_methacrylate,,,0.0,0.4493,,,179.85
+FF-H.Foreign,H7-05_Fried Rice (Starch Lipid Protein).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,triglyceride_lipid,,lipid_oil+alumina_hydroxide,0.0,0.824,,triglyceride_lipid+metal_hydroxide_ath,210.03
+FF-H.Foreign,H7-06_Watermelon Juice (Fructose Glucose).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,carbohydrate_starch_sugar,carbohydrate_starch_sugar,carbohydrate_starch_sugar,cellulose_fiber,0.0,0.9649,,,231.14
+FF-H.Foreign,H7-07_Chicken Soup (Protein Lipid).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,triglyceride_lipid,triglyceride_lipid,triglyceride_lipid,lipid_oil,0.0,0.88,,,180.86
+FF-H.Foreign,H7-08_Noodle Soup (Water Sodium Chloride Glutamate).JDX.0,micro_mct,T4_EXACT_SPECIES,T3_POLYMER_FAMILY,organic_carboxylate_salt,organic_carboxylate_salt,,metal_carboxylate,0.0,0.9556,,,180.63
+FF-H.Foreign,H7-09_Soup (Water Protein Lipid).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,organic_carboxylate_salt,organic_carboxylate_salt,organic_carboxylate_salt,metal_carboxylate,0.0,0.9556,,,172.18
+FF-H.Foreign,H7-10_Pork Soup (Protein Lipid).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,protein_biological,,,0.0,0.7805,,,168.11
+FF-H.Foreign,H7-11_Fish Soup (Protein Lipid).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,protein_biological,,,0.0,0.7436,,protein_biological+triglyceride_lipid,177.96
+FF-H.Foreign,H7-12_Beef Soup (Protein Lipid).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T1_DE_NOVO_STRUCTURAL_SKETCH,,protein_biological,,,0.0,0.6608,,,184.75
+FF-H.Foreign,H7-13_Fish Sauce (Protein Amino Acid Sodium Chloride).JDX.0,micro_mct,T1_DE_NOVO_STRUCTURAL_SKETCH,T3_POLYMER_FAMILY,,metal_hydroxide_ath,,alumina_hydroxide,0.0,0.8336,,,121.35
+FF-H.Foreign,H7-14_Soy Milk (Protein Lipid).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,carbohydrate_starch_sugar,carbohydrate_starch_sugar,carbohydrate_starch_sugar,cellulose_fiber,0.0,0.9454,,,150.35
+FF-H.Foreign,H7-15_Yogurt (Lactic Acid Protein Lactose).JDX.0,micro_mct,T2_CHEMICAL_SUBCLASS,T2_CHEMICAL_SUBCLASS,,cellulose_polysaccharide,,,0.0,0.7473,,cellulose_polysaccharide+metal_stearate_soap+triglyceride_lipid,211.08
+FF-H.Foreign,H7-16_Red Juice (Fructose Glucose Sucrose).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,carbohydrate_starch_sugar,,alumina_hydroxide+cellulose_fiber,0.0,0.9236,,metal_hydroxide_ath+carbohydrate_starch_sugar,233.65
+FF-H.Foreign,H7-17_Yellow Juice (Fructose Glucose Sucrose).JDX.0,micro_mct,T3_POLYMER_FAMILY,T3_COMPOSITE_BLEND,,carbohydrate_starch_sugar,,cellulose_fiber+pvc_vinyl,0.0,1.0,,carbohydrate_starch_sugar+pvc_vinyl,187.19
+FF-H.Foreign,H7-18_Soy Sauce (Water Amino Acid Sodium Chloride).JDX.0,micro_mct,T4_EXACT_SPECIES,T4_EXACT_SPECIES,organic_carboxylate_salt,organic_carboxylate_salt,organic_carboxylate_salt,metal_carboxylate,0.0,0.8933,,,151.0
+FF-H.Foreign,H7-19_Milk Drink (Lactose Protein Lipid).JDX.0,micro_mct,T3_COMPOSITE_BLEND,T3_COMPOSITE_BLEND,,cellulose_polysaccharide,,cellulose_fiber+lipid_oil,0.0,0.7468,,cellulose_polysaccharide+triglyceride_lipid,175.79
