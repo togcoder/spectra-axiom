@@ -191,8 +191,8 @@ def test_t2_denovo_beam_factor_graph_zero_hallucinations_and_ood_fragments() -> 
 # =============================================================================
 def test_t3_stage5_hardened_joint_topk_peeling_and_ontology_invariants() -> None:
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 50
-    assert len({a.family_id for a in ont}) == 31
+    assert len(ont) == 60
+    assert len({a.family_id for a in ont}) == 41
 
     wn = np.linspace(450.0, 4000.0, 1776)
 

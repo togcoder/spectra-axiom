@@ -312,7 +312,7 @@ def test_destination6_stage5_c11_parity_60s_trainer_and_4lang_codes() -> None:
     import sync_stage5_to_wasm as sync_mod
 
     packed = sync_mod.pack_ontology_for_c11()
-    assert packed["n_arch"] == len(build_spectroscopic_ontology()) == 50
+    assert packed["n_arch"] == len(build_spectroscopic_ontology()) == 60
     w, y = make_synthetic_spectrum([(2962, 0.25, 22), (1260, 0.65, 16), (1085, 0.85, 40), (1018, 0.95, 45), (798, 0.85, 28)])
     vm = ~((w >= 1900.0) & (w <= 2300.0))
     rc = c_stage5_score_archetypes(w, y, packed["arch_meta"], packed["band_lo"], packed["band_hi"], packed["band_min_h"], packed["band_weight"], valid_mask=vm, force_python=False)
@@ -363,7 +363,7 @@ def test_destination6_stage5_c11_parity_60s_trainer_and_4lang_codes() -> None:
 
     # Studio HTML sync verification
     studio_txt = (repo_root / "web" / "spectra-axiom-studio.html").read_text(encoding="utf-8")
-    assert '"archetype_count":50' in studio_txt
+    assert '"archetype_count":60' in studio_txt
     assert "sa_stage5_score_archetypes" in studio_txt
 
 
