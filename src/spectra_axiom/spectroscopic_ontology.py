@@ -877,8 +877,8 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=("carbonate_caco3",),
             mandatory_bands=(
                 BandSpec(1385, 1492, 0.50, 3.0, "Broad CO3^2- asymmetric stretch (~1420-1482 cm^-1)", "Dải rộng CO₃²⁻ bất đối xứng (~1420–1482 cm⁻¹)"),
-                BandSpec(868, 884, 0.20, 3.5, "Sharp CO3^2- out-of-plane bend (~875 cm^-1)", "Đỉnh kim CO₃²⁻ ngoài mặt phẳng (~875 cm⁻¹)", max_fwhm=28.0, is_sharp=True),
-                BandSpec(706, 720, 0.08, 2.5, "Sharp calcite in-plane bend (~712 cm^-1)", "Đỉnh kim Calcite trong mặt phẳng (~712 cm⁻¹)", max_fwhm=24.0, is_sharp=True),
+                BandSpec(868, 884, 0.16, 3.5, "Sharp CO3^2- out-of-plane bend (~875 cm^-1)", "Đỉnh kim CO₃²⁻ ngoài mặt phẳng (~875 cm⁻¹)", max_fwhm=28.0, is_sharp=True),
+                BandSpec(706, 720, 0.065, 2.5, "Sharp calcite in-plane bend (~712 cm^-1)", "Đỉnh kim Calcite trong mặt phẳng (~712 cm⁻¹)", max_fwhm=24.0, is_sharp=True),
             ),
             supporting_bands=(),
             forbidden_if_pure=(
@@ -899,19 +899,22 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             subclass_vi="Khoáng Vô cơ Silicat / Oxit",
             linked_basis_slots=("silicate_mineral",),
             mandatory_bands=(
-                BandSpec(965, 1135, 0.65, 3.5, "Dominant Si-O-Si / Si-O mineral stretch (~990-1100 cm^-1)", "Dải mạnh nhất Si–O–Si khoáng vô cơ (990–1100 cm⁻¹)"),
+                BandSpec(895, 1135, 0.62, 3.5, "Dominant broad Si-O-Si / Si-O- silicate stretch (glass 900-960 / silica-talc 990-1100 cm^-1)", "Dải rộng mạnh nhất Si–O–Si / Si–O⁻ khoáng vô cơ & thủy tinh (900–1135 cm⁻¹)", min_fwhm=65.0),
             ),
             supporting_bands=(
                 BandSpec(3660, 3710, 0.05, 2.0, "Sharp structural Mg-OH/Al-OH (~3676 Talc / 3695 Kaolin)", "Đỉnh kim O–H mạng tinh thể khoáng (3676 Talc / 3695 Kaolin)"),
                 BandSpec(660, 684, 0.10, 1.5, "Talc Si-O-Mg bend (~670 cm^-1)", "Biến dạng Si–O–Mg của Talc (~670 cm⁻¹)"),
                 BandSpec(785, 818, 0.08, 1.2, "Amorphous SiO2 sym stretch (~804 cm^-1)", "SiO₂ vô định hình (~804 cm⁻¹)"),
                 BandSpec(450, 545, 0.12, 1.2, "Silicate Si-O-Si / Si-O-Al bending (~460-530 cm^-1)", "Biến dạng mạng Si–O khoáng Silicat (~460–530 cm⁻¹)"),
+                BandSpec(745, 784, 0.08, 1.0, "Soda-lime glass / aluminosilicate Si-O sym stretch (~760-780 cm^-1)", "Dao động đối xứng Si–O thủy tinh soda-vôi (~760–780 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(1252, 1268, 0.18, 3.0, "Sharp 1260 cm^-1 Si-CH3 indicates organic Silicone PDMS rather than inorganic silicate", "Đỉnh nhọn 1260 cm⁻¹ chứng tỏ là Silicone PDMS hữu cơ chứ không phải khoáng vô cơ"),
-                BandSpec(2840, 2970, 0.25, 2.5, "Strong organic C-H absent in pure inorganic silicate", "Đỉnh C–H hữu cơ mạnh không thuộc khoáng Silicat thuần"),
+                BandSpec(2840, 2970, 0.15, 2.8, "Organic C-H absent in pure inorganic silicate", "Đỉnh C–H hữu cơ không thuộc khoáng Silicat thuần"),
                 BandSpec(1695, 1785, 0.20, 2.5, "Strong C=O absent in pure inorganic silicate", "C=O mạnh không có ở khoáng Silicat thuần"),
                 BandSpec(1450, 1615, 0.25, 2.8, "Organic aromatic/CH2 ring band absent in pure inorganic silicate", "Vòng thơm / CH₂ hữu cơ (1450–1615 cm⁻¹) không thuộc khoáng Silicat thuần"),
+                BandSpec(3300, 3550, 0.55, 2.8, "Dominant broad H-bonded O-H indicates metal hydroxide (Al(OH)3) or hydrate rather than dry silicate", "Dải O–H rộng trội cho thấy Al(OH)₃ hoặc muối ngậm nước, không phải silicat khô"),
+                BandSpec(902, 926, 0.22, 2.5, "Sharp ~914 cm^-1 Al-OH bend indicates Kaolin clay rather than generic inorganic silicate", "Đỉnh kim biến dạng Al–OH ~914 cm⁻¹ đặc trưng Cao lanh chứ không phải silicat chung", max_fwhm=38.0, is_sharp=True),
             ),
         ),
         # --- 26. ALUMINUM / MAGNESIUM HYDROXIDE (ATH / MDH) ---
@@ -928,11 +931,12 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=("alumina_hydroxide",),
             mandatory_bands=(
                 BandSpec(3340, 3710, 0.45, 3.0, "Structured inorganic M-O-H stretch (3380-3698 cm^-1)", "Dao động O–H tinh thể Hydroxit kim loại (3380–3698 cm⁻¹)"),
-                BandSpec(940, 1045, 0.22, 2.5, "Al-O-H / M-O-H deformation (~970-1025 cm^-1)", "Biến dạng M–O–H (~970–1025 cm⁻¹)"),
+                BandSpec(940, 1155, 0.22, 2.5, "Al-O-H / M-O-H deformation (Gibbsite 970-1025 / Boehmite 1070-1150 cm^-1)", "Biến dạng Al–O–H (Gibbsite 970–1025 / Boehmite 1070–1150 cm⁻¹)"),
             ),
             supporting_bands=(
                 BandSpec(648, 810, 0.18, 1.8, "Al-O / M-O lattice mode (~735 cm^-1)", "Dao động mạng Al–O (~735 cm⁻¹)"),
                 BandSpec(440, 645, 0.16, 1.6, "Far-IR Al-O octahedral lattice mode (~520-620 cm^-1)", "Dao động mạng bát diện Al–O vùng xa (~520–620 cm⁻¹)"),
+                BandSpec(1615, 1658, 0.08, 0.6, "Adsorbed H2O bend on high-surface-area ATH (~1640 cm^-1)", "Hơi ẩm hấp phụ bề mặt ATH (~1640 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(2840, 2970, 0.22, 2.8, "Organic C-H absent in pure Al(OH)3/Mg(OH)2", "Đỉnh C–H hữu cơ không có ở Al(OH)₃ thuần"),
@@ -1129,6 +1133,8 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(640, 662, 0.05, 0.8, "Phthalate ring/ester out-of-plane bend (~650 cm^-1)", "Biến dạng vòng/ester Phthalate (~650 cm⁻¹)"),
                 BandSpec(550, 585, 0.05, 0.8, "Far-IR phthalate skeletal bend (~568 cm^-1)", "Biến dạng khung Phthalate vùng xa (~568 cm⁻¹)"),
                 BandSpec(3025, 3080, 0.03, 0.8, "Aromatic =C-H stretch (~3068 cm^-1)", "Dao động =C–H vòng thơm (~3068 cm⁻¹)"),
+                BandSpec(935, 995, 0.08, 0.4, "Branched alkyl/isobutyl ester C-C/C-O skeletal (DIBP/DINP ~946-982 cm^-1)", "Khung nhánh alkyl/isobutyl của phthalate (~946–982 cm⁻¹)"),
+                BandSpec(1330, 1390, 0.08, 0.4, "Isobutyl/alkyl CH3 sym deformation (~1342-1376 cm^-1)", "Biến dạng CH₃ đối xứng nhánh alkyl (~1342–1376 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(1520, 1560, 0.25, 2.2, "Amide II absent in phthalate plasticizer", "Amide II không thuộc chất hóa dẻo Phthalate"),
@@ -1170,6 +1176,10 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1402, 1420, 0.10, 0.8, "Aromatic skeletal (~1412 cm^-1)", "Khung vòng thơm (~1412 cm⁻¹)"),
                 BandSpec(1284, 1306, 0.12, 0.8, "Aryl ester mode (~1296 cm^-1)", "Dao động ester thơm (~1296 cm⁻¹)"),
                 BandSpec(716, 768, 0.14, 1.0, "Aromatic C-H out-of-plane (~722-756 cm^-1)", "C–H thơm ngoài mặt phẳng (~722–756 cm⁻¹)"),
+                BandSpec(878, 938, 0.12, 0.5, "2,6-Naphthalene ring C-H oop (HNA Type-B LCP ~888/928 cm^-1)", "Vòng naphtalen 2,6-thế của LCP kiểu B (~888/928 cm⁻¹)"),
+                BandSpec(1620, 1640, 0.10, 0.4, "Naphthalene conjugated ring C=C (HNA Type-B LCP ~1630 cm^-1)", "C=C vòng naphtalen liên hợp của LCP kiểu B (~1630 cm⁻¹)"),
+                BandSpec(676, 702, 0.10, 0.3, "Naphthalene/aryl out-of-plane ring deformation (~686 cm^-1)", "Biến dạng ngoài mặt phẳng vòng naphtalen (~686 cm⁻¹)"),
+                BandSpec(1328, 1352, 0.08, 0.3, "Naphthalene aromatic C-C/C-O stretch (~1340 cm^-1)", "Dao động khung vòng naphtalen (~1340 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(1524, 1562, 0.25, 2.2, "Amide II absent in pure LCP", "Amide II không có ở LCP thuần"),

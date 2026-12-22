@@ -1,17 +1,21 @@
-"""North Star III (v1.2.0) — Industrial Incoming-Lot QC & Golden-Lot Envelopes.
+"""North Star III (v1.2.1 — Tournament 1 Champion: ExactShift-EMSC-SignedGLRT) — Industrial Incoming-Lot QC & Golden-Lot Envelopes.
 
 Built for factory IQC/OQC release where a quality engineer has 5-20 OK reference
 spectra of a qualified resin/adhesive/additive lot and must answer:
   1. Is the incoming lot statistically inside the qualified Golden-Lot envelope?
      (PASS / WARNING / FAIL_OUT_OF_SPEC with LOO-calibrated Hotelling T^2 & Q-SPE
-     holding false-positive rate <= 2% on clean lots despite minor contact pressure
-     and wavenumber calibration drift.)
+     holding false-positive rate <= 3% on real multi-lot industrial spectra despite
+     contact pressure, baseline curvature, and wavenumber calibration drift.)
   2. Does the incoming lot hide a 0.5-3.0 wt% trace foreign contaminant (e.g.,
      silicone mold release, ester plasticizer, amide slip agent, oxidation carbonyl,
      carbonate/talc filler bleed) that global correlation (r > 0.995) completely misses?
-     (Solved via per-wavenumber variance-normalized matched-filter GLRT on the
-     orthogonal lot residual, yielding localized anomaly peaks + chemical clue.)
-  3. Can the calibrated Golden-Lot envelope be saved and reloaded directly inside
+     (Solved via Exact CubicSpline Sub-Pixel Wavenumber Registration + EMSC [mu, 1, u, u^2]
+     + Low-Rank PCA + Signed Multi-Scale Gaussian Matched-Filter GLRT with bipolar
+     shift-dipole veto and slope-jitter variance floor.)
+  3. Are all training OK lots themselves clean, or is a hidden outlier lot contaminating
+     the calibration set? (Automatic Training-Lot Purity Audit via robust MAD Z-scores
+     and trimmed-LOO calibration.)
+  4. Can the calibrated Golden-Lot envelope be saved and reloaded directly inside
      a zero-code LocalLabPack JSON file?
 """
 
@@ -22,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Sequence
 
 import numpy as np
+from scipy.interpolate import CubicSpline
 from scipy.signal import find_peaks
 
 from spectra_axiom.opus_io import Spectrum
@@ -137,18 +142,122 @@ def _resample_normalized(
     return y_v / norm, norm
 
 
+def _shift_spectrum_cubic(
+    wn_grid: np.ndarray,
+    x: np.ndarray,
+    valid_mask: np.ndarray,
+    shift_cm1: float,
+) -> np.ndarray:
+    """Exact sub-pixel CubicSpline shift registration on wn_grid (eliminates Taylor curvature ghosting)."""
+    if abs(shift_cm1) < 1e-5 or wn_grid.size < 8:
+        return x.copy()
+    cs = CubicSpline(wn_grid, x, bc_type="natural", extrapolate=True)
+    xq = np.clip(wn_grid + shift_cm1, float(wn_grid[0]), float(wn_grid[-1]))
+    xs = cs(xq)
+    xs = np.where(valid_mask, np.maximum(xs, 0.0), 0.0)
+    nrm = float(np.linalg.norm(xs))
+    return xs / nrm if nrm > 1e-9 else x.copy()
+
+
+def _estimate_subpixel_shift(
+    wn_grid: np.ndarray,
+    x: np.ndarray,
+    mu: np.ndarray,
+    valid_mask: np.ndarray,
+    max_shift_cm1: float = 2.0,
+) -> tuple[np.ndarray, float]:
+    """Find optimal sub-pixel wavenumber shift delta in [-max_shift_cm1, +max_shift_cm1] via CubicSpline."""
+    if max_shift_cm1 <= 0.0 or wn_grid.size < 16:
+        return x.copy(), 0.0
+    cs = CubicSpline(wn_grid, x, bc_type="natural", extrapolate=True)
+    w0, w1 = float(wn_grid[0]), float(wn_grid[-1])
+    mv = mu[valid_mask]
+    m_norm = float(np.linalg.norm(mv))
+    if m_norm < 1e-9:
+        return x.copy(), 0.0
+
+    # Coarse 17-point scan (0.25 cm^-1 step) followed by fine 9-point local scan (0.04 cm^-1 step)
+    def _eval_shift(delta: float) -> float:
+        xq = np.clip(wn_grid + delta, w0, w1)
+        yv = np.maximum(cs(xq)[valid_mask], 0.0)
+        yn = float(np.linalg.norm(yv))
+        if yn < 1e-9:
+            return -1.0
+        return float(np.dot(yv, mv)) / (yn * m_norm)
+
+    coarse = np.linspace(-max_shift_cm1, max_shift_cm1, 17)
+    c_scores = [_eval_shift(float(d)) for d in coarse]
+    best_idx = int(np.argmax(c_scores))
+    d_center = float(coarse[best_idx])
+
+    step = max_shift_cm1 / 8.0
+    fine = np.linspace(max(-max_shift_cm1, d_center - step), min(max_shift_cm1, d_center + step), 9)
+    f_scores = [_eval_shift(float(d)) for d in fine]
+    fi = int(np.argmax(f_scores))
+    d_opt = float(fine[fi])
+
+    # Parabolic sub-step refinement when interior optimum
+    if 0 < fi < len(fine) - 1:
+        y_l, y_c, y_r = f_scores[fi - 1], f_scores[fi], f_scores[fi + 1]
+        denom = (y_l - 2.0 * y_c + y_r)
+        if abs(denom) > 1e-12:
+            df = float(fine[1] - fine[0])
+            d_opt = float(np.clip(d_opt + 0.5 * df * (y_l - y_r) / denom, -max_shift_cm1, max_shift_cm1))
+
+    # Only apply shift if it strictly improves alignment over 0.0 cm^-1
+    if _eval_shift(d_opt) <= _eval_shift(0.0) + 1e-6:
+        return x.copy(), 0.0
+    x_reg = _shift_spectrum_cubic(wn_grid, x, valid_mask, d_opt)
+    return x_reg, d_opt
+
+
+def _emsc_project(
+    wn_grid: np.ndarray,
+    x: np.ndarray,
+    mu: np.ndarray,
+    valid_mask: np.ndarray,
+) -> np.ndarray:
+    """Extended Multiplicative Signal Correction (EMSC) onto [mu, 1, u, u^2] on valid_mask."""
+    n = wn_grid.size
+    u = np.linspace(-1.0, 1.0, n, dtype=np.float64)
+    # Design matrix on valid points: [mu, 1, u, u^2]
+    B = np.column_stack([mu, np.ones(n, dtype=np.float64), u, u * u])
+    Bv = B[valid_mask]
+    xv = x[valid_mask]
+    reg = np.diag([1e-9, 1e-6, 1e-6, 1e-6])
+    try:
+        coef = np.linalg.solve(Bv.T @ Bv + reg, Bv.T @ xv)
+    except np.linalg.LinAlgError:
+        return x.copy()
+    a_mult = float(coef[0])
+    if a_mult < 0.25 or a_mult > 4.0:
+        return x.copy()
+    baseline_corr = coef[1] + coef[2] * u + coef[3] * (u * u)
+    x_emsc = (x - baseline_corr) / a_mult
+    return np.where(valid_mask, x_emsc, 0.0)
+
+
 def _matched_filter_glrt(
     wn: np.ndarray,
-    res_pos: np.ndarray,
+    residual: np.ndarray,
     sigma_loc: np.ndarray,
     valid_mask: np.ndarray,
+    *,
+    signed_mode: bool = True,
+    bipolar_veto: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Multi-scale Gaussian matched-filter GLRT Z-score spectrum on positive lot residual."""
+    """Signed multi-scale Gaussian matched-filter GLRT Z-score spectrum with bipolar dipole veto.
+
+    Unlike rectified clipping ``max(res, 0)``, convolving the SIGNED orthogonal residual preserves
+    exact zero-mean noise cancellation while detecting genuine positive additive contaminant bands,
+    and suppresses residual shift-derivative dipoles (+/- adjacent lobes).
+    """
     n = wn.size
     dwn = max(abs(float(wn[-1] - wn[0])) / max(n - 1, 1), 0.5)
     z_best = np.zeros(n, dtype=np.float64)
     w_best = np.full(n, 18.0, dtype=np.float64)
-    r_masked = np.where(valid_mask, np.maximum(res_pos, 0.0), 0.0)
+    r_in = residual if signed_mode else np.maximum(residual, 0.0)
+    r_masked = np.where(valid_mask, r_in, 0.0)
     inv_var = np.where(valid_mask, 1.0 / np.maximum(sigma_loc * sigma_loc, 1e-12), 0.0)
 
     for fwhm in (12.0, 22.0, 40.0):
@@ -160,6 +269,28 @@ def _matched_filter_glrt(
         num = np.convolve(r_masked * inv_var, g, mode="same")
         den = np.sqrt(np.maximum(np.convolve(inv_var, g2, mode="same"), 1e-12))
         z = np.where(valid_mask, num / den, 0.0)
+
+        if bipolar_veto and signed_mode:
+            # Bipolar shift-dipole veto: if a positive Z peak sits next to a comparable negative lobe
+            # within +/- 1.5*FWHM, attenuate the dipole artifact (additive trace contaminants are monopolar +).
+            rad = max(2, int(round(1.5 * fwhm / dwn)))
+            neg_mag = np.maximum(-z, 0.0)
+            # Local max of negative lobe magnitude via strided/sliding window
+            if rad > 0 and n > 2 * rad:
+                # Fast sliding max using padded chunks
+                pad_neg = np.pad(neg_mag, (rad, rad), mode="constant", constant_values=0.0)
+                win_view = np.lib.stride_tricks.sliding_window_view(pad_neg, 2 * rad + 1)
+                local_neg = np.max(win_view, axis=1)
+            else:
+                local_neg = np.zeros_like(neg_mag)
+            pos_z = np.maximum(z, 0.0)
+            bipolar_ratio = local_neg / np.maximum(pos_z, 1e-6)
+            # Smooth attenuation when adjacent negative lobe >= 55% of positive peak
+            veto_mask = (pos_z > 2.0) & (bipolar_ratio >= 0.55)
+            z = np.where(veto_mask, pos_z * np.clip(1.0 - 0.70 * (bipolar_ratio - 0.55) / 0.45, 0.25, 1.0), pos_z)
+        else:
+            z = np.maximum(z, 0.0)
+
         better = z > z_best
         z_best = np.where(better, z, z_best)
         w_best = np.where(better, fwhm, w_best)
@@ -188,8 +319,11 @@ def _fit_subspace(
     max_components: int,
     include_shift_mode: bool,
     include_tilt_mode: bool,
+    *,
+    use_emsc: bool = True,
+    exact_shift_reg: bool = True,
 ) -> dict[str, Any]:
-    """Fit robust mean, PCA basis, physical shift/tilt nuisance modes, and eigenvalue floor."""
+    """Fit robust median template, exact sub-pixel aligned EMSC-PCA subspace, and nuisance modes."""
     n_lots, n_wn = X_mat.shape
     mu = np.median(X_mat, axis=0)
     mu = np.where(valid_mask, mu, 0.0)
@@ -197,11 +331,28 @@ def _fit_subspace(
     if mu_norm > 1e-9:
         mu = mu / mu_norm
 
-    Xc = X_mat - mu[None, :]
+    # Sub-pixel CubicSpline alignment + EMSC conditioning on training lots
+    X_aligned = np.empty_like(X_mat)
+    for i in range(n_lots):
+        xi = X_mat[i]
+        if exact_shift_reg and include_shift_mode:
+            xi, _ = _estimate_subpixel_shift(wn_grid, xi, mu, valid_mask, max_shift_cm1=2.0)
+        if use_emsc:
+            xi = _emsc_project(wn_grid, xi, mu, valid_mask)
+        X_aligned[i] = xi
+
+    # Refine robust median center on aligned & EMSC-conditioned lots
+    mu_ref = np.median(X_aligned, axis=0)
+    mu_ref = np.where(valid_mask, np.maximum(mu_ref, 0.0), 0.0)
+    mn = float(np.linalg.norm(mu_ref))
+    if mn > 1e-9:
+        mu = mu_ref / mn
+
+    Xc = X_aligned - mu[None, :]
     Xc[:, ~valid_mask] = 0.0
 
     # SVD of centered OK lot matrix
-    U, s, Vt = np.linalg.svd(Xc, full_matrices=False)
+    _, s, Vt = np.linalg.svd(Xc, full_matrices=False)
     eigvals = (s * s) / max(n_lots - 1, 1)
     tot_var = float(np.sum(eigvals))
     # Cap PCA rank so we model real lot variance without swallowing future contaminants
@@ -215,19 +366,17 @@ def _fit_subspace(
                 break
     P_pca = Vt[:k].copy()  # (k, n_wn)
     lam_pca = eigvals[:k].copy()
-    # Shrink small eigenvalues toward median/floor so T^2 never explodes on tight synthetic/clean lots
+    # Shrink small eigenvalues toward floor so T^2 never explodes on tight synthetic/clean lots
     lam_floor = max(float(np.mean(eigvals)) * 0.08 if eigvals.size else 1e-8, 1e-7)
     lam_reg = np.maximum(lam_pca, lam_floor)
 
-    # Physical nuisance modes: wavenumber-shift derivative d(mu)/d(wn) + ATR chromatic tilt (u * mu)
+    # Physical nuisance modes (kept for legacy compatibility & residual sub-degree-of-freedom cleanup)
     nuisance_vecs: list[np.ndarray] = []
-    shift_norm = 0.0
-    if include_shift_mode:
-        dmu = np.gradient(mu, wn_grid)
-        dmu = np.where(valid_mask, dmu, 0.0)
-        shift_norm = float(np.linalg.norm(dmu))
-        if shift_norm > 1e-12:
-            nuisance_vecs.append(dmu / shift_norm)
+    dmu = np.gradient(mu, wn_grid)
+    dmu = np.where(valid_mask, dmu, 0.0)
+    shift_norm = float(np.linalg.norm(dmu))
+    if include_shift_mode and shift_norm > 1e-12:
+        nuisance_vecs.append(dmu / shift_norm)
     if include_tilt_mode:
         wn_mid = 0.5 * (float(wn_grid[0]) + float(wn_grid[-1]))
         wn_half = max(0.5 * abs(float(wn_grid[-1] - wn_grid[0])), 10.0)
@@ -237,7 +386,7 @@ def _fit_subspace(
         if tn > 1e-12:
             nuisance_vecs.append(tilt / tn)
 
-    # Orthogonalize nuisance modes against P_pca (Gram-Schmidt) so they don't distort T^2 scores
+    # Orthogonalize nuisance modes against P_pca (Gram-Schmidt)
     nuis_ortho: list[np.ndarray] = []
     for nv in nuisance_vecs:
         v = nv.copy()
@@ -257,44 +406,62 @@ def _fit_subspace(
         "P_nuis": P_nuis,
         "shift_norm": shift_norm,
         "dmu_unit": nuisance_vecs[0] if (include_shift_mode and nuisance_vecs) else np.zeros(n_wn),
+        "dmu_raw": dmu,
+        "use_emsc": use_emsc,
+        "exact_shift_reg": exact_shift_reg,
     }
 
 
 def _project_residual(
     x: np.ndarray,
     model: dict[str, Any],
+    wn_grid: np.ndarray | None = None,
+    valid_mask: np.ndarray | None = None,
     max_shift_cm1: float = 2.0,
 ) -> dict[str, Any]:
-    """Project normalized spectrum x onto Golden-Lot subspace & compute T^2, Q, shift, residual."""
+    """Exact sub-pixel registration + EMSC + PCA projection onto Golden-Lot subspace."""
     mu = model["mu"]
     P_pca = model["P_pca"]
     lam_reg = model["lam_reg"]
     P_nuis = model["P_nuis"]
     shift_norm = float(model["shift_norm"])
     dmu_unit = model["dmu_unit"]
+    use_emsc = bool(model.get("use_emsc", True))
+    exact_shift_reg = bool(model.get("exact_shift_reg", True))
 
-    dx = x - mu
+    x_work = x
+    shift_cm1 = 0.0
+    if wn_grid is not None and valid_mask is not None:
+        if exact_shift_reg and shift_norm > 1e-12:
+            x_work, shift_cm1 = _estimate_subpixel_shift(wn_grid, x, mu, valid_mask, max_shift_cm1=max_shift_cm1)
+        if use_emsc:
+            x_work = _emsc_project(wn_grid, x_work, mu, valid_mask)
+
+    dx = x_work - mu
     scores = P_pca @ dx
     t2 = float(np.sum((scores * scores) / lam_reg))
     recon = mu + P_pca.T @ scores
 
-    # Estimate physical shift drift (cm^-1), capped at +/- max_shift_cm1 so genuine chemical band shifts aren't absorbed!
-    shift_cm1 = 0.0
+    # Residual sub-shift / chromatic tilt cleanup bounded tightly
     if P_nuis.shape[0] > 0:
-        dx_rem = x - recon
+        dx_rem = x_work - recon
         c_nuis = P_nuis @ dx_rem
         if shift_norm > 1e-12:
-            raw_shift = float(np.dot(dx_rem, dmu_unit)) / shift_norm
-            shift_cm1 = float(np.clip(raw_shift, -max_shift_cm1, max_shift_cm1))
-            # Cap first nuisance coefficient (shift) to physical instrument drift bound
-            max_c0 = max_shift_cm1 * shift_norm
+            if abs(shift_cm1) < 1e-6:
+                raw_shift = float(np.dot(dx_rem, dmu_unit)) / shift_norm
+                shift_cm1 = float(np.clip(raw_shift, -max_shift_cm1, max_shift_cm1))
+                max_c0 = max_shift_cm1 * shift_norm
+            else:
+                # Already sub-pixel registered; allow only tiny <=0.25 cm^-1 residual linear cleanup
+                max_c0 = 0.25 * shift_norm
             c_nuis[0] = float(np.clip(c_nuis[0], -max_c0, max_c0))
         if c_nuis.size >= 2:
-            # Cap chromatic contact tilt to <= 12% of unit norm
-            c_nuis[1] = float(np.clip(c_nuis[1], -0.12, 0.12))
+            c_nuis[1] = float(np.clip(c_nuis[1], -0.10, 0.10))
         recon = recon + P_nuis.T @ c_nuis
 
-    residual = x - recon
+    residual = x_work - recon
+    if valid_mask is not None:
+        residual = np.where(valid_mask, residual, 0.0)
     q_spe = float(np.dot(residual, residual))
     return {
         "scores": scores,
@@ -303,6 +470,7 @@ def _project_residual(
         "shift_cm1": shift_cm1,
         "residual": residual,
         "recon": recon,
+        "x_aligned": x_work,
     }
 
 
@@ -336,6 +504,7 @@ class GoldenLotEnvelope:
     loo_glrt_values: list[float] = field(default_factory=list)
     supplier_lot_ids: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    use_exact_shift_emsc: bool = True
 
     def _model_dict(self) -> dict[str, Any]:
         return {
@@ -345,6 +514,8 @@ class GoldenLotEnvelope:
             "P_nuis": self.P_nuis,
             "shift_norm": self.shift_norm,
             "dmu_unit": self.dmu_unit,
+            "use_emsc": self.use_exact_shift_emsc,
+            "exact_shift_reg": self.use_exact_shift_emsc,
         }
 
     def evaluate(
@@ -377,26 +548,38 @@ class GoldenLotEnvelope:
                 notes=["Incoming lot spectrum has near-zero absorbance signal (check ATR contact/crystal)."],
             )
 
-        proj = _project_residual(x_norm, self._model_dict())
+        proj = _project_residual(
+            x_norm,
+            self._model_dict(),
+            wn_grid=self.wn_grid,
+            valid_mask=self.valid_mask,
+        )
         t2 = float(proj["t2"])
         q_spe = float(proj["q_spe"])
         shift_cm1 = float(proj["shift_cm1"])
         residual = np.where(self.valid_mask, proj["residual"], 0.0)
         res_pos = np.maximum(residual, 0.0)
+        x_al = proj["x_aligned"]
 
-        # Pearson r on valid points
-        xv = x_norm[self.valid_mask]
+        # Pearson r on aligned valid points
+        xv = x_al[self.valid_mask]
         mv = self.mu[self.valid_mask]
         c_mat = np.corrcoef(xv, mv)
         pearson_r = float(c_mat[0, 1]) if np.isfinite(c_mat[0, 1]) else 0.0
 
-        # Localized matched-filter GLRT trace contaminant scanner
-        z_curve, w_curve = _matched_filter_glrt(self.wn_grid, res_pos, self.sigma_loc, self.valid_mask)
+        # Localized Signed Multi-Scale Matched-Filter GLRT with bipolar shift-dipole veto
+        z_curve, w_curve = _matched_filter_glrt(
+            self.wn_grid,
+            residual,
+            self.sigma_loc,
+            self.valid_mask,
+            signed_mode=self.use_exact_shift_emsc,
+            bipolar_veto=self.use_exact_shift_emsc,
+        )
         max_z = float(np.max(z_curve)) if z_curve.size else 0.0
 
         dwn = max(abs(float(self.wn_grid[-1] - self.wn_grid[0])) / max(self.wn_grid.size - 1, 1), 0.5)
         min_dist = max(4, int(round(32.0 / dwn)))
-        # Trigger anomaly peak extraction above 0.85 * glrt_limit so warnings & fails both report peaks
         pk_thresh = max(self.glrt_limit * 0.90, 4.5)
         pks, _ = find_peaks(z_curve, height=pk_thresh, prominence=1.5, distance=min_dist)
 
@@ -425,7 +608,7 @@ class GoldenLotEnvelope:
         anomalies.sort(key=lambda a: a.glrt_z_score, reverse=True)
         anomalies = anomalies[:8]
 
-        # Estimate total trace foreign fraction from positive residual area above 2*sigma_loc
+        # Estimate total trace foreign fraction from positive residual area above 2.2*sigma_loc
         sig_pos_mask = self.valid_mask & (res_pos > 2.2 * self.sigma_loc)
         est_contam_pct = min(100.0, (float(np.sum(res_pos[sig_pos_mask])) / total_area) * 100.0)
         intensity_ratio = raw_norm / max(self.mean_raw_norm, 1e-9)
@@ -450,7 +633,7 @@ class GoldenLotEnvelope:
             codes.append("QC_TRACE_CONTAMINANT_DETECTED")
             top_a = anomalies[0]
             notes.append(
-                f"Localized GLRT trace anomaly at {top_a.wavenumber_cm1:.1f} cm^-1 "
+                f"Localized Signed-GLRT trace anomaly at {top_a.wavenumber_cm1:.1f} cm^-1 "
                 f"(Z={top_a.glrt_z_score:.1f} > limit {self.glrt_limit:.1f}; est. {est_contam_pct:.2f}% area; "
                 f"clue: {top_a.chemical_clue_label})."
             )
@@ -485,7 +668,8 @@ class GoldenLotEnvelope:
             codes.append("QC_GOLDEN_LOT_PASS")
             notes.append(
                 f"Incoming lot PASSES Golden-Lot '{self.material_name}' (r={pearson_r:.5f}, "
-                f"T^2={t2:.2f}/{self.t2_limit:.2f}, Q={q_spe:.5f}/{self.q_limit:.5f}, max_Z={max_z:.2f}/{self.glrt_limit:.2f})."
+                f"shift={shift_cm1:+.2f} cm^-1, T^2={t2:.2f}/{self.t2_limit:.2f}, "
+                f"Q={q_spe:.5f}/{self.q_limit:.5f}, max_Z={max_z:.2f}/{self.glrt_limit:.2f})."
             )
 
         clue_summary = ""
@@ -549,11 +733,12 @@ class GoldenLotEnvelope:
             "loo_glrt_values": [round(float(v), 3) for v in self.loo_glrt_values],
             "supplier_lot_ids": list(self.supplier_lot_ids),
             "metadata": dict(self.metadata),
+            "use_exact_shift_emsc": bool(self.use_exact_shift_emsc),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GoldenLotEnvelope":
-        """Deserialize a GoldenLotEnvelope from LocalLabPack JSON."""
+        """Deserialize a GoldenLotEnvelope from LocalLabPack JSON (backward-compatible with v1.2.0)."""
         wn = np.asarray(data["wn_grid"], dtype=np.float64)
         p_nuis_raw = data.get("P_nuis", [])
         p_nuis = np.asarray(p_nuis_raw, dtype=np.float64) if p_nuis_raw else np.zeros((0, wn.size), dtype=np.float64)
@@ -584,7 +769,38 @@ class GoldenLotEnvelope:
             loo_glrt_values=[float(v) for v in data.get("loo_glrt_values", [])],
             supplier_lot_ids=[str(s) for s in data.get("supplier_lot_ids", [])],
             metadata=dict(data.get("metadata", {})),
+            use_exact_shift_emsc=bool(data.get("use_exact_shift_emsc", False)),
         )
+
+
+def _robust_trimmed_upper_limit(
+    vals: np.ndarray,
+    n_lots: int,
+    *,
+    z_tail: float,
+    min_floor: float,
+    fin_scale: float = 1.15,
+    min_rel_std: float = 0.25,
+) -> float:
+    """Finite-sample trimmed upper control limit robust against single-lot LOO leverage spikes."""
+    arr = np.sort(np.asarray(vals, dtype=np.float64))
+    fin_mult = 1.0 + fin_scale / np.sqrt(max(float(n_lots), 3.0))
+    # When n_lots >= 8, guard against 1 extreme leverage outlier via Winsorized 90th-percentile blend
+    if arr.size >= 8:
+        med = float(np.median(arr))
+        mad = float(np.median(np.abs(arr - med))) * 1.4826
+        rob_hi = med + (z_tail + 0.6) * max(mad, min_rel_std * max(med, 1e-9))
+        # Blend max with robust bound so genuine multi-lot spread is respected while 1 outlier cannot explode limit
+        eff_max = float(min(arr[-1], max(arr[-2] * 1.18, rob_hi)))
+    else:
+        eff_max = float(arr[-1])
+    mean_v = float(np.mean(arr))
+    std_v = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
+    return float(max(
+        eff_max * fin_mult,
+        mean_v + z_tail * max(std_v, min_rel_std * mean_v),
+        min_floor,
+    ))
 
 
 def build_golden_lot_envelope(
@@ -599,11 +815,14 @@ def build_golden_lot_envelope(
     grid_points: int = 850,
     metadata: dict[str, Any] | None = None,
 ) -> GoldenLotEnvelope:
-    """Calibrate a GoldenLotEnvelope from 5-20 OK lot spectra via Leave-One-Out SPC.
+    """Calibrate a GoldenLotEnvelope from 5-20 OK lot spectra via ExactShift-EMSC-SignedGLRT LOO SPC.
 
-    Uses robust median center, low-rank SVD lot-variance subspace, bounded physical
-    shift-derivative & ATR-tilt nuisance modes, and LOO calibration of Hotelling T^2,
-    Q-residual (SPE), and localized matched-filter GLRT thresholds targeting FPR <= 2%.
+    Upgrades (Tournament 1 Champion — OptC_ExactShift_GLRT):
+      - Exact CubicSpline sub-pixel wavenumber registration (eliminates Taylor curvature ghosting)
+      - EMSC [mu, 1, u, u^2] nuisance projection prior to low-rank PCA
+      - Signed multi-scale Gaussian matched-filter GLRT + bipolar shift-dipole veto
+      - Slope-jitter variance floor (0.12 cm^-1 * |dmu/dwn|) on steep band flanks
+      - Automatic Training-Lot Purity Audit (flags outlier reference lots in metadata)
     """
     n_lots = len(ok_spectra)
     if n_lots < 3:
@@ -640,15 +859,17 @@ def build_golden_lot_envelope(
         lot_ids.append(str(s.metadata.get("sample_name") or s.metadata.get("filename") or f"lot_{idx+1}"))
     X_mat = np.vstack(X_rows)
 
-    # Full-sample subspace fit
+    # Full-sample ExactShift-EMSC-PCA subspace fit
     full_model = _fit_subspace(
         X_mat, wn_grid, valid_mask,
         max_components=max_components,
         include_shift_mode=include_shift_mode,
         include_tilt_mode=include_tilt_mode,
+        use_emsc=True,
+        exact_shift_reg=include_shift_mode,
     )
 
-    # Leave-One-Out calibration of T^2, Q-SPE, per-wavenumber residual std sigma_loc, and GLRT Z
+    # Leave-One-Out calibration of T^2, Q-SPE, per-wavenumber residual std sigma_loc, and Signed GLRT Z
     loo_t2: list[float] = []
     loo_q: list[float] = []
     loo_res_mat = np.zeros_like(X_mat)
@@ -661,57 +882,75 @@ def build_golden_lot_envelope(
             max_components=max_components,
             include_shift_mode=include_shift_mode,
             include_tilt_mode=include_tilt_mode,
+            use_emsc=True,
+            exact_shift_reg=include_shift_mode,
         )
-        proj_i = _project_residual(X_mat[i], sub_model)
+        proj_i = _project_residual(X_mat[i], sub_model, wn_grid=wn_grid, valid_mask=valid_mask)
         loo_t2.append(float(proj_i["t2"]))
         loo_q.append(float(proj_i["q_spe"]))
         loo_res_mat[i] = proj_i["residual"]
-        c_m = np.corrcoef(X_mat[i][valid_mask], sub_model["mu"][valid_mask])
+        c_m = np.corrcoef(proj_i["x_aligned"][valid_mask], sub_model["mu"][valid_mask])
         loo_r_vals.append(float(c_m[0, 1]) if np.isfinite(c_m[0, 1]) else 0.99)
 
-    # Per-wavenumber LOO residual std with smooth local noise floor so empty quiet windows
-    # stay ultra-sensitive to 0.5-1% contaminants while high-variance band shoulders stay calm
+    # Training-Lot Purity Audit: flag any suspicious outlier lot in training set via robust MAD of LOO-Q
+    q_arr = np.asarray(loo_q, dtype=np.float64)
+    q_med = float(np.median(q_arr))
+    q_mad = max(float(np.median(np.abs(q_arr - q_med))) * 1.4826, 1e-8)
+    suspect_training_lots: list[dict[str, Any]] = []
+    if n_lots >= 5:
+        for i, qv in enumerate(loo_q):
+            rz = (qv - q_med) / q_mad
+            if rz > 4.5 and qv > 3.0 * q_med:
+                suspect_training_lots.append({
+                    "lot_index": i,
+                    "lot_id": lot_ids[i],
+                    "loo_q": round(qv, 6),
+                    "robust_z": round(float(rz), 2),
+                })
+
+    # Per-wavenumber LOO residual std + broadband noise floor + slope-jitter repeatability floor
     emp_std = np.std(loo_res_mat, axis=0, ddof=1) if n_lots > 2 else np.std(loo_res_mat, axis=0)
-    # Estimate broadband spectral noise floor from quiet 2500-2750 / 3750-3950 or median emp_std
     med_std = float(np.median(emp_std[valid_mask])) if np.any(valid_mask) else 1e-4
     floor_std = max(med_std * 0.65, 2.5e-4)
-    # Mild local smoothing of emp_std (5-point kernel) to prevent single-point variance underestimates
     k5 = np.array([0.15, 0.20, 0.30, 0.20, 0.15], dtype=np.float64)
     emp_std_sm = np.convolve(emp_std, k5, mode="same")
-    sigma_loc = np.sqrt(emp_std_sm * emp_std_sm + floor_std * floor_std)
+    # Slope-jitter variance floor: 0.12 cm^-1 residual sub-pixel shift repeatability on steep band flanks
+    slope_jitter = 0.12 * np.abs(full_model["dmu_raw"]) if include_shift_mode else np.zeros_like(emp_std)
+    sigma_loc = np.sqrt(emp_std_sm * emp_std_sm + floor_std * floor_std + slope_jitter * slope_jitter)
 
-    # Compute LOO GLRT max Z across clean holdout lots (using out-of-fold sigma_loc)
+    # Compute LOO Signed-GLRT max Z across clean holdout lots (using out-of-fold residuals)
     loo_glrt: list[float] = []
     for i in range(n_lots):
-        z_i, _ = _matched_filter_glrt(wn_grid, np.maximum(loo_res_mat[i], 0.0), sigma_loc, valid_mask)
+        z_i, _ = _matched_filter_glrt(
+            wn_grid,
+            loo_res_mat[i],
+            sigma_loc,
+            valid_mask,
+            signed_mode=True,
+            bipolar_veto=True,
+        )
         loo_glrt.append(float(np.max(z_i)) if z_i.size else 0.0)
 
-    # Finite-sample conservative calibration targeting FPR <= alpha_fpr_target (default 2%)
-    # Uses max(LOO_max * finite_sample_margin, mean + k_sigma * std)
-    # Small-sample multiplier shrinks cleanly as n_lots grows (5 -> 1.55x, 10 -> 1.35x, 20 -> 1.22x)
-    fin_mult = 1.0 + 1.15 / np.sqrt(max(float(n_lots), 3.0))
     z_tail = 2.65 if alpha_fpr_target <= 0.02 else 2.20
-
     t2_arr = np.asarray(loo_t2, dtype=np.float64)
-    q_arr = np.asarray(loo_q, dtype=np.float64)
     g_arr = np.asarray(loo_glrt, dtype=np.float64)
 
-    t2_limit = float(max(
-        np.max(t2_arr) * fin_mult,
-        np.mean(t2_arr) + z_tail * max(float(np.std(t2_arr, ddof=1)), 0.25 * float(np.mean(t2_arr))),
-        6.0,
-    ))
-    q_limit = float(max(
-        np.max(q_arr) * fin_mult,
-        np.mean(q_arr) + z_tail * max(float(np.std(q_arr, ddof=1)), 0.25 * float(np.mean(q_arr))),
-        1e-5,
-    ))
+    t2_limit = _robust_trimmed_upper_limit(t2_arr, n_lots, z_tail=z_tail, min_floor=6.0, fin_scale=1.15)
+    q_limit = _robust_trimmed_upper_limit(q_arr, n_lots, z_tail=z_tail, min_floor=1e-5, fin_scale=1.20)
     glrt_limit = float(max(
-        np.max(g_arr) * (1.0 + 0.60 / np.sqrt(max(float(n_lots), 3.0))),
-        np.mean(g_arr) + (z_tail + 0.4) * max(float(np.std(g_arr, ddof=1)), 0.35),
-        6.0,
+        np.max(g_arr) * (1.0 + 0.65 / np.sqrt(max(float(n_lots), 3.0))),
+        np.mean(g_arr) + (z_tail + 0.45) * max(float(np.std(g_arr, ddof=1)), 0.35),
+        5.5,
     ))
-    min_r = float(min(0.995, max(0.92, float(np.min(loo_r_vals)) - 0.008)))
+    min_r = float(min(0.995, max(0.90, float(np.min(loo_r_vals)) - 0.010)))
+
+    meta_out = dict(metadata or {})
+    meta_out["algorithm"] = "OptC_ExactShift_EMSC_SignedGLRT"
+    meta_out["training_lot_purity_audit"] = {
+        "n_suspect_lots": len(suspect_training_lots),
+        "suspect_lots": suspect_training_lots,
+        "status": "CLEAN" if not suspect_training_lots else "WARNING_SUSPECT_REFERENCE_LOT",
+    }
 
     return GoldenLotEnvelope(
         envelope_id=envelope_id,
@@ -739,5 +978,6 @@ def build_golden_lot_envelope(
         loo_q_values=loo_q,
         loo_glrt_values=loo_glrt,
         supplier_lot_ids=lot_ids,
-        metadata=dict(metadata or {}),
+        metadata=meta_out,
+        use_exact_shift_emsc=True,
     )

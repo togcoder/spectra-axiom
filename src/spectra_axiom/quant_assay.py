@@ -1,28 +1,36 @@
-"""North Star IV (v1.2.0) — Quantitative Composition (wt%) & Industrial Process Gauges.
+"""North Star IV (v1.2.1 — Tournament 4A & 4B Champions) — Quantitative Composition (wt%) & Matrix-Aware Industrial Process Gauges.
 
 Addresses the fundamental industrial spectroscopy need beyond qualitative ID:
-  1. Small-N (3-10 standards) Quantitative wt% Calibration Engine:
-     - Internal-standard band-ratio Beer-Lambert calibration (contact-pressure &
-       thickness invariant, compensating molar absorptivity ratios eps_a / eps_r)
+  1. Small-N (3-10 standards) Quantitative wt% Calibration Engine (Tournament 4B Champion: OptB_PhysicsRational_AutoLOO):
+     - Internal-standard band-ratio Beer-Lambert calibration competing via strict LOO-CV across:
+       (a) Linear Beer-Lambert: ``w = c0 + c1 * R``
+       (b) Exact Binary Dilution / Optical Stray-Light Rational Law: ``w = c0 + c1 * R / (1 + k * R)``
+           (exact analytical solution for binary weight-fraction ratio ``R = (eps_a/eps_r)*w/(1-w)``
+           and concave/convex stray-light saturation with monotone slope constraint)
+       (c) Monotone Quadratic Polynomial: ``w = c0 + c1 * R + c2 * R^2``
      - Full-spectrum / ROI Ridge regression with LOO-CV regularization selection
-     - Exact Leave-One-Out RMSEP, R^2, and small-sample Student-t 95% prediction CI
+     - Exact Leave-One-Out RMSEP, R^2, and hybrid small-N 95% Student-t / LOO-residual prediction CI
      - Hard Safety Interlock: refuses certified wt% output on QC-FAIL, high-residual
        spectral OOD, or extrapolation outside the calibrated concentration range
-     - JSON serialization for zero-code LocalLabPack storage.
-  2. Standardized Industrial Process Gauges (material-relevance gated):
-     - Epoxy cure (oxirane 915 / phenyl 1608 or 1509 cm^-1)
+     - JSON serialization for zero-code LocalLabPack storage (backward compatible with v1.2.0).
+  2. Standardized Matrix-Aware Industrial Process Gauges (Tournament 4A Champion: OptB_PhysicsMatrixAware):
+     - Token-boundary material gating (eliminates substring collisions such as ``pe`` in ``polyimide_pi_pei``
+       or ``pp`` in ``ppo_phenolic``) paired with spectral self-verification dual-gates
+     - Epoxy cure (oxirane 915 / phenyl 1509 or 1608 cm^-1 with full BPA-triad auto-gate)
      - Polyurethane residual -NCO (2270 cm^-1) & urethane C=O H-bonding index
-     - Silicone cure (Si-H 2160 / Si-CH3 1260 cm^-1 + vinyl check)
+     - Silicone cure (Si-H 2160 / Si-CH3 1260 cm^-1)
      - UV-Acrylate / Methacrylate cure (C=C 810 & 1635 / C=O 1725 cm^-1)
-     - Polyolefin Carbonyl Oxidation Index (CI) & Hydroxyl/Hydrolysis Index (HI)
-     - Semi-crystalline Polymer Crystallinity (PP 998/973, PE 730/720, PET 1340/1370,
-       PA 1201/1124, PTFE 638/625 & 778 cm^-1).
+     - Polyolefin Carbonyl Oxidation Index (CI) with native-carbonyl / fatty-acid / ester veto
+     - Hydroxyl / Hydrolysis Index (HI) with native-OH/NH matrix exclusion & real aliphatic C-H floor
+     - Semi-crystalline Polymer Crystallinity (PP 998/973, PE Zerbi 730/720 on raw un-interpolated
+       spectrum with single shared linear baseline 700-750 cm^-1, PET 1340/1370, PA 1201/1124, PTFE 638/778).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import re
 from typing import Any, Sequence
 
 import numpy as np
@@ -32,8 +40,15 @@ from spectra_axiom.opus_io import Spectrum
 
 
 # =============================================================================
-# Helper: local baseline-subtracted band integration (contact-invariant ratios)
+# Helpers: token-boundary parsing, local baseline integration, shared doublet baseline
 # =============================================================================
+
+def _tokenize_family(fam: str | None) -> set[str]:
+    """Split a material family/species hint into exact lowercase alphanumeric tokens."""
+    if not fam:
+        return set()
+    return {t for t in re.split(r"[^a-z0-9]+", str(fam).strip().lower()) if t}
+
 
 def _band_area(
     wn: np.ndarray,
@@ -54,7 +69,6 @@ def _band_area(
         wx = wx[::-1]
         yx = yx[::-1]
     if local_linear_baseline and wx.size >= 4:
-        # Linear chord connecting window edges removes residual local baseline offset
         y0, y1 = float(yx[0]), float(yx[-1])
         chord = y0 + (y1 - y0) * (wx - wx[0]) / max(float(wx[-1] - wx[0]), 1e-9)
         y_net = np.maximum(yx - chord, 0.0)
@@ -63,6 +77,40 @@ def _band_area(
     area = float(np.trapezoid(y_net, wx)) if hasattr(np, "trapezoid") else float(np.trapz(y_net, wx))
     height = float(np.max(y_net)) if y_net.size else 0.0
     return area, height
+
+
+def _shared_baseline_doublet_areas(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    base_lo: tuple[float, float],
+    base_hi: tuple[float, float],
+    win1: tuple[float, float],
+    win2: tuple[float, float],
+) -> tuple[float, float, float]:
+    """Integrate two closely spaced doublet peaks (e.g. PE 730/720 cm^-1) over ONE shared linear baseline."""
+    m = valid & (wn >= base_lo[0]) & (wn <= base_hi[1])
+    if int(np.sum(m)) < 8:
+        return 0.0, 0.0, 0.0
+    wx = wn[m].astype(np.float64)
+    yx = np.maximum(y[m].astype(np.float64), 0.0)
+    if wx[0] > wx[-1]:
+        wx, yx = wx[::-1], yx[::-1]
+    mlo = (wx >= base_lo[0]) & (wx <= base_lo[1])
+    mhi = (wx >= base_hi[0]) & (wx <= base_hi[1])
+    if not np.any(mlo) or not np.any(mhi):
+        return 0.0, 0.0, 0.0
+    x0, y0 = float(np.median(wx[mlo])), float(np.percentile(yx[mlo], 25))
+    x1, y1 = float(np.median(wx[mhi])), float(np.percentile(yx[mhi], 25))
+    bl = y0 + (y1 - y0) * (wx - x0) / max(x1 - x0, 1e-9)
+    ynet = np.maximum(yx - bl, 0.0)
+    m1 = (wx >= win1[0]) & (wx <= win1[1])
+    m2 = (wx >= win2[0]) & (wx <= win2[1])
+    trap = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+    a1 = float(trap(ynet[m1], wx[m1])) if int(np.sum(m1)) >= 2 else 0.0
+    a2 = float(trap(ynet[m2], wx[m2])) if int(np.sum(m2)) >= 2 else 0.0
+    hmax = float(np.max(ynet[m1 | m2])) if np.any(m1 | m2) else 0.0
+    return a1, a2, hmax
 
 
 def _resample_roi(
@@ -78,6 +126,21 @@ def _resample_roi(
     yi = np.interp(wn_grid, ws, ys)
     nrm = float(np.linalg.norm(yi))
     return yi / nrm if nrm > 1e-9 else np.zeros_like(wn_grid)
+
+
+def _band_ratio_design(
+    xv: np.ndarray,
+    mode: str,
+    rational_k: float = 0.0,
+) -> np.ndarray:
+    """Construct band-ratio design matrix for linear, poly2, or exact binary/stray-light rational law."""
+    if mode == "poly2":
+        return np.column_stack([np.ones_like(xv), xv, xv * xv])
+    if mode == "rational":
+        denom = np.maximum(1.0 + rational_k * xv, 0.12)
+        u = xv / denom
+        return np.column_stack([np.ones_like(xv), u])
+    return np.column_stack([np.ones_like(xv), xv])
 
 
 # =============================================================================
@@ -170,6 +233,10 @@ class QuantitativeAssayModel:
     standard_y_values: list[float] = field(default_factory=list)
     loo_predictions: list[float] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Tournament 4B Champion fields (exact binary/stray-light rational law + hybrid small-N PI)
+    band_ratio_mode: str = "linear"  # "linear" | "poly2" | "rational"
+    rational_k: float = 0.0
+    loo_abs_p95: float = 0.0
 
     def predict(
         self,
@@ -179,7 +246,7 @@ class QuantitativeAssayModel:
         upstream_qc_verdict: str | None = None,
         allow_extrapolation_margin_frac: float = 0.05,
     ) -> QuantitativePrediction:
-        """Predict wt% with 95% Student-t CI and hard OOD / QC-FAIL safety interlock."""
+        """Predict wt% with calibrated 95% CI and hard OOD / QC-FAIL safety interlock."""
         sname = sample_name or str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "sample")
         x_spec = _resample_roi(spec, self.wn_grid)
 
@@ -198,27 +265,28 @@ class QuantitativeAssayModel:
             a_area, _ = _band_area(spec.wavenumbers, spec.corrected, spec.valid_mask, *self.analyte_window_cm1)
             r_area, _ = _band_area(spec.wavenumbers, spec.corrected, spec.valid_mask, *self.reference_window_cm1)
             feat_ratio = a_area / max(r_area, 1e-9)
-            if self.poly_degree >= 2:
-                phi = np.array([1.0, feat_ratio, feat_ratio * feat_ratio], dtype=np.float64)
-            else:
-                phi = np.array([1.0, feat_ratio], dtype=np.float64)
+            eff_mode = self.band_ratio_mode
+            if eff_mode == "linear" and self.poly_degree >= 2 and self.coef.size == 3:
+                eff_mode = "poly2"
+            phi = _band_ratio_design(np.array([feat_ratio], dtype=np.float64), eff_mode, self.rational_k)[0]
             y_hat = float(phi @ self.coef)
             h0 = float(phi @ self.xtx_inv @ phi)
         else:
             xc = x_spec - self.ridge_x_mean
             y_hat = float(self.ridge_intercept + np.dot(xc, self.ridge_weights))
-            # Leverage in SVD subspace of standards
             if self.spec_basis.size > 0:
                 sc = self.spec_basis @ dx
                 h0 = float(sc @ self.ridge_design_cov_inv @ sc) + (1.0 / max(self.n_standards, 1))
             else:
                 h0 = 1.0 / max(self.n_standards, 1)
 
-        # Student-t 95% prediction interval
+        # Hybrid small-N 95% prediction interval: max(Student-t LOO-RMSEP, finite-sample LOO 95th-pct floor)
         df = max(int(self.df_residual), 1)
         t_crit = float(student_t.ppf(0.975, df=df))
         se_pred = max(self.loo_rmsep_wt_pct, 1e-4) * float(np.sqrt(1.0 + max(h0, 0.0)))
         half_w = t_crit * se_pred
+        if self.loo_abs_p95 > 0.0:
+            half_w = max(half_w, 1.15 * self.loo_abs_p95)
 
         cal_span = max(self.y_max_wt_pct - self.y_min_wt_pct, 1.0)
         extrap_pad = cal_span * float(allow_extrapolation_margin_frac)
@@ -255,13 +323,13 @@ class QuantitativeAssayModel:
                 codes.append("QUANT_REFUSED_HIGH_LEVERAGE")
                 notes.append(f"Leverage h0={h0:.3f} exceeds safe calibration limit ({self.leverage_limit:.3f}).")
         else:
-            # In calibrated range & matrix verified
             near_edge = (y_hat < self.y_min_wt_pct) or (y_hat > self.y_max_wt_pct) or (spec_res_ratio > 0.85 * self.residual_limit)
             status = "WARNING_NEAR_BOUNDARY" if near_edge else "CERTIFIED_IN_RANGE"
             codes.append("QUANT_WARNING_NEAR_BOUNDARY" if near_edge else "QUANT_CERTIFIED_OK")
+            mode_tag = f"{self.band_ratio_mode}(k={self.rational_k:.3f})" if self.band_ratio_mode == "rational" else self.band_ratio_mode
             notes.append(
-                f"Calibrated {self.analyte_name} in {self.matrix_name}: {y_hat:.2f} +/- {half_w:.2f} wt% "
-                f"(95% Student-t CI, LOO-RMSEP={self.loo_rmsep_wt_pct:.2f} wt%, n={self.n_standards} stds)."
+                f"Calibrated {self.analyte_name} in {self.matrix_name} [{mode_tag}]: {y_hat:.2f} +/- {half_w:.2f} wt% "
+                f"(95% CI, LOO-RMSEP={self.loo_rmsep_wt_pct:.2f} wt%, n={self.n_standards} stds)."
             )
 
         if refused:
@@ -331,6 +399,9 @@ class QuantitativeAssayModel:
             "analyte_window_cm1": list(self.analyte_window_cm1) if self.analyte_window_cm1 else None,
             "reference_window_cm1": list(self.reference_window_cm1) if self.reference_window_cm1 else None,
             "poly_degree": int(self.poly_degree),
+            "band_ratio_mode": self.band_ratio_mode,
+            "rational_k": float(self.rational_k),
+            "loo_abs_p95": float(self.loo_abs_p95),
             "coef": [float(v) for v in self.coef],
             "xtx_inv": [[float(x) for x in row] for row in self.xtx_inv],
             "x_min_feat": float(self.x_min_feat),
@@ -350,6 +421,8 @@ class QuantitativeAssayModel:
     def from_dict(cls, d: dict[str, Any]) -> "QuantitativeAssayModel":
         aw = d.get("analyte_window_cm1")
         rw = d.get("reference_window_cm1")
+        deg = int(d.get("poly_degree", 1))
+        default_mode = "poly2" if deg >= 2 else "linear"
         return cls(
             model_id=str(d["model_id"]),
             analyte_name=str(d["analyte_name"]),
@@ -369,7 +442,10 @@ class QuantitativeAssayModel:
             leverage_limit=float(d["leverage_limit"]),
             analyte_window_cm1=(float(aw[0]), float(aw[1])) if aw else None,
             reference_window_cm1=(float(rw[0]), float(rw[1])) if rw else None,
-            poly_degree=int(d.get("poly_degree", 1)),
+            poly_degree=deg,
+            band_ratio_mode=str(d.get("band_ratio_mode", default_mode)),
+            rational_k=float(d.get("rational_k", 0.0)),
+            loo_abs_p95=float(d.get("loo_abs_p95", 0.0)),
             coef=np.asarray(d.get("coef", [0.0, 1.0]), dtype=np.float64),
             xtx_inv=np.asarray(d.get("xtx_inv", [[1.0, 0.0], [0.0, 1.0]]), dtype=np.float64),
             x_min_feat=float(d.get("x_min_feat", 0.0)),
@@ -397,11 +473,12 @@ def calibrate_quantitative_assay(
     reference_window_cm1: tuple[float, float] | None = None,
     method: str = "auto",
     poly_degree: int = 1,
+    allow_nonlinear_auto_loo: bool = True,
     roi_window_cm1: tuple[float, float] = (650.0, 3600.0),
     grid_points: int = 600,
     metadata: dict[str, Any] | None = None,
 ) -> QuantitativeAssayModel:
-    """Calibrate a Small-N (3-10 standards) wt% assay model with LOO-CV & OOD guard."""
+    """Calibrate a Small-N (3-10 standards) wt% assay model with Physics-Rational Auto-LOO & OOD guard."""
     n = len(standards)
     if n < 3 or n != len(concentrations_wt_pct):
         raise ValueError(f"Need >= 3 standards with matching concentration labels; got {n} vs {len(concentrations_wt_pct)}.")
@@ -417,7 +494,7 @@ def calibrate_quantitative_assay(
     # Build spectral OOD manifold (mean + top k<=min(3, n-1) SVD modes) & LOO residual limit
     spec_mean = np.mean(X_spec, axis=0)
     Xc = X_spec - spec_mean[None, :]
-    _, s_vals, Vt = np.linalg.svd(Xc, full_matrices=False)
+    _, _, Vt = np.linalg.svd(Xc, full_matrices=False)
     k_ood = min(3, max(1, n - 1), Vt.shape[0])
     spec_basis = Vt[:k_ood].copy()
 
@@ -437,46 +514,83 @@ def calibrate_quantitative_assay(
     if use_method == "auto":
         use_method = "band_ratio" if (analyte_window_cm1 is not None and reference_window_cm1 is not None) else "spectral_ridge"
 
-    loo_preds: list[float] = []
     apparent_eps: float | None = None
 
     if use_method == "band_ratio":
         if analyte_window_cm1 is None or reference_window_cm1 is None:
             raise ValueError("band_ratio calibration requires analyte_window_cm1 and reference_window_cm1.")
-        deg = 2 if (poly_degree >= 2 and n >= 5) else 1
         feats = np.array([
             _band_area(s.wavenumbers, s.corrected, s.valid_mask, *analyte_window_cm1)[0]
             / max(_band_area(s.wavenumbers, s.corrected, s.valid_mask, *reference_window_cm1)[0], 1e-9)
             for s in standards
         ], dtype=np.float64)
 
-        def _design(xv: np.ndarray) -> np.ndarray:
-            return np.column_stack([np.ones_like(xv), xv, xv * xv]) if deg == 2 else np.column_stack([np.ones_like(xv), xv])
+        def _fit_candidate(kind: str, k_param: float = 0.0) -> tuple[float, np.ndarray, np.ndarray, int, np.ndarray]:
+            Phi = _band_ratio_design(feats, kind, k_param)
+            p_dim = Phi.shape[1]
+            reg = np.diag([1e-9] * p_dim)
+            loo_p = np.zeros(n, dtype=np.float64)
+            for i in range(n):
+                tr = np.ones(n, dtype=bool)
+                tr[i] = False
+                P_tr = Phi[tr]
+                c_tr = np.linalg.solve(P_tr.T @ P_tr + reg, P_tr.T @ y[tr])
+                loo_p[i] = float(Phi[i] @ c_tr)
+            xtx_inv = np.linalg.inv(Phi.T @ Phi + reg)
+            coef = xtx_inv @ (Phi.T @ y)
+            rmsep_v = float(np.sqrt(np.mean((y - loo_p) ** 2)))
+            df_v = max(n - p_dim - (1 if kind == "rational" else 0), 1)
+            return rmsep_v, coef, xtx_inv, df_v, loo_p
 
-        Phi = _design(feats)
-        reg = np.diag([1e-10] * Phi.shape[1])
-        xtx_inv = np.linalg.inv(Phi.T @ Phi + reg)
-        coef = xtx_inv @ (Phi.T @ y)
+        if not allow_nonlinear_auto_loo:
+            init_kind = "poly2" if (poly_degree >= 2 and n >= 5) else "linear"
+            rmsep, coef, xtx_inv, df_res, loo_arr = _fit_candidate(init_kind, 0.0)
+            chosen_mode, chosen_k = init_kind, 0.0
+        else:
+            # Tournament 4B Champion (OptB_PhysicsRational_AutoLOO):
+            # Start with linear Beer-Lambert; upgrade to exact binary/stray-light rational law
+            # w = c0 + c1 * R / (1 + k*R) or monotone poly2 ONLY if LOO-RMSEP drops by >= 15%!
+            r_lin, c_lin, inv_lin, df_lin, loo_lin = _fit_candidate("linear", 0.0)
+            best = ("linear", 0.0, r_lin, c_lin, inv_lin, df_lin, loo_lin)
 
-        for i in range(n):
-            tr = np.ones(n, dtype=bool)
-            tr[i] = False
-            P_tr = _design(feats[tr])
-            c_tr = np.linalg.solve(P_tr.T @ P_tr + reg, P_tr.T @ y[tr])
-            loo_preds.append(float(_design(feats[i : i + 1])[0] @ c_tr))
+            if n >= 4:
+                x_max = max(float(np.max(feats)), 1e-6)
+                # k > 0 models exact binary dilution (1-w) in reference denominator;
+                # k < 0 (safe bound 1 + k*x_max >= 0.22) models convex stray-light saturation inversion.
+                k_grid = np.linspace(-0.78 / x_max, 2.50 / x_max, 45)
+                best_rat = None
+                for kv in k_grid:
+                    rr, cr, invr, dfr, loor = _fit_candidate("rational", float(kv))
+                    if cr[1] <= 0.0:
+                        continue
+                    if best_rat is None or rr < best_rat[2]:
+                        best_rat = ("rational", float(kv), rr, cr, invr, dfr, loor)
+                if best_rat is not None and best_rat[2] < best[2] * 0.85:
+                    best = best_rat
 
-        # Estimate apparent molar absorptivity ratio eps_analyte / eps_matrix from linear slope (wt% vs A_a/A_r)
-        # For binary blend y/(100-y) = (eps_r/eps_a) * (A_a/A_r) -> apparent eps_a/eps_r
+            if n >= 5 and (poly_degree >= 2 or allow_nonlinear_auto_loo):
+                r_p2, c_p2, inv_p2, df_p2, loo_p2 = _fit_candidate("poly2", 0.0)
+                if r_p2 < best[2] * 0.85:
+                    g_chk = np.linspace(float(np.min(feats)), float(np.max(feats)), 25)
+                    deriv = c_p2[1] + 2.0 * c_p2[2] * g_chk
+                    if np.all(deriv >= -1e-6):
+                        best = ("poly2", 0.0, r_p2, c_p2, inv_p2, df_p2, loo_p2)
+
+            chosen_mode, chosen_k, rmsep, coef, xtx_inv, df_res, loo_arr = best
+
         pos_m = (y > 1.0) & (y < 99.0) & (feats > 1e-5)
         if int(np.sum(pos_m)) >= 2:
             apparent_eps = float(np.median(feats[pos_m] * (100.0 - y[pos_m]) / y[pos_m]))
 
-        df_res = max(n - Phi.shape[1], 1)
-        lev_limit = float(max(3.0 * Phi.shape[1] / max(n, 1), 1.35))
-        loo_arr = np.asarray(loo_preds, dtype=np.float64)
-        rmsep = float(np.sqrt(np.mean((y - loo_arr) ** 2)))
+        p_eff = coef.size
+        lev_limit = float(max(3.0 * p_eff / max(n, 1), 1.35))
         ss_tot = float(np.sum((y - np.mean(y)) ** 2))
         loo_r2 = float(1.0 - np.sum((y - loo_arr) ** 2) / max(ss_tot, 1e-12))
+        loo_abs_p95 = float(np.percentile(np.abs(y - loo_arr), 95))
+
+        meta_out = dict(metadata or {})
+        meta_out["calibration_selector"] = "OptB_PhysicsRational_AutoLOO" if allow_nonlinear_auto_loo else "fixed"
+        meta_out["selected_band_ratio_mode"] = chosen_mode
 
         return QuantitativeAssayModel(
             model_id=model_id,
@@ -497,15 +611,18 @@ def calibrate_quantitative_assay(
             leverage_limit=lev_limit,
             analyte_window_cm1=analyte_window_cm1,
             reference_window_cm1=reference_window_cm1,
-            poly_degree=deg,
+            poly_degree=2 if chosen_mode == "poly2" else 1,
+            band_ratio_mode=chosen_mode,
+            rational_k=chosen_k,
+            loo_abs_p95=loo_abs_p95,
             coef=coef,
             xtx_inv=xtx_inv,
             x_min_feat=float(np.min(feats)),
             x_max_feat=float(np.max(feats)),
             apparent_eps_ratio=apparent_eps,
             standard_y_values=[float(v) for v in y],
-            loo_predictions=loo_preds,
-            metadata=dict(metadata or {}),
+            loo_predictions=[float(v) for v in loo_arr],
+            metadata=meta_out,
         )
 
     # Full-spectrum / ROI Ridge regression with LOO-selected alpha (dual kernel trick for fast small-N)
@@ -545,6 +662,7 @@ def calibrate_quantitative_assay(
     loo_arr = np.asarray(best_loo, dtype=np.float64)
     ss_tot = float(np.sum((y - np.mean(y)) ** 2))
     loo_r2 = float(1.0 - np.sum((y - loo_arr) ** 2) / max(ss_tot, 1e-12))
+    loo_abs_p95 = float(np.percentile(np.abs(y - loo_arr), 95))
 
     return QuantitativeAssayModel(
         model_id=model_id,
@@ -568,6 +686,7 @@ def calibrate_quantitative_assay(
         ridge_weights=w_f,
         ridge_x_mean=xm_f,
         ridge_design_cov_inv=cov_s_inv,
+        loo_abs_p95=loo_abs_p95,
         standard_y_values=[float(v) for v in y],
         loo_predictions=best_loo,
         metadata=dict(metadata or {}),
@@ -575,7 +694,7 @@ def calibrate_quantitative_assay(
 
 
 # =============================================================================
-# 2. STANDARDIZED INDUSTRIAL PROCESS GAUGES (CURE, AGING, CRYSTALLINITY)
+# 2. STANDARDIZED MATRIX-AWARE INDUSTRIAL PROCESS GAUGES (TOURNAMENT 4A CHAMPION)
 # =============================================================================
 
 @dataclass
@@ -630,36 +749,83 @@ class ProcessGaugeSuiteReport:
         }
 
 
+_CI_ALLOWED_TOKS = frozenset({
+    "pe", "hdpe", "ldpe", "lldpe", "polyethylene", "pp", "polypropylene", "polyolefin",
+    "ps", "polystyrene", "styrenic", "epdm", "sbr", "sbs", "nbr", "abs", "san",
+    "elastomer", "diene", "pvc", "rigid", "rubber", "pib", "butyl", "wax",
+})
+
+_CI_BLOCKED_TOKS = frozenset({
+    "pet", "pbt", "pen", "par", "lcp", "pmma", "pc", "polycarbonate", "polyester", "acrylate", "acrylic",
+    "methacrylate", "pu", "polyurethane", "urethane", "tpu", "pa", "pa6", "pa66", "pa12", "nylon", "polyamide",
+    "eva", "pvac", "pla", "pva", "pvoh", "alkyd", "polyimide", "pi", "pei", "phthalate", "plasticizer",
+    "plasticized", "phenolic", "ppo", "epoxy", "carboxylate", "stearate", "soap", "lipid", "oil", "cellulose",
+    "starch", "sugar", "protein", "melamine", "urea", "silicone", "pdms", "inorganic", "silicate", "carbonate",
+    "caco3", "alumina", "hydroxide", "ptfe", "pvdf", "fkm", "fluoropolymer", "polysulfone", "psu", "pes", "peek",
+})
+
+_HI_NATIVE_OH_NH_BLOCKED = frozenset({
+    "pa", "pa6", "pa66", "pa12", "nylon", "polyamide", "pu", "polyurethane", "urethane", "tpu",
+    "pva", "pvoh", "pvb", "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate",
+    "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "melamine", "urea",
+    "hydroxide", "ath", "alumina", "inorganic", "silicate", "carbonate", "caco3", "sulfate", "phosphate",
+    "ptfe", "fep", "pvdf", "fkm", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes",
+    "silicone", "pdms",
+})
+
+
 def compute_industrial_process_gauges(
     spec: Spectrum,
     *,
     material_family: str = "",
     uncured_reference_ratios: dict[str, float] | None = None,
 ) -> ProcessGaugeSuiteReport:
-    """Compute standardized industrial cure, aging, and crystallinity gauges with material gating.
+    """Compute standardized matrix-aware industrial cure, aging, and crystallinity gauges.
 
-    ``material_family`` (e.g. 'epoxy', 'polyurethane', 'silicone', 'acrylate', 'pp', 'pe',
-    'pet', 'pa6', 'ptfe') determines which gauges are marked ``applicable=True`` (if omitted,
-    spectral self-detection checks whether the required reference bands are physically present).
+    Upgraded with Tournament 4A Champion (OptB_PhysicsMatrixAware):
+      - Exact token-boundary material gating (eliminates substring collisions like 'pe' in 'polyimide_pi_pei')
+      - Dual-gate spectral self-verification for Epoxy, Carbonyl Index (CI), and Hydrolysis Index (HI)
+      - Raw un-interpolated single shared-baseline Zerbi PE 730/720 cm^-1 orthorhombic crystallinity.
     """
     wn = spec.wavenumbers.astype(np.float64, copy=False)
     y = np.maximum(spec.corrected.astype(np.float64, copy=False), 0.0)
     valid = spec.valid_mask
-    fam = material_family.strip().lower()
+    toks = _tokenize_family(material_family)
+    has_hint = bool(toks)
     refs = uncured_reference_ratios or {}
     y_max = max(float(np.max(y[valid])) if np.any(valid) else 0.0, 1e-6)
     sname = str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "spectrum")
 
     gauges: list[ProcessGaugeReading] = []
 
-    # --- 1. EPOXY CURE (Oxirane 915 / Phenyl 1608 or 1509 cm^-1) ---
+    # Shared spectral diagnostic band heights for dual-gate matrix verification
     a_915, h_915 = _band_area(wn, y, valid, 895.0, 935.0)
     a_1608, h_1608 = _band_area(wn, y, valid, 1585.0, 1628.0)
     a_1509, h_1509 = _band_area(wn, y, valid, 1485.0, 1532.0)
+    _, h_1245 = _band_area(wn, y, valid, 1215.0, 1275.0)
+    _, h_830 = _band_area(wn, y, valid, 812.0, 848.0)
+    _, h_co_all = _band_area(wn, y, valid, 1685.0, 1785.0)
+    _, h_am2 = _band_area(wn, y, valid, 1515.0, 1565.0)
+    _, h_ester_co = _band_area(wn, y, valid, 1140.0, 1295.0)
+    _, h_ar1600 = _band_area(wn, y, valid, 1585.0, 1620.0)
+    _, h_acid_940 = _band_area(wn, y, valid, 915.0, 965.0)
+    a_ch, h_ch = _band_area(wn, y, valid, 2810.0, 2990.0)
+    a_oh, h_oh = _band_area(wn, y, valid, 3150.0, 3600.0)
+
+    # --- 1. EPOXY CURE (Oxirane 915 / Phenyl 1509 or 1608 cm^-1) ---
     ref_ep_area = a_1509 if a_1509 > a_1608 * 0.8 else a_1608
     ref_ep_lbl = "1509 cm^-1 (phenyl)" if a_1509 > a_1608 * 0.8 else "1608 cm^-1 (phenyl)"
-    is_epoxy = ("epoxy" in fam or "dgeba" in fam) or (fam == "" and h_1509 > 0.12 * y_max and h_1608 > 0.06 * y_max and h_915 > 0.02 * y_max)
-    if is_epoxy and ref_ep_area > 1e-6:
+    is_epoxy_hint = bool(toks & {"epoxy", "dgeba", "bpa"}) and not bool(toks & {"polycarbonate", "pc", "phenolic", "ppo"})
+    is_epoxy_auto = (
+        (not has_hint)
+        and h_1509 > 0.22 * y_max
+        and h_1608 > 0.08 * y_max
+        and h_1245 > 0.25 * y_max
+        and h_830 > 0.15 * y_max
+        and h_915 > 0.04 * y_max
+        and h_co_all < 0.12 * y_max
+    )
+    if (is_epoxy_hint or is_epoxy_auto) and ref_ep_area > 1e-6:
         r_ep = a_915 / ref_ep_area
         if "epoxy_915_ref" in refs and refs["epoxy_915_ref"] > 1e-6:
             conv = float(np.clip((1.0 - r_ep / refs["epoxy_915_ref"]) * 100.0, 0.0, 100.0))
@@ -688,13 +854,12 @@ def compute_industrial_process_gauges(
 
     # --- 2. POLYURETHANE RESIDUAL -NCO (2270 cm^-1) & URETHANE H-BONDING INDEX ---
     a_nco, h_nco = _band_area(wn, y, valid, 2240.0, 2298.0)
-    a_ch, h_ch = _band_area(wn, y, valid, 2810.0, 2990.0)
-    a_co_hb, h_co_hb = _band_area(wn, y, valid, 1685.0, 1715.0)
-    a_co_free, h_co_free = _band_area(wn, y, valid, 1718.0, 1752.0)
+    a_co_hb, _ = _band_area(wn, y, valid, 1685.0, 1715.0)
+    a_co_free, _ = _band_area(wn, y, valid, 1718.0, 1752.0)
     a_pu_ar, _ = _band_area(wn, y, valid, 1580.0, 1620.0)
     pu_ref_area = a_ch if a_ch > 1e-6 else a_pu_ar
     pu_ref_lbl = "2810-2990 cm^-1" if a_ch > 1e-6 else "1580-1620 cm^-1 (aromatic)"
-    is_pu = ("pu" in fam.split("_") or "polyurethane" in fam or "urethane" in fam or "tpu" in fam) or (fam == "" and h_nco > 0.04 * y_max)
+    is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or ((not has_hint) and h_nco > 0.06 * y_max)
     if is_pu and pu_ref_area > 1e-6:
         nco_ratio = a_nco / pu_ref_area
         st_nco = "UNDER_CURED" if (h_nco > 0.025 * y_max or nco_ratio > 0.02) else "CURED"
@@ -723,7 +888,7 @@ def compute_industrial_process_gauges(
     # --- 3. SILICONE HYDROSILYLATION CURE (Si-H 2160 / Si-CH3 1260 cm^-1) ---
     a_sih, h_sih = _band_area(wn, y, valid, 2115.0, 2210.0)
     a_sich3, h_sich3 = _band_area(wn, y, valid, 1242.0, 1278.0)
-    is_sil = ("silicone" in fam or "pdms" in fam or "siloxane" in fam) or (fam == "" and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
+    is_sil = bool(toks & {"silicone", "pdms", "siloxane"}) or ((not has_hint) and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
     if is_sil and a_sich3 > 1e-6:
         sih_ratio = a_sih / a_sich3
         st_sil = "UNDER_CURED" if (h_sih > 0.02 * y_max or sih_ratio > 0.05) else "CURED"
@@ -742,10 +907,10 @@ def compute_industrial_process_gauges(
         ))
 
     # --- 4. UV-ACRYLATE / METHACRYLATE CURE (C=C 810 & 1635 / C=O 1725 cm^-1) ---
-    a_810, h_810 = _band_area(wn, y, valid, 795.0, 825.0)
-    a_1635, h_1635 = _band_area(wn, y, valid, 1618.0, 1650.0)
-    a_co_ac, h_co_ac = _band_area(wn, y, valid, 1695.0, 1765.0)
-    is_acr = ("acrylate" in fam or "acrylic" in fam or "pmma" in fam or "uv_resin" in fam or "methacrylate" in fam)
+    a_810, _ = _band_area(wn, y, valid, 795.0, 825.0)
+    a_1635, _ = _band_area(wn, y, valid, 1618.0, 1650.0)
+    a_co_ac, _ = _band_area(wn, y, valid, 1695.0, 1765.0)
+    is_acr = bool(toks & {"acrylate", "acrylic", "pmma", "methacrylate", "uv"}) and not bool(toks & {"polyethylene", "polypropylene"})
     if is_acr and a_co_ac > 1e-6:
         r_810 = a_810 / a_co_ac
         r_1635 = a_1635 / a_co_ac
@@ -777,14 +942,31 @@ def compute_industrial_process_gauges(
     # --- 5. THERMAL/UV CARBONYL OXIDATION INDEX (CI) & HYDROLYSIS INDEX (HI) ---
     a_co_ox, h_co_ox = _band_area(wn, y, valid, 1685.0, 1765.0)
     a_ch2_sc, h_ch2_sc = _band_area(wn, y, valid, 1435.0, 1485.0)
-    a_oh, h_oh = _band_area(wn, y, valid, 3150.0, 3600.0)
-    # Carbonyl index applies strictly to non-carbonyl native polymers (PE, PP, PS, EPDM, ABS, PVC, rubbers)
-    native_co_fams = ("pet", "pbt", "pmma", "pc", "polycarbonate", "polyester", "acrylate", "pu", "polyurethane", "pa", "nylon", "eva", "pla", "pva", "alkyd", "polyimide")
-    is_non_co_poly = any(k in fam for k in ("pe", "hdpe", "ldpe", "lldpe", "pp", "polypropylene", "polyethylene", "ps", "polystyrene", "epdm", "sbr", "nbr", "pvc", "abs", "polyolefin")) or (fam == "" and h_ch2_sc > 0.15 * y_max and h_co_ox < 0.45 * y_max)
-    if any(k in fam for k in native_co_fams):
-        is_non_co_poly = False
+    is_non_co_hint = bool(toks & _CI_ALLOWED_TOKS) and not bool(toks & _CI_BLOCKED_TOKS)
+    # Spectral veto for native carbonyl polymers / fatty acids / esters / phenolics
+    looks_native_carbonyl = (
+        h_co_ox >= 0.35 * y_max
+        and (
+            h_ester_co >= 0.30 * y_max
+            or h_am2 >= 0.14 * y_max
+            or h_ar1600 >= 0.20 * y_max
+            or h_acid_940 >= 0.12 * y_max
+        )
+    )
+    if has_hint:
+        is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and (h_ch2_sc >= 0.12 * y_max) and (h_ch >= 0.15 * y_max)
+    else:
+        is_ci_ok = (
+            h_ch >= 0.35 * y_max
+            and h_ch2_sc >= 0.20 * y_max
+            and (not looks_native_carbonyl)
+            and h_oh < 0.20 * y_max
+            and h_ester_co < 0.25 * y_max
+            and h_am2 < 0.10 * y_max
+            and h_co_ox < 0.45 * y_max
+        )
 
-    if is_non_co_poly and a_ch2_sc > 1e-6:
+    if is_ci_ok and a_ch2_sc > 1e-6:
         ci = a_co_ox / a_ch2_sc
         st_ci = "AGED_OXIDIZED" if ci >= 0.15 else "NOMINAL"
         gauges.append(ProcessGaugeReading(
@@ -798,11 +980,15 @@ def compute_industrial_process_gauges(
             gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (CI)",
             applicable=False, value=None, unit="ratio", target_band_cm1="1685-1765 cm^-1", reference_band_cm1="1435-1485 cm^-1",
             status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
-            interpretation="Not applicable: native carbonyl-bearing polymer or non-polyolefin matrix.",
+            interpretation="Not applicable: native carbonyl-bearing polymer, fatty acid/ester, or non-polyolefin matrix.",
         ))
 
-    # Hydroxyl / Hydrolysis Index (applicable to polyolefins, polyesters, polycarbonates, epoxies)
-    if a_ch > 1e-6:
+    # Hydroxyl / Hydrolysis Index: exclude native-OH/NH matrices AND require real aliphatic C-H reference (>=15% y_max)
+    has_real_ch_ref = (h_ch >= 0.15 * y_max) and (a_ch > 1e-3)
+    hi_ok = has_real_ch_ref and not bool(toks & _HI_NATIVE_OH_NH_BLOCKED)
+    if (not has_hint) and (h_am2 >= 0.18 * y_max or h_oh >= 0.65 * y_max):
+        hi_ok = False
+    if hi_ok:
         hi = a_oh / a_ch
         st_hi = "HYDROLYZED" if hi >= 0.25 else "NOMINAL"
         gauges.append(ProcessGaugeReading(
@@ -811,10 +997,17 @@ def compute_industrial_process_gauges(
             status=st_hi, calibrated=False, diagnostic_code="GAUGE_HYDROLYSIS_ELEVATED" if st_hi == "HYDROLYZED" else "GAUGE_HYDROLYSIS_NOMINAL",
             interpretation=f"Hydroxyl/CH ratio HI = {hi:.3f} ({'elevated -OH / moisture uptake or hydrolytic chain scission' if st_hi == 'HYDROLYZED' else 'nominal low -OH'}).",
         ))
+    else:
+        gauges.append(ProcessGaugeReading(
+            gauge_id="hydroxyl_hydrolysis_index", category="aging", name="Hydroxyl / Hydrolysis Index (HI)",
+            applicable=False, value=None, unit="ratio", target_band_cm1="3150-3600 cm^-1", reference_band_cm1="2810-2990 cm^-1",
+            status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
+            interpretation="Not applicable: matrix contains native -OH/-NH groups or lacks an aliphatic C-H reference band.",
+        ))
 
-    # --- 6. SEMI-CRYSTALLINE POLYMER CRYSTALLINITY GAUGES ---
+    # --- 6. SEMI-CRYSTALLINE POLYMER CRYSTALLINITY GAUGES (STRICT TOKEN BOUNDARIES) ---
     # 6a. Polypropylene (iPP): A998 / A973 helical regularity index
-    if "pp" in fam.split("_") or "polypropylene" in fam or "ipp" in fam:
+    if bool(toks & {"pp", "polypropylene", "ipp"}) and not bool(toks & {"ppo", "ppe", "pps", "phenolic"}):
         a_998, _ = _band_area(wn, y, valid, 987.0, 1009.0)
         a_973, _ = _band_area(wn, y, valid, 960.0, 985.0)
         if a_973 > 1e-6:
@@ -828,23 +1021,30 @@ def compute_industrial_process_gauges(
             ))
 
     # 6b. Polyethylene (PE): Zerbi orthorhombic crystalline splitting 730 / (730 + 720)
-    if any(k in fam for k in ("pe", "hdpe", "ldpe", "lldpe", "polyethylene")) and "pet" not in fam and "peek" not in fam:
-        a_730, _ = _band_area(wn, y, valid, 725.5, 738.0)
-        a_720, _ = _band_area(wn, y, valid, 710.0, 725.0)
-        if (a_730 + a_720) > 1e-6:
-            # Zerbi equation: X_c = 1 - (1 - (I_a/I_b)/1.233) / (1 + I_a/I_b) -> bounded [0, 100%]
+    # Uses exact token boundary (NEVER Kapton polyimide_pi_pei or PES!) and single shared linear baseline on raw spectrum
+    is_pe = bool(toks & {"pe", "hdpe", "ldpe", "lldpe", "polyethylene"}) and not bool(
+        toks & {"pet", "pbt", "pen", "pei", "pes", "peek", "ppe", "tpe", "polyimide", "polysulfone", "polyester"}
+    )
+    if is_pe:
+        r_wn = spec.raw_wavenumbers if (spec.raw_wavenumbers is not None and spec.raw_wavenumbers.size >= 50) else wn
+        r_y = spec.raw_absorbance if (spec.raw_absorbance is not None and spec.raw_absorbance.size == r_wn.size) else y
+        r_val = np.ones_like(r_wn, dtype=bool)
+        a_730, a_720, h_doublet = _shared_baseline_doublet_areas(
+            r_wn, r_y, r_val, (698.0, 709.0), (741.0, 752.0), (725.5, 738.0), (710.0, 725.5)
+        )
+        if (a_730 + a_720) > 1e-6 and h_doublet > 0.02 * y_max:
             ratio_ab = a_730 / max(a_720, 1e-9)
             x_c = float(np.clip((1.0 - (1.0 - ratio_ab / 1.233) / (1.0 + ratio_ab)) * 100.0, 0.0, 100.0))
             st_pe = "HIGH_CRYSTALLINITY" if x_c >= 62.0 else ("LOW_CRYSTALLINITY" if x_c < 42.0 else "NOMINAL")
             gauges.append(ProcessGaugeReading(
                 gauge_id="crystallinity_pe", category="crystallinity", name="PE Orthorhombic Crystallinity (Zerbi 730/720 cm^-1)",
-                applicable=True, value=x_c, unit="%", target_band_cm1="725.5-738 cm^-1", reference_band_cm1="710-725 cm^-1",
+                applicable=True, value=x_c, unit="%", target_band_cm1="725.5-738 cm^-1", reference_band_cm1="710-725.5 cm^-1",
                 status=st_pe, calibrated=False, diagnostic_code="GAUGE_CRYST_PE",
-                interpretation=f"Zerbi PE crystallinity proxy X_c = {x_c:.1f}% (A730/A720 = {ratio_ab:.3f}; HDPE typically >60%, LDPE 35-50%).",
+                interpretation=f"Zerbi PE crystallinity proxy X_c = {x_c:.1f}% (shared-baseline raw A730/A720 = {ratio_ab:.3f}; HDPE typically >60%, LDPE 35-50%).",
             ))
 
     # 6c. PET: trans-glycol crystalline 1340 vs gauche amorphous 1370 cm^-1
-    if "pet" in fam or "polyester" in fam:
+    if bool(toks & {"pet", "polyester"}) and not bool(toks & {"lcp", "pla"}):
         a_1340, _ = _band_area(wn, y, valid, 1326.0, 1354.0)
         a_1370, _ = _band_area(wn, y, valid, 1356.0, 1384.0)
         if (a_1340 + a_1370) > 1e-6:
@@ -858,7 +1058,7 @@ def compute_industrial_process_gauges(
             ))
 
     # 6d. Polyamide (PA6 / PA66): alpha-crystalline 1201 / Amide II 1540 cm^-1
-    if any(k in fam for k in ("pa6", "pa66", "pa12", "nylon", "polyamide")):
+    if bool(toks & {"pa", "pa6", "pa66", "pa12", "nylon", "polyamide"}):
         a_1201, _ = _band_area(wn, y, valid, 1188.0, 1214.0)
         a_1540, _ = _band_area(wn, y, valid, 1510.0, 1575.0)
         if a_1540 > 1e-6:
@@ -872,7 +1072,7 @@ def compute_industrial_process_gauges(
             ))
 
     # 6e. PTFE: crystalline helix 638 vs 625 cm^-1 & amorphous 778 cm^-1
-    if "ptfe" in fam or "teflon" in fam:
+    if bool(toks & {"ptfe", "teflon"}):
         a_638, _ = _band_area(wn, y, valid, 631.0, 648.0)
         a_778, _ = _band_area(wn, y, valid, 765.0, 792.0)
         a_1150, _ = _band_area(wn, y, valid, 1120.0, 1180.0)
