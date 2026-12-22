@@ -108,8 +108,8 @@ def test_t7_hierarchical_sibling_micro_discrimination_and_mct_honesty() -> None:
 
 def test_t8_v20_60_archetypes_41_families_and_zero_ood_leakage() -> None:
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 60
-    assert len({a.family_id for a in ont}) == 41
+    assert len(ont) == 68
+    assert len({a.family_id for a in ont}) == 43
 
     new_cases = [
         ("cyclo_olefin_cop", "cyclo_olefin", [(2924, 1.00, 48), (2954, 0.92, 18), (2862, 0.84, 24), (1458, 0.45, 22), (1480, 0.28, 12), (1376, 0.19, 14), (936, 0.12, 16)]),

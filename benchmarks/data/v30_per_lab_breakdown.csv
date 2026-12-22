@@ -1,0 +1,25 @@
+contender,subset,n,n_in_ont,n_ood,t4_n,t4_ok,t4_prec_pct,t4_sp_prec_pct,t3f_n,t3f_ok,t3f_prec_pct,t3c_n,t3c_ok,t3c_prec_pct,act_n,act_ok,act_prec_pct,in_ont_recall_pct,top1_raw_acc_pct,ood_t4_leaks,ood_act_leaks,med_ms
+T14_P3_v30_MondrianStrict,András Gorzsás,1,1,0,0,0,,,0,0,,0,0,,0,0,,0.0,0.0,0,0,322.0
+T14_P3_v30_MondrianStrict,Bruker_OPUS_FF,247,235,12,96,96,100.0,94.79,34,33,97.06,8,8,100.0,138,137,99.28,58.3,85.53,0,0,239.0
+T14_P3_v30_MondrianStrict,Cowger and Primpke,237,237,0,23,22,95.65,95.65,8,8,100.0,0,0,,31,30,96.77,12.66,35.44,0,0,357.5
+T14_P3_v30_MondrianStrict,Davidson et al.,93,93,0,38,38,100.0,100.0,25,25,100.0,0,0,,63,63,100.0,67.74,98.92,0,0,332.2
+T14_P3_v30_MondrianStrict,FLOPP,153,153,0,76,76,100.0,100.0,16,15,93.75,4,4,100.0,96,95,98.96,62.09,87.58,0,0,308.1
+T14_P3_v30_MondrianStrict,Kozloski,96,96,0,4,4,100.0,100.0,11,11,100.0,0,0,,15,15,100.0,15.62,63.54,0,0,377.8
+T14_P3_v30_MondrianStrict,Nicolet_iS5_WhatmanNC,1320,1320,0,66,59,89.39,89.39,36,36,100.0,1,0,0.0,103,95,92.23,7.2,31.21,0,0,380.0
+T14_P3_v30_MondrianStrict,RRUFF_Exotic_OOD,100,0,100,1,0,0.0,0.0,0,0,,0,0,,1,0,0.0,,,1,1,328.4
+T14_P3_v30_MondrianStrict,Synthetic_Blend2,80,80,0,7,7,100.0,100.0,12,12,100.0,18,18,100.0,37,37,100.0,46.25,81.25,0,0,334.4
+T14_P3_v30_MondrianStrict,Synthetic_OOD,60,0,60,0,0,,,0,0,,0,0,,0,0,,,,0,0,222.2
+T14_P3_v30_MondrianStrict,Synthetic_Stress,60,60,0,17,15,88.24,88.24,6,6,100.0,1,1,100.0,24,22,91.67,36.67,73.33,0,0,291.1
+T14_P3_v30_MondrianStrict,USDA_Soil_OOD,100,0,100,0,0,,,0,0,,0,0,,0,0,,,,0,0,358.0
+T14_P3_v30_DualSpaceConsensus,András Gorzsás,1,1,0,0,0,,,0,0,,0,0,,0,0,,0.0,0.0,0,0,322.0
+T14_P3_v30_DualSpaceConsensus,Bruker_OPUS_FF,247,235,12,96,96,100.0,94.79,38,37,97.37,8,8,100.0,142,141,99.3,60.0,85.53,0,0,239.0
+T14_P3_v30_DualSpaceConsensus,Cowger and Primpke,237,237,0,23,22,95.65,95.65,9,9,100.0,0,0,,32,31,96.88,13.08,35.44,0,0,357.5
+T14_P3_v30_DualSpaceConsensus,Davidson et al.,93,93,0,38,38,100.0,100.0,27,27,100.0,0,0,,65,65,100.0,69.89,98.92,0,0,332.2
+T14_P3_v30_DualSpaceConsensus,FLOPP,153,153,0,76,76,100.0,100.0,17,16,94.12,4,4,100.0,97,96,98.97,62.75,87.58,0,0,308.1
+T14_P3_v30_DualSpaceConsensus,Kozloski,96,96,0,4,4,100.0,100.0,11,11,100.0,0,0,,15,15,100.0,15.62,63.54,0,0,377.8
+T14_P3_v30_DualSpaceConsensus,Nicolet_iS5_WhatmanNC,1320,1320,0,67,60,89.55,89.55,58,37,63.79,1,0,0.0,126,97,76.98,7.35,31.21,0,0,380.0
+T14_P3_v30_DualSpaceConsensus,RRUFF_Exotic_OOD,100,0,100,1,0,0.0,0.0,0,0,,0,0,,1,0,0.0,,,1,1,328.4
+T14_P3_v30_DualSpaceConsensus,Synthetic_Blend2,80,80,0,7,7,100.0,100.0,13,13,100.0,18,18,100.0,38,38,100.0,47.5,81.25,0,0,334.4
+T14_P3_v30_DualSpaceConsensus,Synthetic_OOD,60,0,60,0,0,,,0,0,,0,0,,0,0,,,,0,0,222.2
+T14_P3_v30_DualSpaceConsensus,Synthetic_Stress,60,60,0,17,15,88.24,88.24,6,6,100.0,1,1,100.0,24,22,91.67,36.67,73.33,0,0,291.1
+T14_P3_v30_DualSpaceConsensus,USDA_Soil_OOD,100,0,100,0,0,,,0,0,,0,0,,0,0,,,,0,0,358.0

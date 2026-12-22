@@ -186,7 +186,7 @@ static int32_t next_pow2(int32_t m) {
 }
 
 SA_EXPORT int32_t sa_core_version(void) {
-    return 10200; /* v1.2.0 North Star II */
+    return 10300; /* v3.0.0 Dual-Space Mondrian Conformal & 68-Archetype Core */
 }
 
 /* ============================================================================

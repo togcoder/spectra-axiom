@@ -193,8 +193,8 @@ def test_i2_maxwell_fresnel_parity_tail_anchor_and_dual_crystal_n_inf_identifiab
 def test_i3_equivalence_classes_pe_microstructure_and_mct_alumina_guard() -> None:
     # 1. Exact ontology counts invariant
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 60
-    assert len({a.family_id for a in ont}) == 41
+    assert len(ont) == 68
+    assert len({a.family_id for a in ont}) == 43
 
     # 2. HDPE (sharp 730/720 cm^-1 orthorhombic doublet) vs LDPE (single broad 720 cm^-1)
     sp_hdpe = _make_synth(

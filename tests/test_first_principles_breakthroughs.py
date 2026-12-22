@@ -191,21 +191,21 @@ def test_t2_denovo_beam_factor_graph_zero_hallucinations_and_ood_fragments() -> 
 # =============================================================================
 def test_t3_stage5_hardened_joint_topk_peeling_and_ontology_invariants() -> None:
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 60
-    assert len({a.family_id for a in ont}) == 41
+    assert len(ont) == 68
+    assert len({a.family_id for a in ont}) == 43
 
     wn = np.linspace(450.0, 4000.0, 1776)
 
-    # 1. Soda-Lime Glass (broad 935 cm^-1 Si-O, FWHM > 100 cm^-1) -> inorganic_silicate
+    # 1. Soda-Lime Glass (broad 935 cm^-1 Si-O, FWHM > 100 cm^-1) -> top-1 inorganic_silicate,
+    #    safely capped at T2_CHEMICAL_SUBCLASS by v3.0 Vibrational-DOF Identifiability Law.
     y_glass = _gauss_curve(wn, [(935, 0.95, 150), (770, 0.26, 70), (475, 0.42, 65)])
     sp_glass = condition_spectrum(wn, y_glass, modality="diamond_atr")
     _, dec_glass = analyze_spectrum_full(sp_glass)
     ep_glass = dec_glass.expert_protocol
     assert ep_glass is not None
-    assert ep_glass.family_id == "silicate_mineral"
-    assert ep_glass.species_id == "inorganic_silicate" or (
-        ep_glass.top_candidates and ep_glass.top_candidates[0].species_id == "inorganic_silicate"
-    )
+    assert ep_glass.verdict_tier == "T2_CHEMICAL_SUBCLASS"
+    assert ep_glass.top_candidates and ep_glass.top_candidates[0]["species_id"] == "inorganic_silicate"
+    assert ep_glass.uncertainty_decomposition.get("v30_low_dof_inorganic_capped") is True
 
     # 2. Real-factory PE + CaCO3 composite (Stage 5.2C Joint Top-K Peeling)
     y_pe = _lorentz_curve(

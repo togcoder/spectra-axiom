@@ -42,10 +42,10 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
         "zh": "仅限化学大类 (T2) — 因缺少关键峰或存在歧义，已保留物种级结论。",
     },
     "TIER_T1_FUNCTIONAL_GROUPS": {
-        "vi": "Chỉ ghi nhận nhóm chức dao động (T1) — mẫu nằm ngoài bộ 50 nguyên mẫu xác chứng.",
-        "en": "Functional groups only (T1) — sample lies outside the 50 verified archetypes.",
-        "ja": "官能基レベルのみ (T1) — 試料は検証済み 50 原型の範囲外です。",
-        "zh": "仅识别官能团 (T1) — 样品超出 50 种已验证原型范围。",
+        "vi": "Chỉ ghi nhận nhóm chức dao động (T1) — mẫu nằm ngoài bộ 68 nguyên mẫu xác chứng.",
+        "en": "Functional groups only (T1) — sample lies outside the 68 verified archetypes.",
+        "ja": "官能基レベルのみ (T1) — 試料は検証済み 68 原型の範囲外です。",
+        "zh": "仅识别官能团 (T1) — 样品超出 68 种已验证原型范围。",
     },
     "TIER_T0_ABSTAIN_UNKNOWN": {
         "vi": "TỪ CHỐI ĐỊNH DANH (T0) — chất lượng đo hoặc chứng cứ vật lý không đủ tin cậy.",
@@ -305,10 +305,10 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
     },
     # --- Destination V: De Novo Quarantine ---
     "DENOVO_HYPOTHESIS_ONLY": {
-        "vi": "CÁCH LY GIẢ THUYẾT DE NOVO — Chưa xác chứng trong danh mục 50 loài; KHÔNG thay thế kết luận Stage 5 T3/T4.",
-        "en": "DE NOVO HYPOTHESIS QUARANTINE — Unverified in the 50-species ontology; MUST NOT replace Stage 5 T3/T4 verdicts.",
-        "ja": "De Novo 仮説隔離 — 50種オントロジー未検証。Stage 5 T3/T4 確定判定とは厳密に分離されます。",
-        "zh": "从头推测隔离标签 — 未在 50 种本体库中验证，绝不替代 Stage 5 T3/T4 确证结论。",
+        "vi": "CÁCH LY GIẢ THUYẾT DE NOVO — Chưa xác chứng trong danh mục 68 loài; KHÔNG thay thế kết luận Stage 5 T3/T4.",
+        "en": "DE NOVO HYPOTHESIS QUARANTINE — Unverified in the 68-species ontology; MUST NOT replace Stage 5 T3/T4 verdicts.",
+        "ja": "De Novo 仮説隔離 — 68種オントロジー未検証。Stage 5 T3/T4 確定判定とは厳密に分離されます。",
+        "zh": "从头推测隔离标签 — 未在 68 种本体库中验证，绝不替代 Stage 5 T3/T4 确证结论。",
     },
     "DENOVO_OUT_OF_TEMPLATE": {
         "vi": "Phổ ngoại mẫu cố định — ưu tiên sử dụng kết quả Tổ hợp Mảnh Dao động (Compositional Assembly).",
@@ -330,10 +330,10 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
         "zh": "中度同族接近提示：新材料与 '{species}' 共享 {overlap_pct}% 的特征峰。",
     },
     "TRAINER_CLEAN_REGISTRATION": {
-        "vi": "Sẵn sàng lưu vào LocalLabPack: Không phát hiện xung đột nghiêm trọng với 50 loài cơ sở.",
-        "en": "Ready to save into LocalLabPack: No severe band collision detected against the 50 base species.",
-        "ja": "LocalLabPack 保存可能: 基底 50 種との重大なバンド衝突は検出されませんでした。",
-        "zh": "可安全保存至 LocalLabPack：未检出与 50 种基础物种的严重特征峰冲突。",
+        "vi": "Sẵn sàng lưu vào LocalLabPack: Không phát hiện xung đột nghiêm trọng với 68 loài cơ sở.",
+        "en": "Ready to save into LocalLabPack: No severe band collision detected against the 68 base species.",
+        "ja": "LocalLabPack 保存可能: 基底 68 種との重大なバンド衝突は検出されませんでした。",
+        "zh": "可安全保存至 LocalLabPack：未检出与 68 种基础物种的严重特征峰冲突。",
     },
     # --- Destination VII: Plant Provenance Strict Separation ---
     "PROV_SECTION_A_EVIDENCE": {
@@ -353,6 +353,37 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
         "en": "FORENSIC NOTICE: Section B hypotheses are configurable plant-context advisories (via LocalLabPack), NOT verified spectroscopic facts. Field confirmation on the production line is mandatory before closing 8D corrective actions.",
         "ja": "フォレンジック注記: セクション B の仮説は工場設定（LocalLabPack）に基づく参考提案であり、確定的な分光測定事実ではありません。8D 是正処置の確定前に必ず現場確認を行ってください。",
         "zh": "法医声明：B 部分假设系基于工厂可配置语境（LocalLabPack）的参考建议，并非已验证光谱测量事实。在关闭 8D 纠正措施前，必须完成产线现场复核。",
+    },
+    # --- v3.0 Precision Breakthroughs: Analytical NC Filter Strip, Low-DOF Cap & Dual-Space Conformal ---
+    "OPT_NC_FILTER_STRIPPED": {
+        "vi": "Đã phát hiện và tách nền màng lọc Nitrocellulose ({filter_pct}% năng lượng phổ); che vùng mù nền lọc theo nguyên lý Popperian.",
+        "en": "Nitrocellulose membrane filter interference stripped ({filter_pct}% spectral energy); substrate-dominated bands masked via Popperian blind-zone protocol.",
+        "ja": "ニトロセルロース製メンブレンフィルター干渉を除去（スペクトルエネルギー {filter_pct}%）；基板支配帯域をポパー流ブラインドゾーンでマスク。",
+        "zh": "已检出并剥离硝酸纤维素滤膜干扰（占光谱能量 {filter_pct}%）；滤膜主导波段已按波普尔盲区协议掩膜。",
+    },
+    "OPT_NC_FILTER_DROWNED": {
+        "vi": "CẢNH BÁO CHÌM NỀN MÀNG LỌC: Màng lọc Nitrocellulose chiếm {filter_pct}% (>94%) tín hiệu phổ — khóa an toàn ở T2, cần đo lại trực tiếp hạt vi nhựa.",
+        "en": "FILTER-DROWNED SUBSTRATE ALERT: Nitrocellulose membrane accounts for {filter_pct}% (>94%) of absorbance — safely capped at T2; re-scan isolated particle.",
+        "ja": "フィルター飽和警告: ニトロセルロース膜が吸光度の {filter_pct}% (>94%) を占有 — 安全のため T2 に制限。単離粒子を再測定してください。",
+        "zh": "滤膜淹没警报：硝酸纤维素滤膜占据 {filter_pct}% (>94%) 吸光度 — 已安全锁定为 T2，请分离颗粒后重新测定。",
+    },
+    "EPIS_LOW_DOF_INORGANIC_CAP": {
+        "vi": "Định lý Khả năng Định danh Bậc tự do Dao động (v3.0): Khoáng vô cơ dải rộng ({species}) có ít bậc tự do mid-IR — giữ an toàn ở T2, khuyến nghị SEM-EDS/XRF/XRD.",
+        "en": "Vibrational-DOF Identifiability Law (v3.0): Broad-band inorganic ({species}) has low mid-IR degrees of freedom — safely capped at T2; confirm cation via SEM-EDS/XRF/XRD.",
+        "ja": "振動自由度識別定理 (v3.0): 広帯域無機物 ({species}) は中赤外自由度が低いため安全に T2 へ制限 — SEM-EDS/XRF/XRD による元素確認を推奨。",
+        "zh": "振动自由度可辨识定理 (v3.0)：宽带无机物（{species}）中红外自由度不足 — 已安全限定为 T2，建议配合 SEM-EDS/XRF/XRD 确认元素。",
+    },
+    "EPIS_DUAL_SPACE_CONFORMAL_GATE": {
+        "vi": "Cổng Kiểm soát Rủi ro Conformal Mondrian Đa tầng v3.0: kiểm chứng đồng thời hình phổ liên tục (env={env_cos}, d1={d1_cos}, unexp={unexp_e}) và logic băng Popperian.",
+        "en": "v3.0 Multi-Tier Mondrian Conformal Risk Gate: jointly verified continuous analytical shape (env={env_cos}, d1={d1_cos}, unexp={unexp_e}) with Popperian band logic.",
+        "ja": "v3.0 多階層 Mondrian Conformal リスク制御ゲート: 連続解析形状 (env={env_cos}, d1={d1_cos}, unexp={unexp_e}) とポパー流バンド論理を同時検証。",
+        "zh": "v3.0 多层级 Mondrian Conformal 风险门控：已联合验证连续解析谱形（env={env_cos}，d1={d1_cos}，unexp={unexp_e}）与波普尔特征峰逻辑。",
+    },
+    "EPIS_COMPOSITE_NNLS_VETTED": {
+        "vi": "Kiểm duyệt hỗn hợp 2 thành phần bằng NNLS giải tích liên tục (cos={comp_cos}, R²={nnls_r2}): loại trừ hoàn toàn hỗn hợp giả mạo.",
+        "en": "2-Component composite vetted by continuous analytical NNLS (cos={comp_cos}, R²={nnls_r2}): sponge-padded false blends rejected.",
+        "ja": "連続解析 NNLS による2成分複合体精査 (cos={comp_cos}, R²={nnls_r2}): 広帯域スポンジ由来の偽ブレンドを排除。",
+        "zh": "双组分共混物已通过连续解析 NNLS 核验（cos={comp_cos}，R²={nnls_r2}）：已拦截宽带填料伪共混。",
     },
 }
 
