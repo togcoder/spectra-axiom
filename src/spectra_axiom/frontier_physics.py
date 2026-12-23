@@ -91,9 +91,9 @@ def recover_kramers_kronig_dispersion(
     spec: Spectrum,
     *,
     manual_phase_deg: float | None = None,
-    max_phase_deg: float = 65.0,
+    max_phase_deg: float = 95.0,
 ) -> tuple[Spectrum, KKRecoveryReport]:
-    """Recover pure absorptive spectrum k(nu) from Kramers-Kronig / Carbon-Black phase-distorted spectrum.
+    """Recover pure absorptive spectrum k(nu) from Kramers-Kronig / Carbon-Black / Fresnel phase-distorted spectrum.
 
     Because the Hilbert transform obeys H^2 = -I, rotating the analytic signal z(nu) = y(nu) + i*H[y](nu)
     by phase angle phi removes the dispersive real-refractive-index derivative contribution (negative flanks
@@ -117,11 +117,25 @@ def recover_kramers_kronig_dispersion(
     q_floor = float(np.median(y_interp[quiet])) if int(np.sum(quiet)) >= 8 else float(np.percentile(y_interp[valid], 5))
     y_quiet_ref = y_interp - q_floor
     vq0 = y_quiet_ref[valid]
-    quiet_trough = abs(min(0.0, float(np.min(vq0)))) / max(float(np.max(vq0)), 1e-4) if vq0.size else 0.0
+    q_span = float(np.max(vq0) - np.min(vq0)) if vq0.size else 1e-4
+    quiet_trough = abs(min(0.0, float(np.min(vq0)))) / max(q_span, 1e-4) if vq0.size else 0.0
 
-    y_det = _stiff_linear_detrend(wn, y_interp, valid)
-    if int(np.sum(quiet)) >= 8:
-        y_det = y_det - float(np.median(y_det[quiet]))
+    # T23: Anchor strong dispersive external-reflection spectra directly to the chemically quiet floor
+    # so genuine negative troughs below an elevated quiet baseline are preserved for Hilbert phase recovery.
+    # On ATR modalities, evanescent absorption already follows a gently sloped baseline where stiff linear detrending
+    # preserves exact Kramers-Kronig phase angles.
+    is_atr = str(getattr(spec, "modality", "")).lower() in ("diamond_atr", "ge_atr", "znse_atr")
+    q1 = valid & (wn >= 2500.0) & (wn <= 2750.0)
+    q2 = valid & (wn >= 3750.0) & (wn <= 3950.0)
+    if (not is_atr) and quiet_trough >= 0.12 and int(np.sum(q1)) >= 6 and int(np.sum(q2)) >= 6:
+        x1, y1 = float(np.median(wn[q1])), float(np.median(y_interp[q1]))
+        x2, y2 = float(np.median(wn[q2])), float(np.median(y_interp[q2]))
+        slope = (y2 - y1) / max(x2 - x1, 1.0)
+        y_det = y_interp - (y1 + slope * (wn - x1))
+    else:
+        y_det = _stiff_linear_detrend(wn, y_interp, valid)
+        if int(np.sum(quiet)) >= 8:
+            y_det = y_det - float(np.median(y_det[quiet]))
 
     h_y = _hilbert_padded(y_det)
 
@@ -135,6 +149,7 @@ def recover_kramers_kronig_dispersion(
 
     before_neg_ratio = _neg_energy_ratio(y_det)
     v0 = y_det[valid]
+    tot_e0 = float(np.sum(v0 ** 2)) + 1e-12
     peak_scale_0 = float(max(np.max(v0), 1e-4)) if v0.size else 1e-4
     det_trough = abs(min(0.0, float(np.min(v0)))) / peak_scale_0 if v0.size else 0.0
 
@@ -143,10 +158,10 @@ def recover_kramers_kronig_dispersion(
     maj_before = round(float(wn[pks0[int(np.argmax(y_det[pks0]))]]), 1) if pks0.size > 0 else None
 
     if manual_phase_deg is not None and np.isfinite(manual_phase_deg):
-        opt_phi = float(np.clip(manual_phase_deg, -85.0, 85.0))
+        opt_phi = float(np.clip(manual_phase_deg, -95.0, 95.0))
         applied = abs(opt_phi) >= 0.5
     else:
-        # Objective: minimize negative dispersive energy ratio + deepest negative trough
+        # Objective: minimize negative dispersive energy ratio + deepest negative trough (strictly intrinsic, zero library peeking)
         def _loss(phi: float) -> float:
             rot = _kk_rotate(y_det, h_y, phi)
             if int(np.sum(quiet)) >= 8:
@@ -154,14 +169,15 @@ def recover_kramers_kronig_dispersion(
             vr = rot[valid]
             pos_e = float(np.sum(np.maximum(vr, 0.0) ** 2))
             neg_e = float(np.sum(np.minimum(vr, 0.0) ** 2))
-            if pos_e < 0.25 * float(np.sum(np.maximum(v0, 0.0) ** 2)):
+            if pos_e < 0.25 * tot_e0:
                 return 10.0  # Reject inverted solutions
             neg_ratio = neg_e / max(pos_e + neg_e, 1e-12)
             pk_r = max(float(np.max(vr)), 1e-4)
             deep_trough = abs(min(0.0, float(np.min(vr)))) / pk_r
-            return neg_ratio + 0.35 * (deep_trough ** 2) + 0.00015 * (phi / 45.0) ** 2
+            return neg_ratio + 0.35 * (deep_trough ** 2) + 0.0001 * (phi / 45.0) ** 2
 
-        coarse = np.linspace(-max_phase_deg, max_phase_deg, 131)
+        n_coarse = max(131, int(round(2.0 * max_phase_deg)) + 1)
+        coarse = np.linspace(-max_phase_deg, max_phase_deg, n_coarse)
         coarse_vals = [_loss(float(p)) for p in coarse]
         best_c = float(coarse[int(np.argmin(coarse_vals))])
         fine = np.linspace(max(-max_phase_deg, best_c - 2.0), min(max_phase_deg, best_c + 2.0), 33)
@@ -277,6 +293,62 @@ def recover_kramers_kronig_dispersion(
         after_curve=[round(float(x), 4) for x in y_rot[::stride]],
     )
     return recovered_spec, report
+
+
+def relieve_beer_lambert_saturation(
+    spec: Spectrum,
+    *,
+    gamma: float = 1.65,
+) -> tuple[Spectrum, bool]:
+    """First-principles optical ceiling de-saturation for heavily saturated non-ATR spectra.
+
+    Triggered strictly by physical Beer-Lambert ceiling saturation (max A >= 2.2 AU with >= 3%
+    valid channels >= 1.8 AU, or max A >= 3.5 AU with >= 1.5% channels >= 2.0 AU) on non-ATR
+    modalities (transmission / drifts / micro_mct). Applies a strictly monotonic convex power
+    transform to restore relative dynamic contrast between saturated primary bands and
+    unsaturated minor bands without altering peak wavenumbers or consulting any library.
+    """
+    vm = spec.valid_mask
+    if int(np.sum(vm)) < 30 or spec.modality in ("diamond_atr", "ge_atr", "znse_atr"):
+        return spec, False
+    raw_v = spec.absorbance[vm]
+    max_a = float(np.max(raw_v))
+    frac_18 = float(np.mean(raw_v >= 1.8))
+    frac_20 = float(np.mean(raw_v >= 2.0))
+    is_sat = (max_a >= 2.2 and frac_18 >= 0.03) or (max_a >= 3.5 and frac_20 >= 0.015)
+    if not is_sat:
+        return spec, False
+    y = np.maximum(spec.corrected, 0.0)
+    ymax = float(np.max(y[vm]))
+    if ymax <= 1e-6:
+        return spec, False
+    y_desat = ((np.clip(y / ymax, 0.0, 1.0)) ** gamma) * ymax
+    sig = max(estimate_noise_sigma(spec.wavenumbers, y_desat, vm), spec.sigma_noise * 0.5)
+    sp_out = Spectrum(
+        wavenumbers=spec.wavenumbers.copy(),
+        absorbance=y_desat.copy(),
+        baseline=np.zeros_like(spec.wavenumbers),
+        corrected=y_desat.copy(),
+        valid_mask=vm.copy(),
+        sigma_noise=sig,
+        modality=spec.modality,
+        source_unit=spec.source_unit,
+        mask_ranges=dict(spec.mask_ranges),
+        metadata={**spec.metadata, "beer_lambert_sat_relieved": True, "sat_frac_18": round(frac_18, 3)},
+        raw_wavenumbers=spec.raw_wavenumbers,
+        raw_absorbance=spec.raw_absorbance,
+        raw_snr=spec.raw_snr,
+        denoised_applied=spec.denoised_applied,
+        water_vapor_detected=spec.water_vapor_detected,
+        water_vapor_suppressed=spec.water_vapor_suppressed,
+        water_vapor_spikes=spec.water_vapor_spikes,
+        modality_provenance=spec.modality_provenance,
+        modality_verified=spec.modality_verified,
+        nc_filter_stripped=spec.nc_filter_stripped,
+        nc_filter_drowned=spec.nc_filter_drowned,
+        nc_filter_fraction=spec.nc_filter_fraction,
+    )
+    return sp_out, True
 
 
 # =============================================================================

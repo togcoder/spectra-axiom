@@ -108,7 +108,7 @@ def test_t7_hierarchical_sibling_micro_discrimination_and_mct_honesty() -> None:
 
 def test_t8_v20_60_archetypes_41_families_and_zero_ood_leakage() -> None:
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 68
+    assert len(ont) == 69
     assert len({a.family_id for a in ont}) == 43
 
     new_cases = [

@@ -433,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="spectra-axiom",
-        description="Spectra-Axiom v4.0.0 Library-Free FTIR Physics & Epistemic Lab (68-Archetype / 43-Family Ontology, C11 ABI 10400 Dual-Space Mondrian Conformal strict_99, NC Filter Strip, Field Optics, Golden-Lot IRLS, 6 Process Gauges, 60s Dual-Space Trainer, Blind MCR-ALS, 15 MCP Tools & Local REST /api/v1).",
+        description="Spectra-Axiom v4.1.0 Library-Free FTIR Physics & Epistemic Lab (69-Archetype / 43-Family Ontology, OPUS sm/rf & Mid-IR Isolation, C11 ABI 10400 Dual-Space Mondrian Conformal strict_99, NC Filter Strip, Modality-Agnostic KK, Field Optics, Golden-Lot IRLS, 6 Process Gauges, Stratified X-H De Novo, 60s Dual-Space Trainer, Blind MCR-ALS, 15 MCP Tools & Local REST /api/v1).",
     )
     parser.add_argument("opus_file", nargs="?", help="Path to Bruker OPUS (.0), JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or CSV/TSV/DPT file.")
     parser.add_argument(

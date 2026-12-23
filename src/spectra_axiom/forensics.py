@@ -281,6 +281,39 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
     if not disp_dist and tilt < -0.13 and scale < 0.35 and pks_main.size <= 10:
         disp_dist = True
 
+    # T23 First-Principles Modality-Agnostic Dispersive Detection (External/Specular Reflection, DRIFTS, Micro-MCT, ATR):
+    # Checks genuine dispersive troughs dipping below the chemically quiet floor (2500-2750 / 3750-3950 cm^-1)
+    # on either flank (+-8..95 cm^-1) of top prominent peaks.
+    if not disp_dist and not low_snr_unreliable and int(np.sum(vm)) >= 30:
+        q_mask_kk = vm & (((wn >= 2500.0) & (wn <= 2750.0)) | ((wn >= 3750.0) & (wn <= 3950.0)))
+        if int(np.sum(q_mask_kk)) >= 8:
+            qf_kk = float(np.median(spec.absorbance[q_mask_kk]))
+            yq_kk = spec.absorbance - qf_kk
+            vq_kk = yq_kk[vm]
+            q_span_kk = float(np.max(vq_kk) - np.min(vq_kk))
+            if q_span_kk >= 0.04:
+                dip_frac_kk = abs(min(0.0, float(np.min(vq_kk)))) / max(q_span_kk, 1e-4)
+                if dip_frac_kk >= 0.14:
+                    pks_kk, _ = find_peaks(
+                        np.where(vm, np.maximum(yq_kk, 0.0), 0.0),
+                        height=max(0.16 * q_span_kk, 5.0 * raw_sig),
+                        prominence=max(0.08 * q_span_kk, 4.0 * raw_sig),
+                        distance=6,
+                    )
+                    if pks_kk.size > 0:
+                        for idx in pks_kk[np.argsort(yq_kk[pks_kk])[::-1][:4]]:
+                            pk_wn = float(wn[idx])
+                            pk_h = float(yq_kk[idx])
+                            for lo_f, hi_f in ((pk_wn + 8.0, pk_wn + 95.0), (pk_wn - 95.0, pk_wn - 8.0)):
+                                flank = vm & (wn >= lo_f) & (wn <= hi_f)
+                                if np.any(flank):
+                                    f_min = float(np.min(yq_kk[flank]))
+                                    if f_min < -0.14 * pk_h and f_min < -max(0.035, 5.0 * raw_sig):
+                                        disp_dist = True
+                                        break
+                            if disp_dist:
+                                break
+
     # Interceptor C: IR-Inactive / Pure Metal / Pure Carbon-Black / No-Contact Flat Spectrum Gate
     raw_dyn = float(np.percentile(y_stiff[vm], 99) - np.percentile(y_stiff[vm], 1)) if np.sum(vm) >= 20 else scale
     ir_inactive = (scale < 0.012 and raw_dyn < 0.018) or (scale < 0.008)

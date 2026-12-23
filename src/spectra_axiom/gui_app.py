@@ -77,7 +77,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spectra-Axiom v4.0.0 — Full-Platform C11 ABI 10400, Dual-Space strict_99 Conformal, Field Optics, Golden-Lot &amp; 68-Archetype Epistemic FTIR Lab</title>
+<title>Spectra-Axiom v4.1.0 — Full-Platform C11 ABI 10400, Dual-Space strict_99 Conformal, Field Optics, Golden-Lot &amp; 69-Archetype Epistemic FTIR Lab</title>
 <style>
   :root {
     --bg: #f5f7fb; --card: #ffffff; --ink: #141923; --muted: #5a6478;
@@ -151,8 +151,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>Spectra-Axiom <span class="badge b-info">v4.0.0 Full-Platform</span> <span class="badge b-lab">C11 ABI 10400 • /api/v1</span></h1>
-    <span data-i18n="hdrSub">Lõi Vật lý C11/WASM ABI 10400 • Dual-Space strict_99 Conformal • 68 Hình mẫu / 43 Họ • Lọc màng NC • Field Optics • Golden-Lot • 6 Thước đo Quy trình • 15 MCP Tools</span>
+    <h1>Spectra-Axiom <span class="badge b-info">v4.1.0 Full-Platform</span> <span class="badge b-lab">C11 ABI 10400 • /api/v1</span></h1>
+    <span data-i18n="hdrSub">Lõi Vật lý C11/WASM ABI 10400 • Dual-Space strict_99 Conformal • 69 Hình mẫu / 43 Họ • Lọc màng NC • Field Optics • Golden-Lot • 6 Thước đo Quy trình • 15 MCP Tools</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
     <select id="langSelect" class="lang-select" aria-label="Language" onchange="applyGuiLanguage(this.value)">
@@ -3575,7 +3575,7 @@ def launch_gui(
     actual_port = server.server_address[1]
     eff_lang = normalize_lang(lang)
     url = f"http://127.0.0.1:{actual_port}/" + (f"?lang={eff_lang}" if eff_lang != "vi" else "")
-    print(f"Spectra-Axiom v4.0.0 Full-Platform Epistemic & Agent Lab (C11 ABI 10400) running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
+    print(f"Spectra-Axiom v4.1.0 Full-Platform Epistemic & Agent Lab (C11 ABI 10400) running offline at {url} (REST API: http://127.0.0.1:{actual_port}/api/v1/health | Ctrl+C to stop)")
     threading.Timer(0.4, lambda: _open_windows_app_window(url)).start()
     try:
         server.serve_forever()
@@ -3596,7 +3596,7 @@ def serve_api_only(
     server = create_server(host=host, port=port, initial_basis=basis, lab_pack_path=lab_pack_path)
     actual_port = server.server_address[1]
     print(
-        f"Spectra-Axiom v4.0.0 Headless Agent REST API (C11 ABI 10400) listening on http://{host}:{actual_port}/api/v1/health "
+        f"Spectra-Axiom v4.1.0 Headless Agent REST API (C11 ABI 10400) listening on http://{host}:{actual_port}/api/v1/health "
         f"(schema={SCHEMA_VERSION} | Ctrl+C to stop)",
         flush=True,
     )

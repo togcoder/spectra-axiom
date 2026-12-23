@@ -58,7 +58,7 @@ def _make_lorentz(
 
 def test_v30_68_archetypes_43_families_and_8_new_species() -> None:
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 68
+    assert len(ont) == 69
     assert len({a.family_id for a in ont}) == 43
     ids = {a.species_id for a in ont}
     expected_new = {
@@ -242,7 +242,7 @@ def test_v30_4lang_codes_c11_abi_10300_studio_html_and_latency() -> None:
     # 3. Studio HTML synced to 68 archetypes / 43 families with zero external URLs
     repo_root = Path(__file__).resolve().parent.parent
     studio_txt = (repo_root / "web" / "spectra-axiom-studio.html").read_text(encoding="utf-8")
-    assert '"archetype_count":68' in studio_txt
+    assert '"archetype_count":69' in studio_txt
     assert '"family_count":43' in studio_txt
 
     # 4. Single-spectrum end-to-end CPU latency < 250 ms (after warm-up cache)

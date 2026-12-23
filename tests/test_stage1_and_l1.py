@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0", "4.0.0")
+            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0", "4.0.0", "4.1.0")
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -1355,7 +1355,7 @@ def test_v09_expanded_ontology_38_archetypes_and_new_species() -> None:
     from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
 
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 68
+    assert len(ont) == 69
     assert len({a.family_id for a in ont}) == 43
 
     # 1. Uncured UV Acrylate Oligomer (vinyl =CH2 at 1636/1408/810 + ester 1724/1188)
@@ -1537,7 +1537,7 @@ def test_v09_local_adaptation_pack_custom_archetype_and_offline_calibration(tmp_
     pack_path = tmp_path / "local_lab_pack.json"
     save_lab_pack(pack, pack_path)
     reloaded = load_lab_pack(pack_path)
-    assert len(merge_ontology_with_pack(reloaded)) == 69
+    assert len(merge_ontology_with_pack(reloaded)) == 70
 
     _, dec_after = analyze_with_lab_pack(pps_specs[0], reloaded)
     ep_after = dec_after.expert_protocol
@@ -1680,7 +1680,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
             health = json.loads(r.read().decode("utf-8"))
             assert health["status"] == "ok"
             assert health["schema_version"] == SCHEMA_VERSION
-            assert health["archetype_count"] == 68
+            assert health["archetype_count"] == 69
 
         def post_v1(path: str, body: dict) -> dict:
             req = urllib.request.Request(
@@ -1724,7 +1724,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
             "file_paths": [str(f_pps)],
             "save_to_pack": str(pack_save),
         })
-        assert cu["ok"] is True and cu["total_archetypes"] == 69 and pack_save.is_file()
+        assert cu["ok"] is True and cu["total_archetypes"] == 70 and pack_save.is_file()
 
         an_pps = post_v1("/api/v1/analyze", {"file_path": str(f_pps)})
         assert an_pps["verdict"]["family_id"] == "phosphazene_rest"
@@ -1802,7 +1802,7 @@ def test_v010_50_archetype_inorganic_spectroscopy_and_mct_oxyanion_guard() -> No
     from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
 
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 68
+    assert len(ont) == 69
     assert len({a.family_id for a in ont}) == 43
 
     inorganic_cases = [

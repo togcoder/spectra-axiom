@@ -540,6 +540,18 @@ def condition_spectrum(
         absorbance = y_raw.copy()
         source_unit = "AB"
 
+    # T21 First-Principles Mid-IR Window Isolation: strip non-Mid-IR NIR/Far-IR tails (>4100 or <380 cm^-1)
+    # so arPLS baseline, peak-scale normalization, and noise estimation operate strictly on Mid-IR [395, 4005 cm^-1].
+    midir_isolated = False
+    raw_full_range: tuple[float, float] | None = None
+    if float(wn[0]) < 380.0 or float(wn[-1]) > 4100.0:
+        m_mid = (wn >= 395.0) & (wn <= 4005.0)
+        if int(np.sum(m_mid)) >= 60:
+            raw_full_range = (round(float(wn[0]), 1), round(float(wn[-1]), 1))
+            wn = wn[m_mid]
+            absorbance = absorbance[m_mid]
+            midir_isolated = True
+
     raw_wn = wn.copy()
     raw_abs = absorbance.copy()
 
@@ -751,6 +763,9 @@ def condition_spectrum(
     meta["nc_filter_stripped"] = nc_filter_stripped
     meta["nc_filter_drowned"] = nc_filter_drowned
     meta["nc_filter_fraction"] = nc_filter_fraction
+    meta["midir_window_isolated"] = midir_isolated
+    if raw_full_range is not None:
+        meta["raw_range_cm1"] = raw_full_range
 
     return Spectrum(
         wavenumbers=wn,
@@ -1209,14 +1224,41 @@ def load_opus_file(
                     block = getattr(opus, key)
                     is_tr = True
                     break
+        smrf_recovered = False
+        if block is None and "sm" in dkeys and "rf" in dkeys:
+            b_sm = getattr(opus, "sm")
+            b_rf = getattr(opus, "rf")
+            x_sm = np.asarray(b_sm.x, dtype=float)
+            y_sm = np.asarray(b_sm.y, dtype=float)
+            x_rf = np.asarray(b_rf.x, dtype=float)
+            y_rf = np.asarray(b_rf.y, dtype=float)
+            if x_sm[0] > x_sm[-1]:
+                x_sm, y_sm = x_sm[::-1], y_sm[::-1]
+            if x_rf[0] > x_rf[-1]:
+                x_rf, y_rf = x_rf[::-1], y_rf[::-1]
+            lo_ov = max(float(x_sm[0]), float(x_rf[0]))
+            hi_ov = min(float(x_sm[-1]), float(x_rf[-1]))
+            m_ov = (x_sm >= lo_ov) & (x_sm <= hi_ov)
+            if int(np.sum(m_ov)) < 10:
+                raise ValueError(f"OPUS sm/rf blocks in {file_path.name} have insufficient wavenumber overlap.")
+            wn = x_sm[m_ov]
+            rf_i = np.interp(wn, x_rf, y_rf)
+            ratio = np.clip(y_sm[m_ov] / np.where(np.abs(rf_i) < 1e-12, np.nan, rf_i), 1e-6, 1e6)
+            y = -np.log10(ratio)
+            block = b_sm
+            is_tr = False
+            smrf_recovered = True
         if block is None:
-            raise ValueError(f"No A/AB/T/TR data block found in {file_path.name} (keys={dkeys})")
+            raise ValueError(f"No A/AB/T/TR or SM/RF data block found in {file_path.name} (keys={dkeys})")
 
-        wn = np.asarray(block.x, dtype=float)
-        y = np.asarray(block.y, dtype=float)
+        if not smrf_recovered:
+            wn = np.asarray(block.x, dtype=float)
+            y = np.asarray(block.y, dtype=float)
         meta: dict[str, Any] = dict(bin_meta)
         meta["file"] = file_path.name
-        meta["reader"] = "brukeropus"
+        meta["reader"] = "brukeropus_smrf" if smrf_recovered else "brukeropus"
+        if smrf_recovered:
+            meta["opus_single_beam_beer_lambert"] = True
         pdict = dict(opus.params) if hasattr(opus, "params") else {}
         bparams = dict(block.params) if hasattr(block, "params") and block.params else {}
         for attr in ("res", "zff", "fxv", "lxv", "npt", "ins", "dtc", "bms", "snm"):
@@ -1245,25 +1287,49 @@ def load_opus_file(
         dbs = opusFC.listContents(str(file_path))
         ab_keys = [k for k in dbs if k[0] == "AB"]
         tr_keys = [k for k in dbs if k[0] == "TR"]
+        sm_keys = [k for k in dbs if k[0] == "ScSm"]
+        rf_keys = [k for k in dbs if k[0] == "ScRf"]
+        smrf_fc = False
         if ab_keys:
             data = opusFC.getOpusData(str(file_path), ab_keys[0])
+            wn_fc, y_fc = np.asarray(data.x, dtype=float), np.asarray(data.y, dtype=float)
             is_tr = False
         elif tr_keys:
             data = opusFC.getOpusData(str(file_path), tr_keys[0])
+            wn_fc, y_fc = np.asarray(data.x, dtype=float), np.asarray(data.y, dtype=float)
             is_tr = True
+        elif sm_keys and rf_keys:
+            d_sm = opusFC.getOpusData(str(file_path), sm_keys[0])
+            d_rf = opusFC.getOpusData(str(file_path), rf_keys[0])
+            x_sm, y_sm = np.asarray(d_sm.x, dtype=float), np.asarray(d_sm.y, dtype=float)
+            x_rf, y_rf = np.asarray(d_rf.x, dtype=float), np.asarray(d_rf.y, dtype=float)
+            if x_sm[0] > x_sm[-1]:
+                x_sm, y_sm = x_sm[::-1], y_sm[::-1]
+            if x_rf[0] > x_rf[-1]:
+                x_rf, y_rf = x_rf[::-1], y_rf[::-1]
+            lo_ov, hi_ov = max(float(x_sm[0]), float(x_rf[0])), min(float(x_sm[-1]), float(x_rf[-1]))
+            m_ov = (x_sm >= lo_ov) & (x_sm <= hi_ov)
+            wn_fc = x_sm[m_ov]
+            rf_i = np.interp(wn_fc, x_rf, y_rf)
+            y_fc = -np.log10(np.clip(y_sm[m_ov] / np.where(np.abs(rf_i) < 1e-12, np.nan, rf_i), 1e-6, 1e6))
+            data = d_sm
+            is_tr = False
+            smrf_fc = True
         else:
-            raise ValueError(f"No AB or TR data block found in {file_path.name}")
+            raise ValueError(f"No AB, TR, or ScSm/ScRf data block found in {file_path.name}")
 
         meta = dict(bin_meta)
         meta["file"] = file_path.name
-        meta["reader"] = "opusFC"
+        meta["reader"] = "opusFC_smrf" if smrf_fc else "opusFC"
+        if smrf_fc:
+            meta["opus_single_beam_beer_lambert"] = True
         params = getattr(data, "parameters", {}) or {}
         for key in ("RES", "ZFF", "FXV", "LXV", "NPT", "INS", "DTC", "BMS"):
             if key in params and key not in meta:
                 meta[key] = params[key]
         return condition_spectrum(
-            np.asarray(data.x, dtype=float),
-            np.asarray(data.y, dtype=float),
+            wn_fc,
+            y_fc,
             is_transmittance=is_tr,
             modality=modality,
             grid_step_cm1=grid_step_cm1,

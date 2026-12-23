@@ -192,6 +192,8 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1522, 1562, 0.25, 2.0, "Amide II absent in pure polyester", "Đỉnh Amide II không thuộc Polyester thuần"),
                 BandSpec(1766, 1788, 0.25, 1.6, "Strong 1776 cm^-1 carbonate/imide C=O absent in pure PET/PBT", "Đỉnh 1776 cm⁻¹ mạnh gợi ý PC hoặc Imide"),
                 BandSpec(738, 754, 0.24, 2.6, "Ortho-phthalate C-H wag (~744 cm^-1, rules out para-PET/PBT)", "Đỉnh ortho-phthalate (~744 cm⁻¹, loại PET/PBT para)"),
+                BandSpec(1422, 1432, 0.22, 2.8, "PVC alpha-Cl CH2 scissoring (~1426 cm^-1, absent in pure PET/PBT whose ring sits at 1408 cm^-1)", "Biến dạng CH₂ gắn Clo của PVC (~1426 cm⁻¹, không có ở PET/PBT thuần vốn ở 1408 cm⁻¹)", is_sharp=True),
+                BandSpec(678, 696, 0.18, 2.8, "PVC upper C-Cl stretch (~680-694 cm^-1, absent in pure aromatic polyester PET/PBT)", "Liên kết C–Cl nhánh trên của PVC (~680–694 cm⁻¹, không có ở PET/PBT thuần)", is_sharp=True),
             ),
             siblings=(
                 SiblingDiscriminator(
@@ -910,8 +912,6 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(895, 1135, 0.62, 3.5, "Dominant broad Si-O-Si / Si-O- silicate stretch (glass 900-960 / silica-talc 990-1100 cm^-1)", "Dải rộng mạnh nhất Si–O–Si / Si–O⁻ khoáng vô cơ & thủy tinh (900–1135 cm⁻¹)", min_fwhm=65.0),
             ),
             supporting_bands=(
-                BandSpec(3660, 3710, 0.05, 2.0, "Sharp structural Mg-OH/Al-OH (~3676 Talc / 3695 Kaolin)", "Đỉnh kim O–H mạng tinh thể khoáng (3676 Talc / 3695 Kaolin)"),
-                BandSpec(660, 684, 0.10, 1.5, "Talc Si-O-Mg bend (~670 cm^-1)", "Biến dạng Si–O–Mg của Talc (~670 cm⁻¹)"),
                 BandSpec(785, 818, 0.08, 1.2, "Amorphous SiO2 sym stretch (~804 cm^-1)", "SiO₂ vô định hình (~804 cm⁻¹)"),
                 BandSpec(450, 545, 0.12, 1.2, "Silicate Si-O-Si / Si-O-Al bending (~460-530 cm^-1)", "Biến dạng mạng Si–O khoáng Silicat (~460–530 cm⁻¹)"),
                 BandSpec(745, 784, 0.08, 1.0, "Soda-lime glass / aluminosilicate Si-O sym stretch (~760-780 cm^-1)", "Dao động đối xứng Si–O thủy tinh soda-vôi (~760–780 cm⁻¹)"),
@@ -923,6 +923,9 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1450, 1615, 0.25, 2.8, "Organic aromatic/CH2 ring band absent in pure inorganic silicate", "Vòng thơm / CH₂ hữu cơ (1450–1615 cm⁻¹) không thuộc khoáng Silicat thuần"),
                 BandSpec(3300, 3550, 0.55, 2.8, "Dominant broad H-bonded O-H indicates metal hydroxide (Al(OH)3) or hydrate rather than dry silicate", "Dải O–H rộng trội cho thấy Al(OH)₃ hoặc muối ngậm nước, không phải silicat khô"),
                 BandSpec(902, 926, 0.22, 2.5, "Sharp ~914 cm^-1 Al-OH bend indicates Kaolin clay rather than generic inorganic silicate", "Đỉnh kim biến dạng Al–OH ~914 cm⁻¹ đặc trưng Cao lanh chứ không phải silicat chung", max_fwhm=38.0, is_sharp=True),
+                BandSpec(3666, 3686, 0.05, 3.0, "Razor-sharp 3676 cm^-1 Mg3-OH indicates Talc rather than generic amorphous silicate", "Đỉnh kim Mg₃–OH 3676 cm⁻¹ đặc trưng Talc", max_fwhm=28.0, is_sharp=True),
+                BandSpec(768, 788, 0.12, 2.8, "Sharp 779 cm^-1 Quartz doublet lower component indicates alpha-Quartz rather than amorphous silicate/glass", "Đỉnh kim 779 cm⁻¹ của Thạch anh tinh thể", max_fwhm=28.0, is_sharp=True),
+                BandSpec(590, 648, 0.18, 2.8, "Sharp SO4^2- v4 bending doublet (594-638 cm^-1) indicates inorganic Sulfate rather than silicate", "Đỉnh biến dạng sắc SO₄²⁻ v₄ chỉ thị khoáng Sunfat", max_fwhm=40.0, is_sharp=True),
             ),
         ),
         # --- 26. ALUMINUM / MAGNESIUM HYDROXIDE (ATH / MDH) ---
@@ -1079,7 +1082,7 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=("pvc_vinyl",),
             mandatory_bands=(
                 BandSpec(1420, 1442, 0.22, 2.6, "PVC alpha-Cl CH2 deformation (~1428-1436 cm^-1)", "Biến dạng CH₂ đặc trưng PVC (~1430 cm⁻¹)"),
-                BandSpec(1244, 1276, 0.30, 3.0, "CH-Cl wagging + ester C-O overlap (~1254-1268 cm^-1)", "Dao động lắc CH–Cl / C–O (~1254–1268 cm⁻¹)"),
+                BandSpec(1242, 1280, 0.30, 3.0, "CH-Cl wagging + phthalate/DOTP ester C-O overlap (~1254-1272 cm^-1)", "Dao động lắc CH–Cl / C–O hóa dẻo (~1254–1272 cm⁻¹)"),
                 BandSpec(1715, 1744, 0.22, 2.8, "Ester/phthalate plasticizer C=O (~1726-1734 cm^-1)", "C=O Ester chất hóa dẻo (~1730 cm⁻¹)"),
                 BandSpec(605, 645, 0.16, 2.5, "Lower C-Cl stretch (~616 cm^-1, below MCT 650 cm^-1 cutoff)", "Liên kết C–Cl nhánh dưới (~616 cm⁻¹, bị cắt trên MCT 650)"),
                 BandSpec(678, 708, 0.14, 2.4, "Upper C-Cl stretch (~690-698 cm^-1, observable under MCT >=650)", "Liên kết C–Cl nhánh trên (~690–698 cm⁻¹, quan sát được trên MCT ≥ 650)"),
@@ -1093,6 +1096,10 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1572, 1608, 0.03, 0.8, "Ortho-phthalate aromatic doublet (~1580/1600 cm^-1)", "Đỉnh đôi thơm Phthalate (~1580/1600 cm⁻¹)"),
                 BandSpec(2904, 2970, 0.20, 1.0, "Aliphatic CH/CH2 (~2914-2960 cm^-1)", "Mạch béo C–H (~2914–2960 cm⁻¹)"),
                 BandSpec(410, 446, 0.08, 1.0, "PVC far-IR skeletal bend (~430 cm^-1)", "Biến dạng khung PVC vùng xa (~430 cm⁻¹)"),
+                BandSpec(1010, 1028, 0.08, 0.8, "DOTP terephthalate plasticizer ring in-plane (~1018 cm^-1)", "Vòng thơm chất hóa dẻo DOTP (~1018 cm⁻¹)"),
+                BandSpec(720, 736, 0.08, 0.8, "DOTP terephthalate plasticizer ring oop (~728 cm^-1)", "Vòng thơm ngoài mặt phẳng chất hóa dẻo DOTP (~728 cm⁻¹)"),
+                BandSpec(866, 886, 0.06, 0.7, "DOTP/CaCO3 filler band (~874 cm^-1)", "Đỉnh phụ gia DOTP / độn CaCO₃ (~874 cm⁻¹)"),
+                BandSpec(1450, 1472, 0.12, 0.8, "Plasticizer alkyl CH2 bend (~1460 cm^-1)", "Biến dạng CH₂ mạch alkyl chất hóa dẻo (~1460 cm⁻¹)"),
             ),
             forbidden_if_pure=(
                 BandSpec(3220, 3520, 0.35, 2.2, "Strong broad O-H suggests PVA/Cellulose rather than plasticized PVC", "Đỉnh O–H mạnh gợi ý PVA/Cellulose"),
@@ -1395,8 +1402,8 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=(),
             mandatory_bands=(
                 BandSpec(1055, 1140, 0.60, 3.4, "Dominant SO4^2- v3 asymmetric stretch (~1072-1120 cm^-1)", "Dải mạnh nhất SO₄²⁻ bất đối xứng (~1072–1120 cm⁻¹)"),
-                BandSpec(1165, 1212, 0.28, 2.8, "Upper SO4^2- v3 split component (~1178-1196 cm^-1)", "Nhánh tách trên SO₄²⁻ (~1178–1196 cm⁻¹)"),
-                BandSpec(974, 994, 0.10, 2.6, "Sharp symmetric SO4^2- v1 mode (~983 cm^-1, diagnostic Barite)", "Đỉnh kim đối xứng SO₄²⁻ (~983 cm⁻¹, chỉ thị Barite BaSO₄)", max_fwhm=28.0, is_sharp=True),
+                BandSpec(1165, 1212, 0.16, 2.4, "Upper SO4^2- v3 split component (~1178-1196 cm^-1)", "Nhánh tách trên SO₄²⁻ (~1178–1196 cm⁻¹)"),
+                BandSpec(974, 994, 0.10, 2.8, "Sharp symmetric SO4^2- v1 mode (~983 cm^-1, diagnostic Barite)", "Đỉnh kim đối xứng SO₄²⁻ (~983 cm⁻¹, chỉ thị Barite BaSO₄)", max_fwhm=28.0, is_sharp=True),
                 BandSpec(595, 650, 0.22, 3.0, "Sharp SO4^2- v4 bending doublet (~608 & 636 cm^-1)", "Đỉnh đôi biến dạng sắc nét SO₄²⁻ (~608 & 636 cm⁻¹)"),
             ),
             supporting_bands=(
@@ -1426,9 +1433,9 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             linked_basis_slots=(),
             mandatory_bands=(
                 BandSpec(1090, 1175, 0.55, 3.4, "Strong SO4^2- v3 asymmetric stretch (~1112-1145 cm^-1)", "Dải mạnh SO₄²⁻ bất đối xứng (~1112–1145 cm⁻¹)"),
-                BandSpec(3380, 3580, 0.35, 3.0, "Crystalline hydrate O-H stretch (~3405-3545 cm^-1)", "Dải O–H nước kết tinh của muối Sunfat ngậm nước (~3405–3545 cm⁻¹)"),
-                BandSpec(1612, 1690, 0.16, 3.0, "Crystalline hydrate H-O-H bending (~1621-1684 cm^-1)", "Đỉnh biến dạng nước kết tinh H–O–H (~1621–1684 cm⁻¹)"),
-                BandSpec(656, 682, 0.14, 3.0, "Sharp SO4^2- v4 upper bending (~669 cm^-1, mandatory Gypsum discriminator)", "Đỉnh biến dạng sắc nét SO₄²⁻ nhánh trên (~669 cm⁻¹, tiêu chuẩn bắt buộc phân biệt Thạch cao)", max_fwhm=45.0),
+                BandSpec(3380, 3625, 0.14, 3.0, "Crystalline hydrate O-H stretch (Gypsum 3405-3545 / Bassanite 3555-3612 cm^-1)", "Dải O–H nước kết tinh của muối Sunfat ngậm nước (Thạch cao / Bassanite)"),
+                BandSpec(1610, 1690, 0.10, 3.0, "Crystalline hydrate H-O-H bending (~1621-1684 cm^-1)", "Đỉnh biến dạng nước kết tinh H–O–H (~1621–1684 cm⁻¹)"),
+                BandSpec(652, 682, 0.14, 3.0, "Sharp SO4^2- v4 upper bending (~660-669 cm^-1, mandatory Gypsum discriminator)", "Đỉnh biến dạng sắc nét SO₄²⁻ nhánh trên (~660–669 cm⁻¹, tiêu chuẩn bắt buộc phân biệt Thạch cao)", max_fwhm=45.0),
             ),
             supporting_bands=(
                 BandSpec(592, 622, 0.14, 1.8, "SO4^2- v4 lower bending (~602 cm^-1)", "Biến dạng SO₄²⁻ nhánh dưới (~602 cm⁻¹)"),
@@ -1474,6 +1481,7 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
                 BandSpec(1470, 1520, 0.22, 2.8, "Aromatic ring absent in inorganic phosphate", "Vòng thơm không có ở muối Phốt-phát vô cơ"),
                 BandSpec(3660, 3710, 0.10, 2.6, "Sharp Mg-OH/Al-OH (3676-3698 cm^-1) indicates Talc/Kaolin/Brucite rather than phosphate", "Đỉnh kim 3676–3698 cm⁻¹ chỉ thị Talc/Kaolin/Brucite thay vì Phốt-phát"),
                 BandSpec(785, 818, 0.12, 2.6, "SiO2 800 cm^-1 mode indicates Silica/Quartz rather than phosphate", "Đỉnh 800 cm⁻¹ chỉ thị Silica/Thạch anh thay vì Phốt-phát"),
+                BandSpec(978, 992, 0.16, 2.6, "Sharp 983 cm^-1 SO4^2- v1 indicates Barite rather than Apatite (962 cm^-1)", "Đỉnh kim 983 cm⁻¹ chỉ thị Barite", max_fwhm=26.0, is_sharp=True),
             ),
         ),
         # --- 42. TALC / MAGNESIUM SILICATE (Mg3Si4O10(OH)2) ---
@@ -2307,5 +2315,39 @@ def build_spectroscopic_ontology() -> list[SpeciesArchetype]:
             ),
             siblings=(),
             notes_vi="Sucrose kết tinh có đỉnh O–H tự do cực sắc tại 3562 cm⁻¹ và bộ đôi 990/921 cm⁻¹ đặc trưng.",
+        ),
+        # --- 69. ANHYDROUS CALCIUM SULFATE (ANHYDRITE — CaSO4) ---
+        SpeciesArchetype(
+            species_id="calcium_sulfate_anhydrite",
+            family_id="inorganic_sulfate",
+            subclass_id="inorganic_sulfate_phosphate",
+            name_en="Anhydrous Calcium Sulfate (Anhydrite — CaSO4)",
+            name_vi="Khoáng Canxi Sunfat Khan (Anhydrite — CaSO₄)",
+            family_en="Inorganic Sulfate (BaSO4 / CaSO4)",
+            family_vi="Họ Khoáng Sunfat Vô cơ (CaSO₄ / BaSO₄)",
+            subclass_en="Anhydrous Inorganic Sulfate Mineral",
+            subclass_vi="Muối Khoáng Vô cơ Sunfat Khan (SO₄²⁻)",
+            linked_basis_slots=(),
+            mandatory_bands=(
+                BandSpec(1090, 1175, 0.55, 3.4, "Dominant SO4^2- v3 asymmetric stretch (~1115-1155 cm^-1)", "Dải mạnh nhất SO₄²⁻ bất đối xứng (~1115–1155 cm⁻¹)"),
+                BandSpec(664, 688, 0.14, 3.2, "Sharp orthorhombic Anhydrite SO4^2- v4 upper bend (~674 cm^-1)", "Đỉnh sắc nét SO₄²⁻ v₄ nhánh trên của Anhydrite (~674 cm⁻¹)", max_fwhm=38.0, is_sharp=True),
+                BandSpec(586, 624, 0.16, 3.0, "Sharp orthorhombic Anhydrite SO4^2- v4 lower doublet (~594 & 612 cm^-1)", "Đỉnh đôi sắc nét SO₄²⁻ v₄ nhánh dưới của Anhydrite (~594 & 612 cm⁻¹)", max_fwhm=40.0, is_sharp=True),
+            ),
+            supporting_bands=(
+                BandSpec(604, 622, 0.14, 1.4, "Middle SO4^2- v4 split component (~612 cm^-1)", "Nhánh giữa SO₄²⁻ v₄ (~612 cm⁻¹)"),
+                BandSpec(1004, 1024, 0.05, 1.0, "Weak symmetric SO4^2- v1 stretch (~1013 cm^-1)", "Dao động đối xứng yếu SO₄²⁻ (~1013 cm⁻¹)"),
+            ),
+            forbidden_if_pure=(
+                BandSpec(3350, 3620, 0.16, 2.8, "Hydrate O-H indicates Gypsum/Bassanite rather than anhydrous Anhydrite", "Dải O–H nước kết tinh chỉ thị Thạch cao ngậm nước"),
+                BandSpec(1605, 1695, 0.14, 2.8, "Hydrate H-O-H bend indicates Gypsum rather than anhydrous Anhydrite", "Đỉnh H–O–H nước kết tinh chỉ thị Thạch cao"),
+                BandSpec(974, 994, 0.14, 2.6, "Sharp 983 cm^-1 SO4^2- v1 indicates Barite rather than Anhydrite", "Đỉnh kim 983 cm⁻¹ chỉ thị Barite", max_fwhm=26.0, is_sharp=True),
+                BandSpec(3665, 3688, 0.05, 2.8, "Razor-sharp 3676 cm^-1 Mg3-OH indicates Talc rather than Anhydrite", "Đỉnh kim 3676 cm⁻¹ chỉ thị Talc", max_fwhm=28.0, is_sharp=True),
+                BandSpec(2840, 2970, 0.22, 2.8, "Organic C-H absent in pure Anhydrite", "C–H hữu cơ không có ở Anhydrite"),
+                BandSpec(1700, 1785, 0.20, 2.8, "Carbonyl C=O absent in pure Anhydrite", "C=O không có ở Anhydrite"),
+                BandSpec(1465, 1525, 0.22, 2.8, "Aromatic ring absent in inorganic Anhydrite", "Vòng thơm không có ở Anhydrite"),
+                BandSpec(1252, 1268, 0.20, 2.8, "Sharp 1260 cm^-1 Si-CH3 indicates Silicone PDMS", "Đỉnh nhọn 1260 cm⁻¹ chỉ thị Silicone PDMS"),
+            ),
+            siblings=(),
+            notes_vi="Canxi Sunfat khan (Anhydrite CaSO₄) đặc trưng bởi bộ ba v₄ sắc tại 674/612/594 cm⁻¹ và hoàn toàn không có đỉnh nước kết tinh 3405/1621 cm⁻¹ của Thạch cao.",
         ),
     ]

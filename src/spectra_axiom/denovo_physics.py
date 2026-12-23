@@ -1407,16 +1407,29 @@ def infer_denovo_structure(
     if ymax > 1e-9:
         y = y / ymax
 
-    # Step 1: Detect candidate oscillator seeds for C11 Levenberg-Marquardt pseudo-Voigt fitting
+    # Step 1: T25 Region-Stratified Oscillator Seeding for C11 Levenberg-Marquardt pseudo-Voigt fitting
+    # Reserve up to 3 slots for genuine 3050-3750 cm^-1 X-H stretches (O-H / N-H) without starving
+    # fingerprint/carbonyl oscillators (up to C11 solver cap of 16 oscillators).
     step_cm1 = float(np.median(np.abs(np.diff(wn)))) if wn.size > 2 else 2.0
     min_dist = max(3, int(round(18.0 / max(step_cm1, 0.5))))
     p_idx, props = find_peaks(y, height=0.08, prominence=0.05, distance=min_dist)
-    if p_idx.size == 0:
-        p_idx = np.array([int(np.argmax(y))], dtype=int)
 
-    # Sort by height descending and keep top max_oscillators (capped at 16 for C11 LM solver)
-    order = np.argsort(y[p_idx])[::-1][: min(max_oscillators, 16)]
-    sel_idx = np.sort(p_idx[order])
+    xh_mask = (wn >= 3050.0) & (wn <= 3750.0)
+    xh_pks: list[int] = []
+    if np.any(xh_mask):
+        p_xh, _ = find_peaks(np.where(xh_mask, y, 0.0), height=0.09, prominence=0.035, distance=min_dist)
+        xh_pks = sorted([int(i) for i in p_xh], key=lambda i: float(y[i]), reverse=True)[:3]
+
+    fp_pks = sorted(
+        [int(i) for i in p_idx if wn[i] < 3050.0 or wn[i] > 3750.0],
+        key=lambda i: float(y[i]),
+        reverse=True,
+    )
+    cap_total = min(16, max(max_oscillators, min(16, len(xh_pks) + max_oscillators)))
+    sel_list = xh_pks + fp_pks[: max(1, cap_total - len(xh_pks))]
+    if not sel_list:
+        sel_list = [int(np.argmax(y))]
+    sel_idx = np.sort(np.unique(np.asarray(sel_list, dtype=int)))[:16]
     n_p = int(sel_idx.size)
     init_c = wn[sel_idx].astype(np.float64)
     init_a = np.maximum(y[sel_idx], 0.05).astype(np.float64)
@@ -1469,15 +1482,32 @@ def infer_denovo_structure(
         co_k = strongest_co.force_constant_nm
         co_cls = strongest_co.electronic_note
 
-    hb_oscs = [o for o in oscillators if 3150.0 <= o.center_cm1 <= 3580.0 and o.amplitude >= 0.12]
+    hb_oscs = [o for o in oscillators if 3100.0 <= o.center_cm1 <= 3620.0 and o.amplitude >= 0.10]
     hb_dh = 0.0
     hb_type: Optional[str] = None
     if hb_oscs:
         strongest_hb = max(hb_oscs, key=lambda o: o.amplitude)
-        # Heuristic: narrow N-H (fwhm < 140) vs broad O-H
-        is_nh = strongest_hb.fwhm_cm1 < 130.0 and any(1515.0 <= o.center_cm1 <= 1675.0 for o in oscillators)
+        # Heuristic: narrow N-H (fwhm < 110) paired with Amide I/II vs broad O-H
+        is_nh = strongest_hb.fwhm_cm1 < 110.0 and any(1510.0 <= o.center_cm1 <= 1675.0 and o.amplitude >= 0.15 for o in oscillators)
         hb_type = "N-H" if is_nh else "O-H"
         hb_dh = compute_badger_bauer_hbond_enthalpy_kj(strongest_hb.center_cm1, hb_type)
+    else:
+        # T25 Carboxylic Acid Dimer Continuum Physics: broad Fermi-resonance O-H continuum in 2500-2780 cm^-1
+        # strictly gated by a strong carboxylic C=O (1675-1735 cm^-1) and quiet high-wn reference floor (3720-3950 cm^-1).
+        has_acid_co = any(1675.0 <= o.center_cm1 <= 1735.0 and o.amplitude >= 0.35 for o in oscillators)
+        if has_acid_co:
+            m_dim = (wn >= 2500.0) & (wn <= 2780.0)
+            m_ref = (wn >= 3720.0) & (wn <= 3950.0)
+            if int(np.sum(m_dim)) >= 15 and int(np.sum(m_ref)) >= 10:
+                ref_lvl = float(np.median(y[m_ref]))
+                dim_med = float(np.median(y[m_dim])) - ref_lvl
+                dim_p25 = float(np.percentile(y[m_dim], 25)) - ref_lvl
+                if dim_med >= 0.055 and dim_p25 >= 0.035:
+                    m_c = (wn >= 2500.0) & (wn <= 3150.0)
+                    yc = np.maximum(y[m_c] - ref_lvl, 0.0)
+                    cent = float(np.sum(wn[m_c] * yc) / max(float(np.sum(yc)), 1e-9))
+                    hb_type = "O-H (carboxylic dimer)"
+                    hb_dh = compute_badger_bauer_hbond_enthalpy_kj(min(3150.0, max(2750.0, cent)), "O-H")
 
     ar_sym = _classify_aromatic_symmetry(oscillators)
     cryst_idx = float(np.mean([o.voigt_eta for o in oscillators[:6]])) if oscillators else 0.5

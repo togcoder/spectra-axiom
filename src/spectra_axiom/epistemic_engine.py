@@ -846,6 +846,8 @@ def _score_ontology_on_arrays(
             - 0.34 * forb_pen
             - 0.14 * mand_unobs_frac
         )
+        if not eliminated and mand_unobs_frac > 0.0 and mand_obs_frac >= 0.90 and len(arch.mandatory_bands) >= 5:
+            raw_score += 0.10 * mand_unobs_frac
         if eliminated:
             raw_score = min(raw_score, 0.52)
         support_score = float(max(0.0, min(1.0, raw_score)))
@@ -2274,12 +2276,17 @@ def evaluate_expert_protocol(
     axioms = decision.axioms
 
     # ------------------------------------------------------------------
-    # Step 0 (Stage 5.1B): Auto-KK Shadow Recovery for Dispersive Spectra
+    # Step 0 (Stage 5.1B / T23): Beer-Lambert Saturation Relief & Auto-KK Shadow Recovery
     # ------------------------------------------------------------------
+    from spectra_axiom.frontier_physics import (
+        recover_kramers_kronig_dispersion,
+        relieve_beer_lambert_saturation,
+    )
+
     kk_shadow_recovered = False
     kk_phase_deg: float | None = None
     kk_neg_reduction_pct: float | None = None
-    work_spec = spec
+    work_spec, _sat_relieved = relieve_beer_lambert_saturation(spec)
     if (
         forensics is not None
         and forensics.dispersive_distortion
@@ -2287,9 +2294,8 @@ def evaluate_expert_protocol(
         and not forensics.low_snr_unreliable
     ):
         from spectra_axiom.forensics import evaluate_measurement_forensics
-        from spectra_axiom.frontier_physics import recover_kramers_kronig_dispersion
 
-        rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec)
+        rec_spec, kk_rep = recover_kramers_kronig_dispersion(work_spec)
         if kk_rep.applied and kk_rep.negative_dip_reduction_pct >= 30.0:
             rec_forensics = evaluate_measurement_forensics(rec_spec)
             if (
