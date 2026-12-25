@@ -1,0 +1,4 @@
+Method,Spurious_PE_on_PI_PES,Valid_PE_Cryst_gt15pct,Spurious_CI_Hint,Spurious_CI_Auto,Spurious_HI_Native_NoCH,Spurious_Epoxy_Auto,Aged_Polyolefin_TP,Part4A_Score
+OptB_PhysicsMatrixAware,0,4/4,2,4,0,0,2/2,95.5
+OptA_TokenBoundary,0,1/4,0,1,0,6,2/2,72.25
+Baseline_v120,7,1/4,8,9,37,23,2/2,47.5

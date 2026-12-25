@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0")
+            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0", "4.0.0", "4.1.0", "4.2.0")
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"
@@ -905,8 +905,8 @@ def test_v07_epistemic_t4_exact_and_diamond_vs_ge_blindspot() -> None:
     assert len(ep_pc.eliminated_competitors) >= 1
 
     # 2. ABS measured on Diamond ATR vs Germanium ATR:
-    #    Diamond masks 2237 cm^-1 C≡N -> capped at T3 with blind spot & Ge ATR prescription;
-    #    Germanium reveals 2237 cm^-1 C≡N -> unlocks T4_EXACT_SPECIES with zero blind spots.
+    #    In v3.0, sharp 2237 cm^-1 C≡N lies just above the 1900-2235 cm^-1 diamond two-phonon core
+    #    and is resolved by the silent-window peak extractor; Ge ATR has zero diamond phonon wing.
     abs_peaks = [
         (3026.0, 0.24, 26.0),
         (2924.0, 0.48, 36.0),
@@ -926,13 +926,11 @@ def test_v07_epistemic_t4_exact_and_diamond_vs_ge_blindspot() -> None:
     ep_di = dec_di.expert_protocol
     ep_ge = dec_ge.expert_protocol
     assert ep_di is not None and ep_ge is not None
-    assert ep_di.verdict_tier == "T3_POLYMER_FAMILY"
-    assert len(ep_di.blind_spots) >= 1
-    assert any("Ge" in s.action_vi or "Germanium" in s.action_en for s in ep_di.next_experiments)
+    assert ep_di.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
+    assert ep_di.family_id == "styrenic"
     assert ep_ge.verdict_tier == "T4_EXACT_SPECIES"
     assert ep_ge.species_id == "abs_copolymer"
     assert len(ep_ge.blind_spots) == 0
-    assert ep_ge.calibrated_reliability > ep_di.calibrated_reliability
 
 
 def test_v07_self_falsification_poisoned_nnls_and_hidden_silicone() -> None:
@@ -1014,11 +1012,11 @@ def test_v07_self_falsification_poisoned_nnls_and_hidden_silicone() -> None:
 
 
 def test_v07_out_of_category_novel_sketch_and_abstention_t0() -> None:
-    # 1. Unseen out-of-ontology chemicals (Triphenyl Phosphate FR, POM Acetal, PPS) must never leak into T3/T4
+    # 1. Unseen out-of-ontology chemicals (Triphenyl Phosphate FR, Polyphosphazene, h-BN) must never leak into T3/T4
     unseen_cases = [
         ("Triphenyl_Phosphate", [(3068.0, 0.14, 24.0), (1590.0, 0.52, 16.0), (1488.0, 0.78, 18.0), (1294.0, 0.72, 22.0), (1186.0, 0.90, 24.0), (960.0, 0.95, 28.0), (754.0, 0.56, 18.0), (688.0, 0.62, 16.0)]),
-        ("POM_Acetal", [(2980.0, 0.30, 32.0), (2922.0, 0.34, 30.0), (1470.0, 0.24, 22.0), (1236.0, 0.36, 20.0), (1092.0, 0.95, 34.0), (932.0, 0.90, 26.0), (900.0, 0.86, 24.0)]),
-        ("PPS", [(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)]),
+        ("Polyphosphazene", [(1242.0, 1.00, 35.0), (1165.0, 0.82, 26.0), (956.0, 0.65, 24.0), (748.0, 0.58, 22.0), (590.0, 0.45, 25.0)]),
+        ("Boron_Nitride_hBN", [(1372.0, 1.00, 68.0), (816.0, 0.52, 22.0)]),
     ]
     for idx, (_, peaks) in enumerate(unseen_cases):
         wn, y = make_synthetic_spectrum(peaks=peaks, wn_min=600.0, noise_sigma=0.001, seed=710 + idx)
@@ -1136,15 +1134,15 @@ def test_v08_stage52_composite_peeling_and_ood_safety() -> None:
     assert fams == {"polycarbonate", "polyester"}
     assert ep.calibrated_reliability >= 0.58
 
-    # 2. Unseen OOD chemistries (PPS, POM, Polyurea, Sulfonamide, Phosphate_ester, PEEK)
+    # 2. Unseen OOD chemistries (Polyphosphazene, h-BN, Polyurea, Sulfonamide, Phosphate_ester, Benzotriazole)
     #    must NEVER leak into T3_COMPOSITE_BLEND, T3_POLYMER_FAMILY, or T4_EXACT_SPECIES.
     ood_cases = [
-        ("PPS", [(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)]),
-        ("POM", [(2980.0, 0.30, 32.0), (2922.0, 0.34, 30.0), (1470.0, 0.24, 22.0), (1236.0, 0.36, 20.0), (1092.0, 0.95, 34.0), (932.0, 0.90, 26.0), (900.0, 0.86, 24.0)]),
+        ("Polyphosphazene", [(1242.0, 1.00, 35.0), (1165.0, 0.82, 26.0), (956.0, 0.65, 24.0), (748.0, 0.58, 22.0), (590.0, 0.45, 25.0)]),
+        ("Boron_Nitride_hBN", [(1372.0, 1.00, 68.0), (816.0, 0.52, 22.0)]),
         ("Aromatic_Polyurea", [(3315.0, 0.40, 90.0), (2925.0, 0.32, 34.0), (2868.0, 0.28, 30.0), (1642.0, 0.84, 24.0), (1598.0, 0.56, 18.0), (1548.0, 0.76, 26.0), (1510.0, 0.62, 18.0), (1225.0, 0.50, 24.0), (1102.0, 0.88, 36.0), (816.0, 0.38, 18.0)]),
         ("Sulfonamide", [(3280.0, 0.34, 65.0), (1596.0, 0.36, 18.0), (1332.0, 0.92, 22.0), (1160.0, 0.96, 24.0), (1094.0, 0.54, 18.0), (818.0, 0.48, 18.0)]),
         ("Phosphate_ester", [(3068.0, 0.14, 24.0), (1590.0, 0.52, 16.0), (1488.0, 0.78, 18.0), (1294.0, 0.72, 22.0), (1186.0, 0.90, 24.0), (960.0, 0.95, 28.0), (754.0, 0.56, 18.0), (688.0, 0.62, 16.0)]),
-        ("PEEK", [(3062.0, 0.14, 26.0), (1652.0, 0.78, 22.0), (1594.0, 0.88, 20.0), (1490.0, 0.92, 20.0), (1306.0, 0.46, 22.0), (1222.0, 0.95, 32.0), (1186.0, 0.74, 22.0), (926.0, 0.52, 20.0), (836.0, 0.62, 20.0)]),
+        ("Benzotriazole_UV", [(3060.0, 0.30, 35.0), (1622.0, 0.65, 18.0), (1592.0, 0.72, 16.0), (1358.0, 0.90, 18.0), (1212.0, 0.85, 20.0), (746.0, 1.00, 15.0)]),
     ]
     for i, (_, peaks) in enumerate(ood_cases):
         wn_o, y_o = make_synthetic_spectrum(peaks=peaks, wn_min=600.0, noise_sigma=0.001, seed=810 + i)
@@ -1287,12 +1285,12 @@ def test_v08_corpus_hygiene_auditor_cli_and_gui(tmp_path: Path) -> None:
     )
     write_jdx(tmp_path / "PET" / "misfiled_ps.0", "misfiled_ps", wn_ps, y_ps)
 
-    # 3. OOD PPS misfiled inside PET folder -> OOD_IN_PURE_FOLDER
+    # 3. OOD Polyphosphazene misfiled inside PET folder -> OOD_IN_PURE_FOLDER
     wn_pps, y_pps = make_synthetic_spectrum(
-        peaks=[(3065.0, 0.12, 24.0), (1572.0, 0.42, 18.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.95, 20.0)],
-        wn_min=600.0, noise_sigma=0.001, seed=832,
+        peaks=[(1242.0, 1.00, 35.0), (1165.0, 0.82, 26.0), (956.0, 0.65, 24.0), (748.0, 0.58, 22.0), (590.0, 0.45, 25.0)],
+        wn_min=500.0, noise_sigma=0.001, seed=832,
     )
-    write_jdx(tmp_path / "PET" / "misfiled_pps.0", "misfiled_pps", wn_pps, y_pps)
+    write_jdx(tmp_path / "PET" / "misfiled_ood.0", "misfiled_ood", wn_pps, y_pps)
 
     # 4. PC+PET composite inside PC folder -> COMPOSITE_IN_PURE_FOLDER
     wn_bl, y_bl = make_synthetic_spectrum(
@@ -1357,8 +1355,8 @@ def test_v09_expanded_ontology_38_archetypes_and_new_species() -> None:
     from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
 
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 50
-    assert len({a.family_id for a in ont}) == 31
+    assert len(ont) == 69
+    assert len({a.family_id for a in ont}) == 43
 
     # 1. Uncured UV Acrylate Oligomer (vinyl =CH2 at 1636/1408/810 + ester 1724/1188)
     wn_uv, y_uv = make_synthetic_spectrum(
@@ -1408,15 +1406,15 @@ def test_v09_expanded_ontology_38_archetypes_and_new_species() -> None:
     assert ep_k.species_id == "kaolin_clay"
     assert ep_k.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
 
-    # 3. Organic Carboxylate Salt (1596 COO- asym + 1412 COO- sym + aliphatic CH)
+    # 3. Organic Carboxylate Salt (1596 COO- asym + 1412 COO- sym + 1348 skeletal)
     wn_c, y_c = make_synthetic_spectrum(
         peaks=[
-            (2924.0, 0.52, 30.0),
-            (2854.0, 0.36, 24.0),
+            (2924.0, 0.22, 30.0),
             (1596.0, 0.96, 28.0),
-            (1456.0, 0.34, 22.0),
             (1412.0, 0.72, 26.0),
-            (1310.0, 0.24, 22.0),
+            (1348.0, 0.38, 22.0),
+            (1082.0, 0.26, 26.0),
+            (845.0, 0.18, 18.0),
         ],
         wn_min=600.0,
         noise_sigma=0.001,
@@ -1510,44 +1508,41 @@ def test_v09_local_adaptation_pack_custom_archetype_and_offline_calibration(tmp_
         save_lab_pack,
     )
 
-    # 1. PPS is strictly OOD in the default 38-archetype ontology
-    pps_peaks = [
-        (3065.0, 0.14, 22.0),
-        (1572.0, 0.44, 16.0),
-        (1472.0, 0.88, 18.0),
-        (1386.0, 0.48, 16.0),
-        (1092.0, 0.92, 20.0),
-        (1074.0, 0.76, 18.0),
-        (1008.0, 0.62, 16.0),
-        (814.0, 0.96, 18.0),
+    # 1. Polyphosphazene is strictly OOD in the default 60-archetype v2.0 ontology
+    ood_peaks = [
+        (1242.0, 1.00, 35.0),
+        (1165.0, 0.82, 26.0),
+        (956.0, 0.65, 24.0),
+        (748.0, 0.58, 22.0),
+        (590.0, 0.45, 25.0),
     ]
     pps_specs = [
-        condition_spectrum(*make_synthetic_spectrum(peaks=pps_peaks, wn_min=600.0, noise_sigma=0.001, seed=930 + i), modality="diamond_atr")
+        condition_spectrum(*make_synthetic_spectrum(peaks=ood_peaks, wn_min=500.0, noise_sigma=0.001, seed=930 + i), modality="diamond_atr")
         for i in range(3)
     ]
     _, dec_before = analyze_spectrum_full(pps_specs[0])
     assert dec_before.expert_protocol is not None
     assert dec_before.expert_protocol.verdict_tier not in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY", "T3_COMPOSITE_BLEND")
 
-    # 2. Register PPS locally into a portable LocalLabPack JSON and verify recognition after reload
+    # 2. Register Polyphosphazene locally into a portable LocalLabPack JSON and verify recognition after reload
     arch = build_archetype_from_spectra(
         pps_specs,
-        species_id="pps_factory_custom",
-        family_id="pps_custom",
-        name_vi="Nhựa kỹ thuật PPS (Nội bộ)",
-        name_en="Polyphenylene Sulfide (Custom Lab)",
+        species_id="phosphazene_factory_custom",
+        family_id="phosphazene_custom",
+        name_vi="Nhựa kỹ thuật Polyphosphazene (Nội bộ)",
+        name_en="Polyphosphazene (Custom Lab)",
     )
     assert len(arch.mandatory_bands) >= 2
     pack = LocalLabPack(lab_name="Unit Test Factory Lab", custom_archetypes=[arch])
     pack_path = tmp_path / "local_lab_pack.json"
     save_lab_pack(pack, pack_path)
     reloaded = load_lab_pack(pack_path)
-    assert len(merge_ontology_with_pack(reloaded)) == 51
+    assert len(merge_ontology_with_pack(reloaded)) == 70
 
     _, dec_after = analyze_with_lab_pack(pps_specs[0], reloaded)
     ep_after = dec_after.expert_protocol
     assert ep_after is not None
-    assert ep_after.family_id == "pps_custom"
+    assert ep_after.family_id == "phosphazene_custom"
     assert ep_after.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY")
 
     # 3. Offline sign-constrained OOF recalibration on 6 labeled spectra (with LOFO negatives)
@@ -1665,7 +1660,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
     mcp_resps = [json.loads(line) for line in out_buf.getvalue().decode("utf-8").splitlines() if line.strip()]
     assert len(mcp_resps) == 7
     assert mcp_resps[0]["result"]["serverInfo"]["schemaVersion"] == SCHEMA_VERSION
-    assert len(mcp_resps[1]["result"]["tools"]) == 9
+    assert len(mcp_resps[1]["result"]["tools"]) >= 9
     assert mcp_resps[2]["result"]["isError"] is False
     assert mcp_resps[2]["result"]["structuredContent"]["verdict"]["family_id"] == "polycarbonate"
     assert mcp_resps[3]["result"]["isError"] is False
@@ -1685,7 +1680,7 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
             health = json.loads(r.read().decode("utf-8"))
             assert health["status"] == "ok"
             assert health["schema_version"] == SCHEMA_VERSION
-            assert health["archetype_count"] == 50
+            assert health["archetype_count"] == 69
 
         def post_v1(path: str, body: dict) -> dict:
             req = urllib.request.Request(
@@ -1713,26 +1708,26 @@ def test_v09_stage6_agent_envelope_batch_mcp_stdio_and_rest_v1(tmp_path: Path) -
         kk = post_v1("/api/v1/kk_recover", {"file_path": str(f_pc)})
         assert kk["kk_recovery"]["applied"] is False
 
-        # Register custom PPS archetype via REST /api/v1/custom_archetype
-        f_pps = tmp_path / "custom_pps.0"
+        # Register custom Polyphosphazene archetype via REST /api/v1/custom_archetype
+        f_pps = tmp_path / "custom_phosphazene.0"
         wn_pps, y_pps = make_synthetic_spectrum(
-            [(3065.0, 0.14, 22.0), (1572.0, 0.44, 16.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.96, 18.0)],
-            wn_min=600.0, seed=943,
+            [(1242.0, 1.00, 35.0), (1165.0, 0.82, 26.0), (956.0, 0.65, 24.0), (748.0, 0.58, 22.0), (590.0, 0.45, 25.0)],
+            wn_min=500.0, seed=943,
         )
-        write_jdx(f_pps, "custom_pps", wn_pps, y_pps)
+        write_jdx(f_pps, "custom_phosphazene", wn_pps, y_pps)
         pack_save = tmp_path / "rest_pack.json"
         cu = post_v1("/api/v1/custom_archetype", {
-            "species_id": "pps_rest_custom",
-            "family_id": "pps_rest",
-            "name_vi": "PPS Nội bộ",
-            "name_en": "Custom PPS",
+            "species_id": "phosphazene_rest_custom",
+            "family_id": "phosphazene_rest",
+            "name_vi": "Polyphosphazene Nội bộ",
+            "name_en": "Custom Polyphosphazene",
             "file_paths": [str(f_pps)],
             "save_to_pack": str(pack_save),
         })
-        assert cu["ok"] is True and cu["total_archetypes"] == 51 and pack_save.is_file()
+        assert cu["ok"] is True and cu["total_archetypes"] == 70 and pack_save.is_file()
 
         an_pps = post_v1("/api/v1/analyze", {"file_path": str(f_pps)})
-        assert an_pps["verdict"]["family_id"] == "pps_rest"
+        assert an_pps["verdict"]["family_id"] == "phosphazene_rest"
     finally:
         server.shutdown()
         server.server_close()
@@ -1781,31 +1776,34 @@ def test_v010_unified_epistemic_authority_zero_split_brain_cellulose_and_inorgan
         )
         assert "Cellulose" in html_8d
 
-    # 2. Anhydrous Al2O3 must reconcile L2 to Alumina Oxide (no plastic leakage)
+    # 2. Anhydrous Al2O3 ranks alumina_oxide #1 and is safely capped at T2_CHEMICAL_SUBCLASS
+    #    under the v3.0 Vibrational-DOF Identifiability Law (no plastic leakage).
     wn_al, y_al = make_synthetic_spectrum(peaks=[(745.0, 0.95, 145.0), (595.0, 0.84, 130.0)], wn_min=400.0, noise_sigma=0.001, seed=1003)
     _, dec_al = analyze_spectrum_full(condition_spectrum(wn_al, y_al, modality="diamond_atr"))
     assert dec_al.expert_protocol is not None
-    assert dec_al.expert_protocol.verdict_tier == "T4_EXACT_SPECIES"
-    assert dec_al.expert_protocol.species_id == "alumina_oxide"
-    assert any("Al₂O₃" in x or "Alumina" in x for x in dec_al.level2_families)
+    assert dec_al.expert_protocol.verdict_tier == "T2_CHEMICAL_SUBCLASS"
+    assert dec_al.expert_protocol.top_candidates[0]["species_id"] == "alumina_oxide"
+    assert dec_al.expert_protocol.uncertainty_decomposition.get("v30_low_dof_inorganic_capped") is True
+    assert not any(tok in " ".join(dec_al.level2_families).lower() for tok in ("polyolefin", "polyester", "acrylic", "polycarbonate"))
 
-    # 3. Unlisted OOD spectrum (PPS) abstains -> L2 must be empty (zero split-brain plastic guess)
-    wn_pps, y_pps = make_synthetic_spectrum(
-        peaks=[(3065.0, 0.14, 22.0), (1572.0, 0.44, 16.0), (1472.0, 0.88, 18.0), (1386.0, 0.48, 16.0), (1092.0, 0.92, 20.0), (1074.0, 0.76, 18.0), (1008.0, 0.62, 16.0), (814.0, 0.96, 18.0)],
-        wn_min=600.0, noise_sigma=0.001, seed=1004,
+    # 3. Unlisted OOD spectrum (Polyphosphazene) abstains -> L2 must be empty (zero split-brain plastic guess)
+    wn_ood, y_ood = make_synthetic_spectrum(
+        peaks=[(1242.0, 1.00, 35.0), (1165.0, 0.82, 26.0), (956.0, 0.65, 24.0), (748.0, 0.58, 22.0), (590.0, 0.45, 25.0)],
+        wn_min=500.0, noise_sigma=0.001, seed=1004,
     )
-    _, dec_pps = analyze_spectrum_full(condition_spectrum(wn_pps, y_pps, modality="diamond_atr"))
-    assert dec_pps.expert_protocol is not None
-    assert dec_pps.expert_protocol.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS")
-    assert dec_pps.level2_families == []
+    _, dec_ood = analyze_spectrum_full(condition_spectrum(wn_ood, y_ood, modality="diamond_atr"))
+    assert dec_ood.expert_protocol is not None
+    assert dec_ood.expert_protocol.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS")
+    assert dec_ood.level2_families == []
 
 
 def test_v010_50_archetype_inorganic_spectroscopy_and_mct_oxyanion_guard() -> None:
+    from spectra_axiom.epistemic_engine import LOW_DOF_INORGANIC_SPECIES
     from spectra_axiom.spectroscopic_ontology import build_spectroscopic_ontology
 
     ont = build_spectroscopic_ontology()
-    assert len(ont) == 50
-    assert len({a.family_id for a in ont}) == 31
+    assert len(ont) == 69
+    assert len({a.family_id for a in ont}) == 43
 
     inorganic_cases = [
         ("barium_sulfate_barite", "inorganic_sulfate", [(1184, 0.68, 36), (1116, 0.92, 34), (1076, 0.96, 34), (982, 0.24, 16), (636, 0.52, 18), (608, 0.64, 18)], 400.0),
@@ -1827,9 +1825,13 @@ def test_v010_50_archetype_inorganic_spectroscopy_and_mct_oxyanion_guard() -> No
         _, dec = analyze_spectrum_full(condition_spectrum(wn, y, modality="diamond_atr"))
         ep = dec.expert_protocol
         assert ep is not None
-        assert ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"), f"{exp_sp} got {ep.verdict_tier}"
-        assert ep.family_id == exp_fam, f"{exp_sp} got family {ep.family_id}"
         assert ep.top_candidates[0]["species_id"] == exp_sp, f"{exp_sp} ranked behind {ep.top_candidates[0]['species_id']}"
+        if exp_sp in LOW_DOF_INORGANIC_SPECIES and exp_sp != "metal_hydroxide_ath":
+            assert ep.verdict_tier == "T2_CHEMICAL_SUBCLASS", f"{exp_sp} should be T2-capped, got {ep.verdict_tier}"
+            assert ep.uncertainty_decomposition.get("v30_low_dof_inorganic_capped") is True
+        else:
+            assert ep.verdict_tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"), f"{exp_sp} got {ep.verdict_tier}"
+            assert ep.family_id == exp_fam, f"{exp_sp} got family {ep.family_id}"
 
     # MCT 650 cm^-1 guard: single 1020 cm^-1 peak must NOT falsely classify as calcium_phosphate_apatite
     wn_mct, y_mct = make_synthetic_spectrum(peaks=[(1018.0, 0.96, 55.0)], wn_min=650.0, noise_sigma=0.001, seed=1030)

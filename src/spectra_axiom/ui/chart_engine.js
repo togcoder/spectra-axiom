@@ -1,4 +1,4 @@
-/* Spectra-Axiom v1.2 — Interactive High-DPI FTIR Spectrum Plot Engine
+/* Spectra-Axiom v4.2.0 — Interactive High-DPI FTIR Spectrum Plot Engine
  * Zero external dependencies. Supports:
  *  - Standard descending FTIR wavenumber axis (4000 -> 400 cm^-1) or ascending depth axis (um)
  *  - Drag-to-zoom, cursor-anchored wheel zoom, double-click reset, preset spectral windows
@@ -126,14 +126,15 @@ class InteractiveSpectrumChart {
       this.dragState = { startPx: px, curPx: px };
     });
 
-    window.addEventListener('mousemove', e => {
+    this._onWinMouseMove = e => {
       if (!this.dragState) return;
       const rect = this.canvas.getBoundingClientRect();
       this.dragState.curPx = Math.max(this.pad.l, Math.min(rect.width - this.pad.r, e.clientX - rect.left));
       this.render();
-    });
+    };
+    window.addEventListener('mousemove', this._onWinMouseMove);
 
-    window.addEventListener('mouseup', () => {
+    this._onWinMouseUp = () => {
       if (!this.dragState) return;
       const { startPx, curPx } = this.dragState;
       this.dragState = null;
@@ -149,7 +150,8 @@ class InteractiveSpectrumChart {
         }
       }
       this.render();
-    });
+    };
+    window.addEventListener('mouseup', this._onWinMouseUp);
 
     this.canvas.addEventListener('mousemove', e => {
       if (!this.series.length) return;
@@ -200,8 +202,30 @@ class InteractiveSpectrumChart {
       this._ro = new ResizeObserver(() => this.render());
       this._ro.observe(this.wrapEl);
     } else {
-      window.addEventListener('resize', () => this.render());
+      this._onWinResize = () => this.render();
+      window.addEventListener('resize', this._onWinResize);
     }
+  }
+
+  destroy() {
+    if (this._onWinMouseMove) {
+      window.removeEventListener('mousemove', this._onWinMouseMove);
+      this._onWinMouseMove = null;
+    }
+    if (this._onWinMouseUp) {
+      window.removeEventListener('mouseup', this._onWinMouseUp);
+      this._onWinMouseUp = null;
+    }
+    if (this._onWinResize) {
+      window.removeEventListener('resize', this._onWinResize);
+      this._onWinResize = null;
+    }
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
+    this.dragState = null;
+    this.hoverX = null;
   }
 
   _clearActivePresets() {

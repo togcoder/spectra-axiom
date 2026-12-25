@@ -24,7 +24,7 @@
       </div>
       <div class="brand-title">
         <span>Spectra-Axiom</span>
-        <span class="ver-tag">v1.2</span>
+        <span class="ver-tag">v4.2.0</span>
       </div>
       <div class="engine-led" id="engineLed" title="Compute Engine Status">
         <span class="led-dot" id="engineDot"></span>
@@ -163,6 +163,7 @@
                 <option value="znse_atr" data-i18n="modZnse">ZnSe ATR (n=2.40, cắt &lt;650)</option>
                 <option value="micro_mct" data-i18n="modMct">Micro-FTIR (MCT, cắt &lt;650)</option>
                 <option value="transmission" data-i18n="modTrans">Truyền qua (Transmission)</option>
+                <option value="drifts">Phản xạ khuếch tán (DRIFTS / External Reflectance)</option>
               </select>
             </div>
             <div>
@@ -171,6 +172,13 @@
                 <option value="auto" data-i18n="sigAuto" selected>Tự động (SNR + Triệt H₂O)</option>
                 <option value="micro" data-i18n="sigMicro">Vi mẫu (Lọc Mie + Triệt H₂O)</option>
                 <option value="raw" data-i18n="sigRaw">Phổ thô (Không lọc nhiễu)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" for="precisionProfileSelect">Conformal Profile (v4.2)</label>
+              <select id="precisionProfileSelect">
+                <option value="strict_99" selected>strict_99 (≥99% Precision)</option>
+                <option value="consensus">consensus (Balanced)</option>
               </select>
             </div>
             <div>

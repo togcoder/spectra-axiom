@@ -1,0 +1,4 @@
+contender,pure_overpeel,hi_raw_overpeel,true_comp_kept,tot_comp_called,comp_prec_pct,comp_rec_pct,ath_d009_t4,ath_false_hits,t4_count,actionable_count,in50_fam_prec_pct,t5_score
+OptB_BIC_MDL_NonBorrowing,7,0,36,43,83.72,37.5,True,2,96,206,25.91,70.88
+OptA_EnergyFloor_LatticeGuard,8,1,36,44,81.82,37.5,True,2,96,206,25.91,70.21
+Baseline_v121,18,10,45,63,71.43,46.88,True,6,96,210,25.89,51.56

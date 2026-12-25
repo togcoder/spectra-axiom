@@ -1,0 +1,4 @@
+contender,t4_total,t4_correct,t4_errors,t4_precision_pct,t4_pure_recall_pct,cop_sq_false_t4,actionable_count,s5b_overhead_ms,t6_score
+OptB_Harrick_PeakRatio_DerivHybrid,111,105,6,94.59,62.86,0,199,4.85,82.62
+OptA_Harrick_DerivCosine,108,103,5,95.37,61.43,0,199,4.08,82.47
+Baseline_v13,91,85,6,93.41,50.71,2,202,0.0,67.96

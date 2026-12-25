@@ -53,7 +53,7 @@ from spectra_axiom.unmix import (
 
 
 SCHEMA_VERSION = "spectra-axiom.v1"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "4.2.0"
 MCP_PROTOCOL_VERSION = "2024-11-05"
 MAX_MCP_MESSAGE_BYTES = 16 * 1024 * 1024
 
@@ -66,6 +66,7 @@ def build_agent_envelope(
     sample_name: str = "",
     file_path: str | Path | None = None,
     lab_pack_name: str | None = None,
+    precision_profile: str = "strict_99",
 ) -> dict[str, Any]:
     """Serialize a full Stage 1-5 analysis into the fixed versioned `spectra-axiom.v1` JSON contract."""
     ep: ExpertProtocolReport | None = decision.expert_protocol
@@ -130,6 +131,7 @@ def build_agent_envelope(
             "subclass_id": ep.subclass_id,
             "calibrated_reliability": ep.calibrated_reliability,
             "reliability_band": ep.reliability_band,
+            "precision_profile": precision_profile,
             "should_abstain": ep.should_abstain,
             "abstention_explanation_vi": ep.abstention_explanation_vi,
             "abstention_explanation_en": ep.abstention_explanation_en,
@@ -187,6 +189,9 @@ def build_agent_envelope(
             "max_wn": round(float(spec.max_wn), 1),
             "n_points": int(spec.wavenumbers.size),
             "raw_snr": round(float(spec.raw_snr), 2),
+            "nc_filter_stripped": bool(getattr(spec, "nc_filter_stripped", False)),
+            "nc_filter_drowned": bool(getattr(spec, "nc_filter_drowned", False)),
+            "nc_filter_fraction": round(float(getattr(spec, "nc_filter_fraction", 0.0)), 4),
         },
         "verdict": verdict_block,
         "composite_hypothesis": comp_block,
@@ -231,15 +236,18 @@ def analyze_file_to_envelope(
     lab_pack: LocalLabPack | None = None,
     basis: Sequence[ArchetypeAtom] | None = None,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
+    auto_strip_nc_filter: bool = True,
 ) -> dict[str, Any]:
     """Load an FTIR spectrum from disk and return its versioned `spectra-axiom.v1` JSON envelope."""
     fp = Path(file_path)
-    spec = load_opus_file(fp, modality=modality)
+    spec = load_opus_file(fp, modality=modality, auto_strip_nc_filter=auto_strip_nc_filter)
     l1, dec = analyze_with_lab_pack(
         spec,
         lab_pack,
         basis=basis,
         enable_perturbation_audit=enable_perturbation_audit,
+        precision_profile=precision_profile,
     )
     return build_agent_envelope(
         spec,
@@ -248,6 +256,7 @@ def analyze_file_to_envelope(
         sample_name=fp.name,
         file_path=fp,
         lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
+        precision_profile=precision_profile,
     )
 
 
@@ -261,6 +270,8 @@ def batch_analyze_directory(
     modality: str = "auto",
     recursive: bool = True,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
+    auto_strip_nc_filter: bool = True,
 ) -> dict[str, Any]:
     """Headless batch analysis across a folder of FTIR files with optional JSON & 8D HTML output."""
     root = Path(input_dir)
@@ -292,12 +303,13 @@ def batch_analyze_directory(
 
     for fp in files:
         try:
-            spec = load_opus_file(fp, modality=modality)
+            spec = load_opus_file(fp, modality=modality, auto_strip_nc_filter=auto_strip_nc_filter)
             l1, dec = analyze_with_lab_pack(
                 spec,
                 lab_pack,
                 basis=phys_basis,
                 enable_perturbation_audit=enable_perturbation_audit,
+                precision_profile=precision_profile,
             )
             env = build_agent_envelope(
                 spec,
@@ -306,6 +318,7 @@ def batch_analyze_directory(
                 sample_name=str(fp.relative_to(root)),
                 file_path=fp,
                 lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
+                precision_profile=precision_profile,
             )
             ep = dec.expert_protocol
             if ep is not None:
@@ -336,6 +349,8 @@ def batch_analyze_directory(
                     "level1": asdict(l1),
                     "decision": asdict(dec),
                     "plot": _build_plot_payload(spec, dec.components, phys_basis),
+                    "sample_meta": env["sample"],
+                    "precision_profile": precision_profile,
                 }
                 html_str = generate_8d_report_html(mode="single", payload=payload_8d, meta=meta)
                 html_path.write_text(html_str, encoding="utf-8")
@@ -353,6 +368,7 @@ def batch_analyze_directory(
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "input_dir": str(root),
         "lab_pack": lab_pack.lab_name if lab_pack is not None else None,
+        "precision_profile": precision_profile,
         "summary": {
             "total_files": len(files),
             "succeeded": len(envelopes),
@@ -375,22 +391,24 @@ def batch_analyze_directory(
 
 
 # ---------------------------------------------------------------------------
-# Pure-Stdlib MCP JSON-RPC 2.0 Stdio Server (6 Scientific FTIR Tools)
+# Pure-Stdlib MCP JSON-RPC 2.0 Stdio Server (15 Scientific FTIR Tools — v4.0)
 # ---------------------------------------------------------------------------
 MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "analyze_spectrum",
         "description": (
-            "Analyze a single FTIR spectrum file (.0-.9 Bruker OPUS, CSV, TSV, TXT, DPT, JCAMP-DX, SPA) "
-            "using Spectra-Axiom first-principles Popperian physics, 4-way self-falsification, 2/3-component "
-            "orthogonal composite peeling, Auto-KK shadow recovery, and calibrated reliability (spectra-axiom.v1)."
+            "Analyze a single FTIR spectrum file (.0-.9 Bruker OPUS, CSV, TSV, TXT, DPT, JCAMP-DX, SPA, SPC, SP) "
+            "using Spectra-Axiom v4.0 Dual-Space Mondrian Conformal physics (68 archetypes, C11 ABI 10400), "
+            "adaptive NC membrane filter stripping, 4-way self-falsification, 2/3-component peeling, and Auto-KK."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "file_path": {"type": "string", "description": "Absolute or relative path to the FTIR spectrum file."},
-                "modality": {"type": "string", "default": "auto", "description": "Optical modality (auto, diamond_atr, ge_atr, transmission, micro_mct)."},
+                "modality": {"type": "string", "default": "auto", "description": "Optical modality (auto, diamond_atr, ge_atr, znse_atr, transmission, micro_mct)."},
                 "lab_pack_path": {"type": "string", "description": "Optional path to a LocalLabPack JSON file."},
+                "precision_profile": {"type": "string", "default": "strict_99", "enum": ["strict_99", "consensus"], "description": "Dual-Space Conformal operating profile."},
+                "auto_strip_nc_filter": {"type": "boolean", "default": True, "description": "Automatically detect and strip Nitrocellulose (NC) membrane filter bands."},
             },
             "required": ["file_path"],
         },
@@ -405,6 +423,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "output_json": {"type": "string", "description": "Optional output JSON path."},
                 "report_8d_dir": {"type": "string", "description": "Optional folder to emit standalone 8D HTML reports."},
                 "lab_pack_path": {"type": "string", "description": "Optional LocalLabPack JSON path."},
+                "precision_profile": {"type": "string", "default": "strict_99", "enum": ["strict_99", "consensus"]},
+                "auto_strip_nc_filter": {"type": "boolean", "default": True},
                 "recursive": {"type": "boolean", "default": True},
             },
             "required": ["folder_path"],
@@ -477,7 +497,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "denovo_physics_infer",
-        "description": "First-principles Wilson-GF multi-oscillator Voigt deconvolution (C11), Hooke bond force constants k_eff (N/m), Badger-Bauer H-bond enthalpy, aromatic substitution symmetry, and Analysis-by-Synthesis De Novo SMILES hypotheses for unseen OOD molecules.",
+        "description": "First-principles Wilson-GF multi-oscillator Voigt deconvolution (C11), Hooke bond force constants k_eff (N/m), Badger-Bauer H-bond enthalpy, aromatic substitution symmetry, expanded heteroatom motifs (azide/alkyne/borate), and Analysis-by-Synthesis De Novo SMILES hypotheses.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -499,6 +519,89 @@ MCP_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "analyze_optical_field",
+        "description": "v4.0 Field-Ready Optical Physics conditioning: silent-window harmonic Fabry-Perot film de-fringing + thickness gauge, flat-slab ATR-locked RMieS-EMSC scatter correction, and DRIFTS Kubelka-Munk Reststrahlen check.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Path to FTIR spectrum file."},
+                "modality": {"type": "string", "default": "auto"},
+                "n_film": {"type": "number", "default": 1.50},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "evaluate_golden_lot_qc",
+        "description": "v4.0 Golden-Lot incoming QC envelope (ExactShift-EMSC + Hotelling T2 + Q + Signed GLRT) with optional Huber-IRLS EMSC for multi-supplier cross-lab drift.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "reference_dir": {"type": "string", "description": "Folder containing >= 3 OK reference spectra."},
+                "test_file_path": {"type": "string", "description": "Suspect lot spectrum to screen."},
+                "material_name": {"type": "string", "default": "Golden_Lot"},
+                "use_irls_emsc": {"type": "boolean", "default": False},
+                "lang": {"type": "string", "default": "vi"},
+            },
+            "required": ["reference_dir", "test_file_path"],
+        },
+    },
+    {
+        "name": "compute_process_gauges",
+        "description": "v4.0 6 Industrial Process & Cure Gauges (Epoxy, PU NCO, Silicone, UV-Acrylate conversion, Carbonyl Index, and gated PET Crystallinity).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Path to FTIR spectrum file."},
+                "modality": {"type": "string", "default": "auto"},
+                "material_family": {"type": "string", "default": ""},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "evaluate_plant_provenance_8d",
+        "description": "v4.0 Split Section A (Verified Spectroscopic Evidence) / Section B (Quarantined Advisory Plant Provenance & Field Verification Checklist) in vi/en/ja/zh.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "verified_species_or_family": {"type": "string", "description": "Verified chemical family or species from Section A."},
+                "verified_tier": {"type": "string", "default": "T4_EXACT_SPECIES"},
+                "optical_flags": {"type": "array", "items": {"type": "string"}, "default": []},
+                "lang": {"type": "string", "default": "vi"},
+            },
+            "required": ["verified_species_or_family"],
+        },
+    },
+    {
+        "name": "unmix_multispot_mcr_als",
+        "description": "v4.0 T19 Champion Blind Multi-Spot SIMPLISMA+NNLS MCR-ALS unmixing across >= 2 spatial spot spectra without any reference library.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spot_paths": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "n_components": {"type": "integer", "default": 2},
+                "modality": {"type": "string", "default": "auto"},
+            },
+            "required": ["spot_paths"],
+        },
+    },
+    {
+        "name": "train_custom_material_60s",
+        "description": "v4.0 60s Dual-Space Plant Trainer: train a custom plant material archetype + continuous Dual-Space prototype from >= 3 spectra and persist LocalLabPack JSON v2.0.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spectrum_paths": {"type": "array", "items": {"type": "string"}, "minItems": 3},
+                "material_name": {"type": "string"},
+                "pack_out_path": {"type": "string", "description": "Optional LocalLabPack JSON output path."},
+                "lab_pack_path": {"type": "string", "description": "Optional existing LocalLabPack JSON to append to."},
+                "modality": {"type": "string", "default": "auto"},
+            },
+            "required": ["spectrum_paths", "material_name"],
+        },
+    },
 ]
 
 
@@ -516,6 +619,8 @@ def _execute_mcp_tool(
             arguments["file_path"],
             modality=str(arguments.get("modality", "auto")),
             lab_pack=lp,
+            precision_profile=str(arguments.get("precision_profile", "strict_99")),
+            auto_strip_nc_filter=bool(arguments.get("auto_strip_nc_filter", True)),
         )
     if tool_name == "batch_analyze_folder":
         return batch_analyze_directory(
@@ -524,6 +629,8 @@ def _execute_mcp_tool(
             report_8d_dir=arguments.get("report_8d_dir"),
             lab_pack=lp,
             recursive=bool(arguments.get("recursive", True)),
+            precision_profile=str(arguments.get("precision_profile", "strict_99")),
+            auto_strip_nc_filter=bool(arguments.get("auto_strip_nc_filter", True)),
         )
     if tool_name == "audit_corpus_folder":
         rep = audit_corpus_directory(
@@ -655,6 +762,108 @@ def _execute_mcp_tool(
             fpa = analyze_hyperspectral_fpa(cube, wn_fpa, basis, species)
             out_obj["fpa_64x64"] = fpa.to_summary_dict()
         return out_obj
+    if tool_name == "analyze_optical_field":
+        from spectra_axiom.optical_field import auto_condition_field_optics
+
+        sp = load_opus_file(arguments["file_path"], modality=str(arguments.get("modality", "auto")))
+        _, f_rep = auto_condition_field_optics(sp, n_film=float(arguments.get("n_film", 1.50)))
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "sample_name": Path(arguments["file_path"]).name,
+            "field_optics": f_rep.to_dict(),
+        }
+    if tool_name == "evaluate_golden_lot_qc":
+        from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+
+        gl = evaluate_folder_golden_lot(
+            Path(arguments["reference_dir"]),
+            material_name=str(arguments.get("material_name", "Golden_Lot")),
+            test_files=[Path(arguments["test_file_path"])],
+            lang=str(arguments.get("lang", "vi")),
+            use_irls_emsc=bool(arguments.get("use_irls_emsc", False)),
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "golden_lot": gl,
+        }
+    if tool_name == "compute_process_gauges":
+        from spectra_axiom.quant_assay import compute_industrial_process_gauges
+
+        sp = load_opus_file(arguments["file_path"], modality=str(arguments.get("modality", "auto")))
+        mat_fam = str(arguments.get("material_family", "")).strip()
+        if not mat_fam:
+            _, dec_tmp = analyze_with_lab_pack(sp, lp, enable_perturbation_audit=False)
+            mat_fam = dec_tmp.level3_material or ""
+        pg = compute_industrial_process_gauges(sp, material_family=mat_fam)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "sample_name": Path(arguments["file_path"]).name,
+            "material_family": mat_fam,
+            "process_gauges": pg.to_dict(),
+        }
+    if tool_name == "evaluate_plant_provenance_8d":
+        from spectra_axiom.plant_provenance import evaluate_plant_provenance
+
+        tax = lp.plant_provenance if (lp is not None and lp.plant_provenance is not None) else None
+        prov = evaluate_plant_provenance(
+            verified_species_or_family=str(arguments["verified_species_or_family"]),
+            verified_tier=str(arguments.get("verified_tier", "T4_EXACT_SPECIES")),
+            optical_flags=tuple(arguments.get("optical_flags") or ()),
+            taxonomy=tax,
+            lang=str(arguments.get("lang", "vi")),
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "plant_provenance": prov.to_dict(),
+        }
+    if tool_name == "unmix_multispot_mcr_als":
+        from spectra_axiom.lab_tools import unmix_multispot_blind_mcr_als
+
+        mod = str(arguments.get("modality", "auto"))
+        spots = [load_opus_file(p, modality=mod) for p in arguments["spot_paths"]]
+        _, rep = unmix_multispot_blind_mcr_als(spots, n_components=int(arguments.get("n_components", 2)))
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "blind_mcr_als": rep.to_dict(),
+        }
+    if tool_name == "train_custom_material_60s":
+        from spectra_axiom.local_adaptation import (
+            LocalLabPack,
+            lab_pack_to_dict,
+            save_lab_pack,
+            train_custom_material_60s,
+        )
+
+        mod = str(arguments.get("modality", "auto"))
+        specs = [load_opus_file(p, modality=mod) for p in arguments["spectrum_paths"]]
+        m_name = str(arguments["material_name"])
+        slug = m_name.lower().replace(" ", "_")
+        pack = lp if lp is not None else LocalLabPack(lab_name="plant_local_pack")
+        tr_rep = train_custom_material_60s(
+            specs,
+            species_id=f"custom_{slug}",
+            family_id=f"custom_{slug}",
+            name_en=m_name,
+            name_vi=m_name,
+            lab_pack=pack,
+            auto_register=True,
+        )
+        if arguments.get("pack_out_path"):
+            save_lab_pack(pack, arguments["pack_out_path"])
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine_version": ENGINE_VERSION,
+            "trained_species_id": tr_rep.archetype.species_id,
+            "n_train_spectra": len(specs),
+            "highest_collision_risk": tr_rep.highest_risk,
+            "training_report": tr_rep.to_dict(),
+            "lab_pack": lab_pack_to_dict(pack),
+        }
     raise KeyError(f"Unknown MCP tool: {tool_name}")
 
 

@@ -1,0 +1,6 @@
+task,contender,n_tests,rmsep_wt_pct,mae_wt_pct,ci95_coverage_pct,ood_rejection_pct,extrap_rejection_pct,median_ms
+SMALL_N_QUANT_6SYS,T17_OptA_NaiveSingleBandArea,60,3.922,2.982,98.33,0.0,0.0,0.1
+SMALL_N_QUANT_6SYS,T17_OptB_FullSpecRidge_LOO,60,1.15,0.814,100.0,100.0,100.0,0.29
+SMALL_N_QUANT_6SYS,T17_OptC_CurrentV2_RationalAutoLOO,60,0.499,0.37,100.0,100.0,90.0,0.43
+SMALL_N_QUANT_6SYS,T17_OptD_DerivOOD_RationalAutoLOO,60,0.499,0.37,100.0,100.0,90.0,1.38
+PROCESS_GAUGES_6TYPE_FF247,T17_CurrentV2_MatrixAwareGauges,147,0.0,9.0,93.88,100.0,98.64,1.23

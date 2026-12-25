@@ -1,0 +1,7 @@
+unseen_chemistry,quarantine_tag,n_fragments,selected_fragments,inferred_elements,expected_heteroatoms_hit,explained_peak_pct,explained_energy_pct,mdl_bic_score,valence_ok,elapsed_ms,pass
+Melamine (Triazine + NH2),DE_NOVO_HYPOTHESIS_ONLY,4,secondary_amide_urea; triazine_melamine; carboxylate_salt; hydroxyl_oh,"C,H,N,O",True,75.0,80.0,0.46,True,7.3,False
+DecaBDE (Brominated Diphenyl Ether),DE_NOVO_HYPOTHESIS_ONLY,3,brominated_aromatic_fr; phenylene_ortho; inorganic_sulfate,"Br,C,H,O,S",True,100.0,100.0,0.745,True,5.63,True
+PVDF (Fluoropolymer),DE_NOVO_HYPOTHESIS_ONLY,2,hydrofluorocarbon_ch2cf2; inorganic_silicate_silica,"C,F,H,O,Si",True,62.5,80.44,0.6344,True,5.78,False
+Poly-Ester-Sulfone Hybrid,DE_NOVO_HYPOTHESIS_ONLY,3,aliphatic_ester; phenylene_para; sulfonyl_so2,"C,H,O,S",True,100.0,100.0,0.745,True,7.26,True
+Silane-Epoxy Coupling Agent,DE_NOVO_HYPOTHESIS_ONLY,2,epoxide_oxirane; aliphatic_ch2_chain,"C,H,O",False,66.67,58.29,0.4129,True,5.26,False
+Calcium Stearate (Metal Carboxylate),DE_NOVO_HYPOTHESIS_ONLY,2,aliphatic_ch2_chain; carboxylate_salt,"C,H,O",True,85.71,81.8,0.648,True,6.09,False

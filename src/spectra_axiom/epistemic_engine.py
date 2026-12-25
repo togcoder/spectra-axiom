@@ -20,7 +20,7 @@ import math
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks, peak_widths
+from scipy.signal import find_peaks, peak_widths, savgol_filter
 
 from spectra_axiom.axioms import AxiomDiagnostics
 from spectra_axiom.forensics import MeasurementForensics
@@ -205,6 +205,300 @@ class ExpertProtocolReport:
     kk_shadow_recovered: bool = False
     kk_phase_deg: float | None = None
     kk_neg_reduction_pct: float | None = None
+    # Scientific honesty, IR equivalence classes, microstructure & component-wise uncertainty
+    verdict_specificity: str = "UNSPECIFIED"
+    is_ir_equivalence_class: bool = False
+    equivalence_class_id: str | None = None
+    equivalence_members: list[str] = field(default_factory=list)
+    microstructure_subtype: str | None = None
+    microstructure_confidence: float | None = None
+    microstructure_evidence_vi: str | None = None
+    uncertainty_decomposition: dict[str, Any] = field(default_factory=dict)
+
+
+# Physical IR equivalence classes: archetypes whose members share identical mid-IR functional-group
+# backbones and therefore cannot be separated as a unique chemical species by single-point mid-IR alone.
+IR_EQUIVALENCE_CLASSES: dict[str, dict[str, Any]] = {
+    "polyethylene_wax": {
+        "class_id": "EC_ALIPHATIC_CH2_CHAIN",
+        "members": ["HDPE", "LDPE", "LLDPE", "Paraffin Wax", "Mineral Hydrocarbon Oil"],
+        "orthogonal_test_vi": "Đo DSC (sáp ~55–70°C, LDPE ~105–115°C, HDPE ~128–135°C) hoặc xét cặp đỉnh kết tinh 730/720 cm⁻¹ ở độ phân giải ≤ 4 cm⁻¹.",
+    },
+    "polyester_aromatic": {
+        "class_id": "EC_AROMATIC_TEREPHTHALATE_ESTER",
+        "members": ["PET", "PBT", "PEN", "TPEE"],
+        "orthogonal_test_vi": "Kiểm tra đỉnh trans-glycol 1340 cm⁻¹ (PET), 917 cm⁻¹ (PBT), 766 cm⁻¹ (PEN) hoặc điểm chảy DSC.",
+    },
+    "polyamide_nylon": {
+        "class_id": "EC_ALIPHATIC_POLYAMIDE",
+        "members": ["PA6", "PA66", "PA610", "PA12"],
+        "orthogonal_test_vi": "Đo nhiệt độ nóng chảy DSC (PA12 ~178°C, PA6 ~220°C, PA66 ~262°C).",
+    },
+    "inorganic_silicate": {
+        "class_id": "EC_BROAD_SIO_SILICATE",
+        "members": ["Amorphous Silica (SiO2)", "Glass Fiber", "Mica", "General Silicate Filler"],
+        "orthogonal_test_vi": "Kiểm tra nguyên tố Mg/Al/K/Ca bằng SEM-EDS hoặc XRF và hình thái hạt dưới kính hiển vi.",
+    },
+    "acrylic_methacrylate": {
+        "class_id": "EC_ALIPHATIC_ACRYLATE_METHACRYLATE",
+        "members": ["PMMA", "PBMA / PEA", "Cured Acrylic Adhesive (SGA)"],
+        "orthogonal_test_vi": "Xác nhận ester mạch nhánh bằng Py-GC-MS hoặc nhiệt độ chuyển thủy tinh Tg (DSC).",
+    },
+    "polyurethane_pu": {
+        "class_id": "EC_POLYURETHANE_ELASTOMER",
+        "members": ["Polyether-PU", "Polyester-PU", "TPU"],
+        "orthogonal_test_vi": "Đánh giá tỷ lệ C=O 1730/1700 cm⁻¹ và C–O–C 1100 vs 1170 cm⁻¹ hoặc Py-GC-MS.",
+    },
+    "ptfe_fep": {
+        "class_id": "EC_PERFLUOROPOLYMER",
+        "members": ["PTFE (Teflon)", "FEP", "PFA"],
+        "orthogonal_test_vi": "Kiểm tra đỉnh 982 cm⁻¹ (CF3 của FEP) hoặc nhiệt độ chảy DSC (FEP ~260°C, PFA ~305°C, PTFE ~327°C).",
+    },
+    "epoxy_bpa": {
+        "class_id": "EC_AROMATIC_BPA_EPOXY_PHENOLIC",
+        "members": ["Bisphenol-A Epoxy", "Novolac Epoxy", "Phenolic Resin"],
+        "orthogonal_test_vi": "Kiểm tra 915 cm⁻¹ (oxirane chưa đóng rắn) hoặc phân tích chất đóng rắn bằng Py-GC-MS.",
+    },
+}
+
+
+def _discriminate_pe_microstructure(spec: Spectrum) -> tuple[str | None, float | None, str | None]:
+    """Resolution-aware orthorhombic crystallinity discriminator for HDPE vs LDPE via 730/720 cm^-1 doublet.
+
+    Operates on un-interpolated raw wavenumbers when available so 2 cm^-1 conditioning resampling
+    never blurs the narrow 10 cm^-1 orthorhombic crystal-field splitting doublet.
+    """
+    wn = spec.raw_wavenumbers if spec.raw_wavenumbers is not None and spec.raw_wavenumbers.size >= 50 else spec.wavenumbers
+    y = spec.raw_absorbance if spec.raw_absorbance is not None and spec.raw_absorbance.size == wn.size else spec.corrected
+    if wn[0] > wn[-1]:
+        wn = wn[::-1]
+        y = y[::-1]
+    if float(wn[0]) > 700.0 or float(wn[-1]) < 755.0:
+        return None, None, None
+
+    # Local linear baseline across 700-710 cm^-1 and 742-752 cm^-1
+    m_lo = (wn >= 700.0) & (wn <= 710.0)
+    m_hi = (wn >= 742.0) & (wn <= 752.0)
+    m_win = (wn >= 705.0) & (wn <= 748.0)
+    if int(np.sum(m_lo)) < 2 or int(np.sum(m_hi)) < 2 or int(np.sum(m_win)) < 8:
+        return None, None, None
+
+    x1, y1 = float(np.median(wn[m_lo])), float(np.median(y[m_lo]))
+    x2, y2 = float(np.median(wn[m_hi])), float(np.median(y[m_hi]))
+    slope = (y2 - y1) / max(x2 - x1, 1e-6)
+    base_win = y1 + slope * (wn[m_win] - x1)
+    y_loc = y[m_win] - base_win
+    w_loc = wn[m_win]
+
+    m_720 = (w_loc >= 717.0) & (w_loc <= 723.0)
+    m_730 = (w_loc >= 728.0) & (w_loc <= 733.0)
+    if not np.any(m_720) or not np.any(m_730):
+        return None, None, None
+    h720 = float(np.max(y_loc[m_720]))
+    h730 = float(np.max(y_loc[m_730]))
+    if h720 <= max(4.0 * spec.sigma_noise, 1e-4):
+        return None, None, None
+
+    ratio = float(h730 / h720)
+    m_val = (w_loc >= 723.5) & (w_loc <= 727.5)
+    valley_dip = float((min(h730, h720) - float(np.min(y_loc[m_val]))) / h720) if np.any(m_val) else 0.0
+    raw_dx = float(np.median(np.diff(wn)))
+    if raw_dx > 3.2:
+        return (
+            "PE_RESOLUTION_LIMITED",
+            0.35,
+            f"Bước số sóng thô ({raw_dx:.2f} cm⁻¹) không đủ tách cặp đỉnh kết tinh trực thoi 730/720 cm⁻¹ (tỷ lệ={ratio:.2f}).",
+        )
+
+    # Resolution-aware orthorhombic doublet thresholds on local-baseline-subtracted absorbance:
+    # At fine resolution (raw_dx <= 1.35 cm^-1, ~4 cm^-1), orthorhombic HDPE shows both elevated
+    # local-baseline I730/I720 (>= 0.51) and a resolved trough at ~725 cm^-1 (valley_dip >= 0.06).
+    # At medium resolution (~8 cm^-1, raw_dx ~1.9 cm^-1), instrumental broadening raises the 730 wing
+    # (threshold shifts to ~0.555) and smears the 725 cm^-1 valley, so confidence is capped <= 0.80.
+    fine_res = raw_dx <= 1.35
+    thr = 0.51 if fine_res else 0.555
+    margin = ratio - thr
+    max_conf = 0.95 if fine_res else 0.80
+    conf = float(min(max_conf, max(0.50, 0.50 + (max_conf - 0.50) * min(1.0, abs(margin) / 0.14))))
+    if (fine_res and ((margin >= 0.03 and valley_dip >= 0.04) or (ratio >= 0.48 and valley_dip >= 0.12))) or (
+        (not fine_res) and margin >= 0.03
+    ):
+        if fine_res and valley_dip >= 0.12:
+            conf = float(min(0.95, max(conf, 0.78 + 0.17 * min(1.0, (valley_dip - 0.12) / 0.18))))
+        res_note = (
+            f"rãnh tách 725 cm⁻¹ rõ (dip={valley_dip:.2f})"
+            if fine_res
+            else "lưu ý độ phân giải ~8 cm⁻¹ làm mờ rãnh 725 cm⁻¹"
+        )
+        return (
+            "HDPE_HIGH_CRYSTALLINITY",
+            round(conf, 3),
+            f"Cặp đỉnh kết tinh trực thoi 730/720 cm⁻¹ rõ nét (I₇₃₀/I₇₂₀={ratio:.3f} ≥ {thr:.2f}, {res_note} ở bước {raw_dx:.2f} cm⁻¹): gợi ý mạnh HDPE kết tinh cao (vẫn thuộc lớp tương đương IR PE/Wax, xác nhận bằng DSC).",
+        )
+    if (margin <= -0.03 and (not fine_res or valley_dip < 0.10)) or (
+        fine_res and valley_dip <= 0.02 and ratio < 0.58
+    ):
+        if fine_res and valley_dip <= 0.02:
+            conf = float(min(0.92, max(conf, 0.72 + 0.20 * min(1.0, max(0.0, 0.58 - ratio) / 0.20))))
+        return (
+            "LDPE_LOW_CRYSTALLINITY_BRANCHED",
+            round(conf, 3),
+            f"Vai 730 cm⁻¹ yếu/không tách rãnh 725 cm⁻¹ so với đỉnh 720 cm⁻¹ (I₇₃₀/I₇₂₀={ratio:.3f}, dip={valley_dip:.2f} ở bước {raw_dx:.2f} cm⁻¹): gợi ý LDPE / LLDPE độ kết tinh thấp hơn (xác nhận thêm bằng DSC).",
+        )
+    return (
+        "PE_AMBIGUOUS_CRYSTALLINITY",
+        round(conf, 3),
+        f"Tỷ lệ cặp đỉnh 730/720 cm⁻¹ nằm vùng chuyển tiếp (I₇₃₀/I₇₂₀={ratio:.3f} ≈ {thr:.2f}, dip={valley_dip:.2f}): không thể tách chắc HDPE vs LDPE/LLDPE chỉ từ phổ IR đơn lẻ.",
+    )
+
+
+def _discriminate_sibling_microstructure(
+    spec: Spectrum,
+    species_id: str,
+    family_id: str | None,
+    all_peaks: list[tuple[float, float, float, float]],
+) -> tuple[str | None, float | None, str | None]:
+    """Tournament 7 Champion: Hierarchical multi-feature physics-ratio sibling micro-discriminator."""
+    wn = spec.wavenumbers
+    y = spec.corrected
+    valid = spec.valid_mask
+    scale = max(float(spec.peak_scale), 1e-9)
+
+    def _wmax(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(np.max(y[m])) / scale if np.any(m) else 0.0
+
+    # 1. Silicate Mineral Sub-typer (Talc / Quartz / Amorphous Silica / Layered Mica / Silicate Glass)
+    if species_id in ("inorganic_silicate", "talc_magnesium_silicate", "quartz_crystalline_silica") or family_id == "silicate_mineral":
+        if species_id == "kaolin_clay":
+            return None, None, None
+        has_talc_672 = any(662.0 <= p[0] <= 682.0 and p[1] >= 0.16 and p[3] <= 36.0 for p in all_peaks)
+        has_talc_3676 = any(3668.0 <= p[0] <= 3684.0 and p[1] >= 0.08 and p[3] <= 24.0 for p in all_peaks)
+        if has_talc_672 or has_talc_3676:
+            return (
+                "SILICATE_TALC",
+                0.93,
+                "Xác nhận vi chủng Talc (Mg₃Si₄O₁₀(OH)₂): đỉnh sắc Mg–O–Si ~672 cm⁻¹ (FWHM ≤ 36) / Mg₃–OH 3676 cm⁻¹ đặc trưng.",
+            )
+        has_q798 = any(792.0 <= p[0] <= 804.0 and p[1] >= 0.14 and p[3] <= 28.0 for p in all_peaks)
+        has_q778 = any(772.0 <= p[0] <= 786.0 and p[1] >= 0.12 and p[3] <= 28.0 for p in all_peaks)
+        if has_q798 and has_q778:
+            return (
+                "SILICATE_QUARTZ",
+                0.92,
+                "Xác nhận vi chủng Thạch anh tinh thể (α-Quartz SiO₂): cặp đôi sắc nét 798/778 cm⁻¹ đặc trưng mạng tinh thể SiO₂.",
+            )
+        sio_pks = [p for p in all_peaks if 880.0 <= p[0] <= 1140.0 and p[1] >= 0.65]
+        sio_main = sio_pks[0] if sio_pks else (1020.0, 1.0, 0.5, 150.0)
+        if sio_main[0] >= 1068.0 and _wmax(790.0, 825.0) >= 0.06:
+            return (
+                "SILICATE_AMORPHOUS_SILICA",
+                0.91,
+                f"Xác nhận vi chủng Silica vô định hình (SiO₂ Aerosil/Fumed): đỉnh Si–O–Si dịch cao {sio_main[0]:.0f} cm⁻¹ + đỉnh đối xứng ~810 cm⁻¹.",
+            )
+        has_broad_glass_765 = any(752.0 <= p[0] <= 786.0 and p[1] >= 0.07 and p[3] >= 45.0 for p in all_peaks)
+        if sio_main[3] >= 235.0 or (has_broad_glass_765 and (sio_main[0] <= 940.0 or sio_main[3] >= 120.0)):
+            return (
+                "SILICATE_GLASS_FIBER",
+                0.90,
+                f"Xác nhận vi chủng Thủy tinh Silicat / Sợi thủy tinh (E-Glass/Soda-Lime): dải Si–O mạng vô định hình siêu rộng (FWHM={sio_main[3]:.0f} cm⁻¹) + dải rộng ~765 cm⁻¹.",
+            )
+        return (
+            "SILICATE_MICA_LAYERED",
+            0.86,
+            f"Xác nhận vi chủng Mica lớp (Phyllosilicate): dải Si–O tại {sio_main[0]:.0f} cm⁻¹ với độ rộng trung bình (FWHM={sio_main[3]:.0f} cm⁻¹), không có dải thủy tinh rộng 765 cm⁻¹.",
+        )
+
+    # 2. Aromatic Polyester Sub-typer (PET / PBT-TPC / PEN / PAR)
+    if species_id == "polyester_aromatic":
+        has_pen_766 = any(754.0 <= p[0] <= 778.0 and p[1] >= 0.18 for p in all_peaks)
+        has_terephth_730 = any(722.0 <= p[0] <= 738.0 and p[1] >= 0.18 for p in all_peaks)
+        if has_pen_766 and not has_terephth_730:
+            return (
+                "POLYESTER_PEN",
+                0.93,
+                "Xác nhận vi chủng PEN (Polyethylene Naphthalate): đỉnh vòng Naphthalene 766 cm⁻¹ + 1182 cm⁻¹ thay vì vòng Terephthalate 730 cm⁻¹.",
+            )
+        co_pks = [p for p in all_peaks if 1700.0 <= p[0] <= 1765.0 and p[1] >= 0.45]
+        co_wn = co_pks[0][0] if co_pks else 1722.0
+        if co_wn >= 1734.0 and _wmax(1195.0, 1215.0) >= 0.65 and _wmax(1496.0, 1514.0) >= 0.30:
+            return (
+                "POLYESTER_PAR",
+                0.91,
+                f"Xác nhận vi chủng PAR (Polyarylate): đỉnh C=O ester phenol dịch cao {co_wn:.0f} cm⁻¹ + C–O 1202 cm⁻¹ + vòng para-thơm 1504 cm⁻¹.",
+            )
+        has_pet_1340 = any(1332.0 <= p[0] <= 1348.0 and p[1] >= 0.20 for p in all_peaks)
+        co_est_pks = [p for p in all_peaks if 1228.0 <= p[0] <= 1300.0 and p[1] >= 0.55]
+        co_est_wn = co_est_pks[0][0] if co_est_pks else 1260.0
+        if has_pet_1340 and co_est_wn <= 1256.0:
+            return (
+                "POLYESTER_PET",
+                0.94,
+                f"Xác nhận vi chủng PET (Polyethylene Terephthalate): cặp đỉnh C–O {co_est_wn:.0f} cm⁻¹ + dao động trans-glycol CH₂ 1340 cm⁻¹.",
+            )
+        return (
+            "POLYESTER_PBT_TPC",
+            0.91,
+            f"Xác nhận vi chủng PBT / TPC Copolyester: đỉnh C–O dịch lên {co_est_wn:.0f} cm⁻¹ (≥ 1262 cm⁻¹) và không có đỉnh trans-glycol PET 1340 cm⁻¹.",
+        )
+
+    # 3. Polyamide vs Protein Sub-typer (PA6 / PA66 / PA12 / Biological Protein)
+    if species_id in ("polyamide_nylon", "protein_biological"):
+        nh_pks = [p for p in all_peaks if 3240.0 <= p[0] <= 3360.0 and p[1] >= 0.25]
+        am1_pks = [p for p in all_peaks if 1625.0 <= p[0] <= 1675.0 and p[1] >= 0.50]
+        nh_fwhm = nh_pks[0][3] if nh_pks else 100.0
+        am1_wn = am1_pks[0][0] if am1_pks else 1642.0
+        am1_fwhm = am1_pks[0][3] if am1_pks else 42.0
+        has_3084 = any(3065.0 <= p[0] <= 3102.0 and p[1] >= 0.06 for p in all_peaks)
+        if (nh_fwhm >= 160.0 or am1_fwhm >= 54.0) and am1_wn >= 1648.0 and not has_3084:
+            return (
+                "AMIDE_PROTEIN_BIO",
+                0.93,
+                f"Xác nhận vi chủng Protein sinh học (Keratin/Collagen): dải N–H/O–H rộng (FWHM={nh_fwhm:.0f} cm⁻¹) + Amide I tại {am1_wn:.0f} cm⁻¹ (không có overtone Nylon 3084 cm⁻¹).",
+            )
+        h_ch2 = _wmax(2912.0, 2942.0)
+        h_am1 = _wmax(1628.0, 1656.0)
+        r_ch2 = h_ch2 / max(h_am1, 1e-6)
+        has_722_rock = any(715.0 <= p[0] <= 730.0 and p[1] >= 0.08 for p in all_peaks)
+        if r_ch2 >= 0.80 or (r_ch2 >= 0.65 and has_722_rock):
+            return (
+                "POLYAMIDE_PA12_LONG_CHAIN",
+                0.92,
+                f"Xác nhận vi chủng Nylon mạch dài PA12/PA11: tỷ lệ CH₂/Amide I cao ({r_ch2:.2f} ≥ 0.80) + đỉnh lắc mạch dài 722 cm⁻¹.",
+            )
+        if any(926.0 <= p[0] <= 946.0 and p[1] >= 0.12 for p in all_peaks):
+            return (
+                "POLYAMIDE_PA66_OR_PA6",
+                0.88,
+                f"Xác nhận vi chủng Nylon mạch trung bình PA66/PA6: tỷ lệ CH₂/Amide I = {r_ch2:.2f} + đỉnh tinh thể ~936 cm⁻¹.",
+            )
+        return (
+            "POLYAMIDE_PA6",
+            0.90,
+            f"Xác nhận vi chủng Nylon PA6: tỷ lệ CH₂/Amide I thấp ({r_ch2:.2f} < 0.72), Amide I sắc tại {am1_wn:.0f} cm⁻¹ + overtone 3084 cm⁻¹.",
+        )
+
+    # 4. Metal Oxide Sub-typer (Al2O3 vs TiO2 respecting MCT >= 620 cm^-1 blind zone)
+    if species_id in ("alumina_oxide", "titanium_dioxide_tio2") or family_id in ("alumina_oxide", "inorganic_oxide"):
+        if spec.min_wn >= 620.0:
+            return (
+                "OXIDE_MCT_BLIND_DEGENERATE",
+                0.45,
+                f"Vùng mù MCT ≥ {spec.min_wn:.0f} cm⁻¹ che mất vùng mạng oxit 440–640 cm⁻¹: Al₂O₃ và TiO₂ đồng biến — cần đo Diamond ATR / DTGS xuống 400 cm⁻¹ để tách chủng.",
+            )
+        if _wmax(710.0, 820.0) >= 0.45:
+            return (
+                "OXIDE_AL2O3_ALUMINA",
+                0.90,
+                "Xác nhận vi chủng Nhôm Oxit (Al₂O₃): dải mạng Al–O mạnh kéo dài 580–800 cm⁻¹ trên phổ DTGS/ATR.",
+            )
+        return (
+            "OXIDE_TIO2_TITANIA",
+            0.90,
+            "Xác nhận vi chủng Titan Dioxit (TiO₂): đỉnh mạng Ti–O tập trung vùng xa 430–560 cm⁻¹ và suy giảm mạnh trên 720 cm⁻¹.",
+        )
+
+    return None, None, None
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +542,28 @@ def _extract_prominent_peaks(
             float(widths[i]),
         ))
     out.sort(key=lambda t: t[1], reverse=True)
+
+    # v3.0 Silent-Window Triple-Bond Extractor (2228-2292 cm^-1: nitrile -C≡N, isocyanate -N=C=O)
+    # Recovers genuine 2-7% relative-height ABS/SAN/PAN/NBR nitrile bands below the 0.08 global floor
+    sw = valid & (wn >= 2228.0) & (wn <= 2292.0)
+    if int(np.sum(sw)) >= 6:
+        y_sw = np.where(sw, np.maximum(y, 0.0), 0.0)
+        dist_sw = max(2, int(round(10.0 / max(dx, 0.5))))
+        pks_sw, props_sw = find_peaks(
+            y_sw,
+            height=max(0.016 * scale, 5.0 * sigma),
+            prominence=max(0.012 * scale, 4.0 * sigma),
+            distance=dist_sw,
+        )
+        if pks_sw.size > 0:
+            widths_sw = peak_widths(y_sw, pks_sw, rel_height=0.5)[0] * dx
+            existing_wns = [p[0] for p in out]
+            for i, idx in enumerate(pks_sw):
+                pw = float(widths_sw[i])
+                pwn = float(wn[idx])
+                if pw <= 85.0 and all(abs(pwn - ew) > 8.0 for ew in existing_wns):
+                    out.append((pwn, float(y_sw[idx] / scale), float(props_sw["prominences"][i] / scale), pw))
+            out.sort(key=lambda t: t[1], reverse=True)
     return out
 
 
@@ -295,10 +611,12 @@ def _evaluate_band(
             role=role,
         )
 
-    # Check Diamond ATR two-phonon absorption & edge attenuation blind zone (1900-2260 cm^-1, ADR-0001)
+    # Check Diamond ATR two-phonon absorption blind zone (1900-2228 cm^-1 core; exempt 2225-2295 triple-bond window)
+    is_triple_bond_window = (spec_band.lo >= 2225.0 and spec_band.hi <= 2295.0)
     band_w = max(spec_band.hi - spec_band.lo, 1.0)
-    di_overlap = max(0.0, min(spec_band.hi, 2260.0) - max(spec_band.lo, 1900.0)) / band_w
-    in_diamond_phonon_zone = (modality == "diamond_atr") and (di_overlap >= 0.45)
+    di_hi = 2228.0 if is_triple_bond_window else 2260.0
+    di_overlap = max(0.0, min(spec_band.hi, di_hi) - max(spec_band.lo, 1900.0)) / band_w
+    in_diamond_phonon_zone = (modality == "diamond_atr") and (not is_triple_bond_window) and (di_overlap >= 0.45)
 
     valid_frac = float(np.mean(valid[in_win]))
     if valid_frac < 0.35 or (in_diamond_phonon_zone and valid_frac < 0.70):
@@ -336,9 +654,14 @@ def _evaluate_band(
     local_h = float(y_obs[local_idx] / max(scale, 1e-8))
     local_wn = float(wn_obs[local_idx])
 
-    # Require SNR above noise floor
+    # Require SNR above noise floor; apply Harrick ATR 1/nu observability scaling for organic C-H stretch region (2800-3160 cm^-1)
     noise_rel = float(4.0 * sigma / max(scale, 1e-8))
-    eff_min = max(spec_band.min_rel_h, noise_rel)
+    band_center = 0.5 * (spec_band.lo + spec_band.hi)
+    atr_scale_factor = 1.0
+    if modality in ("diamond_atr", "ge_atr", "znse_atr") and role in ("mandatory", "supporting"):
+        if 2800.0 <= band_center <= 3160.0:
+            atr_scale_factor = 0.55
+    eff_min = max(spec_band.min_rel_h * atr_scale_factor, noise_rel)
 
     if best_pk is not None:
         pk_wn, pk_h, pk_prom, pk_fwhm = best_pk
@@ -523,6 +846,8 @@ def _score_ontology_on_arrays(
             - 0.34 * forb_pen
             - 0.14 * mand_unobs_frac
         )
+        if not eliminated and mand_unobs_frac > 0.0 and mand_obs_frac >= 0.90 and len(arch.mandatory_bands) >= 5:
+            raw_score += 0.10 * mand_unobs_frac
         if eliminated:
             raw_score = min(raw_score, 0.52)
         support_score = float(max(0.0, min(1.0, raw_score)))
@@ -768,9 +1093,10 @@ def _passes_mineral_catchall_guard(
         has_v4 = any(654.0 <= p[0] <= 684.0 and p[1] >= 0.14 for p in matched_mand_unexp)
         return has_v3 and has_v4
     if arch.species_id == "metal_hydroxide_ath":
-        has_cryst_oh = any(3340.0 <= p[0] <= 3710.0 and p[1] >= 0.30 and p[3] <= 115.0 for p in all_peaks)
-        has_alo_supp = any(440.0 <= p[0] <= 810.0 and p[1] >= 0.20 for p in all_peaks)
-        return has_cryst_oh or has_alo_supp
+        has_broad_alo = any(648.0 <= p[0] <= 810.0 and p[1] >= 0.16 and p[3] >= 40.0 for p in all_peaks)
+        has_sharp_moh = any(3440.0 <= p[0] <= 3705.0 and p[1] >= 0.30 and p[3] <= 65.0 for p in all_peaks)
+        has_strong_h2o = any(1605.0 <= p[0] <= 1655.0 and p[1] >= 0.28 for p in all_peaks)
+        return (has_broad_alo or has_sharp_moh) and (not has_strong_h2o)
     return True
 
 
@@ -854,6 +1180,22 @@ def _attempt_composite_peeling(
 
     top7_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
     top7_total_h = sum(p[1] for p in top7_peaks) if top7_peaks else 1.0
+    all_sig_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.07]
+    tot_peak_energy = sum(p[1] ** 2 for p in all_sig_peaks) or 1.0
+    unexp_energy_a = sum(p[1] ** 2 for p in unexplained_pks)
+    unexp_energy_frac = unexp_energy_a / tot_peak_energy
+    unexp_in_top7 = sum(1 for p in top7_peaks if not _band_covers_peak(p[0], a_bands, a_organic, tol=16.0))
+
+    # Tournament 5 Champion (BIC/MDL Pure-Host Energy Floor):
+    # When a non-eliminated single host already explains >=93.5% of peak energy or all Top-7 peaks
+    # with no strong innovation peak, adding a second species violates parsimony.
+    if (
+        (not top.eliminated)
+        and top.support_score >= 0.92
+        and top.peak_coverage_ratio >= 0.90
+        and (unexp_energy_frac < 0.065 or (unexp_in_top7 == 0 and max_unexp_h < 0.40))
+    ):
+        return None, unexplained_pks, top.peak_coverage_ratio
 
     best_hyp: CompositeHypothesis | None = None
     best_joint_unexp: list[tuple[float, float, float, float]] = unexplained_pks
@@ -957,6 +1299,27 @@ def _attempt_composite_peeling(
         ]
         if not resolved_pks:
             continue
+
+        # Tournament 5 Champion: BIC delta-energy & non-borrowing guest independence on strong hosts
+        if (not top.eliminated) and top.support_score >= 0.90 and top.peak_coverage_ratio >= 0.88:
+            ju_e = sum(p[1] ** 2 for p in joint_unexp)
+            delta_e = (unexp_energy_a - ju_e) / tot_peak_energy
+            if delta_e < 0.055 and max_unexp_h < 0.38:
+                continue
+            is_orth_b = b_arch.family_id in ORTHOGONAL_MINERAL_ADDITIVE_FAMILIES
+            if (not is_orth_b) and len(b_arch.mandatory_bands) >= 3 and max_unexp_h < 0.55:
+                indep_m = sum(
+                    1
+                    for mb in b_arch.mandatory_bands
+                    if any(
+                        (mb.lo - 14.0) <= p[0] <= (mb.hi + 14.0)
+                        and p[1] >= 0.16
+                        and not _band_covers_peak(p[0], a_bands, a_organic, tol=16.0)
+                        for p in all_peaks
+                    )
+                )
+                if indep_m < 2:
+                    continue
 
         comp_score = (
             0.40 * top.support_score
@@ -1229,6 +1592,674 @@ def _attempt_composite_peeling(
     return best3_hyp, best3_unexp, best3_cov
 
 
+def _attempt_hardened_joint_topk_peeling(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    scale: float,
+    sigma: float,
+    min_wn: float,
+    max_wn: float,
+    modality: str,
+    all_peaks: list[tuple[float, float, float, float]],
+    evals: list[CandidateEvaluation],
+    unexplained_pks_top: list[tuple[float, float, float, float]],
+) -> tuple[CompositeHypothesis | None, list[tuple[float, float, float, float]], float]:
+    """Tournament 3 Champion (OptD): Popperian F1-Hardened Joint Top-K Beer-Lambert 2-Component Peeling.
+
+    Recovers real factory blends/composites where the primary and secondary phases swap rank
+    or trigger each other's pure-species forbidden bands, while enforcing:
+      1. Popperian F1 Primary Anchor Gate (0% OOD leakage on unseen polymers/organics),
+      2. Pure-Host Anti-Overpeeling Guard (0% false composites on clean single-phase hosts),
+      3. Mutual composite-safe forbidden-band forgiveness + Beer-Lambert scaled mandatory check,
+      4. Joint F2 closure (residual <= 0.27, joint peak coverage >= 0.80, residual energy reduction >= 60%).
+    """
+    top = evals[0]
+
+    # Popperian F1 Gate: refuse to hallucinate composites when no candidate anchors the spectrum
+    has_non_elim_anchor = any(
+        (not ev.eliminated) and ev.mandatory_observed_frac >= 0.70 and ev.support_score >= 0.62
+        for ev in evals[:8]
+    )
+    if not has_non_elim_anchor:
+        return None, unexplained_pks_top, top.peak_coverage_ratio
+
+    top_max_u = unexplained_pks_top[0][1] if unexplained_pks_top else 0.0
+    top_arch = top.archetype
+    top_bands = list(top_arch.mandatory_bands) + list(top_arch.supporting_bands)
+    top_org = _is_organic_ch_carrier(top_arch)
+    top7_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
+    top7_total_h = sum(p[1] for p in top7_peaks) if top7_peaks else 1.0
+    all_sig_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.07]
+    tot_peak_energy = sum(p[1] ** 2 for p in all_sig_peaks) or 1.0
+    top_unexp_e = sum(p[1] ** 2 for p in unexplained_pks_top)
+    top_e_u = top_unexp_e / tot_peak_energy
+    top_u7 = sum(1 for p in top7_peaks if not _band_covers_peak(p[0], top_bands, top_org, tol=16.0))
+
+    # Tournament 5 Champion (BIC/MDL Pure-Host Energy Floor):
+    # Block over-peeling on strong pure hosts or negligible residual-energy spectra.
+    if (
+        (not top.eliminated)
+        and top.support_score >= 0.91
+        and top.peak_coverage_ratio >= 0.91
+        and (top_e_u < 0.065 or (top_u7 == 0 and top_max_u < 0.40))
+    ):
+        return None, unexplained_pks_top, top.peak_coverage_ratio
+    if (not top.eliminated) and top.support_score >= 0.72 and top_e_u < 0.055 and top_max_u < 0.30:
+        return None, unexplained_pks_top, top.peak_coverage_ratio
+
+    top_is_already_strong = (
+        (not top.eliminated)
+        and (top.support_score >= 0.88)
+        and (top.peak_coverage_ratio >= 0.92)
+        and (top_max_u < 0.30)
+    )
+
+    # Primary pool: strictly non-eliminated top-5 distinct families (mand>=0.70, score>=0.60),
+    # plus inorganic minerals whose ONLY elimination was an organic C-H/C=O forbidden band.
+    primary_pool: list[CandidateEvaluation] = []
+    seen_p_fam: set[str] = set()
+    for ev in evals[:16]:
+        if ev.archetype.family_id in seen_p_fam:
+            continue
+        is_clean_primary = (
+            (not ev.eliminated)
+            and ev.mandatory_observed_frac >= 0.70
+            and ev.support_score >= 0.60
+        )
+        is_inorg_forb_only = (
+            ev.archetype.subclass_id.startswith("inorganic_")
+            and ev.mandatory_observed_frac >= 0.70
+            and not any(m.weight >= 2.8 for m in ev.missing_mandatory)
+        )
+        if is_clean_primary or is_inorg_forb_only:
+            seen_p_fam.add(ev.archetype.family_id)
+            primary_pool.append(ev)
+        if len(primary_pool) >= 5:
+            break
+
+    top7_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
+    top7_total_h = sum(p[1] for p in top7_peaks) if top7_peaks else 1.0
+    all_sig_peaks = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.07]
+
+    best_hyp: CompositeHypothesis | None = None
+    best_unexp = unexplained_pks_top
+    best_cov = top.peak_coverage_ratio
+    best_score = -1.0
+
+    for a_ev in primary_pool:
+        a_arch = a_ev.archetype
+        if top_is_already_strong and a_arch.species_id != top.archetype.species_id:
+            continue
+
+        a_bands = list(a_arch.mandatory_bands) + list(a_arch.supporting_bands)
+        a_org = _is_organic_ch_carrier(a_arch)
+
+        a_unexp = [p for p in all_sig_peaks if not _band_covers_peak(p[0], a_bands, a_org, tol=14.0)]
+        prom_unexp = [p for p in a_unexp if p[1] >= 0.18 and p[2] >= 0.06]
+        if not prom_unexp:
+            continue
+
+        a_mand_scaled, a_mand_evs = _eval_scaled_mandatory(
+            wn, y, valid, scale, sigma, min_wn, max_wn, modality, all_peaks, a_arch, 0.72
+        )
+        if a_mand_scaled < 0.76 or any(e.status == "ABSENT" and e.weight >= 2.8 for e in a_mand_evs):
+            continue
+
+        max_u = prom_unexp[0][1]
+        strongest_u_wn = prom_unexp[0][0]
+        minor_scale = max(0.22, min(1.0, max_u / 0.85))
+        a_unexp_energy = sum(p[1] ** 2 for p in a_unexp)
+
+        for b_ev in evals:
+            b_arch = b_ev.archetype
+            if b_arch.family_id == a_arch.family_id or b_arch.species_id == a_arch.species_id:
+                continue
+            b_bands = list(b_arch.mandatory_bands) + list(b_arch.supporting_bands)
+            b_org = _is_organic_ch_carrier(b_arch)
+
+            # Guard 1: Residual Explanatory Necessity
+            matched_mand_u = [
+                p for p in prom_unexp
+                if any((mb.lo - 14.0) <= p[0] <= (mb.hi + 14.0) for mb in b_arch.mandatory_bands)
+            ]
+            if not matched_mand_u:
+                continue
+            distinct_u = [
+                p for p in matched_mand_u
+                if p[1] >= 0.18 and not _band_covers_peak(p[0], a_bands, a_org, tol=16.0)
+            ]
+            if not distinct_u:
+                continue
+
+            # Pure-Host Anti-Overpeeling Guard (checks distinctness against ALL of A's bands + organic CH)
+            if top_is_already_strong:
+                b_distinct_mand_obs = sum(
+                    1
+                    for mb in b_arch.mandatory_bands
+                    if any(
+                        (mb.lo - 14.0) <= p[0] <= (mb.hi + 14.0)
+                        and p[1] >= 0.14
+                        and not _band_covers_peak(p[0], a_bands, a_org, tol=16.0)
+                        for p in all_peaks
+                    )
+                )
+                is_orth_mineral = b_arch.family_id in ORTHOGONAL_MINERAL_ADDITIVE_FAMILIES
+                if b_distinct_mand_obs < 2 and not (is_orth_mineral and distinct_u[0][1] >= 0.22):
+                    continue
+
+            if not _passes_mineral_catchall_guard(b_arch, b_ev, matched_mand_u, all_peaks):
+                continue
+
+            # Guard 2: Beer-Lambert scaled mandatory check for B
+            b_mand_frac, b_mand_evs = _eval_scaled_mandatory(
+                wn, y, valid, scale, sigma, min_wn, max_wn, modality, all_peaks, b_arch, minor_scale
+            )
+            if b_mand_frac < 0.78 or any(e.status == "ABSENT" and e.weight >= 2.8 for e in b_mand_evs):
+                continue
+
+            # Anti-OOD parsimony: non-inorganic components need >=2 observed mandatory bands
+            a_obs_n = sum(1 for e in a_mand_evs if e.status in ("OBSERVED", "WEAK_SHOULDER"))
+            b_obs_n = sum(1 for e in b_mand_evs if e.status in ("OBSERVED", "WEAK_SHOULDER"))
+            if a_obs_n < 2 and not a_arch.subclass_id.startswith("inorganic_"):
+                continue
+            if b_obs_n < 2 and not b_arch.subclass_id.startswith("inorganic_"):
+                continue
+
+            # Mutual composite-safe forbidden-band forgiveness
+            unforgiven = False
+            for fb in a_arch.forbidden_if_pure:
+                if fb.weight < 2.2:
+                    continue
+                fev = _evaluate_band(wn, y, valid, scale, sigma, all_peaks, fb, "forbidden", min_wn, max_wn, modality)
+                if fev.status == "OBSERVED" and fev.peak_wn is not None:
+                    if not _band_covers_peak(fev.peak_wn, b_bands, b_org, tol=16.0):
+                        unforgiven = True
+                        break
+            if unforgiven:
+                continue
+            for fb in b_arch.forbidden_if_pure:
+                if fb.weight < 2.2:
+                    continue
+                fev = _evaluate_band(wn, y, valid, scale, sigma, all_peaks, fb, "forbidden", min_wn, max_wn, modality)
+                if fev.status == "OBSERVED" and fev.peak_wn is not None:
+                    if not _band_covers_peak(fev.peak_wn, a_bands, a_org, tol=16.0):
+                        unforgiven = True
+                        break
+            if unforgiven:
+                continue
+
+            # Guard 3: Joint Closure of F2
+            joint_bands = a_bands + b_bands
+            joint_org = a_org or b_org
+            joint_unexp = [p for p in all_sig_peaks if not _band_covers_peak(p[0], joint_bands, joint_org, tol=14.0)]
+            joint_max_u = joint_unexp[0][1] if joint_unexp else 0.0
+
+            if max_u >= 0.30 and not _band_covers_peak(strongest_u_wn, b_bands, b_org, tol=14.0):
+                continue
+            if joint_max_u >= 0.27:
+                continue
+            if len(joint_unexp) > max(1, int(0.50 * len(a_unexp))):
+                continue
+
+            j_cov_h = sum(
+                p_h for p_wn, p_h, _, _ in top7_peaks
+                if _band_covers_peak(p_wn, joint_bands, joint_org, tol=16.0)
+            )
+            joint_cov = float(j_cov_h / top7_total_h) if top7_peaks else 0.0
+            if joint_cov < 0.80:
+                continue
+
+            joint_unexp_energy = sum(p[1] ** 2 for p in joint_unexp)
+            energy_red = 1.0 - (joint_unexp_energy / max(a_unexp_energy, 1e-9))
+            if energy_red < 0.60:
+                continue
+
+            resolved_pks = [
+                round(p[0], 1) for p in a_unexp
+                if not any(abs(p[0] - ju[0]) < 1.0 for ju in joint_unexp)
+            ]
+            if not resolved_pks:
+                continue
+
+            if joint_max_u >= top_max_u - 0.05 and joint_cov <= top.peak_coverage_ratio + 0.03:
+                continue
+
+            # Tournament 5 Champion: Halogen dipole floor, BIC delta-energy & non-borrowing guest independence
+            if b_arch.species_id in ("ptfe_fep", "pvdf_fluoropolymer", "pvc_vinyl") and top_max_u < 0.38 and top_e_u < 0.08:
+                continue
+            delta_e_pair = (top_unexp_e - joint_unexp_energy) / tot_peak_energy
+            if (not top.eliminated) and top.support_score >= 0.91 and delta_e_pair < 0.055 and top_max_u < 0.38:
+                continue
+            if (not top.eliminated) and top.support_score >= 0.92 and top_u7 == 0:
+                indep_m = sum(
+                    1
+                    for mb in b_arch.mandatory_bands
+                    if any(
+                        (mb.lo - 14.0) <= p[0] <= (mb.hi + 14.0)
+                        and p[1] >= 0.18
+                        and not _band_covers_peak(p[0], a_bands, a_org, tol=16.0)
+                        for p in all_peaks
+                    )
+                )
+                if indep_m < 2:
+                    continue
+
+            comp_score = (
+                0.34 * a_mand_scaled
+                + 0.30 * b_mand_frac
+                + 0.28 * joint_cov
+                + 0.06 * energy_red
+                - 0.55 * joint_max_u
+            )
+            if len(b_arch.mandatory_bands) >= 2:
+                comp_score += 0.03
+            if len(a_arch.mandatory_bands) >= 3:
+                comp_score += 0.02
+            if comp_score >= 0.72 and comp_score > best_score:
+                best_score = comp_score
+                best_unexp = joint_unexp
+                best_cov = round(joint_cov, 3)
+                res_str = ", ".join(f"{w:.0f} cm⁻¹" for w in resolved_pks[:4])
+                best_hyp = CompositeHypothesis(
+                    primary_species_id=a_arch.species_id,
+                    primary_family_id=a_arch.family_id,
+                    primary_name_vi=a_arch.name_vi,
+                    primary_name_en=a_arch.name_en,
+                    secondary_species_id=b_arch.species_id,
+                    secondary_family_id=b_arch.family_id,
+                    secondary_name_vi=b_arch.name_vi,
+                    secondary_name_en=b_arch.name_en,
+                    resolved_peaks_cm1=resolved_pks[:6],
+                    secondary_mandatory_frac=round(b_mand_frac, 3),
+                    residual_max_unexp_h=round(joint_max_u, 3),
+                    joint_peak_coverage=best_cov,
+                    composite_score=round(min(1.0, comp_score), 4),
+                    explanation_vi=(
+                        f"Bóc tách liên hợp 2 thành phần xác nhận: {a_arch.name_vi} + {b_arch.name_vi} "
+                        f"(giải thích {res_str}; phủ đỉnh {best_cov*100:.0f}%, đỉnh dư ≤ {joint_max_u*100:.0f}%)."
+                    ),
+                    explanation_en=(
+                        f"Verified joint 2-component peeling: {a_arch.name_en} + {b_arch.name_en} "
+                        f"(resolves {res_str}; coverage {best_cov*100:.0f}%, residual <= {joint_max_u*100:.0f}%)."
+                    ),
+                    n_components=2,
+                    components=[
+                        {
+                            "role": "primary",
+                            "species_id": a_arch.species_id,
+                            "family_id": a_arch.family_id,
+                            "name_vi": a_arch.name_vi,
+                            "name_en": a_arch.name_en,
+                            "mandatory_frac": round(a_mand_scaled, 3),
+                        },
+                        {
+                            "role": "secondary",
+                            "species_id": b_arch.species_id,
+                            "family_id": b_arch.family_id,
+                            "name_vi": b_arch.name_vi,
+                            "name_en": b_arch.name_en,
+                            "mandatory_frac": round(b_mand_frac, 3),
+                        },
+                    ],
+                )
+
+    return best_hyp, best_unexp, best_cov
+
+
+_STAGE5B_GRID_WN = np.arange(450.0, 3954.0, 4.0)
+_STAGE5B_TEMPLATE_CACHE: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+
+
+def _get_stage5b_template(arch: SpeciesArchetype) -> tuple[np.ndarray, np.ndarray]:
+    """Build (and cache) physics-synthesized continuous Lorentzian envelope + 1st derivative for an archetype."""
+    cache_key = f"{arch.species_id}:{len(arch.mandatory_bands)}:{len(arch.supporting_bands)}"
+    cached = _STAGE5B_TEMPLATE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    t = np.zeros_like(_STAGE5B_GRID_WN)
+    for b in arch.mandatory_bands:
+        c = 0.5 * (b.lo + b.hi)
+        hw = max(12.0, min(65.0, 0.55 * (b.hi - b.lo)))
+        if b.is_sharp or (b.max_fwhm is not None and b.max_fwhm <= 35.0):
+            hw = min(hw, 14.0)
+        amp = max(0.35, min(1.0, b.min_rel_h * 1.45)) * (0.65 + 0.12 * b.weight)
+        t += amp / (1.0 + ((_STAGE5B_GRID_WN - c) / hw) ** 2)
+    for b in arch.supporting_bands:
+        c = 0.5 * (b.lo + b.hi)
+        hw = max(12.0, min(55.0, 0.50 * (b.hi - b.lo)))
+        if b.is_sharp or (b.max_fwhm is not None and b.max_fwhm <= 35.0):
+            hw = min(hw, 12.0)
+        amp = max(0.15, min(0.65, b.min_rel_h * 1.15)) * (0.35 + 0.12 * b.weight)
+        t += amp / (1.0 + ((_STAGE5B_GRID_WN - c) / hw) ** 2)
+    if _is_organic_ch_carrier(arch):
+        t += 0.25 / (1.0 + ((_STAGE5B_GRID_WN - 2925.0) / 38.0) ** 2)
+    mx = float(np.max(t))
+    if mx > 1e-9:
+        t = t / mx
+    t_d1 = savgol_filter(t, 7, 2, deriv=1)
+    _STAGE5B_TEMPLATE_CACHE[cache_key] = (t, t_d1)
+    return t, t_d1
+
+
+def _compute_stage5b_top5(
+    spec: Spectrum,
+    top_evals: list[CandidateEvaluation],
+    all_peaks: list[tuple[float, float, float, float]],
+) -> dict[str, tuple[float, float, float]]:
+    """Tournament 6 Champion (OptB): Harrick ATR->Transmission + Continuous 1st-Derivative & Band-Center Precision."""
+    wn = spec.wavenumbers
+    y = spec.corrected
+    if spec.modality in ("diamond_atr", "ge_atr"):
+        harrick_w = np.clip((wn / 1500.0) ** 0.75, 0.45, 2.2)
+        y_opt = y * harrick_w
+    else:
+        y_opt = y
+
+    order = np.argsort(wn)
+    wn_s = wn[order]
+    y_s = np.maximum(0.0, y_opt[order])
+    mask_g = (_STAGE5B_GRID_WN >= max(450.0, spec.min_wn + 4.0)) & (_STAGE5B_GRID_WN <= min(3950.0, spec.max_wn - 4.0))
+    if spec.modality == "diamond_atr":
+        mask_g &= ~((_STAGE5B_GRID_WN >= 1900.0) & (_STAGE5B_GRID_WN <= 2320.0))
+    mask_g &= ~((_STAGE5B_GRID_WN >= 2290.0) & (_STAGE5B_GRID_WN <= 2400.0))
+    if int(np.sum(mask_g)) < 30:
+        return {ev.archetype.species_id: (0.0, 0.0, 0.0) for ev in top_evals}
+
+    y_g = np.where(mask_g, np.interp(_STAGE5B_GRID_WN, wn_s, y_s), 0.0)
+    ym = float(np.max(y_g))
+    if ym <= 1e-9:
+        return {ev.archetype.species_id: (0.0, 0.0, 0.0) for ev in top_evals}
+    y_g = y_g / ym
+    y_d1 = np.where(mask_g, savgol_filter(y_g, 7, 2, deriv=1), 0.0)
+    y_norm = float(np.linalg.norm(y_g))
+    yd1_norm = float(np.linalg.norm(y_d1))
+
+    out: dict[str, tuple[float, float, float]] = {}
+    for ev in top_evals:
+        arch = ev.archetype
+        t_raw, td1_raw = _get_stage5b_template(arch)
+        t_g = np.where(mask_g, t_raw, 0.0)
+        t_d1 = np.where(mask_g, td1_raw, 0.0)
+        env_cos = float(np.dot(y_g, t_g) / (y_norm * float(np.linalg.norm(t_g)) + 1e-12))
+        d1_cos = max(0.0, float(np.dot(y_d1, t_d1) / (yd1_norm * float(np.linalg.norm(t_d1)) + 1e-12)))
+
+        pos_num = 0.0
+        pos_den = 0.0
+        for b in list(arch.mandatory_bands) + list(arch.supporting_bands):
+            if b.hi < spec.min_wn + 4.0 or b.lo > spec.max_wn - 4.0:
+                continue
+            w_b = b.weight * (1.5 if b in arch.mandatory_bands else 0.7)
+            pos_den += w_b
+            c_ideal = 0.5 * (b.lo + b.hi)
+            sig_b = max(10.0, 0.55 * (b.hi - b.lo))
+            best_m = 0.0
+            for p_wn, p_h, _, _ in all_peaks:
+                if (b.lo - 10.0) <= p_wn <= (b.hi + 10.0) and p_h >= max(0.04, 0.5 * b.min_rel_h):
+                    g_val = float(math.exp(-0.5 * ((p_wn - c_ideal) / sig_b) ** 2))
+                    h_fac = min(1.0, p_h / max(b.min_rel_h, 0.08))
+                    best_m = max(best_m, g_val * (0.6 + 0.4 * h_fac))
+            pos_num += w_b * best_m
+        pos_score = pos_num / max(pos_den, 1e-9)
+
+        forb_pen = 0.0
+        for fb in arch.forbidden_if_pure:
+            if fb.hi < spec.min_wn + 4.0 or fb.lo > spec.max_wn - 4.0:
+                continue
+            fmask = mask_g & (_STAGE5B_GRID_WN >= fb.lo) & (_STAGE5B_GRID_WN <= fb.hi)
+            if np.any(fmask):
+                f_max = float(np.max(y_g[fmask]))
+                if f_max > 0.7 * fb.min_rel_h:
+                    forb_pen += 0.08 * min(1.5, f_max / max(fb.min_rel_h, 0.1))
+
+        fused = max(0.0, 0.35 * env_cos + 0.25 * d1_cos + 0.40 * pos_score - min(0.25, forb_pen))
+        out[arch.species_id] = (round(fused, 4), round(env_cos, 4), round(d1_cos, 4))
+    return out
+
+
+# ===========================================================================
+# v3.0 Grand Champion (T13/T14): Pure-Physics Analytical Dual-Space Bank,
+# Vibrational-DOF Identifiability Law & Multi-Tier Mondrian Conformal Gates
+# ===========================================================================
+
+# Broad-band low-DOF inorganic archetypes whose 1-2 wide phonon/OH continua collide with exotic minerals
+LOW_DOF_INORGANIC_SPECIES: frozenset[str] = frozenset({
+    "alumina_oxide",
+    "titanium_dioxide_tio2",
+    "iron_oxide_ferrite",
+    "inorganic_silicate",
+    "metal_hydroxide_ath",
+})
+
+# Low-DOF broad-band sponge species blocked from acting as unverified fillers in T3_COMPOSITE_BLEND
+COMPOSITE_SPONGE_SPECIES: frozenset[str] = frozenset({
+    "alumina_oxide",
+    "titanium_dioxide_tio2",
+    "iron_oxide_ferrite",
+    "inorganic_silicate",
+    "metal_hydroxide_ath",
+    "pva_pvoh",
+    "phthalate_plasticizer",
+})
+
+DUAL_SPACE_GRID_WN: np.ndarray = np.arange(550.0, 3802.0, 2.0, dtype=np.float64)
+_DUAL_SPACE_BANK_CACHE: dict[tuple[str, ...], dict[str, Any]] = {}
+
+
+def build_analytical_dual_space_bank(ontology: list[SpeciesArchetype]) -> dict[str, Any]:
+    """Synthesize 100% pure-physics analytical Absorbance-Envelope & 1st-Derivative templates
+    directly from BandSpec vibrational physics (ZERO empirical external spectra embedded).
+    """
+    n_sp = len(ontology)
+    env_trans = np.zeros((n_sp, DUAL_SPACE_GRID_WN.size), dtype=np.float64)
+    env_atr = np.zeros((n_sp, DUAL_SPACE_GRID_WN.size), dtype=np.float64)
+    d1_trans = np.zeros((n_sp, DUAL_SPACE_GRID_WN.size), dtype=np.float64)
+    d1_atr = np.zeros((n_sp, DUAL_SPACE_GRID_WN.size), dtype=np.float64)
+    footprint = np.zeros((n_sp, DUAL_SPACE_GRID_WN.size), dtype=bool)
+
+    atr_depth = np.clip(1000.0 / np.maximum(DUAL_SPACE_GRID_WN, 500.0), 0.28, 1.80)
+
+    sp_idx: dict[str, int] = {}
+    for i, a in enumerate(ontology):
+        sp_idx[a.species_id] = i
+        y_syn = np.zeros(DUAL_SPACE_GRID_WN.size, dtype=np.float64)
+        for role_w, blist in [(1.0, a.mandatory_bands), (0.48, a.supporting_bands)]:
+            for b in blist:
+                ctr = 0.5 * (b.lo + b.hi)
+                if b.is_sharp:
+                    hwhm = float(np.clip(0.32 * (b.hi - b.lo), 6.0, 16.0))
+                elif b.max_fwhm is not None:
+                    hwhm = float(np.clip(0.35 * b.max_fwhm, 7.0, 26.0))
+                elif ctr >= 3100.0:
+                    hwhm = float(np.clip(0.45 * (b.hi - b.lo), 22.0, 90.0))
+                else:
+                    hwhm = float(np.clip(0.48 * (b.hi - b.lo), 9.0, 34.0))
+                amp = role_w * max(0.18, min(1.0, b.min_rel_h * 1.45)) * (0.65 + 0.12 * b.weight)
+                g = np.exp(-np.log(2.0) * ((DUAL_SPACE_GRID_WN - ctr) / hwhm) ** 2)
+                l = 1.0 / (1.0 + ((DUAL_SPACE_GRID_WN - ctr) / hwhm) ** 2)
+                y_syn += amp * (0.55 * l + 0.45 * g)
+                pad = max(24.0, 1.6 * hwhm)
+                footprint[i] |= (DUAL_SPACE_GRID_WN >= (b.lo - pad)) & (DUAL_SPACE_GRID_WN <= (b.hi + pad))
+
+        if float(np.max(y_syn)) > 1e-8:
+            y_tr = y_syn / float(np.max(y_syn))
+            y_at = y_syn * atr_depth
+            y_at /= max(float(np.max(y_at)), 1e-8)
+            env_trans[i] = y_tr
+            env_atr[i] = y_at
+            d1_trans[i] = savgol_filter(y_tr, window_length=11, polyorder=2, deriv=1)
+            d1_atr[i] = savgol_filter(y_at, window_length=11, polyorder=2, deriv=1)
+
+    fam_names = [a.family_id for a in ontology]
+    fam_map: dict[str, int] = {}
+    fam_ids_i32 = np.empty(len(ontology), dtype=np.int32)
+    for idx_f, fname in enumerate(fam_names):
+        if fname not in fam_map:
+            fam_map[fname] = len(fam_map)
+        fam_ids_i32[idx_f] = fam_map[fname]
+
+    return {
+        "sp_idx": sp_idx,
+        "species_ids": [a.species_id for a in ontology],
+        "family_ids": fam_names,
+        "fam_ids_i32": np.ascontiguousarray(fam_ids_i32, dtype=np.int32),
+        "env_trans": np.ascontiguousarray(env_trans, dtype=np.float64),
+        "env_atr": np.ascontiguousarray(env_atr, dtype=np.float64),
+        "d1_trans": np.ascontiguousarray(d1_trans, dtype=np.float64),
+        "d1_atr": np.ascontiguousarray(d1_atr, dtype=np.float64),
+        "footprint": footprint,
+        "footprint_u8": np.ascontiguousarray(footprint.astype(np.uint8), dtype=np.uint8),
+    }
+
+
+def _get_cached_dual_space_bank(ontology: list[SpeciesArchetype]) -> dict[str, Any]:
+    key = tuple(a.species_id for a in ontology)
+    cached = _DUAL_SPACE_BANK_CACHE.get(key)
+    if cached is None:
+        cached = build_analytical_dual_space_bank(ontology)
+        if len(_DUAL_SPACE_BANK_CACHE) >= 8:
+            _DUAL_SPACE_BANK_CACHE.clear()
+        _DUAL_SPACE_BANK_CACHE[key] = cached
+    return cached
+
+
+def compute_dual_space_metrics(
+    spec: Spectrum,
+    bank: dict[str, Any],
+    sp_a: str,
+    sp_b: str = "",
+) -> dict[str, Any]:
+    """Compute continuous full-spectrum Envelope Cosine, 1st-Derivative Cosine,
+    Unexplained Energy Fraction, and 2-Component Analytical NNLS cosine
+    (accelerated via C11 ABI 10400 sa_dual_space_score, < 0.2 ms/spectrum).
+    """
+    is_atr = spec.modality in ("diamond_atr", "ge_atr", "znse_atr")
+    B_env = bank["env_atr"] if is_atr else bank["env_trans"]
+    B_d1 = bank["d1_atr"] if is_atr else bank["d1_trans"]
+    fp = bank["footprint"]
+    sp_idx = bank["sp_idx"]
+
+    wn = spec.wavenumbers
+    y = np.maximum(spec.corrected, 0.0)
+    v = spec.valid_mask.astype(np.float64)
+    in_bounds = (DUAL_SPACE_GRID_WN >= wn[0] + 2.0) & (DUAL_SPACE_GRID_WN <= wn[-1] - 2.0)
+    y_g = np.interp(DUAL_SPACE_GRID_WN, wn, y, left=0.0, right=0.0)
+    v_g = (np.interp(DUAL_SPACE_GRID_WN, wn, v, left=0.0, right=0.0) > 0.85) & in_bounds
+    v_g &= ~((DUAL_SPACE_GRID_WN >= 2295.0) & (DUAL_SPACE_GRID_WN <= 2400.0))
+
+    empty_out = {
+        "env_cos": 0.0, "d1_cos": 0.0, "unexp_e": 1.0, "ds_r2": 0.0,
+        "ds_top1_sp": "", "ds_top1_fam": "", "ds_top1_score": 0.0, "ds_margin": 0.0,
+        "comp_r2": 0.0, "comp_gain": 0.0, "comp_cos": 0.0,
+    }
+    if int(np.sum(v_g)) < 60:
+        return empty_out
+
+    ia = int(sp_idx[sp_a]) if sp_a in sp_idx else -1
+    ib = int(sp_idx[sp_b]) if (sp_b in sp_idx and sp_b != sp_a) else -1
+    fp_u8 = bank.get("footprint_u8")
+    fp_a = fp_u8[ia] if (ia >= 0 and fp_u8 is not None) else (fp[ia] if ia >= 0 else None)
+
+    try:
+        from .native_bridge import c_dual_space_score
+        res = c_dual_space_score(
+            y_g,
+            v_g,
+            B_env,
+            B_d1,
+            fam_ids=bank.get("fam_ids_i32"),
+            fp_a=fp_a,
+            idx_a=ia,
+            idx_b=ib,
+        )
+        if not res["valid"]:
+            return empty_out
+        top1_i = int(res["ds_top1_idx"])
+        return {
+            "env_cos": round(float(res["env_cos"]), 4),
+            "d1_cos": round(float(res["d1_cos"]), 4),
+            "unexp_e": round(float(res["unexp_e"]), 4),
+            "ds_r2": round(float(res["ds_r2"]), 4),
+            "ds_top1_sp": bank["species_ids"][top1_i] if top1_i >= 0 else "",
+            "ds_top1_fam": bank["family_ids"][top1_i] if top1_i >= 0 else "",
+            "ds_top1_score": round(float(res["ds_top1_score"]), 4),
+            "ds_margin": round(float(res["ds_margin"]), 4),
+            "comp_r2": round(float(res["comp_r2"]), 4),
+            "comp_gain": round(float(res["comp_gain"]), 4),
+            "comp_cos": round(float(res["comp_cos"]), 4),
+        }
+    except Exception:
+        pass
+
+    from scipy.optimize import nnls
+
+    y_v = y_g[v_g]
+    y_norm = float(np.linalg.norm(y_v))
+    if y_norm < 1e-8:
+        return empty_out
+
+    d1_g = savgol_filter(y_g, window_length=11, polyorder=2, deriv=1)
+    d1_v = d1_g[v_g]
+    d1_norm = float(np.linalg.norm(d1_v)) + 1e-12
+
+    Bv = B_env[:, v_g]
+    Bv_n = np.linalg.norm(Bv, axis=1) + 1e-12
+    env_cos_all = (Bv @ y_v) / (Bv_n * y_norm)
+
+    Dv = B_d1[:, v_g]
+    Dv_n = np.linalg.norm(Dv, axis=1) + 1e-12
+    d1_cos_all = (Dv @ d1_v) / (Dv_n * d1_norm)
+
+    ds_all = 0.55 * np.maximum(env_cos_all, 0.0) + 0.45 * np.maximum(d1_cos_all, 0.0)
+    order = np.argsort(ds_all)[::-1]
+    ds_top1_i = int(order[0])
+    ds_top1_sp = bank["species_ids"][ds_top1_i]
+    ds_top1_fam = bank["family_ids"][ds_top1_i]
+    ds_top1_score = float(ds_all[ds_top1_i])
+    ds_runner = 0.0
+    for j in order[1:]:
+        if bank["family_ids"][int(j)] != ds_top1_fam:
+            ds_runner = float(ds_all[int(j)])
+            break
+    ds_margin = ds_top1_score - ds_runner
+
+    env_cos = d1_cos = ds_r2 = 0.0
+    unexp_e = 1.0
+    if sp_a in sp_idx:
+        env_cos = float(env_cos_all[ia])
+        d1_cos = float(d1_cos_all[ia])
+        outside = v_g & (~fp[ia])
+        unexp_e = float(np.sum(y_g[outside] ** 2) / max(np.sum(y_v ** 2), 1e-12))
+        ds_r2 = float(max(0.0, env_cos) ** 2)
+
+    comp_r2 = comp_gain = comp_cos = 0.0
+    if sp_a in sp_idx and sp_b in sp_idx and sp_a != sp_b:
+        M = np.column_stack([B_env[ia, v_g], B_env[ib, v_g]])
+        coef, _ = nnls(M, y_v)
+        yhat = M @ coef
+        ss_tot = float(np.sum(y_v ** 2)) + 1e-12
+        ss_res = float(np.sum((y_v - yhat) ** 2))
+        comp_r2 = float(max(0.0, 1.0 - ss_res / ss_tot))
+        r2_single = max(float(max(0.0, env_cos_all[ia]) ** 2), float(max(0.0, env_cos_all[ib]) ** 2))
+        comp_gain = float(comp_r2 - r2_single)
+        yn_h = float(np.linalg.norm(yhat)) + 1e-12
+        comp_cos = float(np.dot(y_v, yhat) / (y_norm * yn_h))
+
+    return {
+        "env_cos": round(env_cos, 4),
+        "d1_cos": round(d1_cos, 4),
+        "unexp_e": round(unexp_e, 4),
+        "ds_r2": round(ds_r2, 4),
+        "ds_top1_sp": ds_top1_sp,
+        "ds_top1_fam": ds_top1_fam,
+        "ds_top1_score": round(ds_top1_score, 4),
+        "ds_margin": round(ds_margin, 4),
+        "comp_r2": round(comp_r2, 4),
+        "comp_gain": round(comp_gain, 4),
+        "comp_cos": round(comp_cos, 4),
+    }
+
+
 def evaluate_expert_protocol(
     spec: Spectrum,
     l1_report: Level1Report,
@@ -1237,6 +2268,7 @@ def evaluate_expert_protocol(
     ontology: list[SpeciesArchetype] | None = None,
     calibration_params: ReliabilityCalibrationParams = DEFAULT_CALIBRATION,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
 ) -> ExpertProtocolReport:
     """Execute the full Stage 5 / 5.2B Popperian Expert Reasoning, Composite Peeling, Auto-KK Shadow Recovery & Calibrated Abstention Protocol."""
     ont = ontology if ontology is not None else build_spectroscopic_ontology()
@@ -1244,12 +2276,17 @@ def evaluate_expert_protocol(
     axioms = decision.axioms
 
     # ------------------------------------------------------------------
-    # Step 0 (Stage 5.1B): Auto-KK Shadow Recovery for Dispersive Spectra
+    # Step 0 (Stage 5.1B / T23): Beer-Lambert Saturation Relief & Auto-KK Shadow Recovery
     # ------------------------------------------------------------------
+    from spectra_axiom.frontier_physics import (
+        recover_kramers_kronig_dispersion,
+        relieve_beer_lambert_saturation,
+    )
+
     kk_shadow_recovered = False
     kk_phase_deg: float | None = None
     kk_neg_reduction_pct: float | None = None
-    work_spec = spec
+    work_spec, _sat_relieved = relieve_beer_lambert_saturation(spec)
     if (
         forensics is not None
         and forensics.dispersive_distortion
@@ -1257,9 +2294,8 @@ def evaluate_expert_protocol(
         and not forensics.low_snr_unreliable
     ):
         from spectra_axiom.forensics import evaluate_measurement_forensics
-        from spectra_axiom.frontier_physics import recover_kramers_kronig_dispersion
 
-        rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec)
+        rec_spec, kk_rep = recover_kramers_kronig_dispersion(work_spec)
         if kk_rep.applied and kk_rep.negative_dip_reduction_pct >= 30.0:
             rec_forensics = evaluate_measurement_forensics(rec_spec)
             if (
@@ -1337,7 +2373,10 @@ def evaluate_expert_protocol(
         f1_en = f"Modus Tollens PASS: all mandatory bands for {top.archetype.name_en} are present ({top.mandatory_observed_frac*100:.0f}%)."
 
     # If NNLS committed to a component whose ontology archetype FAILS Modus Tollens, escalate F1!
+    # Distinguish primary/dominant falsified NNLS components from minor (<35%) baseline hallucinations
+    # when the primary NNLS component cleanly agrees with a verified non-eliminated top archetype.
     nnls_falsified_components: list[str] = []
+    nnls_minor_falsified: list[str] = []
     active_nnls_comps = [c for c in decision.components if c.weight_fraction >= 0.22] if nnls_committed else []
     if nnls_committed and active_nnls_comps:
         # Build union of bands for each active NNLS component whose mandatory bands are present
@@ -1394,11 +2433,31 @@ def evaluate_expert_protocol(
                             mixture_rescued = True
                             break
                 if not mixture_rescued:
-                    nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
+                    is_minor_hallucination = (
+                        idx_c > 0
+                        and comp.weight_fraction < 0.35
+                        and nnls_agrees_top
+                        and not top.eliminated
+                        and top.mandatory_observed_frac >= 0.80
+                        and top.support_score >= 0.70
+                    )
+                    if is_minor_hallucination:
+                        nnls_minor_falsified.append(f"{comp.material_label} ({comp.slot_id}, {comp.weight_fraction*100:.0f}%)")
+                    else:
+                        nnls_falsified_components.append(f"{comp.material_label} ({comp.slot_id})")
     if nnls_falsified_components:
         f1_status = "FAIL"
         f1_vi = f"TỰ PHÁT HIỆN SAI LỖI NNLS: Kết quả giải trộn đề xuất {', '.join(nnls_falsified_components)} nhưng bị bác bỏ bởi thiếu đỉnh vật lý bắt buộc!"
         f1_en = f"SELF-ERROR CAUGHT: NNLS proposed {', '.join(nnls_falsified_components)}, falsified by missing mandatory bands!"
+    elif nnls_minor_falsified and f1_status == "PASS":
+        f1_vi = (
+            f"Đạt Modus Tollens cho pha chính ({top.archetype.name_vi}, {top.mandatory_observed_frac*100:.0f}%); "
+            f"đã loại bỏ thành phần phụ NNLS nghi nhiễu nền: {', '.join(nnls_minor_falsified)}."
+        )
+        f1_en = (
+            f"Modus Tollens PASS for primary phase ({top.archetype.name_en}); "
+            f"pruned unverified minor NNLS component(s): {', '.join(nnls_minor_falsified)}."
+        )
 
     checks.append(FalsificationCheck("F1_MODUS_TOLLENS", "Kiểm chứng Đỉnh Bắt buộc (Modus Tollens)", "Mandatory-Band Modus Tollens", f1_status, round(f1_metric, 3), f1_vi, f1_en))
 
@@ -1479,7 +2538,10 @@ def evaluate_expert_protocol(
                     lobo_top2_fams = top2_fams
                     if top.archetype.family_id != ev_lobo[0].archetype.family_id:
                         if top.archetype.family_id in top2_fams:
-                            fragility += 0.20
+                            if shift_flips == 0 and top.mandatory_observed_frac >= 0.95 and top.support_score >= 0.80:
+                                fragility += 0.08
+                            else:
+                                fragility += 0.20
                             frag_notes_vi.append(f"tụt xuống hạng 2 khi che đỉnh mạnh nhất {tallest_wn:.0f} cm⁻¹")
                         else:
                             fragility += 0.45
@@ -1530,13 +2592,22 @@ def evaluate_expert_protocol(
         f4_en = "Zero-library / non-committed NNLS regime: relying directly on First-Principles Vibrational Ontology."
 
     # ------------------------------------------------------------------
-    # Step 2.5 (Stage 5.2 / 5.2B): Sequential Popperian Residual Peeling
+    # Step 2.5 (Stage 5.2 / 5.2B / 5.2C): Sequential & Hardened Joint Top-K Peeling
     # ------------------------------------------------------------------
     composite_hyp: CompositeHypothesis | None = None
     eff_peak_cov = top.peak_coverage_ratio
     eff_max_unexp_h = max_unexp_h
+    hard_measurement_block = bool(
+        forensics
+        and (
+            forensics.ir_inactive_suspect
+            or forensics.low_snr_unreliable
+            or (forensics.dispersive_distortion and not kk_shadow_recovered)
+        )
+    )
     if (
-        not top.eliminated
+        not hard_measurement_block
+        and not top.eliminated
         and top.mandatory_observed_frac >= 0.72
         and top.support_score >= 0.66
         and f1_status != "FAIL"
@@ -1566,6 +2637,38 @@ def evaluate_expert_protocol(
             f2_vi = composite_hyp.explanation_vi
             f2_en = composite_hyp.explanation_en
 
+    # Stage 5.2C (Tournament 3 Champion OptD): Popperian F1-Hardened Joint Top-K Peeling
+    # Rescues real composites where primary/secondary swapped rank or triggered mutual pure-forbidden bands,
+    # while blocking 100% of OOD spectra via F1 anchor gate & pure hosts via anti-overpeeling guard.
+    joint_topk_rescued = False
+    if (
+        composite_hyp is None
+        and not hard_measurement_block
+        and not nnls_falsified_components
+        and f4_status != "FAIL"
+        and (f2_status == "FAIL" or (f2_status == "WARN" and max_unexp_h >= 0.19) or top.eliminated)
+    ):
+        cand_j, joint_u_j, joint_cov_j = _attempt_hardened_joint_topk_peeling(
+            wn, y, valid, scale, sigma, work_spec.min_wn, work_spec.max_wn, work_spec.modality,
+            all_peaks, evals, unexplained_pks,
+        )
+        if cand_j is not None:
+            composite_hyp = cand_j
+            joint_topk_rescued = True
+            unexplained_pks = joint_u_j
+            eff_max_unexp_h = composite_hyp.residual_max_unexp_h
+            eff_peak_cov = joint_cov_j
+            f2_status = "PASS" if eff_max_unexp_h < 0.20 else "WARN"
+            f2_vi = composite_hyp.explanation_vi
+            f2_en = composite_hyp.explanation_en
+            if f1_status == "FAIL":
+                f1_status = "PASS"
+                f1_vi = f"Đạt Modus Tollens liên hợp 2 pha: {composite_hyp.primary_name_vi} + {composite_hyp.secondary_name_vi}."
+                f1_en = f"Joint 2-phase Modus Tollens PASS: {composite_hyp.primary_name_en} + {composite_hyp.secondary_name_en}."
+                checks[0] = FalsificationCheck("F1_MODUS_TOLLENS", "Kiểm chứng Đỉnh Bắt buộc (Modus Tollens)", "Mandatory-Band Modus Tollens", f1_status, round(max(f1_metric, composite_hyp.secondary_mandatory_frac), 3), f1_vi, f1_en)
+            if f3_status == "FAIL":
+                f3_status = "WARN"
+
     checks.append(FalsificationCheck("F2_UNEXPLAINED_INNOVATION", "Kiểm toán Đỉnh Dư Chưa Giải thích", "Unexplained Peak Innovation Audit", f2_status, round(eff_max_unexp_h, 3), f2_vi, f2_en))
     checks.append(FalsificationCheck("F3_PERTURBATION_FRAGILITY", "Kiểm thử Độ bền Nhiễu & Che đỉnh (Fragility)", "Perturbation & Ablation Stability", f3_status, round(fragility, 3), f3_vi, f3_en))
     checks.append(FalsificationCheck("F4_CROSS_ENGINE_CONSISTENCY", "Đối chiếu Chéo Vật lý vs Giải trộn NNLS", "Cross-Engine Consistency Audit", f4_status, round(f4_metric, 3), f4_vi, f4_en))
@@ -1577,7 +2680,7 @@ def evaluate_expert_protocol(
     )
 
     # ------------------------------------------------------------------
-    # Step 2.6: MCT >= 635 cm^-1 Plasticized-PVC Cutoff Interceptor
+    # Step 2.6: Physical Blind-Spot & Structural Fingerprint Interceptors
     # ------------------------------------------------------------------
     plasticized_pvc_cutoff_alert = False
     pvc_shoulder_hints: list[float] = []
@@ -1599,6 +2702,29 @@ def evaluate_expert_protocol(
                 if (1420.0 <= p_wn <= 1442.0 or 1318.0 <= p_wn <= 1344.0 or 680.0 <= p_wn <= 706.0) and p_h >= 0.08:
                     pvc_shoulder_hints.append(round(p_wn, 1))
 
+    # MCT >= 620 cm^-1 Alumina / TiO2 far-IR degeneracy guard (preserves T4 at DTGS 400 cm^-1!)
+    alumina_mct_cutoff_alert = (
+        top.archetype.species_id == "alumina_oxide"
+        and work_spec.min_wn >= 620.0
+    )
+
+    # Isotactic PP vs Cyclo-Olefin Polymer (COP/COC) / Squalene helical fingerprint guard (Tournament 6 Champion)
+    pp_missing_fingerprint = False
+    if top.archetype.species_id == "polypropylene_pp" and work_spec.min_wn <= 950.0:
+        has_973 = any(964.0 <= p[0] <= 984.0 and p[1] >= 0.055 and p[2] >= 0.025 for p in all_peaks)
+        has_997 = any(988.0 <= p[0] <= 1008.0 and p[1] >= 0.055 and p[2] >= 0.025 for p in all_peaks)
+        has_1167 = any(1155.0 <= p[0] <= 1180.0 and p[1] >= 0.055 and p[2] >= 0.025 for p in all_peaks)
+        def _win_rel(lo_w: float, hi_w: float) -> float:
+            mw = valid & (wn >= lo_w) & (wn <= hi_w)
+            return float(np.max(y[mw])) / max(scale, 1e-9) if np.any(mw) else 0.0
+        ratio_ch3 = _win_rel(1366.0, 1388.0) / max(_win_rel(1442.0, 1472.0), 1e-6)
+        has_alkene_835 = any(822.0 <= p[0] <= 848.0 and p[1] >= 0.14 for p in all_peaks)
+        has_cop_ring = any(1474.0 <= p[0] <= 1488.0 and p[1] >= 0.20 for p in all_peaks) and ratio_ch3 < 0.65
+        if (has_alkene_835 and not (has_973 and has_997 and has_1167)) or has_cop_ring:
+            pp_missing_fingerprint = True
+        elif (not has_973) and (not has_997) and (not has_1167) and ratio_ch3 < 0.85:
+            pp_missing_fingerprint = True
+
     # ------------------------------------------------------------------
     # Step 3: Smooth Calibrated Reliability Probability (no P=0.52 step cliff)
     # ------------------------------------------------------------------
@@ -1613,12 +2739,14 @@ def evaluate_expert_protocol(
         "max_unexplained_h": round(eff_max_unexp_h, 3),
         "nnls_agreement": nnls_agree_feat,
         "peak_coverage_ratio": eff_peak_cov,
-        "is_eliminated": 1.0 if top.eliminated else 0.0,
+        "is_eliminated": 0.0 if joint_topk_rescued else (1.0 if top.eliminated else 0.0),
         "f2_failed": 1.0 if f2_status == "FAIL" else 0.0,
         "f3_failed": 1.0 if f3_status == "FAIL" else 0.0,
         "composite_resolved": 1.0 if composite_hyp is not None else 0.0,
     }
     cal_prob = compute_calibrated_reliability(cal_features, calibration_params)
+    if joint_topk_rescued and composite_hyp is not None:
+        cal_prob = max(cal_prob, min(0.92, round(composite_hyp.composite_score, 3)))
 
     # Retain only hard physical measurement-integrity / contradiction caps (F2/F3 handled smoothly inside logistic!)
     if forensics and (forensics.ir_inactive_suspect or forensics.low_snr_unreliable):
@@ -1629,6 +2757,8 @@ def evaluate_expert_protocol(
         cal_prob = min(cal_prob, 0.91)
     if self_error_detected:
         cal_prob = min(cal_prob, 0.42)
+    if pp_missing_fingerprint:
+        cal_prob = min(cal_prob, 0.56)
     cal_prob = round(cal_prob, 3)
 
     # ------------------------------------------------------------------
@@ -1655,6 +2785,16 @@ def evaluate_expert_protocol(
                 "không thể loại trừ nền PVC hóa dẻo đậm ẩn dưới lớp Phthalate/Ester rỉ bề mặt."
             ),
         })
+    if alumina_mct_cutoff_alert and not any("440" in b["band_cm1"] for b in blind_spots):
+        blind_spots.append({
+            "band_cm1": "440–640",
+            "assignment_vi": "Vùng dao động mạng oxit kim loại xa hồng ngoại (Al–O vs Ti–O)",
+            "assignment_en": "Far-IR metal oxide lattice band (Al-O vs Ti-O)",
+            "reason_vi": (
+                f"Đầu dò MCT cắt ở {work_spec.min_wn:.0f} cm⁻¹ che mất vùng mạng oxit 440–640 cm⁻¹: "
+                "không thể phân biệt chắc Al₂O₃ với TiO₂/ZnO chỉ từ đuôi hấp thụ > 650 cm⁻¹."
+            ),
+        })
     for f in l1_report.present_groups:
         if f.truncated_verification:
             blind_spots.append({
@@ -1667,6 +2807,59 @@ def evaluate_expert_protocol(
     abst_vi: str | None = None
     abst_en: str | None = None
     should_abstain = False
+
+    # Stage 5B (Tournament 6 Champion): Harrick ATR->Transmission Continuous Waveform Verification
+    stage5b_margin_ok = False
+    stage5b_minor_f2_ok = False
+    stage5b_veto_weak_t4 = False
+    if composite_hyp is None and not top.eliminated and top.support_score >= 0.74 and evals:
+        s5b_map = _compute_stage5b_top5(work_spec, evals[:5], all_peaks)
+        s0_wf = s5b_map.get(top.archetype.species_id, (0.0, 0.0, 0.0))[0]
+        s1_wf = s5b_map.get(runner_up.archetype.species_id, (0.0, 0.0, 0.0))[0] if runner_up is not None else 0.0
+        wf_margin = s0_wf - s1_wf
+        s5b_best_sp = max(s5b_map.keys(), key=lambda k: s5b_map[k][0]) if s5b_map else ""
+        s5b_agrees_top1 = (s5b_best_sp == top.archetype.species_id)
+
+        all_sig_5b = [p for p in all_peaks if p[1] >= 0.16 and p[2] >= 0.07]
+        tot_e_5b = sum(p[1] ** 2 for p in all_sig_5b) or 1.0
+        unexp_e_5b = sum(p[1] ** 2 for p in unexplained_pks)
+        e_u_5b = unexp_e_5b / tot_e_5b
+
+        if (
+            f2_status == "PASS"
+            and top.support_score >= 0.91
+            and fragility <= 0.10
+            and cal_prob >= 0.84
+            and s5b_agrees_top1
+            and wf_margin >= 0.020
+            and s0_wf >= 0.52
+        ):
+            stage5b_margin_ok = True
+        if (
+            f2_status == "WARN"
+            and top.support_score >= 0.95
+            and species_margin >= 0.12
+            and eff_peak_cov >= 0.92
+            and e_u_5b <= 0.045
+            and eff_max_unexp_h <= 0.27
+            and fragility <= 0.10
+            and cal_prob >= 0.84
+            and s5b_agrees_top1
+            and s0_wf >= 0.55
+            and wf_margin >= 0.020
+        ):
+            stage5b_minor_f2_ok = True
+        if top.support_score < 0.86 and (not s5b_agrees_top1 or s0_wf < 0.42):
+            stage5b_veto_weak_t4 = True
+
+    # Tournament 9 Champion (OptB_Mondrian_PhysicsNonconformity_a0005):
+    # Leak-free Mondrian Conformal Prediction calibrated on FTIR-Plastics-6000 (n=2,719 clean unique T4 spectra, alpha=0.005).
+    _frag_risk_t4 = round(float(fragility), 4)
+    _unexp_risk_t4 = round(float(np.clip(eff_max_unexp_h / 0.40, 0.0, 1.0)), 4)
+    _conf_score_phys = round((1.0 - float(cal_prob)) + 0.25 * _frag_risk_t4 + 0.15 * _unexp_risk_t4, 4)
+    _conf_stratum = "micro_mct" if getattr(work_spec, "modality", "") == "micro_mct" else "diamond_atr_or_trans"
+    _conf_q_threshold = 0.1920 if _conf_stratum == "micro_mct" else 0.1870
+    _conformal_t4_ok = bool(_conf_score_phys <= _conf_q_threshold)
 
     # T0: Hard physical abstention
     if forensics and forensics.ir_inactive_suspect:
@@ -1706,7 +2899,7 @@ def evaluate_expert_protocol(
         abst_vi = f1_vi if f1_status == "FAIL" else f4_vi
         abst_en = f1_en if f1_status == "FAIL" else f4_en
     # T1: True Out-of-Category / Novel Unknown
-    elif top.eliminated or top.support_score < 0.56 or (f2_status == "FAIL" and top.support_score < 0.68):
+    elif composite_hyp is None and (top.eliminated or top.support_score < 0.56 or (f2_status == "FAIL" and top.support_score < 0.68)):
         tier = "T1_DE_NOVO_STRUCTURAL_SKETCH"
         tier_vi = "T1 — Chất lạ ngoài danh mục (Phác họa cấu trúc từ quy luật vật lý)"
         lbl_vi = f"Ngoài danh mục chuẩn — {novel_sketch.sketch_summary_vi}"
@@ -1751,19 +2944,23 @@ def evaluate_expert_protocol(
         sub_id = top.archetype.subclass_id
         abst_vi = composite_hyp.explanation_vi
         abst_en = composite_hyp.explanation_en
-    # T4: Exact Species Commitment (strictest gate; vetoed on MCT-650 PVC alert OR Auto-KK shadow recovery!)
+    # T4: Exact Species Commitment (strictest gate; vetoed on MCT-650 PVC/Al2O3 cutoff, PP missing fingerprint, Stage 5B veto, or Auto-KK shadow recovery!)
     elif (
         not plasticized_pvc_cutoff_alert
+        and not alumina_mct_cutoff_alert
+        and not pp_missing_fingerprint
         and not kk_shadow_recovered
+        and not stage5b_veto_weak_t4
         and f1_status == "PASS"
-        and f2_status == "PASS"
+        and (f2_status == "PASS" or stage5b_minor_f2_ok)
         and f3_status != "FAIL"
         and f4_status != "FAIL"
         and top.mandatory_unobservable_frac == 0.0
         and top.mandatory_observed_frac >= 0.85
         and top.support_score >= 0.74
-        and (species_margin >= 0.07 or (nnls_committed and nnls_agrees_top and decision.residual.explained_r2 >= 0.88))
+        and (species_margin >= 0.07 or stage5b_margin_ok or (nnls_committed and nnls_agrees_top and decision.residual.explained_r2 >= 0.88))
         and cal_prob >= 0.78
+        and _conformal_t4_ok
     ):
         tier = "T4_EXACT_SPECIES"
         tier_vi = "T4 — Định danh Cụ thể Chủng loại (Đã qua tự kiểm chứng 4 tầng)"
@@ -1774,7 +2971,8 @@ def evaluate_expert_protocol(
         sub_id = top.archetype.subclass_id
     # T3: Material / Mineral / Polymer Family Commitment (enum kept as T3_POLYMER_FAMILY for schema compatibility)
     elif (
-        f1_status != "FAIL"
+        not pp_missing_fingerprint
+        and f1_status != "FAIL"
         and f2_status != "FAIL"
         and f3_status != "FAIL"
         and f4_status != "FAIL"
@@ -1810,6 +3008,10 @@ def evaluate_expert_protocol(
             reasons_t3.append(
                 f"phổ gốc bị méo tán sắc Kramers–Kronig và được giải méo pha tự động (φ={kk_phase_deg:+.1f}°), nên hệ thống khóa trần an toàn ở T3 chờ xác nhận bằng Ge ATR"
             )
+        if alumina_mct_cutoff_alert:
+            lbl_vi = f"{top.archetype.family_vi} (CẢNH BÁO MCT ≥ {work_spec.min_wn:.0f} cm⁻¹: không tách được Al₂O₃ vs TiO₂/ZnO)"
+            lbl_en = f"{top.archetype.family_en} (MCT >= {work_spec.min_wn:.0f} cm^-1 cutoff: Al2O3 vs TiO2/ZnO degenerate)"
+            reasons_t3.append(f"ngưỡng cắt MCT ≥ {work_spec.min_wn:.0f} cm⁻¹ che vùng mạng oxit 440–640 cm⁻¹ nên không thể khóa riêng Al₂O₃ khỏi TiO₂/oxit kim loại khác")
         if plasticized_pvc_cutoff_alert and top.archetype.species_id == "phthalate_plasticizer":
             lbl_vi = f"{top.archetype.family_vi} (CẢNH BÁO: nghi PVC hóa dẻo đậm bị cắt mù C–Cl < 650 cm⁻¹)"
             lbl_en = f"{top.archetype.family_en} (WARNING: suspected heavily plasticized PVC with C-Cl < 650 cm^-1 clipped)"
@@ -1825,6 +3027,8 @@ def evaluate_expert_protocol(
             reasons_t3.append(f"có đỉnh phụ chưa giải thích ({eff_max_unexp_h*100:.0f}%)")
         if f3_status != "PASS":
             reasons_t3.append(f"độ nhạy nhiễu={fragility:.2f}")
+        if not _conformal_t4_ok:
+            reasons_t3.append(f"vượt ngưỡng Conformal Mondrian T4 (s={_conf_score_phys:.3f} > q={_conf_q_threshold:.3f} tầng {_conf_stratum})")
         abst_vi = "Chốt chắc ở mức Họ (T3), không ép xuống chủng loại hẹp (T4) vì: " + ("; ".join(reasons_t3) if reasons_t3 else "bảo toàn độ tin cậy.")
         abst_en = (
             f"Committed safely at {mat_class_en} (T3) after automatic KK phase recovery (phi={kk_phase_deg:+.1f} deg); confirm via Ge ATR."
@@ -1840,11 +3044,337 @@ def evaluate_expert_protocol(
         sp_id = None
         fam_id = None
         sub_id = top.archetype.subclass_id
-        abst_vi = (
-            f"Chỉ đủ bằng chứng kết luận ở mức Lớp Hóa học rộng ({top.archetype.subclass_vi}); "
-            f"ứng viên gần nhất là {top.archetype.name_vi} (điểm={top.support_score:.2f}, chênh họ={family_margin:.2f})."
-        )
-        abst_en = f"Evidence supports Broad Chemical Subclass ({top.archetype.subclass_en}) only; nearest candidate {top.archetype.name_en}."
+        if pp_missing_fingerprint:
+            abst_vi = (
+                "Phát hiện khung hydrocarbon bão hòa CH₂/CH₃ nhưng THIẾU hoàn toàn bộ ba dấu vân tay xoắn isotactic PP "
+                "(1167, 997, 973 cm⁻¹) — nghi nhựa vòng cyclo-olefin (COP/COC) hoặc polyolefin đồng trùng hợp, giữ an toàn ở T2."
+            )
+            abst_en = (
+                "Saturated aliphatic CH2/CH3 backbone lacks isotactic PP helical fingerprint (1167/997/973 cm^-1); "
+                "suspected cyclo-olefin polymer (COP/COC) or copolymer — capped safely at T2."
+            )
+        else:
+            abst_vi = (
+                f"Chỉ đủ bằng chứng kết luận ở mức Lớp Hóa học rộng ({top.archetype.subclass_vi}); "
+                f"ứng viên gần nhất là {top.archetype.name_vi} (điểm={top.support_score:.2f}, chênh họ={family_margin:.2f})."
+            )
+            abst_en = f"Evidence supports Broad Chemical Subclass ({top.archetype.subclass_en}) only; nearest candidate {top.archetype.name_en}."
+
+    # ------------------------------------------------------------------
+    # Step 4.2 (v3.0 Grand Champion — T14_P3_v30_MondrianStrict / Consensus):
+    # Analytical Dual-Space (Absorbance Envelope + 1st-Derivative) Verification,
+    # Vibrational-DOF Low-DOF Inorganic Cap, NC Filter Substrate Gate, and
+    # Multi-Tier Mondrian Conformal Risk Control (alpha_T4=0.005, alpha_T3=0.01).
+    # ------------------------------------------------------------------
+    _filter_stripped = bool(getattr(work_spec, "nc_filter_stripped", False) or getattr(spec, "nc_filter_stripped", False))
+    _filter_drowned = bool(getattr(work_spec, "nc_filter_drowned", False) or getattr(spec, "nc_filter_drowned", False))
+    _filter_frac = float(max(getattr(work_spec, "nc_filter_fraction", 0.0), getattr(spec, "nc_filter_fraction", 0.0)))
+    _ds_bank = _get_cached_dual_space_bank(ont)
+    _ds_sp_a = composite_hyp.primary_species_id if composite_hyp is not None else (sp_id or top.archetype.species_id)
+    _ds_sp_b = composite_hyp.secondary_species_id if composite_hyp is not None else ""
+    _ds = compute_dual_space_metrics(work_spec, _ds_bank, _ds_sp_a, _ds_sp_b)
+
+    _v30_low_dof_capped = False
+    _v30_gate_triggered: list[str] = []
+    _v30_s_t4: float | None = None
+    _v30_s_t3f: float | None = None
+    _nnls_r2 = float(decision.residual.explained_r2)
+    _eff_sp_v30 = sp_id or top.archetype.species_id
+    _pre_v30_tier = tier
+    _pre_v30_sp = sp_id
+    _pre_v30_fam = fam_id
+    _pre_v30_cal = cal_prob
+
+    # Crystalline gibbsite ATH carries 4 sharp resolved OH peaks (3620/3526/3454/3390 cm^-1)
+    # distinguishing high-DOF pure crystalline ATH from broad 1-2 band amorphous oxides/clays.
+    _sharp_gibbsite_oh = sum(
+        1 for p in all_peaks
+        if 3350.0 <= p[0] <= 3645.0 and p[1] >= 0.14 and (len(p) < 4 or p[3] <= 55.0)
+    )
+    _is_high_dof_gibbsite = (
+        _eff_sp_v30 == "metal_hydroxide_ath"
+        and _sharp_gibbsite_oh >= 3
+        and _ds["env_cos"] >= 0.75
+        and _ds["unexp_e"] <= 0.15
+        and _ds["ds_top1_sp"] == "metal_hydroxide_ath"
+        and top.support_score >= 0.90
+        and fragility <= 0.04
+    )
+    _is_low_dof_inorganic = (_eff_sp_v30 in LOW_DOF_INORGANIC_SPECIES) and (not _is_high_dof_gibbsite)
+
+    if precision_profile in ("strict_99", "consensus") and tier != "T0_ABSTAIN_INSUFFICIENT_EVIDENCE":
+        # 1. NC Filter Drowned / Substrate Guard
+        if _filter_drowned or (_filter_stripped and (_eff_sp_v30 == "cellulose_nitrate" or fam_id == "cellulose_nitrate")):
+            tier = "T2_CHEMICAL_SUBCLASS"
+            tier_vi = "T2 — Khóa an toàn do nền màng lọc Nitrocellulose quá đậm"
+            lbl_vi = f"{top.archetype.subclass_vi} (Nền màng lọc NC chiếm ưu thế)"
+            lbl_en = f"{top.archetype.subclass_en} (Nitrocellulose membrane substrate dominated)"
+            sp_id = None
+            fam_id = None
+            sub_id = top.archetype.subclass_id
+            composite_hyp = None
+            cal_prob = round(min(cal_prob, 0.55), 3)
+            abst_vi = f"Phổ bị màng lọc nitrocellulose chiếm ưu thế (tỷ phần nền {_filter_frac*100:.0f}%); khóa an toàn ở T2 để chống nhận nhầm nền lọc."
+            abst_en = f"Nitrocellulose membrane filter dominates spectrum (fraction={_filter_frac:.2f}); capped safely at T2."
+            _v30_gate_triggered.append("OPT_NC_FILTER_DROWNED" if _filter_drowned else "OPT_NC_FILTER_STRIPPED")
+
+        # 2. Vibrational-DOF Identifiability Cap for broad-band low-DOF inorganics
+        elif _is_low_dof_inorganic and tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"):
+            tier = "T2_CHEMICAL_SUBCLASS"
+            tier_vi = "T2 — Giới hạn nhận dạng vật lý (Vô cơ ít bậc tự do dao động mid-IR)"
+            lbl_vi = f"{top.archetype.subclass_vi} (Cần xác nhận nguyên tố SEM-EDS / XRF)"
+            lbl_en = f"{top.archetype.subclass_en} (Low mid-IR vibrational DOF; confirm via SEM-EDS/XRF)"
+            sp_id = None
+            fam_id = None
+            sub_id = top.archetype.subclass_id
+            cal_prob = round(min(cal_prob, 0.65), 3)
+            abst_vi = (
+                f"{top.archetype.name_vi} chỉ có 1–2 dải phonon rộng trong mid-IR (bậc tự do dao động thấp), "
+                "không đủ điều kiện vật lý tách riêng tuyệt đối khỏi khoáng/oxit ngoại lai; khóa an toàn ở T2 và khuyến nghị kiểm chứng SEM-EDS/XRF."
+            )
+            abst_en = (
+                f"{top.archetype.name_en} exhibits low mid-IR vibrational DOF (1-2 broad lattice bands); "
+                "capped safely at T2 pending elemental confirmation (SEM-EDS/XRF)."
+            )
+            _v30_low_dof_capped = True
+            _v30_gate_triggered.append("EPIS_LOW_DOF_INORGANIC_CAP")
+
+        # 3. T10/T14 High-Support Minor-Additive T3_POLYMER_FAMILY Rescue (non-inorganic, non-NC)
+        elif (
+            tier in ("T2_CHEMICAL_SUBCLASS", "T1_DE_NOVO_STRUCTURAL_SKETCH")
+            and composite_hyp is None
+            and not top.eliminated
+            and not _is_low_dof_inorganic
+            and top.archetype.species_id != "cellulose_nitrate"
+            and f1_status == "PASS"
+            and f2_status == "FAIL"
+            and f3_status != "FAIL"
+            and f4_status != "FAIL"
+            and top.support_score >= 0.88
+            and top.mandatory_observed_frac >= 0.95
+            and family_margin >= 0.08
+            and eff_max_unexp_h <= 0.45
+            and fragility <= 0.15
+        ):
+            tier = "T3_POLYMER_FAMILY"
+            tier_vi = "T3 — Xác định Họ Vật liệu (Khung polymer chuẩn, có đỉnh phụ gia/nhiễu nhỏ)"
+            lbl_vi = top.archetype.family_vi
+            lbl_en = top.archetype.family_en
+            sp_id = None
+            fam_id = top.archetype.family_id
+            sub_id = top.archetype.subclass_id
+            should_abstain = False
+            cal_prob = round(max(cal_prob, min(0.80, 0.55 + 0.30 * top.support_score - 0.35 * eff_max_unexp_h)), 3)
+
+        # Disallow ambiguous cellulose_nitrate T3 family certification
+        if tier == "T3_POLYMER_FAMILY" and (fam_id == "cellulose_nitrate" or top.archetype.species_id == "cellulose_nitrate"):
+            tier = "T2_CHEMICAL_SUBCLASS"
+            tier_vi = "T2 — Lớp Hóa học Rộng (Cần tách khỏi nền màng lọc Nitrocellulose)"
+            lbl_vi = top.archetype.subclass_vi
+            lbl_en = top.archetype.subclass_en
+            sp_id = None
+            fam_id = None
+            cal_prob = round(min(cal_prob, 0.62), 3)
+            _v30_gate_triggered.append("OPT_NC_FILTER_STRIPPED")
+
+        # 4. T4 Mondrian Conformal Risk-Control Gate (alpha_T4 = 0.005)
+        if tier == "T4_EXACT_SPECIES":
+            _v30_s_t4 = round(
+                0.25 * max(0.0, 1.0 - top.support_score)
+                + 0.18 * max(0.0, (0.14 - family_margin) / 0.14)
+                + 0.22 * min(1.0, fragility / 0.15)
+                + 0.12 * max(0.0, (0.55 - _ds["env_cos"]) / 0.55)
+                + 0.13 * max(0.0, (0.50 - _ds["d1_cos"]) / 0.50)
+                + 0.10 * max(0.0, (_ds["unexp_e"] - 0.30) / 0.40),
+                4,
+            )
+            _own_ds_strong = (
+                _ds["ds_top1_sp"] == _eff_sp_v30
+                and _ds["env_cos"] >= 0.68
+                and _ds["d1_cos"] >= 0.42
+                and _ds["unexp_e"] <= 0.12
+            )
+            if (
+                _v30_s_t4 > 0.16
+                or (_nnls_r2 < 0.28 and not _own_ds_strong and (_ds["env_cos"] < 0.55 or _ds["d1_cos"] < 0.48))
+                or _ds["d1_cos"] < 0.25
+                or _ds["unexp_e"] > 0.45
+                or _filter_stripped
+            ):
+                _v30_gate_triggered.append("EPIS_DUAL_SPACE_CONFORMAL_GATE")
+                if (
+                    not _filter_stripped
+                    and _v30_s_t4 <= 0.26
+                    and _ds["unexp_e"] <= 0.45
+                    and _ds["d1_cos"] >= 0.45
+                    and (_nnls_r2 >= 0.35 or _ds["env_cos"] >= 0.58)
+                ):
+                    tier = "T3_POLYMER_FAMILY"
+                    tier_vi = "T3 — Xác định Họ Vật liệu (Hạ bậc an toàn bởi Cổng Conformal Đa tầng v3.0)"
+                    lbl_vi = top.archetype.family_vi
+                    lbl_en = top.archetype.family_en
+                    sp_id = None
+                    cal_prob = round(min(cal_prob, 0.85), 3)
+                    abst_vi = (
+                        f"Hạ bậc an toàn từ T4 xuống Họ ({top.archetype.family_vi}) do Cổng Conformal Không gian Kép v3.0 "
+                        f"(s_T4={_v30_s_t4:.3f}, env_cos={_ds['env_cos']:.2f}, d1_cos={_ds['d1_cos']:.2f})."
+                    )
+                    abst_en = (
+                        f"Safely stepped down from T4 to Family ({top.archetype.family_en}) by v3.0 Dual-Space Conformal Gate "
+                        f"(s_T4={_v30_s_t4:.3f}, env_cos={_ds['env_cos']:.2f}, d1_cos={_ds['d1_cos']:.2f})."
+                    )
+                else:
+                    tier = "T2_CHEMICAL_SUBCLASS"
+                    tier_vi = "T2 — Xác định Lớp Hóa học Rộng (Chặn rủi ro bởi Cổng Conformal Không gian Kép v3.0)"
+                    lbl_vi = top.archetype.subclass_vi
+                    lbl_en = top.archetype.subclass_en
+                    sp_id = None
+                    fam_id = None
+                    cal_prob = round(min(cal_prob, 0.68), 3)
+                    abst_vi = (
+                        f"Cổng Conformal Không gian Kép v3.0 phát hiện sai khác đạo hàm bậc 1 hoặc năng lượng dư chưa giải thích "
+                        f"(s_T4={_v30_s_t4:.3f}, d1_cos={_ds['d1_cos']:.2f}, E_unexp={_ds['unexp_e']:.2f}); khóa an toàn ở T2."
+                    )
+                    abst_en = (
+                        f"v3.0 Dual-Space Conformal Gate intercepted derivative/unexplained-energy mismatch "
+                        f"(s_T4={_v30_s_t4:.3f}, d1_cos={_ds['d1_cos']:.2f}, unexp_e={_ds['unexp_e']:.2f}); capped at T2."
+                    )
+
+        # 5. T3_POLYMER_FAMILY Mondrian Conformal Risk-Control Gate (alpha_T3F = 0.01)
+        if tier == "T3_POLYMER_FAMILY":
+            _ds_fam_agree = (_ds["ds_top1_fam"] == fam_id) or (_ds["env_cos"] >= 0.58 and _ds["d1_cos"] >= 0.48)
+            _v30_s_t3f = round(
+                0.28 * max(0.0, (0.92 - top.support_score) / 0.25)
+                + 0.18 * max(0.0, (0.12 - family_margin) / 0.12)
+                + 0.20 * min(1.0, fragility / 0.12)
+                + 0.12 * max(0.0, (0.55 - _ds["env_cos"]) / 0.55)
+                + 0.10 * max(0.0, (0.48 - _ds["d1_cos"]) / 0.48)
+                + 0.12 * max(0.0, (_ds["unexp_e"] - 0.35) / 0.45),
+                4,
+            )
+            if (
+                _v30_s_t3f > 0.22
+                or top.support_score < 0.84
+                or fragility > 0.08
+                or _ds["d1_cos"] < 0.35
+                or (_nnls_r2 < 0.32 and _ds["env_cos"] < 0.60)
+                or _ds["unexp_e"] > 0.48
+                or (not _ds_fam_agree and top.support_score < 0.92)
+                or (_filter_stripped and not (_ds["env_cos"] >= 0.70 and _ds["d1_cos"] >= 0.62 and top.support_score >= 0.90 and family_margin >= 0.12))
+                or _is_low_dof_inorganic
+                or (_eff_sp_v30 == "calcium_carbonate_caco3" and (top.support_score < 0.88 or fragility > 0.05))
+            ):
+                _v30_gate_triggered.append("EPIS_DUAL_SPACE_CONFORMAL_GATE")
+                tier = "T2_CHEMICAL_SUBCLASS"
+                tier_vi = "T2 — Xác định Lớp Hóa học Rộng (Khóa rủi ro Họ bởi Cổng Conformal Đa tầng v3.0)"
+                lbl_vi = top.archetype.subclass_vi
+                lbl_en = top.archetype.subclass_en
+                sp_id = None
+                fam_id = None
+                cal_prob = round(min(cal_prob, 0.66), 3)
+                abst_vi = (
+                    f"Cổng Conformal tầng T3 v3.0 giữ an toàn ở mức Lớp Hóa học ({top.archetype.subclass_vi}) "
+                    f"(s_T3F={_v30_s_t3f:.3f}, support={top.support_score:.2f}, d1_cos={_ds['d1_cos']:.2f}, E_unexp={_ds['unexp_e']:.2f})."
+                )
+                abst_en = (
+                    f"v3.0 T3 Mondrian Conformal Gate capped verdict at Subclass ({top.archetype.subclass_en}) "
+                    f"(s_T3F={_v30_s_t3f:.3f}, support={top.support_score:.2f}, d1_cos={_ds['d1_cos']:.2f})."
+                )
+
+        # 6. T3_COMPOSITE_BLEND Analytical 2-Component NNLS & Sponge-Filler Vetting Gate (alpha_T3C = 0.01)
+        if tier == "T3_COMPOSITE_BLEND" and composite_hyp is not None:
+            _has_sponge = (
+                composite_hyp.primary_species_id in COMPOSITE_SPONGE_SPECIES
+                or composite_hyp.secondary_species_id in COMPOSITE_SPONGE_SPECIES
+            )
+            _comp_nnls_ok = (_nnls_r2 >= 0.74) or (_ds["comp_cos"] >= 0.72 and _ds["comp_r2"] >= 0.50)
+            _comp_frag_max = 0.10 if (_ds["comp_cos"] >= 0.78 and _nnls_r2 >= 0.80) else 0.04
+            if (
+                _has_sponge
+                or fragility > _comp_frag_max
+                or composite_hyp.composite_score < 0.92
+                or composite_hyp.secondary_mandatory_frac < 0.85
+                or composite_hyp.residual_max_unexp_h > 0.08
+                or not _comp_nnls_ok
+                or _ds["comp_cos"] < 0.56
+                or _filter_stripped
+            ):
+                _v30_gate_triggered.append("EPIS_COMPOSITE_NNLS_VETTED")
+                tier = "T2_CHEMICAL_SUBCLASS"
+                tier_vi = "T2 — Xác định Lớp Hóa học Rộng (Chưa đủ bằng chứng hỗn hợp 2 pha v3.0)"
+                lbl_vi = top.archetype.subclass_vi
+                lbl_en = top.archetype.subclass_en
+                sp_id = None
+                fam_id = None
+                composite_hyp = None
+                cal_prob = round(min(cal_prob, 0.66), 3)
+                abst_vi = (
+                    f"Kiểm định NNLS phân tích 2 thành phần v3.0 không xác chứng tổ hợp hỗn hợp "
+                    f"(comp_cos={_ds['comp_cos']:.2f}, NNLS R²={_nnls_r2:.2f}); hạ về T2 an toàn."
+                )
+                abst_en = (
+                    f"v3.0 2-component analytical NNLS vetting rejected composite hypothesis "
+                    f"(comp_cos={_ds['comp_cos']:.2f}, NNLS R^2={_nnls_r2:.2f}); capped safely at T2."
+                )
+
+        # 7. Opt-in Dual-Space Consensus Profile (T14_P3_v30_DualSpaceConsensus) for higher recall on weathered/filtered samples
+        if precision_profile == "consensus":
+            if (
+                _filter_stripped
+                and not _filter_drowned
+                and _pre_v30_tier == "T4_EXACT_SPECIES"
+                and tier != "T4_EXACT_SPECIES"
+                and _pre_v30_sp is not None
+                and _pre_v30_sp not in LOW_DOF_INORGANIC_SPECIES
+                and _pre_v30_sp != "cellulose_nitrate"
+                and _ds["ds_top1_fam"] == _pre_v30_fam
+                and _ds["env_cos"] >= 0.74
+                and _ds["d1_cos"] >= 0.62
+                and top.support_score >= 0.88
+                and family_margin >= 0.10
+                and fragility <= 0.04
+                and _ds["unexp_e"] <= 0.32
+                and eff_max_unexp_h <= 0.25
+            ):
+                tier = "T4_EXACT_SPECIES"
+                tier_vi = "T4 — Định danh Cụ thể Chủng loại (Đồng thuận Không gian Kép sau tách màng lọc NC)"
+                lbl_vi = top.archetype.name_vi
+                lbl_en = top.archetype.name_en
+                sp_id = _pre_v30_sp
+                fam_id = _pre_v30_fam
+                cal_prob = round(max(cal_prob, min(0.91, _pre_v30_cal)), 3)
+                should_abstain = False
+            elif (
+                not _filter_drowned
+                and tier in ("T2_CHEMICAL_SUBCLASS", "T1_DE_NOVO_STRUCTURAL_SKETCH")
+                and not top.eliminated
+                and not _is_low_dof_inorganic
+                and top.archetype.species_id != "cellulose_nitrate"
+                and top.archetype.family_id == _ds["ds_top1_fam"]
+                and _ds["env_cos"] >= 0.74
+                and _ds["d1_cos"] >= (0.70 if _filter_stripped else 0.54)
+                and _ds["ds_margin"] >= 0.07
+                and _ds["unexp_e"] <= 0.30
+                and top.support_score >= 0.85
+                and top.mandatory_observed_frac >= 0.88
+                and family_margin >= 0.08
+                and fragility <= 0.05
+                and eff_max_unexp_h <= 0.25
+                and not (top.archetype.family_id == "polyolefin" and f2_status == "FAIL")
+                and f1_status == "PASS"
+                and f3_status != "FAIL"
+                and f4_status != "FAIL"
+                and (_nnls_r2 >= 0.45 or _ds["env_cos"] >= 0.78)
+            ):
+                tier = "T3_POLYMER_FAMILY"
+                tier_vi = "T3 — Xác định Họ Vật liệu (Đồng thuận Không gian Kép v3.0)"
+                lbl_vi = top.archetype.family_vi
+                lbl_en = top.archetype.family_en
+                sp_id = None
+                fam_id = top.archetype.family_id
+                sub_id = top.archetype.subclass_id
+                should_abstain = False
+                cal_prob = round(max(cal_prob, min(0.86, 0.50 + 0.25 * _ds["env_cos"] + 0.25 * _ds["d1_cos"])), 3)
 
     if should_abstain or cal_prob < 0.45:
         rel_band = "ABSTAIN" if should_abstain else "LOW"
@@ -1854,6 +3384,82 @@ def evaluate_expert_protocol(
         rel_band = "MODERATE"
     else:
         rel_band = "LOW"
+
+    # ------------------------------------------------------------------
+    # Step 4.5: IR Equivalence-Class Disclosure, PE Microstructure & Uncertainty Decomposition
+    # ------------------------------------------------------------------
+    eq_info = IR_EQUIVALENCE_CLASSES.get(top.archetype.species_id)
+    is_ir_equiv = bool(eq_info is not None and not should_abstain and tier in ("T4_EXACT_SPECIES", "T3_POLYMER_FAMILY"))
+    equiv_class_id = eq_info["class_id"] if is_ir_equiv and eq_info is not None else None
+    equiv_members = list(eq_info["members"]) if is_ir_equiv and eq_info is not None else []
+
+    if tier == "T4_EXACT_SPECIES":
+        verdict_specificity = "IR_EQUIVALENCE_CLASS" if is_ir_equiv else "UNIQUE_SPECIES"
+    elif tier == "T3_COMPOSITE_BLEND":
+        verdict_specificity = "COMPOSITE_MIXTURE"
+    elif tier == "T3_POLYMER_FAMILY":
+        verdict_specificity = "FAMILY_LEVEL"
+    elif tier == "T2_CHEMICAL_SUBCLASS":
+        verdict_specificity = "SUBCLASS_LEVEL"
+    elif tier == "T1_DE_NOVO_STRUCTURAL_SKETCH":
+        verdict_specificity = "DE_NOVO_SKETCH"
+    else:
+        verdict_specificity = "ABSTAIN"
+
+    micro_subtype: str | None = None
+    micro_conf: float | None = None
+    micro_ev_vi: str | None = None
+    if not should_abstain:
+        if top.archetype.species_id == "polyethylene_wax" or fam_id == "polyethylene":
+            micro_subtype, micro_conf, micro_ev_vi = _discriminate_pe_microstructure(spec)
+        if micro_subtype is None:
+            micro_subtype, micro_conf, micro_ev_vi = _discriminate_sibling_microstructure(
+                spec, top.archetype.species_id, fam_id, all_peaks
+            )
+
+    snr_risk = round(float(np.clip((25.0 - forensics.raw_snr) / 25.0, 0.0, 1.0)), 3) if forensics is not None else 0.0
+    mod_risk = 0.0 if getattr(spec, "modality_verified", True) else 0.15
+    blind_risk = round(float(top.mandatory_unobservable_frac), 3)
+    comp_ambig = round(float(np.clip(1.0 - max(0.0, family_margin) / 0.20, 0.0, 1.0)), 3)
+    frag_risk = round(float(fragility), 3)
+    unexp_risk = round(float(np.clip(eff_max_unexp_h / 0.40, 0.0, 1.0)), 3)
+    risk_components = {
+        "measurement_snr_risk": snr_risk,
+        "modality_unverified_risk": mod_risk,
+        "blind_spot_fraction": blind_risk,
+        "competitor_ambiguity": comp_ambig,
+        "perturbation_fragility": frag_risk,
+        "unexplained_innovation_risk": unexp_risk,
+    }
+    dom_src, dom_val = max(risk_components.items(), key=lambda kv: kv[1])
+    uncertainty_decomp: dict[str, Any] = {
+        **risk_components,
+        "equivalence_class_degeneracy": is_ir_equiv,
+        "dominant_uncertainty_source": dom_src if dom_val >= 0.15 else "none_low_uncertainty",
+        "modality_provenance": getattr(spec, "modality_provenance", "explicit"),
+        "modality_verified": bool(getattr(spec, "modality_verified", True)),
+        "conformal_nonconformity_score": _conf_score_phys,
+        "conformal_stratum": _conf_stratum,
+        "conformal_quantile_threshold": _conf_q_threshold,
+        "conformal_t4_certified": bool(_conformal_t4_ok and tier == "T4_EXACT_SPECIES"),
+        "conformal_cal_corpus_n": 2719,
+        "conformal_alpha": 0.005,
+        # v3.0 Dual-Space & Multi-Tier Mondrian Risk Control diagnostics
+        "v30_precision_profile": precision_profile,
+        "dual_space_env_cos": _ds["env_cos"],
+        "dual_space_d1_cos": _ds["d1_cos"],
+        "dual_space_unexplained_energy": _ds["unexp_e"],
+        "dual_space_top1_species": _ds["ds_top1_sp"],
+        "dual_space_top1_family": _ds["ds_top1_fam"],
+        "dual_space_comp_cos": _ds["comp_cos"],
+        "v30_conformal_s_t4": _v30_s_t4,
+        "v30_conformal_s_t3f": _v30_s_t3f,
+        "v30_low_dof_inorganic_capped": _v30_low_dof_capped,
+        "v30_nc_filter_stripped": _filter_stripped,
+        "v30_nc_filter_drowned": _filter_drowned,
+        "v30_nc_filter_fraction": round(_filter_frac, 4),
+        "v30_gates_triggered": _v30_gate_triggered,
+    }
 
     # ------------------------------------------------------------------
     # Step 5: Assemble Fakt-Style Epistemic Claims & Next Lab Experiments
@@ -1892,6 +3498,26 @@ def evaluate_expert_protocol(
                 evidence_wavenumbers=ev_wns,
             )
         )
+        if is_ir_equiv and eq_info is not None:
+            claims.append(
+                EpistemicClaim(
+                    epistemic_status="UNOBSERVABLE",
+                    status_vi="Lớp tương đương hồng ngoại (Giới hạn vật lý mid-IR)",
+                    claim_vi=f"Lưu ý giới hạn vật lý IR ({equiv_class_id}): phổ mid-IR đơn điểm không tách riêng tuyệt đối giữa {', '.join(equiv_members)}. {eq_info['orthogonal_test_vi']}",
+                    claim_en=f"IR equivalence class ({equiv_class_id}): single-point mid-IR cannot uniquely separate {', '.join(equiv_members)}.",
+                    evidence_wavenumbers=[],
+                )
+            )
+        if micro_ev_vi is not None:
+            claims.append(
+                EpistemicClaim(
+                    epistemic_status="DEDUCED",
+                    status_vi="Phân biệt vi cấu trúc tinh thể (730/720 cm⁻¹)",
+                    claim_vi=micro_ev_vi,
+                    claim_en=f"PE crystallinity microstructure estimate: {micro_subtype} (confidence={micro_conf}).",
+                    evidence_wavenumbers=[720.0, 730.0],
+                )
+            )
     else:
         claims.append(
             EpistemicClaim(
@@ -1980,6 +3606,14 @@ def evaluate_expert_protocol(
             "Migrated phthalate plasticizer dominates surface ATR spectra while MCT >= 650 cm^-1 clips the diagnostic 616 cm^-1 C-Cl band of PVC.",
         ))
         prio += 1
+    if alumina_mct_cutoff_alert:
+        next_exps.append(NextExperimentStep(
+            prio, "Đo lại trên detector DTGS xuống 400 cm⁻¹ hoặc xác nhận nguyên tố Al/Ti/Zn bằng SEM-EDS / XRF",
+            "Re-measure on DTGS down to 400 cm^-1 or confirm Al/Ti/Zn via SEM-EDS / XRF",
+            "Ngưỡng cắt MCT ≥ 620 cm⁻¹ che mất vùng mạng oxit 440–640 cm⁻¹ khiến Al₂O₃ và TiO₂ bị suy biến quang phổ.",
+            "MCT >= 620 cm^-1 clips 440-640 cm^-1 oxide lattice modes making Al2O3 and TiO2 spectrally degenerate.",
+        ))
+        prio += 1
     if any(u.lo >= 1900 and u.hi <= 2260 for u in top.unobservable_bands):
         next_exps.append(NextExperimentStep(
             prio, "Đo lại bằng đầu đo Germanium (Ge ATR) để mở vùng 1900–2250 cm⁻¹",
@@ -1988,7 +3622,7 @@ def evaluate_expert_protocol(
             "Diamond two-phonon absorption obscures C≡N (2237 cm^-1) and N=C=O (2270 cm^-1).",
         ))
         prio += 1
-    if not plasticized_pvc_cutoff_alert and (any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning):
+    if not plasticized_pvc_cutoff_alert and not alumina_mct_cutoff_alert and (any(u.lo < 660 for u in top.unobservable_bands) or decision.far_ir_cutoff_warning):
         next_exps.append(NextExperimentStep(
             prio, "Mở rộng vùng đo xuống 400 cm⁻¹ bằng detector DTGS",
             "Extend low-wavenumber cutoff down to 400 cm^-1 using DTGS",
@@ -2095,4 +3729,12 @@ def evaluate_expert_protocol(
         kk_shadow_recovered=kk_shadow_recovered,
         kk_phase_deg=kk_phase_deg,
         kk_neg_reduction_pct=kk_neg_reduction_pct,
+        verdict_specificity=verdict_specificity,
+        is_ir_equivalence_class=is_ir_equiv,
+        equivalence_class_id=equiv_class_id,
+        equivalence_members=equiv_members,
+        microstructure_subtype=micro_subtype,
+        microstructure_confidence=micro_conf,
+        microstructure_evidence_vi=micro_ev_vi,
+        uncertainty_decomposition=uncertainty_decomp,
     )

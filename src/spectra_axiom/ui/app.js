@@ -1,4 +1,4 @@
-/* Spectra-Axiom v1.2 — Industrial FTIR Workbench Application Controller */
+/* Spectra-Axiom v4.2.0 — Industrial FTIR Workbench Application Controller */
 
 let currentLang = 'vi';
 let currentTheme = 'light';
@@ -24,6 +24,38 @@ let alphaDebounce = null;
 let phiDebounce = null;
 
 // Interactive Charts
+/* Optional Bearer-token-aware API helper for protected local server instances (SPECTRA_AXIOM_API_TOKEN) */
+function getApiToken() {
+  try {
+    if (window.__SPECTRA_AXIOM_API_TOKEN__) return String(window.__SPECTRA_AXIOM_API_TOKEN__);
+    if (window.location && window.location.hash && window.location.hash.includes('token=')) {
+      const m = window.location.hash.match(/token=([^&]+)/);
+      if (m && m[1]) {
+        const tok = decodeURIComponent(m[1]);
+        sessionStorage.setItem('sa_api_token', tok);
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        return tok;
+      }
+    }
+    return sessionStorage.getItem('sa_api_token') || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function apiFetch(url, options = {}) {
+  const opts = Object.assign({}, options);
+  const headers = Object.assign({}, opts.headers || {});
+  const tok = getApiToken();
+  if (tok && typeof url === 'string' && url.startsWith('/api/')) {
+    headers['Authorization'] = `Bearer ${tok}`;
+  }
+  opts.headers = headers;
+  return fetch(url, opts);
+}
+
 const charts = {};
 
 function initCharts() {
@@ -302,12 +334,13 @@ async function handleFiles(fileList) {
   if (!files.length) return;
   const modality = document.getElementById('modalitySelect').value;
   const sigMode = document.getElementById('signalModeSelect').value;
+  const precisionProfile = document.getElementById('precisionProfileSelect') ? document.getElementById('precisionProfileSelect').value : 'strict_99';
   const bom = document.getElementById('bomInput').value;
   const tilt = document.getElementById('tiltSelect').value === 'true';
 
   for (const f of files) {
     const b64 = await fileToB64(f);
-    const resp = await fetch('/api/analyze', {
+    const resp = await apiFetch('/api/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -316,9 +349,11 @@ async function handleFiles(fileList) {
         modality,
         bom,
         harrick_tilt: tilt,
+        precision_profile: precisionProfile,
         micro_mode: sigMode === 'micro',
         auto_denoise: sigMode !== 'raw',
         suppress_water_vapor: sigMode !== 'raw',
+        auto_strip_nc_filter: sigMode !== 'raw',
       }),
     });
     const data = await resp.json();
@@ -335,7 +370,7 @@ async function handleFiles(fileList) {
 }
 
 async function runDemo() {
-  const resp = await fetch('/api/demo');
+  const resp = await apiFetch('/api/demo');
   const data = await resp.json();
   batchResults = data.concat(batchResults);
   document.getElementById('btnExport').disabled = false;
@@ -715,7 +750,7 @@ function onAlphaSlide(val) {
 
 async function runSubtraction(manualAlpha) {
   if (!(subState.fileA && subState.fileB)) return;
-  const resp = await fetch('/api/subtract', {
+  const resp = await apiFetch('/api/subtract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -807,7 +842,7 @@ function inspectResidualInAnalyze() {
 /* ==================== VIEW 3: COMPARE A vs B / Ge vs Di ==================== */
 async function runComparison() {
   if (!(cmpState.fileA && cmpState.fileB)) return;
-  const resp = await fetch('/api/compare', {
+  const resp = await apiFetch('/api/compare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -896,7 +931,7 @@ async function pickLocalFolder() {
 function closeDirModal() { document.getElementById('modalDir').classList.remove('open'); }
 
 async function browseDir(pathStr) {
-  const resp = await fetch('/api/list_dir', {
+  const resp = await apiFetch('/api/list_dir', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: pathStr || '' }),
@@ -938,7 +973,7 @@ async function runFolderSearch() {
   if (!folderPath) { alert('Folder path required.'); return; }
   document.getElementById('folderStatus').textContent = 'Indexing local vault...';
   const t0 = performance.now();
-  const resp = await fetch('/api/search_folder', {
+  const resp = await apiFetch('/api/search_folder', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -977,7 +1012,7 @@ async function runFolderAudit() {
   if (!folderPath) { alert('Folder path required.'); return; }
   document.getElementById('folderStatus').textContent = 'Running Stage 5.3 hygiene audit...';
   const t0 = performance.now();
-  const resp = await fetch('/api/audit_folder', {
+  const resp = await apiFetch('/api/audit_folder', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ folder_path: folderPath }),
@@ -1018,7 +1053,7 @@ function renderFolderAuditResult(rep) {
 /* ==================== VIEW 5: 60-SECOND MATERIAL TRAINER & BASIS ==================== */
 async function refreshLabPackInfo() {
   try {
-    const resp = await fetch('/api/v1/lab_pack');
+    const resp = await apiFetch('/api/v1/lab_pack');
     if (!resp.ok) return;
     const d = await resp.json();
     trnState.activePack = d.lab_pack || null;
@@ -1038,7 +1073,7 @@ async function registerCustomArchetype() {
     alert('Provide species_id, family_id, and at least 1 reference spectrum.');
     return;
   }
-  const resp = await fetch('/api/v1/custom_archetype', {
+  const resp = await apiFetch('/api/v1/custom_archetype', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1069,7 +1104,7 @@ function downloadActiveLabPack() {
 async function uploadBasis(file) {
   if (!file) return;
   const text = await file.text();
-  const resp = await fetch('/api/load_basis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+  const resp = await apiFetch('/api/load_basis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
   const data = await resp.json();
   if (!resp.ok) { alert(data.error || 'Error loading basis'); return; }
   const msg = `Basis: <strong>${escHtml(file.name)} (${escHtml(data.count)})</strong>`;
@@ -1081,7 +1116,7 @@ async function uploadBasis(file) {
 }
 
 async function resetPhysicsBasis() {
-  const resp = await fetch('/api/reset_basis', { method: 'POST' });
+  const resp = await apiFetch('/api/reset_basis', { method: 'POST' });
   if (resp.ok) {
     document.getElementById('statusBar').innerHTML = gt('statusDefault');
     const bc = document.getElementById('basisStatusCard');
@@ -1096,7 +1131,7 @@ async function buildLocalBasis(fileList) {
   if (!files.length) return;
   const items = [];
   for (const f of files) items.push({ filename: f.name, content_b64: await fileToB64(f) });
-  const resp = await fetch('/api/build_basis', {
+  const resp = await apiFetch('/api/build_basis', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ files: items }),
   });
   const data = await resp.json();
@@ -1131,7 +1166,7 @@ function onPhiSlide(val) {
 
 async function runKK(manualPhi) {
   if (!kkState.file) return;
-  const resp = await fetch('/api/kk_recover', {
+  const resp = await apiFetch('/api/kk_recover', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sample: kkState.file, phase_deg: manualPhi }),
   });
@@ -1209,7 +1244,7 @@ async function runMCR() {
   if (mcrState.files.length < 2) return;
   const kSel = document.getElementById('mcrNumComp').value;
   document.getElementById('mcrStatus').textContent = 'Running SVD + SIMPLISMA + MCR-ALS...';
-  const resp = await fetch('/api/mcr_als', {
+  const resp = await apiFetch('/api/mcr_als', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ files: mcrState.files, n_components: kSel === 'auto' ? null : parseInt(kSel, 10) }),
   });
@@ -1275,11 +1310,11 @@ async function runFrontierOpticalAndDeNovo() {
   const theta = parseFloat(document.getElementById('frontierTheta').value || '45.0');
 
   const [rOpt, rDn] = await Promise.all([
-    fetch('/api/v1/optical_invert', {
+    apiFetch('/api/v1/optical_invert', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename: fileObj.filename, content_b64: fileObj.content_b64, crystal: crys, n_inf: nInf, theta_deg: theta }),
     }).then(r => r.json()),
-    fetch('/api/v1/denovo_physics', {
+    apiFetch('/api/v1/denovo_physics', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename: fileObj.filename, content_b64: fileObj.content_b64 }),
     }).then(r => r.json()),
@@ -1346,7 +1381,7 @@ function renderPhysicsOptAndDeNovo(rOpt, rDn) {
 
 async function runFrontierMicrotome() {
   const dVal = parseFloat(document.getElementById('microtomeD').value || '0.35');
-  const r = await fetch('/api/v1/tomography', {
+  const r = await apiFetch('/api/v1/tomography', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ true_thickness_um: dVal }),
   });
@@ -1383,7 +1418,7 @@ function renderPhysicsTomoPlot(d) {
 const FPA_PALETTE = { '-1': '#ef4444', '0': '#3b82f6', '1': '#10b981', '2': '#f59e0b', '3': '#8b5cf6', '4': '#06b6d4', '5': '#ec4899' };
 
 async function runFrontierFPA() {
-  const r = await fetch('/api/v1/hyperspectral_demo', {
+  const r = await apiFetch('/api/v1/hyperspectral_demo', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side: 64 }),
   });
   const d = await r.json();
@@ -1500,7 +1535,7 @@ async function submit8DReport(openPrintWindow) {
     || (active8DMode === 'compare' && cmpState.fileA?.filename)
     || (active8DMode === 'kk' && kkState.file?.filename)
     || (active8DMode === 'mcr' && mcrState.files[0]?.filename) || '';
-  const resp = await fetch('/api/report_8d', {
+  const resp = await apiFetch('/api/report_8d', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       mode: active8DMode, lang: currentLang, payload,
@@ -1572,7 +1607,7 @@ async function copyTextEl(id) {
 /* ==================== BACKEND HEALTH & TAURI DETECTION ==================== */
 async function refreshNativeInfo() {
   try {
-    const r = await fetch('/api/v1/native_info');
+    const r = await apiFetch('/api/v1/native_info');
     const d = await r.json();
     const el = document.getElementById('nativeBackendBadge');
     const dot = document.getElementById('engineDot');

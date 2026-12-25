@@ -1,4 +1,4 @@
-/* Spectra-Axiom v1.2 — Security Helpers & 4-Language Industrial I18N (vi / en / ja / zh) */
+/* Spectra-Axiom v4.2.0 — Security Helpers & 4-Language Industrial I18N (vi / en / ja / zh) */
 
 function escHtml(v) {
   if (v === null || v === undefined) return '';
@@ -144,7 +144,7 @@ const GUI_I18N = {
     trnBasisHdr: '2. Quản lý Cơ sở Vật lý & QC Basis (.json)',
     btnBuildBasis: 'Tạo & Kiểm toán QC Basis (.0 → .json)',
     btnLoadBasis: 'Nạp Basis (.json)', btnResetBasis: 'Về Cơ sở Vật lý chuẩn',
-    statusDefault: 'Cơ sở hoạt động: <strong>Cơ sở vật lý chuẩn (50 loài Stage 5 + 18 họ nền)</strong>',
+    statusDefault: 'Cơ sở hoạt động: <strong>Cơ sở vật lý chuẩn (69 hình mẫu Stage 5 / 43 họ nền • strict_99)</strong>',
     kkTitle: 'Giải Méo Pha Tán Sắc Kramers–Kronig (Mẫu Đen Carbon Black / Phản xạ)',
     kkDesc: 'Xoay pha ngược Hilbert z(ν) = y + i·H[y] để khôi phục đỉnh hấp thụ thực và khóa bảo vệ tự động nếu phổ gốc đã sạch.',
     kkLblFile: 'Tệp phổ bị méo tán sắc / mẫu đen (.0 / .1 / .JDX)', kkPick: 'Chọn tệp mẫu đen / phản xạ',
@@ -293,7 +293,7 @@ const GUI_I18N = {
     trnBasisHdr: '2. Physics Basis & QC Basis (.json) Manager',
     btnBuildBasis: 'Build & Audit QC Basis (.0 → .json)',
     btnLoadBasis: 'Load Basis (.json)', btnResetBasis: 'Reset Physics Basis',
-    statusDefault: 'Active basis: <strong>First-Principles Physics Basis (50 Stage-5 archetypes + 18 families)</strong>',
+    statusDefault: 'Active basis: <strong>First-Principles Physics Basis (69 Stage-5 archetypes / 43 families • strict_99)</strong>',
     kkTitle: 'Kramers–Kronig Dispersion Phase Recovery (Carbon Black / Specular)',
     kkDesc: 'Analytical Hilbert phase rotation z(ν) = y + i·H[y] restores true absorption peaks while automatically protecting clean spectra.',
     kkLblFile: 'Dispersive / Carbon-Black Spectrum (.0 / .1 / .JDX)', kkPick: 'Select distorted / black sample',
@@ -442,7 +442,7 @@ const GUI_I18N = {
     trnBasisHdr: '2. 物理基底 ＆ QC 基底 (.json) 管理',
     btnBuildBasis: 'QC 基底作成・監査 (.0 → .json)',
     btnLoadBasis: '基底読込 (.json)', btnResetBasis: '物理基底に戻す',
-    statusDefault: '稼働中の基底: <strong>第一原理物理基底 (50 原型 + 18 系統)</strong>',
+    statusDefault: '稼働中の基底: <strong>第一原理物理基底 (69 原型 / 43 系統 • strict_99)</strong>',
     kkTitle: 'Kramers–Kronig 分散位相回復（黒色試料・正反射）',
     kkDesc: 'ヒルベルト位相回転 z(ν) = y + i·H[y] で真の吸収ピークを復元。健全スペクトルは自動保護。',
     kkLblFile: '分散歪み・黒色試料スペクトル', kkPick: '位相回復ファイルを選択',
@@ -591,7 +591,7 @@ const GUI_I18N = {
     trnBasisHdr: '2. 物理基库与 QC 基库 (.json) 管理',
     btnBuildBasis: '生成并审计 QC 基库 (.0 → .json)',
     btnLoadBasis: '加载基库 (.json)', btnResetBasis: '恢复物理基库',
-    statusDefault: '当前基库: <strong>标准第一性原理物理基库 (50 物种 + 18 大类)</strong>',
+    statusDefault: '当前基库: <strong>标准第一性原理物理基库 (69 物种 / 43 大类 • strict_99)</strong>',
     kkTitle: 'Kramers–Kronig 色散相位恢复（炭黑 / 镜面反射）',
     kkDesc: '希尔伯特解析相位旋转 z(ν) = y + i·H[y] 恢复真实吸收峰，并自动保护干净光谱。',
     kkLblFile: '色散畸变 / 炭黑光谱', kkPick: '选择待恢复光谱',

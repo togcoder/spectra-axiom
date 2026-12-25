@@ -1,0 +1,4 @@
+contender,cal_corpus_n,cal_6k_cv_coverage_pct,t4_total,t4_correct,t4_errors,t4_precision_pct,t4_recall_retained_pct,meets_98pct_cert,overall_act_acc_pct,resin_acc_pct,overhead_ms,t9_score
+OptB_Mondrian_PhysicsNonconformity_a0005,2719,99.56,109,108,1,99.08,96.43,True,76.52,96.67,0.0932,98.5
+OptA_Global_SplitConformal_a001,2719,99.08,91,90,1,98.9,80.36,True,76.52,96.67,0.0759,93.53
+Baseline_v20_Heuristic,2719,100.0,115,112,3,97.39,100.0,False,76.52,96.67,0.0706,83.96

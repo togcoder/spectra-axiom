@@ -1,0 +1,4 @@
+contender,n_archetypes,resin_acc_pct,resin_hits,new_arch_recall_pct,new_arch_hits,in50_acc_pct,overall_act_acc_pct,t4_total,t4_correct,t4_precision_pct,ood_false_t4,ms_per_spec,t8_score
+OptB_Full10_PhysicsHardened_60Arch,60,96.67,58/60,90.0,18/20,79.17,76.52,115,112,97.39,0,219.41,92.62
+OptA_Core9_59Arch,59,95.0,57/60,55.0,11/20,79.17,73.68,115,111,96.52,1,240.09,81.92
+Baseline_v15_50Arch,50,85.0,51/60,0.0,0/20,79.17,69.23,111,107,96.4,1,196.61,64.98

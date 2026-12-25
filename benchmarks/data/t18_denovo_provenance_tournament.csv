@@ -1,0 +1,8 @@
+arena,contender,n,voigt_r2_mean,explained_peak_pct,explained_energy_or_cos_pct,heteroatom_or_el_recall_pct,quarantine_integrity_pct,median_ms
+REAL_LUGH_OOD_100,T18_OptA_TemplateOnly_AbS,100,0.1097,19.42,36.11,100.0,100.0,12.21
+REAL_LUGH_OOD_100,T18_OptB_CurrentV2_Compositional,100,0.1097,23.56,28.8,65.0,100.0,11.36
+REAL_LUGH_OOD_100,T18_OptC_V4_ExpandedHeteroatom,100,0.1097,23.73,29.28,66.0,100.0,11.28
+EXOTIC_UNSEEN_60,T18_OptA_TemplateOnly_AbS,60,0.9975,49.17,48.31,84.17,100.0,3.77
+EXOTIC_UNSEEN_60,T18_OptB_CurrentV2_Compositional,60,0.9975,57.83,65.83,65.56,100.0,3.96
+EXOTIC_UNSEEN_60,T18_OptC_V4_ExpandedHeteroatom,60,0.9975,71.58,80.88,98.89,100.0,4.13
+PLANT_PROVENANCE_96_4LANG,T18_PlantProvenance_BifurcatedAB,96,87.5,87.5,100.0,87.5,100.0,0.055

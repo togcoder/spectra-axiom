@@ -1,0 +1,4 @@
+contender,total_correct,total_cases,overall_acc_pct,silicate_acc_pct,polyester_acc_pct,amide_acc_pct,metal_oxide_acc_pct,mct_blind_honesty_2of2
+OptB_MultiFeature_PhysicsRatio,28,29,96.55,88.9,100.0,100.0,100.0,2/2
+OptA_SinglePeak_Subtyper,24,29,82.76,66.7,88.9,85.7,100.0,2/2
+Baseline_v14_GenericParent,0,29,0.0,0.0,0.0,0.0,0.0,0/2

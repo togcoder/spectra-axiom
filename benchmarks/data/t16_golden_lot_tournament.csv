@@ -1,0 +1,7 @@
+scenario,contender,n_families,n_ok_lots,ok_fpr_pct,n_spiked_total,recall_0.5pct,recall_1.0pct,recall_2.0pct,recall_3.0pct,overall_trace_recall_pct,youden_j_pct,median_ms
+PLANT_SINGLE_GRADE_7FAM,T16_OptA_NaiveGlobalCorr_0990,6,72,0.0,288,1.39,0.0,0.0,2.78,1.04,1.04,0.09
+PLANT_SINGLE_GRADE_7FAM,T16_OptB_CurrentV2_GoldenLot,6,72,5.56,288,100.0,100.0,100.0,100.0,100.0,94.44,5.92
+PLANT_SINGLE_GRADE_7FAM,T16_OptD_StratifiedQuiet_IRLS_GLRT,6,72,6.94,288,100.0,100.0,100.0,100.0,100.0,93.06,6.7
+CROSS_LAB_HETEROGENEOUS_6FAM,T16_OptA_NaiveGlobalCorr_0990,5,38,81.58,240,83.33,85.0,91.67,96.67,89.17,7.59,0.08
+CROSS_LAB_HETEROGENEOUS_6FAM,T16_OptB_CurrentV2_GoldenLot,5,38,50.0,240,60.0,60.0,65.0,70.0,63.75,13.75,5.48
+CROSS_LAB_HETEROGENEOUS_6FAM,T16_OptD_StratifiedQuiet_IRLS_GLRT,5,38,36.84,240,36.67,43.33,45.0,58.33,45.83,8.99,6.44

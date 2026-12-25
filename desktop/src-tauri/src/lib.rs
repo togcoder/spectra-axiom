@@ -222,23 +222,26 @@ fn spawn_backend(app: &tauri::AppHandle, state: BackendState) {
     std::thread::spawn(move || {
         if let Some(out) = stdout {
             let reader = BufReader::new(out);
+            let mut ready_sent = false;
             for line in reader.lines().map_while(Result::ok) {
-                if let Some(rest) = line.strip_prefix("SPECTRA_AXIOM_READY ") {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(rest.trim()) {
-                        let url = val.get("url").and_then(|u| u.as_str()).map(|s| s.to_string());
-                        let port = val.get("port").and_then(|p| p.as_u64()).map(|p| p as u16);
-                        if let Some(ref ready_url) = url {
-                            if let Ok(mut g) = state_reader.0.lock() {
-                                g.url = url.clone();
-                                g.port = port;
-                                g.error = None;
-                            }
-                            if let Some(win) = app_handle.get_webview_window("main") {
-                                if let Ok(parsed) = ready_url.parse() {
-                                    let _ = win.navigate(parsed);
+                if !ready_sent {
+                    if let Some(rest) = line.strip_prefix("SPECTRA_AXIOM_READY ") {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(rest.trim()) {
+                            let url = val.get("url").and_then(|u| u.as_str()).map(|s| s.to_string());
+                            let port = val.get("port").and_then(|p| p.as_u64()).map(|p| p as u16);
+                            if let Some(ref ready_url) = url {
+                                if let Ok(mut g) = state_reader.0.lock() {
+                                    g.url = url.clone();
+                                    g.port = port;
+                                    g.error = None;
                                 }
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    if let Ok(parsed) = ready_url.parse() {
+                                        let _ = win.navigate(parsed);
+                                    }
+                                }
+                                ready_sent = true;
                             }
-                            break;
                         }
                     }
                 }

@@ -595,6 +595,8 @@ def analyze_spectrum_full(
     bom_expected_slots: list[str] | None = None,
     enable_expert_protocol: bool = True,
     enable_perturbation_audit: bool = True,
+    precision_profile: str = "strict_99",
+    _allow_piecewise_kk_rescue: bool = True,
 ) -> tuple[Level1Report, HierarchicalDecision]:
     """Run complete Stage 1.5 (Forensics) -> Stage 2 -> Stage 2.5 (Axioms + Microstructure) -> Stage 3 -> Stage 4 -> Stage 5 (Epistemic Protocol)."""
     forensics = evaluate_measurement_forensics(spec)
@@ -650,7 +652,11 @@ def analyze_spectrum_full(
             from spectra_axiom.epistemic_engine import evaluate_expert_protocol
 
             decision.expert_protocol = evaluate_expert_protocol(
-                spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+                spec,
+                l1_report,
+                decision,
+                enable_perturbation_audit=enable_perturbation_audit,
+                precision_profile=precision_profile,
             )
         return l1_report, decision
 
@@ -880,7 +886,11 @@ def analyze_spectrum_full(
         from spectra_axiom.epistemic_engine import evaluate_expert_protocol
 
         ep = evaluate_expert_protocol(
-            spec, l1_report, decision, enable_perturbation_audit=enable_perturbation_audit
+            spec,
+            l1_report,
+            decision,
+            enable_perturbation_audit=enable_perturbation_audit,
+            precision_profile=precision_profile,
         )
         decision.expert_protocol = ep
 
@@ -928,4 +938,57 @@ def analyze_spectrum_full(
                 decision.level2_families = [
                     f"{fam_lbl} (Stage 5 — {ep.calibrated_reliability*100:.0f}%)"
                 ]
+
+        # v4.2.0 Arena Champion (T26_A2_PiecewiseKK_KMFresnel): strictly gated to non-ATR
+        # modalities when baseline Stage-5 tier < T3, preserving 100% ATR invariance & strict_99 OOD guards.
+        _tier_rank = {
+            "T0_ABSTAIN_INSUFFICIENT_EVIDENCE": 0,
+            "T1_DE_NOVO_STRUCTURAL_SKETCH": 1,
+            "T2_CHEMICAL_SUBCLASS": 2,
+            "T3_POLYMER_FAMILY": 3,
+            "T3_COMPOSITE_BLEND": 3,
+            "T4_EXACT_SPECIES": 4,
+        }
+        is_atr_mod = str(getattr(spec, "modality", "")).lower() in ("diamond_atr", "ge_atr", "znse_atr")
+        if _allow_piecewise_kk_rescue and (not is_atr_mod) and _tier_rank.get(str(ep.verdict_tier), 0) < 3:
+            from spectra_axiom.frontier_physics import recover_piecewise_kk_km_non_atr
+
+            sp_kk, kk_applied, kk_info = recover_piecewise_kk_km_non_atr(spec)
+            if kk_applied:
+                f_after = evaluate_measurement_forensics(sp_kk)
+                if not (f_after.ir_inactive_suspect or f_after.low_snr_unreliable or f_after.dispersive_distortion):
+                    l1_kk, dec_kk = analyze_spectrum_full(
+                        sp_kk,
+                        basis=basis,
+                        max_slots=max_slots,
+                        min_delta_r2=min_delta_r2,
+                        enable_harrick_tilt=enable_harrick_tilt,
+                        enable_shift_alignment=enable_shift_alignment,
+                        open_set_r2_thresh=open_set_r2_thresh,
+                        open_set_peak_thresh=open_set_peak_thresh,
+                        calibrator=calibrator,
+                        bom_expected_slots=bom_expected_slots,
+                        enable_expert_protocol=True,
+                        enable_perturbation_audit=enable_perturbation_audit,
+                        precision_profile=precision_profile,
+                        _allow_piecewise_kk_rescue=False,
+                    )
+                    ep_kk = dec_kk.expert_protocol
+                    if ep_kk is not None:
+                        if kk_info.get("branch") == "piecewise_kk":
+                            ep_kk.kk_shadow_recovered = True
+                            if ep_kk.verdict_tier == "T4_EXACT_SPECIES":
+                                ep_kk.verdict_tier = "T3_POLYMER_FAMILY"
+                                ep_kk.species_id = None
+                                ep_kk.calibrated_reliability = round(min(float(ep_kk.calibrated_reliability), 0.89), 4)
+                        r_base = _tier_rank.get(str(ep.verdict_tier), 0)
+                        r_kk = _tier_rank.get(str(ep_kk.verdict_tier), 0)
+                        top1_base = float(ep.top_candidates[0]["support_score"]) if ep.top_candidates else 0.0
+                        top1_kk = float(ep_kk.top_candidates[0]["support_score"]) if ep_kk.top_candidates else 0.0
+                        f1_kk = next(
+                            (c.status for c in ep_kk.falsification_checks if c.check_id == "F1_MODUS_TOLLENS"),
+                            "",
+                        )
+                        if r_kk > r_base or (top1_kk > top1_base + 0.06 and f1_kk == "PASS"):
+                            return l1_kk, dec_kk
     return l1_report, decision
