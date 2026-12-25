@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spectra-Axiom — Industrial FTIR Precision Workbench</title>
+<style>
+/*__INJECT_CSS__*/
+</style>
+</head>
+<body data-lens="qc">
+<div class="app-shell" id="appShell">
+
+  <!-- ==================== TOP INSTRUMENT COMMAND BAR ==================== -->
+  <header class="topbar">
+    <div class="brand-cluster">
+      <button type="button" class="btn ghost icon-only" id="btnToggleSidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="2 18 6 18 8.5 7 11 16 14 4 17 18 22 18"/>
+        </svg>
+      </div>
+      <div class="brand-title">
+        <span>Spectra-Axiom</span>
+        <span class="ver-tag">v4.2.0</span>
+      </div>
+      <div class="engine-led" id="engineLed" title="Compute Engine Status">
+        <span class="led-dot" id="engineDot"></span>
+        <span id="nativeBackendBadge">Engine...</span>
+      </div>
+      <span class="badge b-neutral" id="runtimeBadge" style="display:none;"></span>
+    </div>
+
+    <div class="lens-switch" role="group" aria-label="Workspace Mode">
+      <button type="button" class="lens-btn active" id="lensQcBtn" onclick="setLens('qc')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span data-i18n="lensQc">QC Xưởng</span>
+      </button>
+      <button type="button" class="lens-btn" id="lensRdBtn" onclick="setLens('rd')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/></svg>
+        <span data-i18n="lensRd">Chuyên gia R&amp;D</span>
+      </button>
+    </div>
+
+    <div class="topbar-actions">
+      <button type="button" class="btn sec sm" onclick="runDemo()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span data-i18n="btnDemo">3 Mẫu Demo</span>
+      </button>
+      <button type="button" class="btn sec sm" id="btnExport" disabled onclick="exportCSV()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span data-i18n="btnExportCsv">Xuất CSV</span>
+      </button>
+      <button type="button" class="btn navy sm" id="btn8DTop" disabled onclick="openActive8DModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span data-i18n="btnExport8D">Báo cáo 8D</span>
+      </button>
+      <button type="button" class="btn sec icon-only" id="btnTheme" onclick="toggleTheme()" title="Toggle Light / Dark Instrument Theme" aria-label="Toggle Theme">
+        <svg id="themeIconSun" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <select id="langSelect" class="compact-sel" aria-label="Language" onchange="applyGuiLanguage(this.value)">
+        <option value="vi">VI · Tiếng Việt</option>
+        <option value="en">EN · English</option>
+        <option value="ja">JA · 日本語</option>
+        <option value="zh">ZH · 中文</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- ==================== BODY: LEFT RAIL + MAIN STAGE ==================== -->
+  <div class="workspace-body">
+    <aside class="sidebar">
+      <nav class="nav-scroll" aria-label="Instrument Modules">
+        <div class="nav-group-label" data-i18n="navGrpQc">Vận hành QC</div>
+        <button type="button" class="nav-item active" data-view="viewAnalyze" onclick="switchView('viewAnalyze', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span data-i18n="navAnalyze">Phân tích &amp; Pháp y</span>
+          <span class="nav-pill">1</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewSubtract" onclick="switchView('viewSubtract', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
+          <span data-i18n="navSub">Tách Phổ Keo (A−αB)</span>
+          <span class="nav-pill">2</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewCompare" onclick="switchView('viewCompare', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
+          <span data-i18n="navCmp">So sánh A vs B / Ge–Di</span>
+          <span class="nav-pill">3</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewFolder" onclick="switchView('viewFolder', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span data-i18n="navFolder">Kho Chuẩn &amp; Vệ sinh Kho</span>
+          <span class="nav-pill">4</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewTrainer" onclick="switchView('viewTrainer', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span data-i18n="navTrainer">Dạy Vật liệu &amp; Basis</span>
+          <span class="nav-pill">5</span>
+        </button>
+
+        <div class="nav-group-label" data-i18n="navGrpRd">Phòng Lab Vật lý &amp; R&amp;D</div>
+        <button type="button" class="nav-item" data-view="viewKK" onclick="switchView('viewKK', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6"/><path d="M21.34 15.57a10 10 0 1 1-.57-8.38"/></svg>
+          <span data-i18n="navKK">Giải Méo Pha KK</span>
+          <span class="nav-pill">6</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewMCR" onclick="switchView('viewMCR', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span data-i18n="navMCR">Tách Mù MCR-ALS</span>
+          <span class="nav-pill">7</span>
+        </button>
+        <button type="button" class="nav-item" data-view="viewPhysics" onclick="switchView('viewPhysics', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)"/></svg>
+          <span data-i18n="navPhysics">Maxwell · 3D · FPA · De Novo</span>
+          <span class="nav-pill">8</span>
+        </button>
+      </nav>
+
+      <!-- Live Batch Queue -->
+      <section class="queue-section" aria-label="Sample Queue">
+        <div class="queue-header">
+          <div class="queue-title">
+            <span data-i18n="queueTitle">Hàng đợi Mẫu</span>
+            <span class="queue-count" id="queueCount">0</span>
+          </div>
+          <button type="button" class="btn sec xs" onclick="document.getElementById('fileInput').click()">
+            + <span data-i18n="queueAdd">Thêm tệp</span>
+          </button>
+        </div>
+        <div class="queue-list" id="queueList">
+          <div class="queue-empty" onclick="document.getElementById('fileInput').click()" data-i18n="queueEmpty">
+            Kéo thả tệp .0 / .1 / .2 / .JDX hoặc nhấn để nạp mẫu phân tích
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ==================== MAIN STAGE ==================== -->
+    <main class="main-stage">
+
+      <!-- ==================== VIEW 1: ANALYZE & FORENSICS ==================== -->
+      <section id="viewAnalyze" class="view-pane active">
+        <div class="card card-tight" id="intakeCard">
+          <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
+            <div>
+              <div class="dropzone-title" data-i18n="drop1Title">Kéo &amp; thả tệp Bruker OPUS (.0, .1, .2) hoặc JCAMP-DX (.JDX)</div>
+              <div class="dropzone-sub" data-i18n="drop1Sub">Tự khử nhiễu SNR, triệt hơi nước H₂O, phát hiện bóng âm tinh thể bẩn, méo tán sắc Carbon Black &amp; cắt MCT</div>
+            </div>
+            <button type="button" class="btn sm" onclick="event.stopPropagation(); document.getElementById('fileInput').click()" data-i18n="btnBrowseFiles">Chọn tệp...</button>
+            <input type="file" id="fileInput" multiple style="display:none" />
+          </div>
+
+          <div class="grid-params" style="margin-top:10px;">
+            <div>
+              <label class="field-lbl" for="modalitySelect" data-i18n="lblModality">Đầu đo / Tinh thể</label>
+              <select id="modalitySelect">
+                <option value="auto" data-i18n="modAuto" selected>Tự động nhận diện (Auto)</option>
+                <option value="diamond_atr" data-i18n="modDi">Diamond ATR (n=2.40, khóa 1900–2235)</option>
+                <option value="ge_atr" data-i18n="modGe">Germanium Ge ATR (n=4.00, C≡N &amp; mẫu đen)</option>
+                <option value="znse_atr" data-i18n="modZnse">ZnSe ATR (n=2.40, cắt &lt;650)</option>
+                <option value="micro_mct" data-i18n="modMct">Micro-FTIR (MCT, cắt &lt;650)</option>
+                <option value="transmission" data-i18n="modTrans">Truyền qua (Transmission)</option>
+                <option value="drifts">Phản xạ khuếch tán (DRIFTS / External Reflectance)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" for="signalModeSelect" data-i18n="lblSignalMode">Chế độ Xử lý Tín hiệu</label>
+              <select id="signalModeSelect">
+                <option value="auto" data-i18n="sigAuto" selected>Tự động (SNR + Triệt H₂O)</option>
+                <option value="micro" data-i18n="sigMicro">Vi mẫu (Lọc Mie + Triệt H₂O)</option>
+                <option value="raw" data-i18n="sigRaw">Phổ thô (Không lọc nhiễu)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" for="precisionProfileSelect">Conformal Profile (v4.2)</label>
+              <select id="precisionProfileSelect">
+                <option value="strict_99" selected>strict_99 (≥99% Precision)</option>
+                <option value="consensus">consensus (Balanced)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" for="bomInput" data-i18n="lblBom">BOM kỳ vọng (Hậu kiểm)</label>
+              <input type="text" id="bomInput" data-i18n-placeholder="bomPh" placeholder="vd: polyolefin, silicate_mineral" />
+            </div>
+            <div>
+              <label class="field-lbl" for="tiltSelect" data-i18n="lblHarrick">Hiệu chỉnh Harrick</label>
+              <select id="tiltSelect" style="min-width:105px;">
+                <option value="false" data-i18n="harrickOff" selected>Tắt</option>
+                <option value="true" data-i18n="harrickOn">Bật (1/ν)</option>
+              </select>
+            </div>
+          </div>
+          <div id="statusBar" class="muted" style="margin-top:8px;" data-i18n-html="statusDefault"></div>
+        </div>
+
+        <!-- Result Workbench (hidden until sample loaded) -->
+        <div id="resultPanel" style="display:none; flex-direction:column; gap:14px;">
+
+          <!-- 3-Second Hero Verdict Banner -->
+          <div class="verdict-hero" id="verdictHero">
+            <div>
+              <div class="verdict-eyebrow" id="headlineBadges"></div>
+              <div class="verdict-headline" id="samplePlainVi">-</div>
+              <div class="verdict-subline" id="sampleMeta"></div>
+              <div class="verdict-action-strip" id="verdictActionStrip"></div>
+            </div>
+            <div class="verdict-metrics">
+              <div>
+                <div class="ring-meter" id="reliabilityRing">
+                  <svg viewBox="0 0 68 68">
+                    <circle cx="34" cy="34" r="28" fill="none" stroke="var(--bg-subtle)" stroke-width="6"/>
+                    <circle id="ringArc" cx="34" cy="34" r="28" fill="none" stroke="#16a34a" stroke-width="6" stroke-linecap="round" stroke-dasharray="175.93" stroke-dashoffset="175.93"/>
+                  </svg>
+                  <span class="ring-val" id="ringVal">—</span>
+                </div>
+                <div class="ring-caption" id="ringCap">OOF P</div>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:6px;">
+                <button type="button" class="btn navy sm" onclick="open8DModal('single')" data-i18n="btn8DShort">Xuất 8D (A4)</button>
+                <button type="button" class="btn sec sm rd-only-flex" onclick="sendCurrentToPhysics()">Maxwell / De Novo</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Center Spectrum + Right Summary Split -->
+          <div class="grid-workbench">
+            <div>
+              <div id="analyzeChart"></div>
+            </div>
+
+            <!-- Quick Industrial Summary Card (Right Rail in Workbench) -->
+            <div class="card card-tight" style="display:flex; flex-direction:column; gap:12px;">
+              <div class="card-hdr" style="margin-bottom:0;">
+                <h3 class="card-title" id="sampleTitle">-</h3>
+                <div id="processAlerts"></div>
+              </div>
+              <div id="cureGaugeWrap" style="display:none;"></div>
+              <div class="kpi-grid" id="quickKpis"></div>
+              <div id="crystalGuidance" class="callout info" style="display:none;"></div>
+              <div>
+                <div class="muted" style="font-weight:700; text-transform:uppercase; font-size:10.8px; margin-bottom:4px;" data-i18n="epNextTitle">Vùng mù Đầu đo &amp; Bước kiểm chứng tiếp theo</div>
+                <ul class="compact-list" id="quickNextList" style="margin-top:2px;"></ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Organized Sub-Tab Detail Drawer (Eliminates Endless Vertical Dump) -->
+          <div class="card">
+            <div class="subtabs" id="detailSubtabs">
+              <button type="button" class="subtab-btn active" data-sub="dtCompPane" onclick="switchSubtab('detailSubtabs','dtCompPane',this)" data-i18n="dtComp">Cấu tử &amp; Nhóm chức</button>
+              <button type="button" class="subtab-btn" data-sub="dtAxiomsPane" onclick="switchSubtab('detailSubtabs','dtAxiomsPane',this)" data-i18n="dtAxioms">Quy trình &amp; Tiên đề</button>
+              <button type="button" class="subtab-btn" data-sub="dtEpistemicPane" onclick="switchSubtab('detailSubtabs','dtEpistemicPane',this)" data-i18n="dtEpistemic">Kiểm chứng F1–F4</button>
+              <button type="button" class="subtab-btn" data-sub="dtForensicsPane" onclick="switchSubtab('detailSubtabs','dtForensicsPane',this)" data-i18n="dtForensics">Pháp y Quang học</button>
+              <button type="button" class="subtab-btn" data-sub="dtReproPane" onclick="switchSubtab('detailSubtabs','dtReproPane',this)" data-i18n="dtRepro">Tái lập R&amp;D (CLI/JSON)</button>
+            </div>
+
+            <!-- Subtab 1: Components & Level 1 Functional Groups -->
+            <div id="dtCompPane" class="subtab-pane active">
+              <div class="grid-2">
+                <div>
+                  <h4 class="card-title" style="margin-bottom:6px;" data-i18n="unmixTitle">Phân tách Hỗn hợp (Stage 3–4)</h4>
+                  <div id="decisionSummary" style="font-size:12.5px; margin-bottom:8px;"></div>
+                  <table id="compTable">
+                    <thead><tr><th data-i18n="thMat">Vật liệu</th><th data-i18n="thWeight">Tỷ trọng</th><th data-i18n="thShift">Dịch δ</th><th>ΔR²</th><th data-i18n="thReason">Cơ sở</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <div>
+                  <h4 class="card-title" style="margin-bottom:6px;" data-i18n="l1Title">Nhóm chức Cấp 1 (Nhấp dòng để soi đỉnh)</h4>
+                  <table id="l1Table">
+                    <thead><tr><th data-i18n="thGroup">Nhóm chức</th><th data-i18n="thStatus">Trạng thái</th><th data-i18n="thConf">Tin cậy</th><th data-i18n="thPeaks">Đỉnh (cm⁻¹)</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab 2: Process & First-Principles Axioms + Microstructure -->
+            <div id="dtAxiomsPane" class="subtab-pane">
+              <div class="row-flex" style="margin-bottom:8px;">
+                <span class="badge b-lab" data-i18n="axBadge">Stage 2.5</span>
+                <strong id="deNovoFamilyVi" style="font-size:14.5px;">-</strong>
+                <span id="deNovoFamily" class="muted"></span>
+              </div>
+              <div id="deNovoRoleVi" style="font-size:12.5px; color:var(--teal); font-weight:600;"></div>
+              <div id="deNovoExp" class="muted" style="margin-top:3px;"></div>
+              <div class="kpi-grid" id="axiomKpis" style="margin-top:10px;"></div>
+              <div id="axiomSignals" class="row-flex" style="margin-top:10px;"></div>
+              <hr style="border:0; border-top:1px solid var(--border); margin:14px 0;" />
+              <div class="row-flex" style="justify-content:space-between;">
+                <strong style="font-size:13px;" data-i18n="microTitle">Vi cấu trúc Toàn phổ (500–3800 cm⁻¹)</strong>
+                <span id="microBadge"></span>
+              </div>
+              <div id="microMeta" class="row-flex muted" style="margin-top:6px;"></div>
+              <div id="microList"></div>
+            </div>
+
+            <!-- Subtab 3: Stage 5 Epistemic Self-Falsification F1-F4 -->
+            <div id="dtEpistemicPane" class="subtab-pane">
+              <div id="epistemicPanel">
+                <div class="row-flex" style="justify-content:space-between; margin-bottom:8px;">
+                  <div class="row-flex">
+                    <span class="badge b-lab" data-i18n="epBadge">Stage 5</span>
+                    <span id="epTierBadge"></span>
+                    <span id="epRelBadge"></span>
+                    <span id="epSelfErrBadge"></span>
+                  </div>
+                  <div id="epFragBadge"></div>
+                </div>
+                <div id="epVerdictLabel" style="font-size:14.5px; font-weight:700;">-</div>
+                <div id="epAbstainNote" class="muted" style="margin-top:3px;"></div>
+                <div id="epFalsificationGrid" class="kpi-grid" style="margin-top:10px;"></div>
+                <div class="grid-2" style="margin-top:12px;">
+                  <div class="callout">
+                    <strong style="font-size:12.5px;" data-i18n="epElimTitle">Đã loại trừ</strong>
+                    <ul id="epElimList" class="compact-list"></ul>
+                  </div>
+                  <div class="callout">
+                    <strong style="font-size:12.5px;" data-i18n="epNextTitle">Vùng mù &amp; Bước tiếp</strong>
+                    <ul id="epNextList" class="compact-list"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab 4: Optical Forensics -->
+            <div id="dtForensicsPane" class="subtab-pane">
+              <div class="row-flex" style="justify-content:space-between; margin-bottom:8px;">
+                <strong data-i18n="forTitle">Pháp y Quang học &amp; Đánh chặn Bẫy đo</strong>
+                <span id="forensicsBadge"></span>
+              </div>
+              <div id="forensicsMeta" class="kpi-grid"></div>
+              <div id="adversarialBadges" class="row-flex" style="margin-top:10px;"></div>
+              <div id="forensicsWarnings" style="margin-top:8px;"></div>
+            </div>
+
+            <!-- Subtab 5: R&D Reproducibility (CLI + JSON) -->
+            <div id="dtReproPane" class="subtab-pane">
+              <div class="row-flex" style="justify-content:space-between; margin-bottom:6px;">
+                <strong data-i18n="reproCliTitle">Lệnh CLI Tái lập (Linux / Windows Terminal)</strong>
+                <button type="button" class="btn sec xs" onclick="copyTextEl('reproCliCode')" data-i18n="btnCopyCli">Chép lệnh CLI</button>
+              </div>
+              <pre class="code-block" id="reproCliCode"></pre>
+              <div class="row-flex" style="justify-content:space-between; margin:12px 0 6px;">
+                <strong data-i18n="reproJsonTitle">Dữ liệu Cấu trúc JSON (Stage 1–5)</strong>
+                <button type="button" class="btn sec xs" onclick="copyTextEl('reproJsonCode')" data-i18n="btnCopyJson">Chép JSON</button>
+              </div>
+              <pre class="code-block" id="reproJsonCode"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: SPECTRAL SUBTRACTION (A - alpha * B) ==================== -->
+      <section id="viewSubtract" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="subTitle">Tách Phổ Keo / Nền chuẩn khỏi Mẫu hỗn hợp (R = A − α·B)</h2>
+              <div class="card-sub" data-i18n="subDesc"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-lbl" data-i18n="subLblA"></label>
+              <div id="subDropA" class="dropzone mini" onclick="document.getElementById('subFileA').click()">
+                <strong id="subLabelA" data-i18n="subPickA"></strong>
+                <input type="file" id="subFileA" style="display:none" />
+              </div>
+              <select id="subModA" style="margin-top:6px;">
+                <option value="auto" data-i18n="modAAuto" selected></option>
+                <option value="diamond_atr">Diamond ATR</option>
+                <option value="ge_atr">Germanium (Ge ATR)</option>
+                <option value="micro_mct">Micro-FTIR (MCT)</option>
+                <option value="transmission" data-i18n="modTransShort"></option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" data-i18n="subLblB"></label>
+              <div id="subDropB" class="dropzone mini" onclick="document.getElementById('subFileB').click()">
+                <strong id="subLabelB" data-i18n="subPickB"></strong>
+                <input type="file" id="subFileB" style="display:none" />
+              </div>
+              <select id="subModB" style="margin-top:6px;">
+                <option value="auto" data-i18n="modBAuto" selected></option>
+                <option value="diamond_atr">Diamond ATR</option>
+                <option value="ge_atr">Germanium (Ge ATR)</option>
+                <option value="micro_mct">Micro-FTIR (MCT)</option>
+                <option value="transmission" data-i18n="modTransShort"></option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-top:12px; align-items:end;">
+            <div>
+              <label class="field-lbl"><span data-i18n="subAlphaLbl"></span> <strong class="mono" id="alphaValLbl" data-i18n="subAlphaAuto"></strong></label>
+              <input type="range" id="alphaSlider" min="0" max="2.5" step="0.02" value="0.50" oninput="onAlphaSlide(this.value)" />
+              <div class="muted" data-i18n="subAlphaHint"></div>
+            </div>
+            <div>
+              <label class="field-lbl" data-i18n="subHarrickLbl"></label>
+              <select id="subHarrick">
+                <option value="true" data-i18n="subHarrickOn" selected></option>
+                <option value="false" data-i18n="subHarrickOff"></option>
+              </select>
+            </div>
+            <div class="row-flex">
+              <button type="button" class="btn" id="btnRunSub" disabled onclick="runSubtraction(null)" data-i18n="btnRunSub"></button>
+              <button type="button" class="btn teal" id="btnInspectRes" disabled onclick="inspectResidualInAnalyze()" data-i18n="btnInspectRes"></button>
+              <button type="button" class="btn navy" id="btn8DSub" disabled onclick="open8DModal('subtract')" data-i18n="btn8DShort"></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="subResultPanel" style="display:none; flex-direction:column; gap:14px;">
+          <div class="card">
+            <div id="subSummaryBox" class="callout info" style="font-weight:600; margin-bottom:10px;"></div>
+            <div class="kpi-grid" id="subKpis"></div>
+          </div>
+          <div id="subChart"></div>
+          <div class="card grid-2">
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="subResTitle"></h3>
+              <div id="subResidualDecode"></div>
+            </div>
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="subPksTitle"></h3>
+              <table id="subPeakTable">
+                <thead><tr><th data-i18n="thWn"></th><th data-i18n="thInt"></th><th data-i18n="thChemHint"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: COMPARE A vs B / Ge vs Di ==================== -->
+      <section id="viewCompare" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="cmpTitle"></h2>
+              <div class="card-sub" data-i18n="cmpDesc"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-lbl" data-i18n="cmpLblA"></label>
+              <div id="cmpDropA" class="dropzone mini" onclick="document.getElementById('cmpFileA').click()">
+                <strong id="cmpLabelA" data-i18n="cmpPickA"></strong>
+                <input type="file" id="cmpFileA" style="display:none" />
+              </div>
+              <select id="cmpModA" style="margin-top:6px;">
+                <option value="auto" data-i18n="modAAuto" selected></option>
+                <option value="ge_atr">Germanium — Ge ATR (~0.65 µm)</option>
+                <option value="diamond_atr">Diamond ATR (~2.0 µm)</option>
+                <option value="micro_mct">Micro-FTIR (MCT)</option>
+                <option value="transmission" data-i18n="modTransShort"></option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl" data-i18n="cmpLblB"></label>
+              <div id="cmpDropB" class="dropzone mini" onclick="document.getElementById('cmpFileB').click()">
+                <strong id="cmpLabelB" data-i18n="cmpPickB"></strong>
+                <input type="file" id="cmpFileB" style="display:none" />
+              </div>
+              <select id="cmpModB" style="margin-top:6px;">
+                <option value="auto" data-i18n="modBAuto" selected></option>
+                <option value="diamond_atr">Diamond ATR (~2.0 µm)</option>
+                <option value="ge_atr">Germanium — Ge ATR (~0.65 µm)</option>
+                <option value="micro_mct">Micro-FTIR (MCT)</option>
+                <option value="transmission" data-i18n="modTransShort"></option>
+              </select>
+            </div>
+          </div>
+          <div class="row-flex" style="margin-top:12px;">
+            <button type="button" class="btn" id="btnRunCmp" disabled onclick="runComparison()" data-i18n="btnRunCmp"></button>
+            <button type="button" class="btn navy" id="btn8DCmp" disabled onclick="open8DModal('compare')" data-i18n="btn8DShort"></button>
+            <span class="muted" id="cmpHint" data-i18n="cmpHint"></span>
+          </div>
+        </div>
+
+        <div id="cmpResultPanel" style="display:none; flex-direction:column; gap:14px;">
+          <div class="card">
+            <div id="cmpVerdictBox" class="callout" style="font-weight:700; margin-bottom:10px;"></div>
+            <div class="kpi-grid" id="cmpKpis"></div>
+            <div id="cmpDriftBox" class="callout warn" style="display:none; margin-top:10px;"></div>
+          </div>
+          <div id="cmpChart"></div>
+          <div class="card grid-2">
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="cmpExA"></h3>
+              <table id="cmpTableA">
+                <thead><tr><th data-i18n="thWn"></th><th data-i18n="thDiff"></th><th data-i18n="thChemMean"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="cmpExB"></h3>
+              <table id="cmpTableB">
+                <thead><tr><th data-i18n="thWn"></th><th data-i18n="thDiff"></th><th data-i18n="thChemMean"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: LOCAL VAULT & CORPUS AUDIT ==================== -->
+      <section id="viewFolder" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="fldTitle"></h2>
+              <div class="card-sub" data-i18n="fldDesc"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-lbl" data-i18n="fldLblQ"></label>
+              <div id="fldDropQ" class="dropzone mini" onclick="document.getElementById('fldFileQ').click()">
+                <strong id="fldLabelQ" data-i18n="fldPickQ"></strong>
+                <input type="file" id="fldFileQ" style="display:none" />
+              </div>
+            </div>
+            <div>
+              <label class="field-lbl" for="folderPathInput" data-i18n="fldLblPath"></label>
+              <div class="row-flex" style="flex-wrap:nowrap;">
+                <input type="text" id="folderPathInput" class="mono" data-i18n-placeholder="fldPathPh" />
+                <button type="button" class="btn sec" onclick="pickLocalFolder()" data-i18n="btnBrowseFolder">Duyệt thư mục...</button>
+              </div>
+              <div class="row-flex" style="margin-top:8px;">
+                <select id="folderTopK" style="width:105px;">
+                  <option value="8" selected>Top 8</option>
+                  <option value="15">Top 15</option>
+                  <option value="25">Top 25</option>
+                </select>
+                <button type="button" class="btn" id="btnRunFolder" disabled onclick="runFolderSearch()" data-i18n="btnRunFld"></button>
+                <button type="button" class="btn teal" id="btnAuditFolder" onclick="runFolderAudit()" data-i18n="btnAuditFld"></button>
+              </div>
+            </div>
+          </div>
+          <div id="folderStatus" class="muted" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card" id="folderAuditPanel" style="display:none;">
+          <div id="folderAuditSummary" class="callout lab" style="font-weight:600; margin-bottom:10px;"></div>
+          <div class="kpi-grid" id="folderAuditKpis"></div>
+          <h3 class="card-title" style="margin:12px 0 6px;" data-i18n="fldAuditTitle"></h3>
+          <table id="folderAuditTable">
+            <thead><tr><th data-i18n="thSev"></th><th data-i18n="thIssue"></th><th data-i18n="thSample"></th><th data-i18n="thFolderExp"></th><th data-i18n="thPhysVerdict"></th><th data-i18n="thExplAction"></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="card" id="folderResultPanel" style="display:none;">
+          <h3 class="card-title" style="margin-bottom:8px;" data-i18n="fldResTitle"></h3>
+          <table id="folderTable">
+            <thead><tr><th data-i18n="thRank"></th><th data-i18n="thRefFile"></th><th data-i18n="thPlainShort"></th><th data-i18n="thHybrid"></th><th>Cosine</th><th data-i18n="thD1"></th><th data-i18n="thFp"></th><th data-i18n="thShift"></th><th data-i18n="thMod"></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: 60-SECOND MATERIAL TRAINER & BASIS ==================== -->
+      <section id="viewTrainer" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="trnTitle"></h2>
+              <div class="card-sub" data-i18n="trnDesc"></div>
+            </div>
+            <button type="button" class="btn teal sm" id="btnDlLabPack" onclick="downloadActiveLabPack()" data-i18n="btnDlPack"></button>
+          </div>
+          <div class="grid-2">
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <strong style="font-size:13px;" data-i18n="trnPackHdr"></strong>
+              <div class="grid-2">
+                <div><label class="field-lbl" data-i18n="trnSpeciesId"></label><input type="text" id="trnSpeciesId" class="mono" placeholder="plant_epoxy_x9" /></div>
+                <div><label class="field-lbl" data-i18n="trnFamilyId"></label><input type="text" id="trnFamilyId" class="mono" placeholder="epoxy_phenolic" /></div>
+                <div><label class="field-lbl" data-i18n="trnNameVi"></label><input type="text" id="trnNameVi" placeholder="Keo Epoxy X9 (Nội bộ)" /></div>
+                <div><label class="field-lbl" data-i18n="trnNameEn"></label><input type="text" id="trnNameEn" placeholder="Plant Epoxy X9" /></div>
+              </div>
+              <div id="trnDrop" class="dropzone mini" onclick="document.getElementById('trnFiles').click()">
+                <strong id="trnLabel" data-i18n="trnPickFiles"></strong>
+                <input type="file" id="trnFiles" multiple style="display:none" />
+              </div>
+              <div class="row-flex">
+                <button type="button" class="btn" id="btnRegisterArch" disabled onclick="registerCustomArchetype()" data-i18n="btnRegisterArch"></button>
+                <span id="trnStatus" class="muted"></span>
+              </div>
+              <div id="labPackListBox" class="callout" style="font-size:12px;"></div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <strong style="font-size:13px;" data-i18n="trnBasisHdr"></strong>
+              <div class="callout" id="basisStatusCard"></div>
+              <div class="row-flex">
+                <button type="button" class="btn teal" onclick="document.getElementById('buildBasisInput').click()" data-i18n="btnBuildBasis"></button>
+                <input type="file" id="buildBasisInput" multiple style="display:none" />
+                <button type="button" class="btn sec" onclick="document.getElementById('basisInput').click()" data-i18n="btnLoadBasis"></button>
+                <input type="file" id="basisInput" accept=".json" style="display:none" />
+                <button type="button" class="btn sec" onclick="resetPhysicsBasis()" data-i18n="btnResetBasis"></button>
+              </div>
+              <div id="basisAuditBox" class="callout warn" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 6: KRAMERS-KRONIG PHASE RECOVERY ==================== -->
+      <section id="viewKK" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="kkTitle"></h2>
+              <div class="card-sub" data-i18n="kkDesc"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-lbl" data-i18n="kkLblFile"></label>
+              <div id="kkDrop" class="dropzone mini" onclick="document.getElementById('kkFile').click()">
+                <strong id="kkLabel" data-i18n="kkPick"></strong>
+                <input type="file" id="kkFile" style="display:none" />
+              </div>
+            </div>
+            <div>
+              <label class="field-lbl"><span data-i18n="kkPhiLbl"></span> <strong class="mono" id="kkPhiLbl" data-i18n="kkPhiAuto"></strong></label>
+              <input type="range" id="kkPhiSlider" min="-65" max="65" step="0.5" value="0" oninput="onPhiSlide(this.value)" />
+              <div class="muted" data-i18n="kkSliderHint"></div>
+              <div class="row-flex" style="margin-top:10px;">
+                <button type="button" class="btn" id="btnRunKK" disabled onclick="runKK(null)" data-i18n="btnRunKK"></button>
+                <button type="button" class="btn teal" id="btnInspectKK" disabled onclick="inspectKKInAnalyze()" data-i18n="btnInspectKK"></button>
+                <button type="button" class="btn navy" id="btn8DKK" disabled onclick="open8DModal('kk')" data-i18n="btn8DShort"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="kkResultPanel" style="display:none; flex-direction:column; gap:14px;">
+          <div class="card">
+            <div id="kkSummaryBox" class="callout info" style="font-weight:600; margin-bottom:10px;"></div>
+            <div class="kpi-grid" id="kkKpis"></div>
+          </div>
+          <div id="kkChart"></div>
+          <div class="card" id="kkDecodeBox"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 7: BLIND MULTI-POINT MCR-ALS ==================== -->
+      <section id="viewMCR" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title" data-i18n="mcrTitle"></h2>
+              <div class="card-sub" data-i18n="mcrDesc"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-lbl" data-i18n="mcrLblFiles"></label>
+              <div id="mcrDrop" class="dropzone mini" onclick="document.getElementById('mcrFiles').click()">
+                <strong id="mcrLabel" data-i18n="mcrPick"></strong>
+                <input type="file" id="mcrFiles" multiple style="display:none" />
+              </div>
+            </div>
+            <div>
+              <label class="field-lbl" data-i18n="mcrLblK"></label>
+              <select id="mcrNumComp">
+                <option value="auto" data-i18n="mcrKAuto" selected></option>
+                <option value="2" data-i18n="mcrK2"></option>
+                <option value="3" data-i18n="mcrK3"></option>
+                <option value="4" data-i18n="mcrK4"></option>
+              </select>
+              <div class="row-flex" style="margin-top:10px;">
+                <button type="button" class="btn" id="btnRunMCR" disabled onclick="runMCR()" data-i18n="btnRunMCR"></button>
+                <button type="button" class="btn navy" id="btn8DMCR" disabled onclick="open8DModal('mcr')" data-i18n="btn8DShort"></button>
+              </div>
+              <div id="mcrStatus" class="muted" style="margin-top:6px;" data-i18n="mcrStatusInit"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="mcrResultPanel" style="display:none; flex-direction:column; gap:14px;">
+          <div class="card">
+            <div id="mcrSummaryBox" class="callout" style="font-weight:600; margin-bottom:10px;"></div>
+            <div class="kpi-grid" id="mcrKpis"></div>
+          </div>
+          <div id="mcrChart"></div>
+          <div class="card grid-2">
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="mcrSpecTitle"></h3>
+              <table id="mcrCompTable">
+                <thead><tr><th data-i18n="thComp"></th><th data-i18n="thPlainShort"></th><th>R²</th><th data-i18n="thMainPks"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div>
+              <h3 class="card-title" style="margin-bottom:6px;" data-i18n="mcrConcTitle"></h3>
+              <table id="mcrConcTable">
+                <thead><tr><th data-i18n="thSpot"></th><th data-i18n="thDist"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 8: MAXWELL OPTICAL PHYSICS, 3D ABELES, FPA & DE NOVO ==================== -->
+      <section id="viewPhysics" class="view-pane">
+        <div class="card">
+          <div class="card-hdr">
+            <h2 class="card-title" data-i18n="phyTitle"></h2>
+          </div>
+          <div class="subtabs" id="physicsSubtabs">
+            <button type="button" class="subtab-btn active" data-sub="phyOptPane" onclick="switchSubtab('physicsSubtabs','phyOptPane',this)" data-i18n="phyTabOpt"></button>
+            <button type="button" class="subtab-btn" data-sub="phyTomoPane" onclick="switchSubtab('physicsSubtabs','phyTomoPane',this)" data-i18n="phyTabTomo"></button>
+            <button type="button" class="subtab-btn" data-sub="phyFpaPane" onclick="switchSubtab('physicsSubtabs','phyFpaPane',this)" data-i18n="phyTabFpa"></button>
+          </div>
+
+          <!-- Physics 1: Maxwell-Fresnel + Wilson-GF De Novo -->
+          <div id="phyOptPane" class="subtab-pane active">
+            <div class="grid-params" style="margin-bottom:12px;">
+              <div>
+                <div id="phyOptDrop" class="dropzone mini" onclick="document.getElementById('frontierFile').click()">
+                  <strong id="phyOptLabel" data-i18n="phyPickOpt"></strong>
+                  <input type="file" id="frontierFile" style="display:none" />
+                </div>
+              </div>
+              <div>
+                <label class="field-lbl">ATR Crystal</label>
+                <select id="frontierCrystal">
+                  <option value="diamond" selected>Diamond (n = 2.417)</option>
+                  <option value="ge">Germanium (n = 4.000)</option>
+                  <option value="znse">ZnSe (n = 2.430)</option>
+                  <option value="si">Silicon (n = 3.420)</option>
+                </select>
+              </div>
+              <div class="grid-2" style="gap:8px;">
+                <div><label class="field-lbl">n∞</label><input type="number" id="frontierNInf" value="1.50" step="0.05" min="1.15" max="2.20" /></div>
+                <div><label class="field-lbl">θ (°)</label><input type="number" id="frontierTheta" value="45.0" step="1.0" min="30" max="70" /></div>
+              </div>
+              <div>
+                <button type="button" class="btn" id="btnRunOptDn" onclick="runFrontierOpticalAndDeNovo()" data-i18n="btnRunOptDn"></button>
+              </div>
+            </div>
+
+            <div id="phyOptResults" style="display:none; flex-direction:column; gap:12px;">
+              <div class="kpi-grid" id="phyOptKpis"></div>
+              <div id="phyOptChart"></div>
+              <div class="card card-tight" id="phyDeNovoCard"></div>
+            </div>
+          </div>
+
+          <!-- Physics 2: 3D Virtual Microtome (Abeles 2x2) -->
+          <div id="phyTomoPane" class="subtab-pane">
+            <div class="row-flex" style="margin-bottom:12px;">
+              <label class="field-lbl" style="margin:0;" for="microtomeD" data-i18n="frLblD"></label>
+              <input type="number" id="microtomeD" value="0.35" step="0.05" min="0.05" max="3.0" style="width:92px;" class="mono" />
+              <button type="button" class="btn teal" onclick="runFrontierMicrotome()" data-i18n="btnRunMicro"></button>
+            </div>
+            <div id="phyTomoResults" style="display:none; flex-direction:column; gap:12px;">
+              <div class="kpi-grid" id="phyTomoKpis"></div>
+              <div id="phyTomoChart"></div>
+              <div class="callout lab" id="phyTomoNote"></div>
+            </div>
+          </div>
+
+          <!-- Physics 3: 64x64 Hyperspectral FPA Microscope -->
+          <div id="phyFpaPane" class="subtab-pane">
+            <div class="row-flex" style="margin-bottom:12px;">
+              <button type="button" class="btn" onclick="runFrontierFPA()" data-i18n="btnRunFpa"></button>
+              <div class="lens-switch" id="fpaModeSwitch">
+                <button type="button" class="lens-btn active" onclick="setFpaViewMode('phase', this)">Phase Map</button>
+                <button type="button" class="lens-btn" onclick="setFpaViewMode('r2', this)">R² Quality</button>
+                <button type="button" class="lens-btn" onclick="setFpaViewMode('anomaly', this)">OOD Anomaly</button>
+              </div>
+            </div>
+            <div id="phyFpaResults" style="display:none;">
+              <div class="kpi-grid" id="phyFpaKpis" style="margin-bottom:12px;"></div>
+              <div class="fpa-stage">
+                <div>
+                  <div class="fpa-canvas-frame">
+                    <canvas id="fpaCanvas" width="256" height="256"></canvas>
+                  </div>
+                  <div class="callout mono" id="fpaPixelHud" style="margin-top:8px; font-size:11.5px;">Hover over map to inspect pixel (x, y)</div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  <div id="fpaLegendList"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ==================== GLOBAL DRAG-AND-DROP OVERLAY ==================== -->
+<div class="global-drop-overlay" id="globalDropOverlay">
+  <div class="global-drop-card">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <div style="font-size:16px; font-weight:700; margin-top:8px;" data-i18n="dropGlobalTitle"></div>
+    <div class="muted" style="margin-top:4px;" data-i18n="dropGlobalSub"></div>
+  </div>
+</div>
+
+<!-- ==================== 1-CLICK 8D FORENSIC REPORT MODAL ==================== -->
+<div id="modal8d" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal8dTitle" onclick="if(event.target===this) close8DModal()">
+  <div class="modal-card">
+    <h3 class="card-title" id="modal8dTitle" style="font-size:15.5px;" data-i18n="m8dTitle"></h3>
+    <div class="muted" id="modal8dSubtitle" style="margin-top:3px;"></div>
+    <div class="grid-2" style="margin-top:12px; gap:10px;">
+      <div><label class="field-lbl" data-i18n="m8dCase"></label><input type="text" id="m8dCase" class="mono" value="8D-FTIR-2026-001" /></div>
+      <div><label class="field-lbl" data-i18n="m8dPart"></label><input type="text" id="m8dPart" data-i18n-placeholder="m8dPartPh" /></div>
+      <div><label class="field-lbl" data-i18n="m8dLot"></label><input type="text" id="m8dLot" placeholder="LOT-2612-A" /></div>
+      <div><label class="field-lbl" data-i18n="m8dCust"></label><input type="text" id="m8dCust" placeholder="Line Assembly #2" /></div>
+    </div>
+    <div style="margin-top:10px;"><label class="field-lbl" data-i18n="m8dAnalyst"></label><input type="text" id="m8dAnalyst" value="QC Failure-Analysis Lab" /></div>
+    <div style="margin-top:10px;"><label class="field-lbl" data-i18n="m8dNotes"></label><textarea id="m8dNotes" rows="2" data-i18n-placeholder="m8dNotesPh"></textarea></div>
+    <div class="row-flex" style="justify-content:flex-end; margin-top:16px;">
+      <button type="button" class="btn sec" onclick="close8DModal()" data-i18n="m8dClose"></button>
+      <button type="button" class="btn teal" onclick="submit8DReport(false)" data-i18n="m8dDl"></button>
+      <button type="button" class="btn navy" onclick="submit8DReport(true)" data-i18n="m8dPrint"></button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== CROSS-PLATFORM DIRECTORY BROWSER MODAL ==================== -->
+<div id="modalDir" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalDirTitle" onclick="if(event.target===this) closeDirModal()">
+  <div class="modal-card">
+    <h3 class="card-title" id="modalDirTitle" data-i18n="dirModalTitle"></h3>
+    <div class="row-flex" style="margin-top:10px; flex-wrap:nowrap;">
+      <input type="text" id="dirCurPath" class="mono" />
+      <button type="button" class="btn sec sm" onclick="browseDir(document.getElementById('dirCurPath').value)">Go</button>
+      <button type="button" class="btn sec sm" id="btnDirUp" onclick="browseDirParent()" data-i18n="dirUp"></button>
+    </div>
+    <div class="row-flex" id="dirQuickRoots" style="margin-top:8px;"></div>
+    <div class="dir-list" id="dirEntries"></div>
+    <div class="row-flex" style="justify-content:flex-end; margin-top:14px;">
+      <button type="button" class="btn sec" onclick="closeDirModal()" data-i18n="m8dClose"></button>
+      <button type="button" class="btn" onclick="confirmDirModal()" data-i18n="dirSelect"></button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-rack" id="toastRack"></div>
+
+<script>
+/*__INJECT_JS__*/
+</script>
+</body>
+</html>

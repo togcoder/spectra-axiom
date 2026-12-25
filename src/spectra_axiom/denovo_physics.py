@@ -26,6 +26,7 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from spectra_axiom.native_bridge import c_fit_voigt_oscillators
+from spectra_axiom.opus_io import arpls_baseline
 
 # Physical constants (CODATA 2018)
 _C_CM_S = 2.99792458e10       # speed of light in cm/s
@@ -287,6 +288,7 @@ class DeNovoPhysicsReport:
     out_of_template_detected: bool = False
     template_match_confidence: str = "NONE"
     template_rejection_reason: Optional[str] = None
+    weak_xh_trace_note: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -309,6 +311,7 @@ class DeNovoPhysicsReport:
             "out_of_template_detected": self.out_of_template_detected,
             "template_match_confidence": self.template_match_confidence,
             "template_rejection_reason": self.template_rejection_reason,
+            "weak_xh_trace_note": self.weak_xh_trace_note,
         }
 
 
@@ -1391,8 +1394,15 @@ def infer_denovo_structure(
     max_oscillators: int = 12,
     top_k: int = 4,
     force_python: bool = False,
+    dual_pass: bool = True,
 ) -> DeNovoPhysicsReport:
-    """Run Wilson-GF deconvolution + electronic shift physics + Analysis-by-Synthesis ranking."""
+    """Run T28_C3 Dual-Pass Wilson-GF deconvolution + electronic shift physics + Analysis-by-Synthesis ranking.
+
+    Pass A preserves raw normalized absorbance (for broad carboxylic acid Fermi-resonance O-H dimer
+    continuum and quiet-window raw-lift H-bond verification).
+    Pass B applies stiff arPLS (lam=5e4) to isolate sharp vibrational modes for 5-zone stratified
+    pseudo-Voigt deconvolution without starving carbonyl/X-H oscillators.
+    """
     t0 = time.perf_counter()
     wn = np.asarray(wavenumber, dtype=np.float64)
     ab = np.asarray(absorbance, dtype=np.float64)
@@ -1400,45 +1410,63 @@ def infer_denovo_structure(
         wn = wn[::-1].copy()
         ab = ab[::-1].copy()
 
-    # Work on conditioned positive normalized [0, 1] absorbance
+    # Pass A: Raw normalized [0, 1] absorbance (preserves broad H-bond & carboxylic dimer continua)
     p5 = float(np.percentile(ab, 5))
-    y = np.maximum(ab - max(p5, 0.0), 0.0)
-    ymax = float(np.max(y))
+    y_raw = np.maximum(ab - max(p5, 0.0), 0.0)
+    ymax = float(np.max(y_raw))
     if ymax > 1e-9:
-        y = y / ymax
+        y_raw = y_raw / ymax
 
-    # Step 1: T25 Region-Stratified Oscillator Seeding for C11 Levenberg-Marquardt pseudo-Voigt fitting
-    # Reserve up to 3 slots for genuine 3050-3750 cm^-1 X-H stretches (O-H / N-H) without starving
-    # fingerprint/carbonyl oscillators (up to C11 solver cap of 16 oscillators).
+    # Pass B: Stiff-arPLS sharp-mode normalized absorbance (lam=5e4, Arena Champion T28_C3)
+    if dual_pass and wn.size >= 40:
+        base_stiff = arpls_baseline(y_raw, lam=5e4)
+        y_sh = np.maximum(y_raw - base_stiff, 0.0)
+        smax = float(np.max(y_sh))
+        y = (y_sh / smax) if smax > 1e-9 else y_raw
+    else:
+        y = y_raw
+
+    # Step 1: T28_C3 5-Region Stratified Oscillator Seeding for C11 Levenberg-Marquardt pseudo-Voigt fitting
     step_cm1 = float(np.median(np.abs(np.diff(wn)))) if wn.size > 2 else 2.0
-    min_dist = max(3, int(round(18.0 / max(step_cm1, 0.5))))
-    p_idx, props = find_peaks(y, height=0.08, prominence=0.05, distance=min_dist)
+    min_dist = max(2, int(round(14.0 / max(step_cm1, 0.5))))
 
-    xh_mask = (wn >= 3050.0) & (wn <= 3750.0)
-    xh_pks: list[int] = []
-    if np.any(xh_mask):
-        p_xh, _ = find_peaks(np.where(xh_mask, y, 0.0), height=0.09, prominence=0.035, distance=min_dist)
-        xh_pks = sorted([int(i) for i in p_xh], key=lambda i: float(y[i]), reverse=True)[:3]
+    def _zone_peaks(lo: float, hi: float, max_k: int, min_rel_h: float, min_prom: float) -> list[int]:
+        m = (wn >= lo) & (wn <= hi)
+        if int(np.sum(m)) < 6:
+            return []
+        yz = np.where(m, y, 0.0)
+        zmax = float(np.max(yz))
+        if zmax < min_rel_h:
+            return []
+        h_thr = max(min_rel_h, 0.18 * zmax)
+        p_thr = max(min_prom, 0.06 * zmax)
+        pks, _ = find_peaks(yz, height=h_thr, prominence=p_thr, distance=min_dist)
+        return sorted([int(i) for i in pks], key=lambda i: float(y[i]), reverse=True)[:max_k]
 
-    fp_pks = sorted(
-        [int(i) for i in p_idx if wn[i] < 3050.0 or wn[i] > 3750.0],
-        key=lambda i: float(y[i]),
-        reverse=True,
-    )
-    cap_total = min(16, max(max_oscillators, min(16, len(xh_pks) + max_oscillators)))
-    sel_list = xh_pks + fp_pks[: max(1, cap_total - len(xh_pks))]
-    if not sel_list:
-        sel_list = [int(np.argmax(y))]
-    sel_idx = np.sort(np.unique(np.asarray(sel_list, dtype=int)))[:16]
+    z_xh = _zone_peaks(3080.0, 3750.0, max_k=3, min_rel_h=0.075, min_prom=0.025)
+    z_ch = _zone_peaks(2820.0, 3075.0, max_k=2, min_rel_h=0.10, min_prom=0.03)
+    z_tr = _zone_peaks(2000.0, 2290.0, max_k=1, min_rel_h=0.12, min_prom=0.04)
+    z_db = _zone_peaks(1480.0, 1850.0, max_k=4, min_rel_h=0.09, min_prom=0.03)
+    z_fp = _zone_peaks(420.0, 1479.0, max_k=6, min_rel_h=0.08, min_prom=0.04)
+
+    cap_total = min(16, max(1, max_oscillators)) if max_oscillators < 12 else 16
+    sel_union = sorted(set(z_xh + z_ch + z_tr + z_db + z_fp))
+    if len(sel_union) > cap_total:
+        sel_union = sorted(
+            sorted(sel_union, key=lambda i: float(y[i]), reverse=True)[:cap_total]
+        )
+    if not sel_union:
+        sel_union = [int(np.argmax(y))]
+    sel_idx = np.asarray(sel_union, dtype=int)
     n_p = int(sel_idx.size)
     init_c = wn[sel_idx].astype(np.float64)
-    init_a = np.maximum(y[sel_idx], 0.05).astype(np.float64)
-    init_g = np.full(n_p, 28.0, dtype=np.float64)
+    init_a = np.maximum(y[sel_idx], 0.04).astype(np.float64)
+    init_g = np.where((init_c >= 3100.0) & (init_c <= 3650.0), 65.0, 22.0).astype(np.float64)
     init_e = np.full(n_p, 0.55, dtype=np.float64)
 
-    # Resample to <= 600 points for blazing fast (<5 ms) Voigt LM fitting
-    if wn.size > 600:
-        wn_fit = np.linspace(float(wn[0]), float(wn[-1]), 512, dtype=np.float64)
+    # High-resolution fit grid (up to 900 pts -> ~4 cm^-1) so narrow C=O doublets stay resolved
+    if wn.size > 900:
+        wn_fit = np.linspace(float(wn[0]), float(wn[-1]), 900, dtype=np.float64)
         y_fit = np.interp(wn_fit, wn, y)
     else:
         wn_fit, y_fit = wn, y
@@ -1473,8 +1501,8 @@ def infer_denovo_structure(
         )
     oscillators.sort(key=lambda o: o.amplitude, reverse=True)
 
-    # Step 2: Electronic structure & physical diagnostics
-    co_oscs = [o for o in oscillators if 1625.0 <= o.center_cm1 <= 1830.0 and o.amplitude >= 0.18]
+    # Step 2: Electronic structure & physical diagnostics (T28_C3 Dual-Pass Raw + Sharp)
+    co_oscs = [o for o in oscillators if 1625.0 <= o.center_cm1 <= 1830.0 and o.amplitude >= 0.10]
     co_k: Optional[float] = None
     co_cls: Optional[str] = None
     if co_oscs:
@@ -1482,32 +1510,61 @@ def infer_denovo_structure(
         co_k = strongest_co.force_constant_nm
         co_cls = strongest_co.electronic_note
 
-    hb_oscs = [o for o in oscillators if 3100.0 <= o.center_cm1 <= 3620.0 and o.amplitude >= 0.10]
+    # Noise-hardened quiet-window raw-lift H-bond gate (preserves 0/47 anhydrous specificity)
+    m_ref = (wn >= 3720.0) & (wn <= 3950.0)
+    ref_raw = float(np.median(y_raw[m_ref])) if int(np.sum(m_ref)) >= 8 else 0.0
+    hb_oscs = [
+        o for o in oscillators
+        if 3100.0 <= o.center_cm1 <= 3620.0
+        and o.amplitude >= 0.095
+        and (float(np.interp(o.center_cm1, wn, y_raw)) - ref_raw) >= 0.075
+    ]
     hb_dh = 0.0
     hb_type: Optional[str] = None
+    weak_xh_trace_note: Optional[str] = None
     if hb_oscs:
         strongest_hb = max(hb_oscs, key=lambda o: o.amplitude)
         # Heuristic: narrow N-H (fwhm < 110) paired with Amide I/II vs broad O-H
-        is_nh = strongest_hb.fwhm_cm1 < 110.0 and any(1510.0 <= o.center_cm1 <= 1675.0 and o.amplitude >= 0.15 for o in oscillators)
+        is_nh = strongest_hb.fwhm_cm1 < 110.0 and any(1510.0 <= o.center_cm1 <= 1675.0 and o.amplitude >= 0.12 for o in oscillators)
         hb_type = "N-H" if is_nh else "O-H"
         hb_dh = compute_badger_bauer_hbond_enthalpy_kj(strongest_hb.center_cm1, hb_type)
     else:
-        # T25 Carboxylic Acid Dimer Continuum Physics: broad Fermi-resonance O-H continuum in 2500-2780 cm^-1
-        # strictly gated by a strong carboxylic C=O (1675-1735 cm^-1) and quiet high-wn reference floor (3720-3950 cm^-1).
-        has_acid_co = any(1675.0 <= o.center_cm1 <= 1735.0 and o.amplitude >= 0.35 for o in oscillators)
+        # Pass A Carboxylic Acid Dimer Continuum Physics on RAW absorbance (zero baseline erasure):
+        # broad Fermi-resonance O-H continuum in 2500-2780 cm^-1 gated by acid C=O (1675-1740 cm^-1).
+        has_acid_co = any(1675.0 <= o.center_cm1 <= 1740.0 and o.amplitude >= 0.14 for o in oscillators)
         if has_acid_co:
             m_dim = (wn >= 2500.0) & (wn <= 2780.0)
-            m_ref = (wn >= 3720.0) & (wn <= 3950.0)
             if int(np.sum(m_dim)) >= 15 and int(np.sum(m_ref)) >= 10:
-                ref_lvl = float(np.median(y[m_ref]))
-                dim_med = float(np.median(y[m_dim])) - ref_lvl
-                dim_p25 = float(np.percentile(y[m_dim], 25)) - ref_lvl
+                ref_lvl = float(np.median(y_raw[m_ref]))
+                dim_med = float(np.median(y_raw[m_dim])) - ref_lvl
+                dim_p25 = float(np.percentile(y_raw[m_dim], 25)) - ref_lvl
                 if dim_med >= 0.055 and dim_p25 >= 0.035:
                     m_c = (wn >= 2500.0) & (wn <= 3150.0)
-                    yc = np.maximum(y[m_c] - ref_lvl, 0.0)
+                    yc = np.maximum(y_raw[m_c] - ref_lvl, 0.0)
                     cent = float(np.sum(wn[m_c] * yc) / max(float(np.sum(yc)), 1e-9))
                     hb_type = "O-H (carboxylic dimer)"
                     hb_dh = compute_badger_bauer_hbond_enthalpy_kj(min(3150.0, max(2750.0, cent)), "O-H")
+
+    # Non-alarming weak biogenic X-H trace diagnostic when raw lift sits in [0.030, 0.075)
+    if hb_type is None:
+        m_xh_tr = (wn >= 3150.0) & (wn <= 3550.0)
+        sub_xh_lifts = [
+            float(np.interp(o.center_cm1, wn, y_raw)) - ref_raw
+            for o in oscillators
+            if 3100.0 <= o.center_cm1 <= 3620.0 and o.amplitude >= 0.04
+        ]
+        max_sub_lift = max(sub_xh_lifts) if sub_xh_lifts else 0.0
+        reg_p90_lift = 0.0
+        reg_med_lift = 0.0
+        if int(np.sum(m_xh_tr)) >= 15 and int(np.sum(m_ref)) >= 8:
+            reg_p90_lift = float(np.percentile(y_raw[m_xh_tr], 90)) - ref_raw
+            reg_med_lift = float(np.median(y_raw[m_xh_tr])) - ref_raw
+        eff_lift = max(max_sub_lift, reg_p90_lift if reg_med_lift >= 0.018 else 0.0)
+        if 0.030 <= eff_lift < 0.075:
+            weak_xh_trace_note = (
+                f"Weak broad X-H elevation detected (raw lift={eff_lift:.3f} below noise-hardened 0.075 H-bond gate); "
+                "trace moisture or weak biogenic O-H/N-H cannot be ruled out."
+            )
 
     ar_sym = _classify_aromatic_symmetry(oscillators)
     cryst_idx = float(np.mean([o.voigt_eta for o in oscillators[:6]])) if oscillators else 0.5
@@ -1652,8 +1709,11 @@ def infer_denovo_structure(
         and any(1345.0 <= o.center_cm1 <= 1405.0 and o.amplitude >= 0.18 for o in oscillators)
     )
     has_carboxylic_acid = (
-        any(1685.0 <= o.center_cm1 <= 1725.0 and o.amplitude >= 0.25 for o in oscillators)
-        and any(2500.0 <= o.center_cm1 <= 3350.0 and o.fwhm_cm1 >= 110.0 and o.amplitude >= 0.15 for o in oscillators)
+        hb_type == "O-H (carboxylic dimer)"
+        or (
+            any(1685.0 <= o.center_cm1 <= 1725.0 and o.amplitude >= 0.25 for o in oscillators)
+            and any(2500.0 <= o.center_cm1 <= 3350.0 and o.fwhm_cm1 >= 110.0 and o.amplitude >= 0.15 for o in oscillators)
+        )
     )
     has_alkyne = any(2100.0 <= o.center_cm1 <= 2165.0 and o.amplitude >= 0.12 for o in oscillators)
     has_isocyanate = any(2250.0 <= o.center_cm1 <= 2285.0 and o.amplitude >= 0.20 for o in oscillators)
@@ -1695,7 +1755,7 @@ def infer_denovo_structure(
         elements.add("O")
     if hb_type == "N-H":
         elements.update({"N", "H"})
-    elif hb_type == "O-H":
+    elif hb_type is not None and "O-H" in hb_type:
         elements.update({"O", "H"})
 
     # Deduplicate motifs while preserving order
@@ -1740,7 +1800,7 @@ def infer_denovo_structure(
     forbidden_absences: List[str] = []
     if not co_oscs and wn_fit[0] <= 1650.0 <= wn_fit[-1]:
         forbidden_absences.append("No carbonyl C=O stretch (1625–1830 cm^-1)")
-    if not hb_oscs and wn_fit[-1] >= 3550.0:
+    if hb_type is None and wn_fit[-1] >= 3550.0:
         forbidden_absences.append("No strong O-H / N-H H-bond donor (3150–3580 cm^-1)")
     if not has_aromatic_cc and wn_fit[0] <= 1480.0 and wn_fit[-1] >= 1620.0:
         forbidden_absences.append("No aromatic ring skeletal C=C pair (~1600/1500 cm^-1)")
@@ -1780,6 +1840,7 @@ def infer_denovo_structure(
             "bond_type": hb_type,
             "enthalpy_kj_mol": round(hb_dh, 2),
             "regime": hb_regime,
+            "weak_xh_trace_note": weak_xh_trace_note,
         },
         aromatic_ring_substitution=ar_sym,
         heteroatom_constraints=constraint_motifs,
@@ -1847,6 +1908,7 @@ def infer_denovo_structure(
         out_of_template_detected=out_of_template,
         template_match_confidence=tmpl_conf,
         template_rejection_reason=tmpl_rej,
+        weak_xh_trace_note=weak_xh_trace_note,
     )
 
 

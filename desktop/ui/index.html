@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spectra-Axiom — Starting Engine</title>
+<style>
+  :root {
+    --bg: #eef2f7; --card: #ffffff; --ink: #0f172a; --muted: #5a687d;
+    --line: #d5dee9; --primary: #1d4ed8; --teal: #0f766e; --danger: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0a0f18; --card: #111824; --ink: #f1f5f9; --muted: #8ea0b8;
+      --line: #24334a; --primary: #3b82f6; --teal: #14b8a6; --danger: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", system-ui, sans-serif;
+  }
+  .boot-card {
+    width: 440px; max-width: 92vw; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 28px 30px; box-shadow: 0 12px 34px rgba(15, 23, 42, 0.14);
+  }
+  .logo-row { display: flex; align-items: center; gap: 12px; }
+  .logo-box {
+    width: 42px; height: 42px; border-radius: 10px;
+    background: linear-gradient(135deg, #1e3a8a 0%, #0f766e 100%);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .bar-track {
+    height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 20px;
+  }
+  .bar-fill {
+    height: 100%; width: 42%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--primary), var(--teal));
+    animation: slide 1.15s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(340%); }
+  }
+  .status {
+    margin-top: 14px; font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    font-size: 12px; color: var(--muted);
+  }
+  .err {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px; display: none;
+    border: 1px solid var(--danger); color: var(--danger); font-size: 12px; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+  <div class="boot-card">
+    <div class="logo-row">
+      <div class="logo-box">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="2 18 6 18 8.5 7 11 16 14 4 17 18 22 18"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Spectra-Axiom Desktop</h1>
+        <div class="sub">Industrial FTIR Precision Workbench (Win / Linux)</div>
+      </div>
+    </div>
+    <div class="bar-track" id="barTrack"><div class="bar-fill"></div></div>
+    <div class="status" id="statusTxt">Initializing local offline physics engine (127.0.0.1)...</div>
+    <div class="err" id="errBox"></div>
+  </div>
+<script>
+async function pollBoot() {
+  if (!window.__TAURI__ || !window.__TAURI__.core) return;
+  try {
+    const st = await window.__TAURI__.core.invoke('get_boot_status');
+    if (st.ready && st.url) {
+      document.getElementById('statusTxt').textContent = 'Connected: ' + st.url;
+      window.location.replace(st.url);
+      return;
+    }
+    if (st.error) {
+      document.getElementById('barTrack').style.display = 'none';
+      document.getElementById('statusTxt').textContent = 'Backend startup failed.';
+      const eb = document.getElementById('errBox');
+      eb.style.display = 'block';
+      eb.textContent = st.error;
+      return;
+    }
+  } catch (e) {}
+  setTimeout(pollBoot, 220);
+}
+pollBoot();
+</script>
+</body>
+</html>

@@ -348,7 +348,7 @@ def test_gui_app_v04_endpoints_and_local_basis_purity_auditor() -> None:
             built = json.loads(r.read().decode("utf-8"))
             assert built["ok"] is True
             assert built["count"] == 1
-            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0", "4.0.0", "4.1.0")
+            assert built["basis_json"]["version"] in ("1.0.0", "1.1.0", "4.0.0", "4.1.0", "4.2.0")
             assert built["basis_json"]["atoms"][0]["slot_id"] == "acrylic"
             assert len(built["purity_audit"]) == 1
             assert built["purity_audit"][0]["status"] == "CLEAN"

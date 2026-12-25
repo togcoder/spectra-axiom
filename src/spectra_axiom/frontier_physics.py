@@ -351,6 +351,155 @@ def relieve_beer_lambert_saturation(
     return sp_out, True
 
 
+def _recondition_non_atr_spectrum(spec: Spectrum, y_new: np.ndarray, tag: str) -> Spectrum:
+    """Re-baseline and wrap a physically transformed non-ATR absorption curve cleanly."""
+    wn = spec.wavenumbers.copy()
+    vm = spec.valid_mask.copy()
+    y_work = np.asarray(y_new, dtype=np.float64).copy()
+    if not np.all(vm) and int(np.sum(vm)) >= 10:
+        y_work[~vm] = np.interp(wn[~vm], wn[vm], y_work[vm])
+    base = arpls_baseline(y_work, lam=1e5)
+    y_corr = np.maximum(y_work - base, 0.0)
+    sig = max(estimate_noise_sigma(wn, y_corr, vm), 1e-5)
+    pk = float(np.max(y_corr[vm])) if np.any(vm) else 1e-4
+    meta = dict(spec.metadata)
+    meta["non_atr_optical_recovery"] = tag
+    return Spectrum(
+        wavenumbers=wn,
+        absorbance=y_work.copy(),
+        baseline=base,
+        corrected=y_corr,
+        valid_mask=vm,
+        sigma_noise=sig,
+        modality=spec.modality,
+        source_unit=spec.source_unit,
+        mask_ranges=dict(spec.mask_ranges),
+        metadata=meta,
+        raw_wavenumbers=wn.copy(),
+        raw_absorbance=y_work.copy(),
+        raw_snr=round(pk / max(sig, 1e-5), 1),
+        denoised_applied=spec.denoised_applied,
+        water_vapor_detected=spec.water_vapor_detected,
+        water_vapor_suppressed=spec.water_vapor_suppressed,
+        water_vapor_spikes=spec.water_vapor_spikes,
+        modality_provenance=spec.modality_provenance,
+        modality_verified=spec.modality_verified,
+        nc_filter_stripped=spec.nc_filter_stripped,
+        nc_filter_drowned=spec.nc_filter_drowned,
+        nc_filter_fraction=spec.nc_filter_fraction,
+    )
+
+
+def recover_piecewise_kk_km_non_atr(spec: Spectrum) -> tuple[Spectrum, bool, dict[str, Any]]:
+    """4-Zone Smooth Piecewise Local-Phase Kramers-Kronig + Kubelka-Munk Non-ATR Recovery (v4.2.0).
+
+    Arena-verified champion (T26_A2_PiecewiseKK_KMFresnel) strictly gated to non-ATR modalities
+    (drifts / reflectance / transmission / micro_mct) so ATR spectra remain 100% invariant:
+      1. Quiet-window linear baseline detrend (2500-2750 & 3750-3950 cm^-1).
+      2. Branch 1 (Reststrahlen / Fresnel dispersion, neg_ratio >= 0.015 & trough >= 0.06):
+         Solves 4 regularized local Hilbert phase angles on [400-1050, 1000-1650, 1550-2450, 2400-4000]
+         and blends them smoothly via Gaussian kernel weights across wavenumber; accepts only when
+         negative dispersive energy drops >= 35% and max(|phi_k|) >= 6 deg.
+      3. Branch 2 (Non-dispersive DRIFTS, modality == 'drifts', 0.05 <= A_pk <= 1.25, neg_ratio < 0.025):
+         Applies Kubelka-Munk transform K/S = (1 - R)^2 / (2R) with R = 10^(-clip(A_corr, 0, 2)).
+    """
+    is_atr = str(getattr(spec, "modality", "")).lower() in ("diamond_atr", "ge_atr", "znse_atr")
+    vm = spec.valid_mask
+    if is_atr or int(np.sum(vm)) < 50:
+        return spec, False, {"applied": False, "branch": "none"}
+
+    wn = spec.wavenumbers.copy()
+    y_raw = spec.absorbance.copy()
+    y_interp = y_raw.copy()
+    if not np.all(vm):
+        y_interp[~vm] = np.interp(wn[~vm], wn[vm], y_raw[vm])
+
+    quiet = vm & (((wn >= 2500.0) & (wn <= 2750.0)) | ((wn >= 3750.0) & (wn <= 3950.0)))
+    q1 = vm & (wn >= 2500.0) & (wn <= 2750.0)
+    q2 = vm & (wn >= 3750.0) & (wn <= 3950.0)
+    if int(np.sum(q1)) >= 6 and int(np.sum(q2)) >= 6:
+        x1, y1 = float(np.median(wn[q1])), float(np.median(y_interp[q1]))
+        x2, y2 = float(np.median(wn[q2])), float(np.median(y_interp[q2]))
+        slope = (y2 - y1) / max(x2 - x1, 1.0)
+        y_det = y_interp - (y1 + slope * (wn - x1))
+    else:
+        q_fl = float(np.median(y_interp[quiet])) if int(np.sum(quiet)) >= 8 else float(np.percentile(y_interp[vm], 10))
+        y_det = y_interp - q_fl
+
+    v0 = y_det[vm]
+    pos_e0 = float(np.sum(np.maximum(v0, 0.0) ** 2))
+    neg_e0 = float(np.sum(np.minimum(v0, 0.0) ** 2))
+    neg_ratio0 = neg_e0 / max(pos_e0 + neg_e0, 1e-12)
+    span0 = max(float(np.max(v0) - np.min(v0)), 1e-5)
+    trough0 = abs(min(0.0, float(np.min(v0)))) / span0
+
+    # Branch 1: Piecewise 4-zone Kramers-Kronig local phase inversion
+    if neg_ratio0 >= 0.015 and trough0 >= 0.06:
+        h_y = _hilbert_padded(y_det)
+        centers = np.array([700.0, 1300.0, 2000.0, 3100.0])
+        bounds = [(400.0, 1050.0), (1000.0, 1650.0), (1550.0, 2450.0), (2400.0, 4000.0)]
+        coarse = np.linspace(-90.0, 90.0, 73)
+        tot_e0 = pos_e0 + neg_e0 + 1e-12
+
+        def _loss_mask(phi_deg: float, m: np.ndarray, phi_anchor: float = 0.0, lam_reg: float = 0.0) -> float:
+            rad = np.deg2rad(phi_deg)
+            rot = np.cos(rad) * y_det + np.sin(rad) * h_y
+            vr = rot[m]
+            pe = float(np.sum(np.maximum(vr, 0.0) ** 2))
+            ne = float(np.sum(np.minimum(vr, 0.0) ** 2))
+            if pe < 0.25 * float(np.sum(y_det[m] ** 2) + 1e-12):
+                return 10.0
+            nr = ne / max(pe + ne, 1e-12)
+            pk = max(float(np.max(vr)), 1e-4)
+            dt = abs(min(0.0, float(np.min(vr)))) / pk
+            return nr + 0.30 * (dt ** 2) + lam_reg * ((phi_deg - phi_anchor) / 45.0) ** 2
+
+        g_vals = [_loss_mask(float(p), vm) for p in coarse]
+        phi_global = float(coarse[int(np.argmin(g_vals))])
+
+        zone_phis: list[float] = []
+        for lo, hi in bounds:
+            mz = vm & (wn >= lo) & (wn <= hi)
+            if int(np.sum(mz)) < 20 or float(np.sum(y_det[mz] ** 2)) < 0.03 * tot_e0:
+                zone_phis.append(phi_global)
+                continue
+            z_vals = [_loss_mask(float(p), mz, phi_anchor=phi_global, lam_reg=0.04) for p in coarse]
+            zone_phis.append(float(coarse[int(np.argmin(z_vals))]))
+
+        widths = np.array([320.0, 320.0, 420.0, 550.0])
+        W = np.exp(-0.5 * ((wn[:, None] - centers[None, :]) / widths[None, :]) ** 2)
+        W = W / np.maximum(np.sum(W, axis=1, keepdims=True), 1e-12)
+        phi_curve = W @ np.asarray(zone_phis, dtype=np.float64)
+        rad_curve = np.deg2rad(phi_curve)
+        y_rot = np.cos(rad_curve) * y_det + np.sin(rad_curve) * h_y
+        if int(np.sum(quiet)) >= 8:
+            y_rot = y_rot - float(np.median(y_rot[quiet]))
+
+        vr = y_rot[vm]
+        ne_after = float(np.sum(np.minimum(vr, 0.0) ** 2)) / max(float(np.sum(vr ** 2)), 1e-12)
+        red = (neg_ratio0 - ne_after) / max(neg_ratio0, 1e-9)
+        if red >= 0.35 and (max(abs(p) for p in zone_phis) >= 6.0):
+            rec_sp = _recondition_non_atr_spectrum(spec, y_rot, "piecewise_kk")
+            return rec_sp, True, {
+                "applied": True,
+                "branch": "piecewise_kk",
+                "neg_reduction_frac": round(red, 3),
+                "zone_phis_deg": [round(p, 1) for p in zone_phis],
+            }
+
+    # Branch 2: Kubelka-Munk diffuse reflectance linearization (drifts without Reststrahlen inversion)
+    if str(getattr(spec, "modality", "")).lower() == "drifts":
+        y_c = np.maximum(spec.corrected, 0.0)
+        a_pk = float(np.max(y_c[vm]))
+        if 0.05 <= a_pk <= 1.25 and neg_ratio0 < 0.025:
+            R = np.clip(np.power(10.0, -np.clip(y_c, 0.0, 2.0)), 1e-2, 1.0)
+            km = ((1.0 - R) ** 2) / (2.0 * R)
+            rec_sp = _recondition_non_atr_spectrum(spec, km, "kubelka_munk")
+            return rec_sp, True, {"applied": True, "branch": "kubelka_munk"}
+
+    return spec, False, {"applied": False, "branch": "none"}
+
+
 # =============================================================================
 # 2. BLIND MULTI-POINT MCR-ALS UNMIXING (ZERO REFERENCE B REQUIRED!)
 # =============================================================================

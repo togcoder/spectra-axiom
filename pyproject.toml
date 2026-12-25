@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-axiom"
-version = "4.1.0"
-description = "Spectra-Axiom v4.1 (Cross-Domain Physics Arenas T21-T25): Zero-dependency compiled C11/WASM core (ABI 10400), Dual-Space Conformal 99% strict verification, OPUS sm/rf & Mid-IR isolation, 69-archetype/43-family ontology (incl. Anhydrite & crisp PVC/PET cutoff guards), Modality-Agnostic KK & Beer-Lambert saturation relief, Stratified X-H & Acid-Dimer De Novo Physics, Field Optics, Golden-Lot IRLS-EMSC, 15 MCP tools & /api/v1/*."
+version = "4.2.0"
+description = "Spectra-Axiom v4.2.0 (Unified Industrial FTIR Workbench, Cross-Platform Win/Linux Tauri v2 Desktop & Arena-Verified Physics): C11/WASM core (ABI 10400), Dual-Space Conformal 99% strict verification, 69-archetype/43-family ontology, Piecewise 4-Zone KK+KM Fresnel Recovery (T26-A2), Dual-Pass Stratified Wilson-GF De Novo Physics (T28-C3), Field Optics, Golden-Lot IRLS-EMSC, 15 MCP tools & /api/v1/*."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -27,6 +27,9 @@ spectra-axiom = "spectra_axiom.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+spectra_axiom = ["ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

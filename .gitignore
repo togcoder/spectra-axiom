@@ -8,5 +8,9 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/backend/spectra-axiom-backend
+desktop/src-tauri/backend/spectra-axiom-backend.exe
 *.0
 !tests/fixtures/*.0

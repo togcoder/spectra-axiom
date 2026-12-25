@@ -425,6 +425,7 @@ def test_zero_external_network_urls_in_runtime_code() -> None:
     allowed_prefixes = (
         "http://127.0.0.1",
         "http://localhost",
+        "http://ipc.localhost",
         "http://{host}",
         "http://www.w3.org/2000/svg",
     )

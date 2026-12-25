@@ -373,7 +373,7 @@ def test_v40_t19_vendor_dpt_60s_trainer_and_blind_mcr_als(tmp_path: Path) -> Non
 # -----------------------------------------------------------------------------
 
 def test_v40_full_stack_parity_mcp_cli_report8d_rest_studio_and_4lang(tmp_path: Path) -> None:
-    assert ENGINE_VERSION == "4.1.0"
+    assert ENGINE_VERSION == "4.2.0"
     assert SCHEMA_VERSION == "spectra-axiom.v1"
     assert verify_4lang_completeness() == {}
 
@@ -482,7 +482,7 @@ def test_v40_full_stack_parity_mcp_cli_report8d_rest_studio_and_4lang(tmp_path: 
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=5) as resp:
             health = json.loads(resp.read().decode("utf-8"))
-        assert health["engine_version"] == "4.1.0"
+        assert health["engine_version"] == "4.2.0"
         assert "POST /api/v1/field_optics" in health["endpoints"]
         assert "POST /api/v1/train_60s" in health["endpoints"]
 
@@ -499,7 +499,7 @@ def test_v40_full_stack_parity_mcp_cli_report8d_rest_studio_and_4lang(tmp_path: 
 
         b64_pc = base64.b64encode(pc_csv.read_bytes()).decode("ascii")
         a_res = _post("/api/v1/analyze", {"filename": "pc_sample.csv", "content_b64": b64_pc, "precision_profile": "strict_99", "auto_strip_nc_filter": True})
-        assert a_res["engine_version"] == "4.1.0"
+        assert a_res["engine_version"] == "4.2.0"
         assert _post("/api/v1/field_optics", {"file_path": str(pc_csv)})["field_optics"]["modality"]
         assert _post("/api/v1/process_gauges", {"file_path": str(pc_csv), "material_family": "PC"})["process_gauges"]
         assert _post("/api/v1/golden_lot", {"reference_dir": str(ref_dir), "test_file_paths": [str(pc_csv)], "use_irls_emsc": True})["golden_lot"]["use_irls_emsc"] is True
@@ -512,10 +512,10 @@ def test_v40_full_stack_parity_mcp_cli_report8d_rest_studio_and_4lang(tmp_path: 
         server.shutdown()
         server.server_close()
 
-    # 7e. Offline Web Studio HTML v4.1 parity, strict CSP & 0 external URLs
+    # 7e. Offline Web Studio HTML v4.2 parity, strict CSP & 0 external URLs
     repo_root = Path(__file__).resolve().parent.parent
     studio_txt = (repo_root / "web" / "spectra-axiom-studio.html").read_text(encoding="utf-8")
-    assert "v4.1.0" in studio_txt
+    assert "v4.2.0" in studio_txt
     assert "ABI 10400" in studio_txt
     assert "precisionSel" in studio_txt
     assert "chkNcStrip" in studio_txt

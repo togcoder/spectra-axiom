@@ -38,6 +38,7 @@ from spectra_axiom.frontier_physics import (
     MCRUnmixReport,
     blind_mcr_als_unmix,
     recover_kramers_kronig_dispersion,
+    recover_piecewise_kk_km_non_atr,
 )
 from spectra_axiom.lab_tools import (
     ComparisonReport,
@@ -215,6 +216,7 @@ __all__ = [
     "MCRComponentResult",
     "MCRUnmixReport",
     "recover_kramers_kronig_dispersion",
+    "recover_piecewise_kk_km_non_atr",
     "blind_mcr_als_unmix",
     "Report8DMetadata",
     "compute_sha256",
@@ -358,4 +360,4 @@ __all__ = [
     "build_default_plant_provenance_taxonomy",
     "evaluate_plant_provenance",
 ]
-__version__ = "1.2.0"
+__version__ = "4.2.0"
