@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="580" viewBox="0 0 960 580" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Spectra-Axiom: module architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <style>
+      .t{font-size:14px;font-weight:600;fill:#0f172a}
+      .s{font-size:11.5px;fill:#475569}
+      .g{font-size:10.5px;font-weight:700;fill:#059669;letter-spacing:.04em}
+      .h{font-size:12px;font-weight:700;letter-spacing:.06em;fill:#64748b}
+      .ln{stroke:#64748b;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .dash{stroke:#94a3b8;stroke-width:1.4;fill:none;stroke-dasharray:5 4;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="960" height="580" rx="16" fill="#f8fafc"/>
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a">Spectra-Axiom · architecture</text>
+  <text x="32" y="62" class="s">Each box is one file in src/spectra_axiom/. Arrows show how data flows.</text>
+
+  <text x="32" y="104" class="h">INPUT</text>
+  <rect x="32" y="116" width="170" height="64" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+  <text x="48" y="142" class="t">Spectrum file .0</text>
+  <text x="48" y="162" class="s">Bruker OPUS, JCAMP-DX</text>
+  <rect x="32" y="300" width="170" height="64" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+  <text x="48" y="326" class="t">Reference folder</text>
+  <text x="48" y="346" class="s">in-house reference spectra</text>
+
+  <text x="236" y="104" class="h">ANALYSIS CORE · DETERMINISTIC, NO SPECTRAL LIBRARY</text>
+  <rect x="236" y="116" width="692" height="168" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <rect x="252" y="132" width="152" height="66" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="264" y="150" class="g">STAGE 1</text><text x="264" y="168" class="t">opus_io</text><text x="264" y="186" class="s">read, baseline, denoise</text>
+  <rect x="420" y="132" width="152" height="66" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="432" y="150" class="g">STAGE 1.5</text><text x="432" y="168" class="t">forensics</text><text x="432" y="186" class="s">artifact interception</text>
+  <rect x="588" y="132" width="152" height="66" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="600" y="150" class="g">STAGE 2</text><text x="600" y="168" class="t">rules_l1</text><text x="600" y="186" class="s">14 functional-group rules</text>
+  <rect x="756" y="132" width="156" height="66" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="768" y="150" class="g">STAGE 2.5</text><text x="768" y="168" class="t">axioms</text><text x="768" y="186" class="s">physico-chemical axioms</text>
+  <path class="ln" d="M404 165H418"/><path class="ln" d="M572 165H586"/><path class="ln" d="M740 165H754"/>
+  <rect x="420" y="210" width="320" height="60" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="432" y="228" class="g">STAGE 3–4</text><text x="432" y="246" class="t">unmix</text><text x="490" y="246" class="s">shift-aware NNLS ±6 cm⁻¹, Conformal, BOM</text>
+  <rect x="756" y="210" width="156" height="60" rx="9" fill="#ecfdf5" stroke="#059669"/>
+  <text x="768" y="234" class="t">nomenclature</text><text x="768" y="254" class="s">bilingual VI–EN names</text>
+  <path class="ln" d="M834 198V208"/><path class="ln" d="M756 240H742"/>
+  <path class="ln" d="M202 148H250"/>
+
+  <text x="236" y="322" class="h">LAB TOOLS</text>
+  <rect x="236" y="334" width="330" height="84" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="252" y="358" class="t">lab_tools</text>
+  <text x="252" y="378" class="s">Glue subtraction A − α·B, A vs B, Ge vs Di</text>
+  <text x="252" y="396" class="s">In-house reference folder search</text>
+  <rect x="598" y="334" width="330" height="84" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="614" y="358" class="t">frontier_physics</text>
+  <text x="614" y="378" class="s">Inverse Kramers–Kronig phase recovery</text>
+  <text x="614" y="396" class="s">Blind multi-point MCR-ALS, no pure B needed</text>
+  <path class="dash" d="M400 284V332"/><path class="dash" d="M762 284V332"/>
+  <path class="dash" d="M202 340H234"/>
+
+  <text x="32" y="458" class="h">INTERFACES</text>
+  <rect x="32" y="470" width="200" height="78" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="48" y="496" class="t">gui_app · Green App</text>
+  <text x="48" y="516" class="s">6 tabs, fully offline</text>
+  <text x="48" y="532" class="s">in the local browser</text>
+  <rect x="248" y="470" width="200" height="78" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="264" y="496" class="t">cli</text>
+  <text x="264" y="516" class="s">--kk-recover, --mcr-als,</text>
+  <text x="264" y="532" class="s">--subtract, --compare, --gui</text>
+  <path class="ln" d="M348 468V420"/><text x="356" y="448" class="s">calls core + lab tools</text>
+
+  <text x="486" y="458" class="h">OUTPUT · PACKAGING</text>
+  <rect x="486" y="470" width="216" height="78" rx="10" fill="#fce7f3" stroke="#db2777"/>
+  <text x="502" y="496" class="t">report_8d</text>
+  <text x="502" y="516" class="s">A4 8D report (HTML),</text>
+  <text x="502" y="532" class="s">SVG plots, SHA-256 of source file</text>
+  <rect x="718" y="470" width="210" height="78" rx="10" fill="#f1f5f9" stroke="#64748b"/>
+  <text x="734" y="496" class="t">GitHub Actions</text>
+  <text x="734" y="516" class="s">runs tests, builds a portable</text>
+  <text x="734" y="532" class="s">Windows 11 .exe (Releases)</text>
+  <path class="ln" d="M448 509H484"/>
+</svg>
