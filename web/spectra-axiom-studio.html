@@ -1,78 +1,128 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:;" />
-<title>Spectra-Axiom v1.1.0 — Zero-Install Air-Gapped WebAssembly FTIR Forensic Studio</title>
+<title>Spectra-Axiom v1.2 — Zero-Install Air-Gapped WebAssembly FTIR Studio</title>
 <style>
   :root {
-    --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
-    --line: #cbd5e1; --accent: #1d4ed8; --teal: #0f766e; --amber: #b45309; --red: #dc2626;
+    --bg-app: #eef2f7; --bg-surface: #ffffff; --bg-elevated: #f8fafc; --bg-subtle: #e7edf5;
+    --border: #d5dee9; --border-strong: #b6c4d6; --ink: #0f172a; --ink-2: #334155; --muted: #5a687d;
+    --primary: #1d4ed8; --primary-hover: #1e40af; --primary-soft: #eff6ff; --primary-border: #bfdbfe;
+    --teal: #0f766e; --teal-hover: #115e59; --teal-soft: #f0fdfa; --teal-border: #99f6e4;
+    --danger: #dc2626; --ok: #15803d;
+    --chart-bg: #ffffff; --chart-grid: #e2e8f0; --chart-axis: #94a3b8; --chart-text: #475569;
+    --chart-obs: #64748b; --chart-to: #1d4ed8; --chart-lo: #dc2626; --chart-n: #0f766e;
+    --font-sans: "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
-  header { background: linear-gradient(120deg, #0f172a 0%, #1e3a8a 60%, #0f766e 100%); color: #fff; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-  header h1 { margin: 0; font-size: 20px; }
-  .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,0.18); margin-left: 6px; }
-  main { max-width: 1220px; margin: 18px auto; padding: 0 16px 40px; display: grid; gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .drop { border: 2px dashed #60a5fa; border-radius: 10px; padding: 18px; text-align: center; background: #eff6ff; cursor: pointer; }
-  .drop.over { background: #dbeafe; border-color: #1d4ed8; }
-  button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  [data-theme="dark"] {
+    --bg-app: #0a0f18; --bg-surface: #111824; --bg-elevated: #172132; --bg-subtle: #0d1420;
+    --border: #24334a; --border-strong: #374c6b; --ink: #f1f5f9; --ink-2: #cbd5e1; --muted: #8ea0b8;
+    --primary: #3b82f6; --primary-hover: #2563eb; --primary-soft: rgba(59,130,246,0.16); --primary-border: rgba(59,130,246,0.38);
+    --teal: #14b8a6; --teal-hover: #0d9488; --teal-soft: rgba(20,184,166,0.15); --teal-border: rgba(20,184,166,0.38);
+    --danger: #f87171; --ok: #4ade80;
+    --chart-bg: #090e16; --chart-grid: #1c293d; --chart-axis: #475569; --chart-text: #94a3b8;
+    --chart-obs: #94a3b8; --chart-to: #60a5fa; --chart-lo: #f87171; --chart-n: #2dd4bf;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: 13.5px; background: var(--bg-app); color: var(--ink); line-height: 1.45; }
+  .mono, code, pre { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .topbar { background: var(--bg-surface); border-bottom: 1px solid var(--border); padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; position: sticky; top: 0; z-index: 30; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #1e3a8a 0%, #0f766e 100%); display: flex; align-items: center; justify-content: center; color: #fff; }
+  .brand h1 { margin: 0; font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .ver-tag { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border); }
+  .led-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--bg-elevated); border: 1px solid var(--border); color: var(--ink-2); }
+  .led-dot { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; }
+  .led-dot.wasm { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.22); }
+  .subbar { background: var(--bg-elevated); border-bottom: 1px solid var(--border); padding: 6px 20px; font-size: 11.8px; color: var(--muted); }
+  main { max-width: 1360px; margin: 16px auto; padding: 0 18px 42px; display: grid; gap: 15px; }
+  .card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px 18px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+  .drop { border: 2px dashed var(--border-strong); border-radius: 9px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--bg-elevated); cursor: pointer; transition: 0.15s; }
+  .drop:hover, .drop.over { background: var(--primary-soft); border-color: var(--primary); }
+  button { display: inline-flex; align-items: center; gap: 6px; background: var(--primary); color: #fff; border: 1px solid transparent; border-radius: 6px; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 12.5px; font-family: var(--font-sans); transition: 0.14s; }
+  button:hover { background: var(--primary-hover); }
   button.teal { background: var(--teal); }
-  button.sec { background: #e2e8f0; color: #0f172a; }
-  select, input[type="number"] { border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 13px; background: #fff; color: var(--ink); }
-  .lang-sel { background: rgba(255,255,255,0.95); color: #0f172a; border: 1px solid rgba(255,255,255,0.4); font-weight: 600; }
-  canvas { width: 100%; height: auto; display: block; border: 1px solid #e2e8f0; border-radius: 8px; background: #ffffff; }
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
-  .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; }
-  .kpi .lbl { font-size: 11px; color: var(--muted); }
-  .kpi .val { font-size: 16px; font-weight: 700; color: var(--ink); margin-top: 2px; }
-  pre { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px; font-size: 12px; overflow: auto; max-height: 220px; margin: 10px 0 0; }
-  @media (max-width: 900px) { .grid2, .kpis { grid-template-columns: 1fr; } }
+  button.teal:hover { background: var(--teal-hover); }
+  button.sec { background: var(--bg-elevated); color: var(--ink); border-color: var(--border); }
+  button.sec:hover { border-color: var(--border-strong); }
+  button.xs { padding: 3px 8px; font-size: 11px; border-radius: 5px; }
+  button.icon-only { width: 32px; height: 32px; padding: 0; justify-content: center; }
+  select, input[type="number"] { border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; background: var(--bg-surface); color: var(--ink); font-family: var(--font-sans); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 12px 0; }
+  .kpi { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+  .kpi .lbl { font-size: 10.8px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; color: var(--muted); }
+  .kpi .val { font-family: var(--font-mono); font-size: 14.5px; font-weight: 700; color: var(--ink); margin-top: 3px; }
+  .chart-box { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--chart-bg); }
+  .chart-bar { background: var(--bg-elevated); border-bottom: 1px solid var(--border); padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .preset-btn { background: var(--bg-surface); color: var(--ink-2); border: 1px solid var(--border); padding: 3px 8px; font-size: 11px; border-radius: 5px; }
+  .preset-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .canvas-rel { position: relative; width: 100%; height: 320px; }
+  .canvas-rel canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .hud { position: absolute; top: 8px; right: 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font-family: var(--font-mono); font-size: 11px; pointer-events: none; opacity: 0; transition: opacity 0.1s; }
+  .hud.vis { opacity: 0.96; }
+  .legend-bar { background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
+  .leg-pill { background: var(--bg-surface); color: var(--ink-2); border: 1px solid var(--border); padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .leg-pill.off { opacity: 0.4; text-decoration: line-through; }
+  pre { background: var(--bg-subtle); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 11.8px; overflow: auto; max-height: 200px; margin: 10px 0 0; }
+  .fpa-wrap { display: flex; gap: 16px; align-items: flex-start; margin-top: 10px; flex-wrap: wrap; }
+  .fpa-frame { width: 232px; height: 232px; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: #0b1018; flex-shrink: 0; }
+  .fpa-frame canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; cursor: crosshair; }
+  @media (max-width: 960px) { .grid2, .kpis { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1>Spectra-Axiom v1.1.0 Studio <span class="pill" id="enginePill">Khởi tạo WebAssembly...</span></h1>
-    <div id="hdrSub" style="font-size:12px; opacity:0.9; margin-top:4px;">Zero-Install • 100% Air-Gapped Browser RAM • Đọc trực tiếp Bruker OPUS (.0/.1/.2) &amp; JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • Cắt lớp 3D Abeles • Siêu phổ FPA 64×64</div>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo" aria-hidden="true">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 18 6 18 8.5 7 11 16 14 4 17 18 22 18"/></svg>
+    </div>
+    <h1>Spectra-Axiom Studio <span class="ver-tag">Tier-0 WASM</span></h1>
+    <span class="led-pill"><span class="led-dot" id="engineDot"></span><span id="enginePill">Khởi tạo WebAssembly...</span></span>
   </div>
-  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-    <select id="langSelect" class="lang-sel" aria-label="Language" onchange="setStudioLang(this.value)">
-      <option value="vi">Tiếng Việt</option>
-      <option value="en">English</option>
-      <option value="ja">日本語</option>
-      <option value="zh">中文 (简体)</option>
+  <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+    <button id="btnQuartz" class="sec" onclick="runQuartzDemo()">Demo Thạch anh</button>
+    <button id="btnMicro" class="teal" onclick="runMicrotomeDemo()">Demo 3D Abeles</button>
+    <button id="btnFpa" class="sec" onclick="runFPADemo()">Demo FPA 64×64</button>
+    <button class="sec icon-only" id="btnTheme" onclick="toggleStudioTheme()" title="Light / Dark Theme" aria-label="Toggle Theme">
+      <svg id="icoSun" style="display:none;" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      <svg id="icoMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+    <select id="langSelect" aria-label="Language" onchange="setStudioLang(this.value)">
+      <option value="vi">VI · Tiếng Việt</option>
+      <option value="en">EN · English</option>
+      <option value="ja">JA · 日本語</option>
+      <option value="zh">ZH · 中文</option>
     </select>
-    <button id="btnQuartz" class="sec" onclick="runQuartzDemo()">Demo Thạch anh (Reststrahlen)</button>
-    <button id="btnMicro" class="teal" onclick="runMicrotomeDemo()">Demo Cắt lớp 3D Abeles</button>
-    <button id="btnFpa" onclick="runFPADemo()">Demo Siêu phổ FPA 64×64</button>
   </div>
 </header>
+<div class="subbar" id="hdrSub">Zero-Install • 100% Air-Gapped Browser RAM (Windows &amp; Linux) • Bruker OPUS (.0/.1/.2) &amp; JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • 3D Abeles • FPA 64×64</div>
 
 <main>
   <section class="card">
     <div id="dropzone" class="drop" onclick="document.getElementById('opusFile').click()">
-      <strong id="dropTitle">Kéo &amp; thả tệp Bruker OPUS (.0, .1, .2) hoặc JCAMP-DX (.jdx) vào đây</strong>
-      <div id="dropSub" style="font-size:12px; color:#475569; margin-top:4px;">Không gửi dữ liệu lên mạng • Không cần cài Python hay máy chủ • Toàn bộ giải mã nhị phân &amp; phép tính Maxwell–Fresnel chạy ngay trong RAM trình duyệt</div>
+      <div>
+        <strong id="dropTitle">Kéo &amp; thả tệp Bruker OPUS (.0, .1, .2) hoặc JCAMP-DX (.jdx) vào đây</strong>
+        <div id="dropSub" style="font-size:12px; color:var(--muted); margin-top:2px;">100% RAM trình duyệt • Không cần cài Python hay máy chủ • Chạy giống nhau trên Windows &amp; Linux</div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" onclick="event.stopPropagation()">
+        <label id="lblCrystal" style="font-size:12px; color:var(--muted); font-weight:600;">ATR:</label>
+        <select id="crystalSel">
+          <option value="2.417" selected>Diamond (n=2.417)</option>
+          <option value="4.000">Germanium (n=4.000)</option>
+          <option value="2.430">ZnSe (n=2.430)</option>
+          <option value="3.420">Silicon (n=3.420)</option>
+        </select>
+        <label id="lblNInf" style="font-size:12px; color:var(--muted); font-weight:600;">n∞:</label>
+        <input type="number" id="nInfInput" value="1.50" step="0.05" min="1.20" max="2.10" class="mono" style="width:74px;" />
+        <label id="lblTheta" style="font-size:12px; color:var(--muted); font-weight:600;">θ (°):</label>
+        <input type="number" id="thetaInput" value="45.0" step="1.0" min="30.0" max="70.0" class="mono" style="width:68px;" />
+        <button id="btnInvert" onclick="recomputeLoaded()">Giải ngược</button>
+      </div>
       <input type="file" id="opusFile" style="display:none" />
-    </div>
-    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px;">
-      <label id="lblCrystal" style="font-size:13px;">Tinh thể ATR:</label>
-      <select id="crystalSel">
-        <option value="2.417" selected>Diamond (n = 2.417)</option>
-        <option value="4.000">Germanium (n = 4.000)</option>
-        <option value="2.430">ZnSe (n = 2.430)</option>
-        <option value="3.420">Silicon (n = 3.420)</option>
-      </select>
-      <label id="lblNInf" style="font-size:13px;">Chiết suất nền n∞:</label>
-      <input type="number" id="nInfInput" value="1.50" step="0.05" min="1.20" max="2.10" style="width:82px;" />
-      <label id="lblTheta" style="font-size:13px;">Góc tới θ (°):</label>
-      <input type="number" id="thetaInput" value="45.0" step="1.0" min="30.0" max="70.0" style="width:76px;" />
-      <button id="btnInvert" onclick="recomputeLoaded()">Giải ngược Maxwell–Fresnel</button>
     </div>
 
     <div class="kpis">
@@ -81,7 +131,29 @@
       <div class="kpi"><div class="lbl" id="lblKpiLo">LO-Phonon Im(-1/ε)</div><div class="val" id="kLo">-</div></div>
       <div class="kpi"><div class="lbl" id="lblKpiTime">Thời gian &amp; Sai số tái tạo</div><div class="val" id="kTime">-</div></div>
     </div>
-    <canvas id="optCanvas" width="1120" height="300"></canvas>
+
+    <div class="chart-box">
+      <div class="chart-bar">
+        <div style="display:flex; gap:4px; flex-wrap:wrap;" id="optPresets">
+          <button type="button" class="preset-btn active" onclick="setOptRange(null, this)">Full</button>
+          <button type="button" class="preset-btn" onclick="setOptRange([400, 1800], this)">Fingerprint 400–1800</button>
+          <button type="button" class="preset-btn" onclick="setOptRange([800, 1400], this)">Si–O / Reststrahlen 800–1400</button>
+          <button type="button" class="preset-btn" onclick="setOptRange([2650, 3800], this)">X–H 2650–3800</button>
+        </div>
+        <div style="display:flex; gap:5px;">
+          <button type="button" class="sec xs" onclick="setOptRange(null)">Reset</button>
+          <button type="button" class="sec xs" onclick="exportOptPng()">PNG</button>
+        </div>
+      </div>
+      <div class="canvas-rel" id="optWrap">
+        <canvas id="optCanvas"></canvas>
+        <div class="hud" id="optHud"></div>
+      </div>
+      <div class="legend-bar">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;" id="optLegend"></div>
+        <span style="color:var(--muted); font-size:11px;">Drag zoom • Wheel • Double-click reset</span>
+      </div>
+    </div>
   </section>
 
   <section class="grid2">
@@ -89,12 +161,12 @@
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <strong id="tomoTitle">Cắt lớp 3D Virtual Microtome (Ma trận truyền 2×2 Abeles)</strong>
         <div style="display:flex; gap:6px; align-items:center;">
-          <label id="lblDTrue" style="font-size:12px;">d thực (µm):</label>
-          <input type="number" id="dTrueIn" value="0.35" step="0.05" min="0.05" max="3.0" style="width:74px;" />
+          <label id="lblDTrue" style="font-size:12px; color:var(--muted);">d thực (µm):</label>
+          <input type="number" id="dTrueIn" value="0.35" step="0.05" min="0.05" max="3.0" class="mono" style="width:74px;" />
           <button id="btnSolveDepth" class="teal" onclick="runMicrotomeDemo()">Giải độ sâu</button>
         </div>
       </div>
-      <canvas id="tomoCanvas" width="540" height="240" style="margin-top:10px;"></canvas>
+      <canvas id="tomoCanvas" width="560" height="230" style="width:100%; height:230px; display:block; margin-top:10px; border:1px solid var(--border); border-radius:8px; background:var(--chart-bg);"></canvas>
       <pre id="tomoLog">Nhấn "Giải độ sâu" để chạy bài toán ngược Ge + Diamond 2×2 Abeles.</pre>
     </div>
 
@@ -103,15 +175,18 @@
         <strong id="fpaTitle">Bản đồ Pha Siêu phổ FPA 64×64 (4.096 điểm phổ)</strong>
         <button id="btnSolveFpa" onclick="runFPADemo()">Giải 4.096 pixel</button>
       </div>
-      <div style="display:flex; gap:14px; align-items:flex-start; margin-top:10px;">
-        <canvas id="fpaCanvas" width="224" height="224" style="width:224px; height:224px; flex:0 0 224px; background:#0f172a;"></canvas>
-        <div style="flex:1; font-size:12px;">
-          <div><span style="color:#3b82f6;">■</span> <span id="fpaLeg0">Polycarbonate (PC Matrix)</span></div>
-          <div><span style="color:#10b981;">■</span> <span id="fpaLeg1">Silicone (PDMS Bloom)</span></div>
-          <div><span style="color:#f59e0b;">■</span> <span id="fpaLeg2">Calcite (CaCO₃ Cluster)</span></div>
-          <div><span style="color:#ec4899;">■</span> <span id="fpaLeg3">Talc (Silicate)</span></div>
-          <div><span style="color:#ef4444;">■</span> <strong id="fpaLegOod">OOD Anomaly Hotspot</strong></div>
-          <pre id="fpaLog" style="max-height:145px;">Chưa chạy.</pre>
+      <div class="fpa-wrap">
+        <div>
+          <div class="fpa-frame"><canvas id="fpaCanvas" width="256" height="256"></canvas></div>
+          <div id="fpaHoverHud" class="mono" style="margin-top:6px; font-size:11px; color:var(--muted);">Hover pixel (x, y)</div>
+        </div>
+        <div style="flex:1; min-width:200px; font-size:12.2px;">
+          <div><span style="color:#3b82f6;">■</span> <span id="fpaLeg0">Polycarbonate (Nền PC)</span></div>
+          <div><span style="color:#10b981;">■</span> <span id="fpaLeg1">Silicone (PDMS Bề mặt)</span></div>
+          <div><span style="color:#f59e0b;">■</span> <span id="fpaLeg2">Calcite (Cụm CaCO₃)</span></div>
+          <div><span style="color:#ec4899;">■</span> <span id="fpaLeg3">Talc (Khoáng Silicat)</span></div>
+          <div><span style="color:#ef4444;">■</span> <strong id="fpaLegOod">Điểm nóng Dị vật Ngoài miền (OOD)</strong></div>
+          <pre id="fpaLog" style="max-height:150px;">Chưa chạy.</pre>
         </div>
       </div>
     </div>
@@ -126,186 +201,147 @@ const MAX_POINTS = 1048576;
 
 const I18N = {
   vi: {
-    title: 'Spectra-Axiom v1.1.0 — Phòng Lab WebAssembly FTIR Ngoại tuyến',
+    title: 'Spectra-Axiom v1.2 — Phòng Lab WebAssembly FTIR Ngoại tuyến',
     pillInit: 'Khởi tạo WebAssembly...',
-    pillWasm: 'Lõi C11 WebAssembly HOẠT ĐỘNG (ABI {ver})',
-    pillJs: 'Pure-JS Physics Mirror (nhúng .wasm khi build release)',
-    hdrSub: 'Zero-Install • 100% Air-Gapped Browser RAM • Đọc trực tiếp Bruker OPUS (.0/.1/.2) & JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • Cắt lớp 3D Abeles • Siêu phổ FPA 64×64',
-    btnQuartz: 'Demo Thạch anh (Reststrahlen)',
-    btnMicro: 'Demo Cắt lớp 3D Abeles',
-    btnFpa: 'Demo Siêu phổ FPA 64×64',
+    pillWasm: 'C11 WebAssembly HOẠT ĐỘNG (ABI {ver})',
+    pillJs: 'Pure-JS Physics Mirror (nhúng .wasm khi release)',
+    hdrSub: 'Zero-Install • 100% Air-Gapped Browser RAM (Windows & Linux) • Đọc trực tiếp Bruker OPUS (.0/.1/.2) & JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • Cắt lớp 3D Abeles • Siêu phổ FPA 64×64',
+    btnQuartz: 'Demo Thạch anh',
+    btnMicro: 'Demo 3D Abeles',
+    btnFpa: 'Demo FPA 64×64',
     dropTitle: 'Kéo & thả tệp Bruker OPUS (.0, .1, .2) hoặc JCAMP-DX (.jdx) vào đây',
-    dropSub: 'Không gửi dữ liệu lên mạng • Không cần cài Python hay máy chủ • Toàn bộ giải mã nhị phân & phép tính Maxwell–Fresnel chạy ngay trong RAM trình duyệt',
-    lblCrystal: 'Tinh thể ATR:',
-    lblNInf: 'Chiết suất nền n∞:',
-    lblTheta: 'Góc tới θ (°):',
-    btnInvert: 'Giải ngược Maxwell–Fresnel',
-    lblKpiAtr: 'Đỉnh ATR đo (A_obs)',
-    lblKpiTo: 'Đỉnh TO thực k(ν) & Dịch tán sắc',
-    lblKpiLo: 'LO-Phonon Im(-1/ε)',
-    lblKpiTime: 'Thời gian & Sai số tái tạo',
+    dropSub: '100% RAM trình duyệt • Không cần cài Python hay máy chủ • Chạy giống nhau trên Windows & Linux',
+    lblCrystal: 'ATR:', lblNInf: 'n∞:', lblTheta: 'θ (°):', btnInvert: 'Giải ngược',
+    lblKpiAtr: 'Đỉnh ATR đo (A_obs)', lblKpiTo: 'Đỉnh TO thực k(ν) & Dịch tán sắc',
+    lblKpiLo: 'LO-Phonon Im(-1/ε)', lblKpiTime: 'Thời gian & Sai số tái tạo',
     tomoTitle: 'Cắt lớp 3D Virtual Microtome (Ma trận truyền 2×2 Abeles)',
-    lblDTrue: 'd thực (µm):',
-    btnSolveDepth: 'Giải độ sâu',
-    fpaTitle: 'Bản đồ Pha Siêu phổ FPA 64×64 (4.096 điểm phổ)',
-    btnSolveFpa: 'Giải 4.096 pixel',
-    fpaLeg0: 'Polycarbonate (Nền PC)',
-    fpaLeg1: 'Silicone (PDMS Bề mặt)',
-    fpaLeg2: 'Calcite (Cụm CaCO₃)',
-    fpaLeg3: 'Talc (Khoáng Silicat)',
+    lblDTrue: 'd thực (µm):', btnSolveDepth: 'Giải độ sâu',
+    fpaTitle: 'Bản đồ Pha Siêu phổ FPA 64×64 (4.096 điểm phổ)', btnSolveFpa: 'Giải 4.096 pixel',
+    fpaLeg0: 'Polycarbonate (Nền PC)', fpaLeg1: 'Silicone (PDMS Bề mặt)',
+    fpaLeg2: 'Calcite (Cụm CaCO₃)', fpaLeg3: 'Talc (Khoáng Silicat)',
     fpaLegOod: 'Điểm nóng Dị vật Ngoài miền (OOD)',
-    legObs: 'ATR A_obs(ν) [đo]',
-    legTo: 'True TO k(ν) [giải ngược]',
-    legLo: 'LO Phonon Im(-1/ε)',
-    surfLbl: '0 µm (bề mặt)',
-    deepLbl: '{z} µm (sâu)',
+    legObs: 'ATR A_obs(ν) [đo]', legTo: 'True TO k(ν) [giải ngược]', legLo: 'LO Phonon Im(-1/ε)', legN: 'Dispersion n(ν)',
+    surfLbl: '0 µm (bề mặt)', deepLbl: '{z} µm (sâu)',
     errFileSize: 'Tệp quá lớn (tối đa 64 MB).',
     errNoOpus: 'Không tìm thấy khối phổ AB trong tệp OPUS.',
     errBadFormat: 'Không đọc được định dạng OPUS hoặc JCAMP-DX.',
     errBadParams: 'Tham số quang học không hợp lệ (cần n_crystal > n_inf + 0.05 và θ trong 30–70°).',
-    tomoFmt: 'Backend: {backend} ({dt} ms)\nĐộ dày thực: {dTrue} µm (Silicone trên Polycarbonate)\nPhân tầng dự đoán: {cls}\nd khôi phục: {dEst} µm (sai số = {err} µm)\nKhớp 2 tinh thể: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
+    tomoFmt: 'Backend: {backend} ({dt} ms)\nĐộ dày thực: {dTrue} µm (Silicone trên Polycarbonate)\nPhân tầng: {cls}\nd khôi phục: {dEst} µm (sai số = {err} µm)\nKhớp 2 tinh thể: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
     fpaFmt: 'Backend: {backend}\n4.096 pixel trong {dt} ms\nThông lượng: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   en: {
-    title: 'Spectra-Axiom v1.1.0 — Zero-Install Air-Gapped WebAssembly FTIR Studio',
+    title: 'Spectra-Axiom v1.2 — Zero-Install Air-Gapped WebAssembly FTIR Studio',
     pillInit: 'Initializing WebAssembly...',
-    pillWasm: 'C11 WebAssembly Core ACTIVE (ABI {ver})',
-    pillJs: 'Pure-JS Physics Mirror (embed .wasm on release build)',
-    hdrSub: 'Zero-Install • 100% Air-Gapped Browser RAM • Direct Bruker OPUS (.0/.1/.2) & JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • 3D Abeles Microtome • 64×64 FPA Imaging',
-    btnQuartz: 'Quartz Demo (Reststrahlen)',
-    btnMicro: '3D Abeles Microtome Demo',
-    btnFpa: '64×64 FPA Hyperspectral Demo',
+    pillWasm: 'C11 WebAssembly ACTIVE (ABI {ver})',
+    pillJs: 'Pure-JS Physics Mirror (.wasm embedded on release)',
+    hdrSub: 'Zero-Install • 100% Air-Gapped Browser RAM (Windows & Linux) • Direct Bruker OPUS (.0/.1/.2) & JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • 3D Abeles Microtome • 64×64 FPA Imaging',
+    btnQuartz: 'Quartz Demo', btnMicro: '3D Abeles Demo', btnFpa: '64×64 FPA Demo',
     dropTitle: 'Drag & drop Bruker OPUS (.0, .1, .2) or JCAMP-DX (.jdx) file here',
-    dropSub: 'Zero network upload • Zero Python or server required • All binary decoding & Maxwell–Fresnel physics run locally in browser RAM',
-    lblCrystal: 'ATR Crystal:',
-    lblNInf: 'Baseline Index n∞:',
-    lblTheta: 'Incidence θ (°):',
-    btnInvert: 'Invert Maxwell–Fresnel',
-    lblKpiAtr: 'Observed ATR Peak (A_obs)',
-    lblKpiTo: 'True TO k(ν) & Dispersion Shift',
-    lblKpiLo: 'LO-Phonon Im(-1/ε)',
-    lblKpiTime: 'Runtime & Recon MAE',
+    dropSub: '100% Browser RAM • Zero Python or server required • Identical on Windows & Linux',
+    lblCrystal: 'ATR:', lblNInf: 'n∞:', lblTheta: 'θ (°):', btnInvert: 'Invert',
+    lblKpiAtr: 'Observed ATR Peak (A_obs)', lblKpiTo: 'True TO k(ν) & Dispersion Shift',
+    lblKpiLo: 'LO-Phonon Im(-1/ε)', lblKpiTime: 'Runtime & Recon MAE',
     tomoTitle: '3D Virtual Microtome (2×2 Abeles Transfer Matrix)',
-    lblDTrue: 'True d (µm):',
-    btnSolveDepth: 'Solve Depth',
-    fpaTitle: '64×64 FPA Hyperspectral Phase Map (4,096 Pixels)',
-    btnSolveFpa: 'Solve 4,096 Pixels',
-    fpaLeg0: 'Polycarbonate (PC Matrix)',
-    fpaLeg1: 'Silicone (PDMS Bloom)',
-    fpaLeg2: 'Calcite (CaCO₃ Cluster)',
-    fpaLeg3: 'Talc (Silicate)',
+    lblDTrue: 'True d (µm):', btnSolveDepth: 'Solve Depth',
+    fpaTitle: '64×64 FPA Hyperspectral Phase Map (4,096 Pixels)', btnSolveFpa: 'Solve 4,096 Pixels',
+    fpaLeg0: 'Polycarbonate (PC Matrix)', fpaLeg1: 'Silicone (PDMS Bloom)',
+    fpaLeg2: 'Calcite (CaCO₃ Cluster)', fpaLeg3: 'Talc (Silicate)',
     fpaLegOod: 'OOD Anomaly Hotspot',
-    legObs: 'ATR A_obs(ν) [measured]',
-    legTo: 'True TO k(ν) [inverted]',
-    legLo: 'LO Phonon Im(-1/ε)',
-    surfLbl: '0 µm (surface)',
-    deepLbl: '{z} µm (deep)',
+    legObs: 'ATR A_obs(ν) [measured]', legTo: 'True TO k(ν) [inverted]', legLo: 'LO Phonon Im(-1/ε)', legN: 'Dispersion n(ν)',
+    surfLbl: '0 µm (surface)', deepLbl: '{z} µm (deep)',
     errFileSize: 'File exceeds maximum allowed size (64 MB).',
     errNoOpus: 'No valid spectrum data block found in OPUS file.',
     errBadFormat: 'Unsupported OPUS or JCAMP-DX spectrum format.',
     errBadParams: 'Invalid optical parameters (require n_crystal > n_inf + 0.05 and θ in 30–70°).',
-    tomoFmt: 'Backend: {backend} ({dt} ms)\nTrue thickness: {dTrue} um (Silicone on Polycarbonate)\nPredicted class: {cls}\nRecovered d_est: {dEst} um (error = {err} um)\nDual-crystal fit: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
+    tomoFmt: 'Backend: {backend} ({dt} ms)\nTrue thickness: {dTrue} um (Silicone on Polycarbonate)\nClass: {cls}\nRecovered d_est: {dEst} um (err = {err} um)\nDual-crystal fit: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
     fpaFmt: 'Backend: {backend}\n4,096 pixels in {dt} ms\nThroughput: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   ja: {
-    title: 'Spectra-Axiom v1.1.0 — 完全オフライン WebAssembly FTIR 解析スタジオ',
+    title: 'Spectra-Axiom v1.2 — 完全オフライン WebAssembly FTIR 解析スタジオ',
     pillInit: 'WebAssembly 初期化中...',
-    pillWasm: 'C11 WebAssembly コア稼働中 (ABI {ver})',
-    pillJs: 'Pure-JS 物理フォールバック（リリース版では .wasm を内蔵）',
-    hdrSub: 'インストール不要 • 完全オフラインブラウザ RAM 実行 • Bruker OPUS (.0/.1/.2) & JCAMP-DX 直接読込 • Maxwell–Fresnel (n, k, LO/TO) • 3D Abeles 仮想ミクロトーム • FPA 64×64',
-    btnQuartz: '石英デモ (Reststrahlen)',
-    btnMicro: '3D Abeles 深さ方向デモ',
-    btnFpa: '64×64 FPA ハイパースペクトルデモ',
+    pillWasm: 'C11 WebAssembly 稼働中 (ABI {ver})',
+    pillJs: 'Pure-JS 物理ミラー（リリース版に .wasm 内蔵）',
+    hdrSub: 'インストール不要 • 完全オフラインブラウザ RAM 実行 (Windows & Linux) • Bruker OPUS (.0/.1/.2) & JCAMP-DX • Maxwell–Fresnel • 3D Abeles • FPA 64×64',
+    btnQuartz: '石英デモ', btnMicro: '3D Abeles デモ', btnFpa: 'FPA 64×64 デモ',
     dropTitle: 'Bruker OPUS (.0, .1, .2) または JCAMP-DX (.jdx) ファイルをドロップ',
-    dropSub: '外部送信なし • Python / サーバー不要 • バイナリ解析と Maxwell–Fresnel 光学逆算をすべてブラウザ RAM 上で実行',
-    lblCrystal: 'ATR プリズム:',
-    lblNInf: '高周波屈折率 n∞:',
-    lblTheta: '入射角 θ (°):',
-    btnInvert: 'Maxwell–Fresnel 逆算',
-    lblKpiAtr: '実測 ATR ピーク (A_obs)',
-    lblKpiTo: '真の TO k(ν) & 分散シフト',
-    lblKpiLo: 'LO フォノン Im(-1/ε)',
-    lblKpiTime: '計算時間 & 再構成誤差',
+    dropSub: 'ブラウザ RAM のみで完結 • Python 不要 • Windows / Linux 両対応',
+    lblCrystal: 'ATR:', lblNInf: 'n∞:', lblTheta: 'θ (°):', btnInvert: '逆算実行',
+    lblKpiAtr: '実測 ATR ピーク (A_obs)', lblKpiTo: '真の TO k(ν) & 分散シフト',
+    lblKpiLo: 'LO フォノン Im(-1/ε)', lblKpiTime: '計算時間 & 再構成誤差',
     tomoTitle: '3D 仮想ミクロトーム（2×2 Abeles 伝達行列）',
-    lblDTrue: '真の膜厚 d (µm):',
-    btnSolveDepth: '深さ逆算',
-    fpaTitle: '64×64 FPA ハイパースペクトル相マップ（4,096 画素）',
-    btnSolveFpa: '4,096 画素を解析',
-    fpaLeg0: 'ポリカーボネート (PC 基材)',
-    fpaLeg1: 'シリコーン (PDMS 表面層)',
-    fpaLeg2: 'カルサイト (CaCO₃ 凝集)',
-    fpaLeg3: 'タルク (ケイ酸塩)',
+    lblDTrue: '真の膜厚 d (µm):', btnSolveDepth: '深さ逆算',
+    fpaTitle: '64×64 FPA ハイパースペクトル相マップ（4,096 画素）', btnSolveFpa: '4,096 画素を解析',
+    fpaLeg0: 'ポリカーボネート (PC 基材)', fpaLeg1: 'シリコーン (PDMS 表面層)',
+    fpaLeg2: 'カルサイト (CaCO₃ 凝集)', fpaLeg3: 'タルク (ケイ酸塩)',
     fpaLegOod: '未知異物ホットスポット (OOD)',
-    legObs: 'ATR A_obs(ν) [実測]',
-    legTo: '真の TO k(ν) [逆算]',
-    legLo: 'LO フォノン Im(-1/ε)',
-    surfLbl: '0 µm (表面)',
-    deepLbl: '{z} µm (深部)',
+    legObs: 'ATR A_obs(ν) [実測]', legTo: '真の TO k(ν) [逆算]', legLo: 'LO フォノン Im(-1/ε)', legN: '分散 n(ν)',
+    surfLbl: '0 µm (表面)', deepLbl: '{z} µm (深部)',
     errFileSize: 'ファイルサイズが上限（64 MB）を超えています。',
     errNoOpus: 'OPUS ファイル内に有効なスペクトルブロックが見つかりません。',
     errBadFormat: 'OPUS または JCAMP-DX 形式として読み込めませんでした。',
     errBadParams: '光学パラメータが不正です（n_crystal > n_inf + 0.05、θ は 30–70° が必要）。',
-    tomoFmt: 'バックエンド: {backend} ({dt} ms)\n真の膜厚: {dTrue} µm（PC 上のシリコーン被膜）\n層構造判定: {cls}\n推定膜厚 d_est: {dEst} µm（誤差 = {err} µm）\n2結晶フィット: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
-    fpaFmt: 'バックエンド: {backend}\n4,096 画素解析時間: {dt} ms\nスループット: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
+    tomoFmt: 'バックエンド: {backend} ({dt} ms)\n真の膜厚: {dTrue} µm\n層構造判定: {cls}\n推定膜厚 d_est: {dEst} µm（誤差 = {err} µm）\n2結晶フィット: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
+    fpaFmt: 'バックエンド: {backend}\n4,096 画素: {dt} ms\nスループット: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   },
   zh: {
-    title: 'Spectra-Axiom v1.1.0 — 零安装离线 WebAssembly FTIR 光谱工作室',
+    title: 'Spectra-Axiom v1.2 — 零安装离线 WebAssembly FTIR 光谱工作室',
     pillInit: '正在初始化 WebAssembly...',
-    pillWasm: 'C11 WebAssembly 内核已激活 (ABI {ver})',
+    pillWasm: 'C11 WebAssembly 内核激活 (ABI {ver})',
     pillJs: '纯 JS 物理镜像（发布版内嵌 .wasm）',
-    hdrSub: '零安装 • 100% 离线浏览器内存运行 • 直读 Bruker OPUS (.0/.1/.2) 与 JCAMP-DX • Maxwell–Fresnel (n, k, LO/TO) • 3D Abeles 虚拟切片 • 64×64 FPA 高光谱成像',
-    btnQuartz: '石英示例 (Reststrahlen)',
-    btnMicro: '3D Abeles 分层示例',
-    btnFpa: '64×64 FPA 高光谱示例',
+    hdrSub: '零安装 • 100% 离线浏览器内存运行 (Windows & Linux) • 直读 Bruker OPUS (.0/.1/.2) 与 JCAMP-DX • Maxwell–Fresnel • 3D Abeles • FPA 64×64',
+    btnQuartz: '石英示例', btnMicro: '3D Abeles 示例', btnFpa: 'FPA 64×64 示例',
     dropTitle: '拖拽 Bruker OPUS (.0, .1, .2) 或 JCAMP-DX (.jdx) 文件到此处',
-    dropSub: '不上传网络 • 无需安装 Python 或服务器 • 所有二进制解码与 Maxwell–Fresnel 光学反演均在浏览器内存中完成',
-    lblCrystal: 'ATR 晶体:',
-    lblNInf: '背景折射率 n∞:',
-    lblTheta: '入射角 θ (°):',
-    btnInvert: 'Maxwell–Fresnel 反演',
-    lblKpiAtr: '实测 ATR 峰位 (A_obs)',
-    lblKpiTo: '真实 TO k(ν) 与色散位移',
-    lblKpiLo: 'LO 声子 Im(-1/ε)',
-    lblKpiTime: '耗时与重构误差 MAE',
+    dropSub: '100% 浏览器内存本地运行 • 无需安装 Python • Windows 与 Linux 通用',
+    lblCrystal: 'ATR:', lblNInf: 'n∞:', lblTheta: 'θ (°):', btnInvert: '反演求解',
+    lblKpiAtr: '实测 ATR 峰位 (A_obs)', lblKpiTo: '真实 TO k(ν) 与色散位移',
+    lblKpiLo: 'LO 声子 Im(-1/ε)', lblKpiTime: '耗时与重构误差 MAE',
     tomoTitle: '3D 虚拟切片（2×2 Abeles 复传输矩阵）',
-    lblDTrue: '真实厚度 d (µm):',
-    btnSolveDepth: '求解深度',
-    fpaTitle: '64×64 FPA 高光谱相分布图（4,096 像素）',
-    btnSolveFpa: '解析 4,096 像素',
-    fpaLeg0: '聚碳酸酯 (PC 基体)',
-    fpaLeg1: '硅酮 (PDMS 表层析出)',
-    fpaLeg2: '方解石 (CaCO₃ 团簇)',
-    fpaLeg3: '滑石粉 (硅酸盐)',
+    lblDTrue: '真实厚度 d (µm):', btnSolveDepth: '求解深度',
+    fpaTitle: '64×64 FPA 高光谱相分布图（4,096 像素）', btnSolveFpa: '解析 4,096 像素',
+    fpaLeg0: '聚碳酸酯 (PC 基体)', fpaLeg1: '硅酮 (PDMS 表层析出)',
+    fpaLeg2: '方解石 (CaCO₃ 团簇)', fpaLeg3: '滑石粉 (硅酸盐)',
     fpaLegOod: '未知异物热点 (OOD)',
-    legObs: 'ATR A_obs(ν) [实测]',
-    legTo: '真实 TO k(ν) [反演]',
-    legLo: 'LO 声子 Im(-1/ε)',
-    surfLbl: '0 µm (表面)',
-    deepLbl: '{z} µm (深层)',
+    legObs: 'ATR A_obs(ν) [实测]', legTo: '真实 TO k(ν) [反演]', legLo: 'LO 声子 Im(-1/ε)', legN: '色散 n(ν)',
+    surfLbl: '0 µm (表面)', deepLbl: '{z} µm (深层)',
     errFileSize: '文件大小超过上限（64 MB）。',
     errNoOpus: '在 OPUS 文件中未找到有效的光谱数据块。',
     errBadFormat: '无法识别的 OPUS 或 JCAMP-DX 光谱格式。',
     errBadParams: '光学参数无效（需满足 n_crystal > n_inf + 0.05 且 θ 在 30–70° 之间）。',
-    tomoFmt: '计算后端: {backend} ({dt} ms)\n真实厚度: {dTrue} µm（PC 表面硅酮覆层）\n层状结构判定: {cls}\n反演厚度 d_est: {dEst} µm（误差 = {err} µm）\n双晶体拟合: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
+    tomoFmt: '计算后端: {backend} ({dt} ms)\n真实厚度: {dTrue} µm\n层状结构判定: {cls}\n反演厚度 d_est: {dEst} µm（误差 = {err} µm）\n双晶体拟合: R2_Ge = {r2Ge}, R2_Di = {r2Di}',
     fpaFmt: '计算后端: {backend}\n4,096 像素耗时: {dt} ms\n吞吐量: {pps} px/s\nSilicone={sil} | CaCO3={cal} | OOD={ood}',
   }
 };
 
 let studioLang = 'vi';
+let studioTheme = 'light';
 let wasmInst = null;
 let wasmAbiVer = null;
 let loadedSpec = null;
+let lastOptPlot = null; // { wn, curves, xMin, xMax, fullMin, fullMax }
+let optDrag = null, optHoverX = null;
+let lastFpaDom = null, lastFpaSide = 64;
+let lastTomoData = null;
+
+function cssVar(n, fb) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb; }
 
 function st(key, vars) {
   const pack = I18N[studioLang] || I18N.vi;
   let s = pack[key] || I18N.en[key] || I18N.vi[key] || key;
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) {
-      s = s.replaceAll(`{${k}}`, String(v));
-    }
-  }
+  if (vars) { for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v)); }
   return s;
 }
+
+function setStudioTheme(theme) {
+  studioTheme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', studioTheme);
+  document.getElementById('icoSun').style.display = studioTheme === 'dark' ? 'block' : 'none';
+  document.getElementById('icoMoon').style.display = studioTheme === 'dark' ? 'none' : 'block';
+  try { if (window.localStorage) localStorage.setItem('sa_studio_theme', studioTheme); } catch (e) {}
+  if (lastOptPlot) renderOptChart();
+  if (lastTomoData) drawTomoChart(lastTomoData.zGrid, lastTomoData.cProf, lastTomoData.dEst);
+}
+
+function toggleStudioTheme() { setStudioTheme(studioTheme === 'dark' ? 'light' : 'dark'); }
 
 function detectInitialLang() {
   try {
@@ -336,9 +372,7 @@ function setStudioLang(lang, rerender = true) {
     if (el) el.textContent = st(id);
   }
   const pill = document.getElementById('enginePill');
-  if (pill) {
-    pill.textContent = wasmInst ? st('pillWasm', { ver: wasmAbiVer }) : st('pillJs');
-  }
+  if (pill) pill.textContent = wasmInst ? st('pillWasm', { ver: wasmAbiVer }) : st('pillJs');
   if (rerender) {
     if (loadedSpec) runOpticalInvert(loadedSpec.wn, loadedSpec.ab);
     runMicrotomeDemo();
@@ -348,6 +382,7 @@ function setStudioLang(lang, rerender = true) {
 
 async function initWasm() {
   const pill = document.getElementById('enginePill');
+  const dot = document.getElementById('engineDot');
   try {
     if (EMBEDDED_WASM_B64 && !EMBEDDED_WASM_B64.startsWith('__SPECTRA')) {
       const binStr = atob(EMBEDDED_WASM_B64);
@@ -357,34 +392,27 @@ async function initWasm() {
       wasmInst = mod.instance.exports;
       wasmAbiVer = wasmInst.sa_core_version();
       pill.textContent = st('pillWasm', { ver: wasmAbiVer });
+      dot.classList.add('wasm');
       return;
     }
-  } catch (err) {
-    console.warn('WASM init failed, falling back to pure JS mirror:', err);
-  }
+  } catch (err) { console.warn('WASM init failed, falling back to pure JS mirror:', err); }
   pill.textContent = st('pillJs');
 }
 
-/* ==================== CLIENT-SIDE BRUKER OPUS (.0) + JCAMP-DX BINARY PARSER ==================== */
+/* ==================== OPUS / JCAMP PARSER ==================== */
 function parseOpusOrJcamp(arrayBuffer, filename) {
-  if (arrayBuffer.byteLength > MAX_FILE_BYTES) {
-    throw new Error(st('errFileSize'));
-  }
+  if (arrayBuffer.byteLength > MAX_FILE_BYTES) throw new Error(st('errFileSize'));
   const u8 = new Uint8Array(arrayBuffer);
   const dv = new DataView(arrayBuffer);
   if (u8.length >= 32 && u8[0] === 0x0A && u8[1] === 0x0A && u8[2] === 0xFE && u8[3] === 0xFE) {
     const dirOff = dv.getUint32(12, true);
     const numBlocks = dv.getUint32(20, true);
-    if (dirOff < 24 || numBlocks === 0 || numBlocks > 4096 || dirOff + numBlocks * 12 > u8.length) {
-      throw new Error(st('errNoOpus'));
-    }
-    let dataOff = -1, dataLen = 0, statOff = -1, statLen = 0;
-    let fbDataOff = -1, fbDataLen = 0;
+    if (dirOff < 24 || numBlocks === 0 || numBlocks > 4096 || dirOff + numBlocks * 12 > u8.length) throw new Error(st('errNoOpus'));
+    let dataOff = -1, dataLen = 0, statOff = -1, statLen = 0, fbDataOff = -1, fbDataLen = 0;
     for (let i = 0; i < numBlocks; i++) {
       const btype = dv.getUint32(dirOff + i * 12, true);
-      const blen4 = dv.getUint32(dirOff + i * 12 + 4, true);
-      const boff  = dv.getUint32(dirOff + i * 12 + 8, true);
-      const blen  = blen4 * 4;
+      const blen = dv.getUint32(dirOff + i * 12 + 4, true) * 4;
+      const boff = dv.getUint32(dirOff + i * 12 + 8, true);
       if (boff > u8.length || blen > u8.length - boff || blen > MAX_FILE_BYTES) continue;
       if (btype === 0x0000100f || (btype & 0x3f) === 0x0f) { dataOff = boff; dataLen = blen; }
       else if (btype === 0x0000101f || (btype & 0x3f) === 0x1f) { statOff = boff; statLen = blen; }
@@ -392,7 +420,6 @@ function parseOpusOrJcamp(arrayBuffer, filename) {
     }
     if (dataOff < 0 && fbDataOff >= 0) { dataOff = fbDataOff; dataLen = fbDataLen; }
     if (dataOff < 0 || dataLen < 32) throw new Error(st('errNoOpus'));
-
     let npt = Math.floor(dataLen / 4), fxv = 4000.0, lxv = 400.0, csf = 1.0;
     if (statOff >= 0 && statLen >= 8) {
       let p = statOff, end = statOff + statLen;
@@ -421,7 +448,6 @@ function parseOpusOrJcamp(arrayBuffer, filename) {
     }
     return { filename, wn, ab };
   }
-  // JCAMP-DX fallback
   const txt = new TextDecoder('latin1').decode(u8);
   const lines = txt.split(/\r?\n/);
   let fx = 4000, lx = 400, yf = 1.0, inData = false;
@@ -435,27 +461,19 @@ function parseOpusOrJcamp(arrayBuffer, filename) {
     else if (inData && !ln.startsWith('##')) {
       const nums = ln.trim().split(/[\s,;]+/).map(Number).filter(v => Number.isFinite(v));
       if (nums.length >= 2) {
-        for (let j = 1; j < nums.length; j++) {
-          if (ys.length >= MAX_POINTS) break;
-          ys.push(nums[j] * yf);
-        }
+        for (let j = 1; j < nums.length; j++) { if (ys.length < MAX_POINTS) ys.push(nums[j] * yf); }
       }
     }
   }
   const n = ys.length;
-  if (n < 16 || !Number.isFinite(fx) || !Number.isFinite(lx) || !Number.isFinite(yf)) {
-    throw new Error(st('errBadFormat'));
-  }
+  if (n < 16 || !Number.isFinite(fx) || !Number.isFinite(lx) || !Number.isFinite(yf)) throw new Error(st('errBadFormat'));
   const wn = new Float64Array(n), ab = new Float64Array(n);
   const lo = Math.min(fx, lx), hi = Math.max(fx, lx), flip = fx > lx;
-  for (let i = 0; i < n; i++) {
-    wn[i] = lo + (i / (n - 1)) * (hi - lo);
-    ab[i] = ys[flip ? (n - 1 - i) : i];
-  }
+  for (let i = 0; i < n; i++) { wn[i] = lo + (i / (n - 1)) * (hi - lo); ab[i] = ys[flip ? (n - 1 - i) : i]; }
   return { filename, wn, ab };
 }
 
-/* ==================== PURE-JS PHYSICS FALLBACK MIRROR (WHEN WASM NOT YET EMBEDDED) ==================== */
+/* ==================== PURE-JS PHYSICS FALLBACK ==================== */
 function fftRadix2JS(re, im, inverse) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
@@ -539,11 +557,10 @@ function invertOpticalJS(wn, absObs, nCrys, thetaDeg, nInf) {
 
 function runOpticalInvert(wn, ab) {
   const nCrys = parseFloat(document.getElementById('crystalSel').value);
-  const nInf  = Math.min(2.2, Math.max(1.0, parseFloat(document.getElementById('nInfInput').value || '1.50')));
+  const nInf = Math.min(2.2, Math.max(1.0, parseFloat(document.getElementById('nInfInput').value || '1.50')));
   const theta = Math.min(80, Math.max(20, parseFloat(document.getElementById('thetaInput').value || '45.0')));
   if (!Number.isFinite(nCrys) || !Number.isFinite(nInf) || !Number.isFinite(theta) || nCrys <= nInf + 0.05) {
-    alert(st('errBadParams'));
-    return;
+    alert(st('errBadParams')); return;
   }
   const N = 1024;
   const wU = new Float64Array(N), aU = new Float64Array(N);
@@ -567,16 +584,13 @@ function runOpticalInvert(wn, ab) {
     const pW = wasmInst.sa_wasm_alloc(20000 * 8);
     if (pWn && pAb && pN && pK && pEr && pEi && pLf && pAr && pW) {
       const mem = wasmInst.memory.buffer;
-      new Float64Array(mem, pWn, N).set(wU);
-      new Float64Array(mem, pAb, N).set(aU);
+      new Float64Array(mem, pWn, N).set(wU); new Float64Array(mem, pAb, N).set(aU);
       const iters = wasmInst.sa_fresnel_kk_invert(pWn, pAb, N, nCrys, theta, nInf, 30, 1e-5, pN, pK, pEr, pEi, pLf, pAr, pW);
       if (iters >= 0) {
         const mem2 = wasmInst.memory.buffer;
         res = {
-          n: new Float64Array(mem2, pN, N).slice(),
-          k: new Float64Array(mem2, pK, N).slice(),
-          lossFn: new Float64Array(mem2, pLf, N).slice(),
-          absRec: new Float64Array(mem2, pAr, N).slice(),
+          n: new Float64Array(mem2, pN, N).slice(), k: new Float64Array(mem2, pK, N).slice(),
+          lossFn: new Float64Array(mem2, pLf, N).slice(), absRec: new Float64Array(mem2, pAr, N).slice(),
           backend: 'wasm_c11',
         };
       }
@@ -594,47 +608,176 @@ function runOpticalInvert(wn, ab) {
   }
   mae /= N;
   document.getElementById('kAtr').textContent = `${wU[iA].toFixed(1)} cm⁻¹`;
-  document.getElementById('kTo').textContent  = `${wU[iK].toFixed(1)} cm⁻¹ (${(wU[iK]-wU[iA])>=0?'+':''}${(wU[iK]-wU[iA]).toFixed(1)})`;
-  document.getElementById('kLo').textContent  = `${wU[iL].toFixed(1)} cm⁻¹`;
+  document.getElementById('kTo').textContent = `${wU[iK].toFixed(1)} cm⁻¹ (${(wU[iK]-wU[iA])>=0?'+':''}${(wU[iK]-wU[iA]).toFixed(1)})`;
+  document.getElementById('kLo').textContent = `${wU[iL].toFixed(1)} cm⁻¹`;
   document.getElementById('kTime').textContent = `${dt.toFixed(2)} ms (${res.backend}, MAE=${mae.toFixed(4)})`;
-  drawOptChart(wU, aU, res.k, res.lossFn);
+
+  const norm = arr => { const m = Math.max(...arr, 1e-6); return Array.from(arr, v => v / m); };
+  lastOptPlot = {
+    wn: Array.from(wU),
+    fullMin: wU[0], fullMax: wU[N - 1], xMin: wU[0], xMax: wU[N - 1],
+    curves: [
+      { id: 'obs', key: 'legObs', data: norm(aU), colorVar: '--chart-obs', dash: [5, 3], width: 1.5, vis: true },
+      { id: 'to', key: 'legTo', data: norm(res.k), colorVar: '--chart-to', dash: null, width: 2.2, vis: true },
+      { id: 'lo', key: 'legLo', data: norm(res.lossFn), colorVar: '--chart-lo', dash: null, width: 1.6, vis: true },
+      { id: 'n', key: 'legN', data: norm(res.n), colorVar: '--chart-n', dash: [2, 2], width: 1.3, vis: false },
+    ],
+  };
+  buildOptLegend();
+  renderOptChart();
 }
 
-function drawOptChart(wn, aObs, kArr, lArr) {
-  const cv = document.getElementById('optCanvas'), ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height, padL = 56, padR = 20, padT = 26, padB = 34;
-  ctx.clearRect(0, 0, W, H);
-  const wMin = wn[0], wMax = wn[wn.length - 1];
-  const norm = arr => { const m = Math.max(...arr, 1e-6); return arr.map(v => v / m); };
-  const curves = [
-    { data: norm(aObs), color: '#64748b', label: st('legObs') },
-    { data: norm(kArr), color: '#1d4ed8', label: st('legTo') },
-    { data: norm(lArr), color: '#dc2626', label: st('legLo') },
-  ];
-  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1;
-  for (let g = 0; g <= 4; g++) {
-    const y = padT + (H - padT - padB) * (g / 4);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+function buildOptLegend() {
+  const el = document.getElementById('optLegend');
+  el.innerHTML = '';
+  for (const c of lastOptPlot.curves) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'leg-pill' + (c.vis ? '' : ' off');
+    const col = cssVar(c.colorVar, '#1d4ed8');
+    b.innerHTML = `<span style="color:${col};">■</span> ${st(c.key)}`;
+    b.onclick = () => { c.vis = !c.vis; b.classList.toggle('off', !c.vis); renderOptChart(); };
+    el.appendChild(b);
   }
-  curves.forEach((c, ci) => {
-    ctx.strokeStyle = c.color; ctx.lineWidth = ci === 1 ? 2.2 : 1.6;
+}
+
+function setOptRange(rng, btn) {
+  if (!lastOptPlot) return;
+  document.querySelectorAll('#optPresets .preset-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  else document.querySelector('#optPresets .preset-btn').classList.add('active');
+  if (!rng) { lastOptPlot.xMin = lastOptPlot.fullMin; lastOptPlot.xMax = lastOptPlot.fullMax; }
+  else { lastOptPlot.xMin = Math.max(lastOptPlot.fullMin, rng[0]); lastOptPlot.xMax = Math.min(lastOptPlot.fullMax, rng[1]); }
+  renderOptChart();
+}
+
+function exportOptPng() {
+  const a = document.createElement('a');
+  a.href = document.getElementById('optCanvas').toDataURL('image/png');
+  a.download = 'spectra_axiom_maxwell.png';
+  a.click();
+}
+
+function renderOptChart() {
+  if (!lastOptPlot) return;
+  const wrap = document.getElementById('optWrap');
+  const cv = document.getElementById('optCanvas');
+  const W = Math.max(300, wrap.clientWidth), H = Math.max(220, wrap.clientHeight);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr);
+  const padL = 52, padR = 16, padT = 18, padB = 34;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const { wn, xMin, xMax, curves } = lastOptPlot;
+  const xToPx = v => padL + ((xMax - v) / Math.max(1e-6, xMax - xMin)) * plotW;
+  const yToPx = v => H - padB - v * plotH;
+
+  ctx.fillStyle = cssVar('--chart-bg', '#fff');
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = cssVar('--chart-grid', '#e2e8f0');
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const py = Math.round(padT + plotH * (g / 4)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(W - padR, py); ctx.stroke();
+  }
+  ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+  for (const c of curves) {
+    if (!c.vis) continue;
+    ctx.save();
+    ctx.strokeStyle = cssVar(c.colorVar, '#1d4ed8');
+    ctx.lineWidth = c.width;
+    if (c.dash) ctx.setLineDash(c.dash);
     ctx.beginPath();
+    let stp = false;
     for (let i = 0; i < wn.length; i++) {
-      const x = padL + ((wMax - wn[i]) / Math.max(1, wMax - wMin)) * (W - padL - padR);
-      const y = H - padB - c.data[i] * (H - padT - padB);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      const px = xToPx(wn[i]), py = yToPx(c.data[i]);
+      if (!stp) { ctx.moveTo(px, py); stp = true; } else ctx.lineTo(px, py);
     }
-    ctx.stroke();
-    ctx.fillStyle = c.color; ctx.font = 'bold 12px system-ui';
-    ctx.fillText(`■ ${c.label}`, padL + 10 + ci * 250, 18);
-  });
-  ctx.fillStyle = '#475569'; ctx.font = '11px system-ui';
-  [4000, 3000, 2000, 1500, 1000, 500].forEach(tick => {
-    if (tick >= wMin && tick <= wMax) {
-      const x = padL + ((wMax - tick) / (wMax - wMin)) * (W - padL - padR);
-      ctx.fillText(String(tick), x - 12, H - 10);
+    ctx.stroke(); ctx.restore();
+  }
+  if (optDrag && Math.abs(optDrag.cur - optDrag.start) > 4) {
+    ctx.fillStyle = 'rgba(29,78,216,0.16)';
+    ctx.fillRect(Math.min(optDrag.start, optDrag.cur), padT, Math.abs(optDrag.cur - optDrag.start), plotH);
+  }
+  const hud = document.getElementById('optHud');
+  if (optHoverX !== null && optHoverX >= xMin && optHoverX <= xMax) {
+    const cx = xToPx(optHoverX);
+    ctx.strokeStyle = 'rgba(29,78,216,0.5)'; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, H - padB); ctx.stroke();
+    ctx.setLineDash([]);
+    const idx = Math.min(wn.length - 1, Math.max(0, Math.round(((optHoverX - lastOptPlot.fullMin) / (lastOptPlot.fullMax - lastOptPlot.fullMin)) * (wn.length - 1))));
+    const lines = [`<strong>${optHoverX.toFixed(1)} cm⁻¹</strong>`];
+    for (const c of curves) {
+      if (!c.vis) continue;
+      const col = cssVar(c.colorVar, '#1d4ed8');
+      lines.push(`<span style="color:${col};">■</span> ${st(c.key)}: ${c.data[idx].toFixed(3)}`);
     }
+    hud.innerHTML = lines.join('<br/>'); hud.classList.add('vis');
+  } else { hud.classList.remove('vis'); }
+  ctx.restore();
+
+  ctx.strokeStyle = cssVar('--chart-axis', '#94a3b8');
+  ctx.strokeRect(padL + 0.5, padT + 0.5, plotW, plotH);
+  ctx.fillStyle = cssVar('--chart-text', '#475569');
+  ctx.font = '10.5px ui-monospace, Consolas, monospace';
+  ctx.textAlign = 'center';
+  const step = Math.max(100, Math.round((xMax - xMin) / 6 / 100) * 100);
+  for (let tk = Math.ceil(xMin / step) * step; tk <= xMax; tk += step) {
+    ctx.fillText(String(Math.round(tk)), xToPx(tk), H - padB + 14);
+  }
+  ctx.textAlign = 'right';
+  for (let g = 0; g <= 4; g++) ctx.fillText((1 - g / 4).toFixed(2), padL - 6, padT + plotH * (g / 4) + 3);
+  ctx.restore();
+}
+
+function bindOptInteractions() {
+  const cv = document.getElementById('optCanvas');
+  const pxToX = px => {
+    const W = cv.getBoundingClientRect().width;
+    const frac = (px - 52) / Math.max(1, W - 68);
+    return lastOptPlot.xMax - frac * (lastOptPlot.xMax - lastOptPlot.xMin);
+  };
+  cv.addEventListener('mousedown', e => {
+    if (!lastOptPlot) return;
+    const px = e.clientX - cv.getBoundingClientRect().left;
+    optDrag = { start: px, cur: px };
   });
+  window.addEventListener('mousemove', e => {
+    if (!optDrag) return;
+    optDrag.cur = e.clientX - cv.getBoundingClientRect().left;
+    renderOptChart();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!optDrag) return;
+    const { start, cur } = optDrag; optDrag = null;
+    if (Math.abs(cur - start) > 12 && lastOptPlot) {
+      const a = pxToX(start), b = pxToX(cur);
+      const lo = Math.max(lastOptPlot.fullMin, Math.min(a, b)), hi = Math.min(lastOptPlot.fullMax, Math.max(a, b));
+      if (hi - lo > 30) { lastOptPlot.xMin = lo; lastOptPlot.xMax = hi; }
+    }
+    renderOptChart();
+  });
+  cv.addEventListener('mousemove', e => {
+    if (!lastOptPlot) return;
+    const px = e.clientX - cv.getBoundingClientRect().left;
+    optHoverX = px >= 52 ? pxToX(px) : null;
+    renderOptChart();
+  });
+  cv.addEventListener('mouseleave', () => { optHoverX = null; renderOptChart(); });
+  cv.addEventListener('dblclick', () => setOptRange(null));
+  cv.addEventListener('wheel', e => {
+    if (!lastOptPlot) return;
+    e.preventDefault();
+    const anchor = pxToX(e.clientX - cv.getBoundingClientRect().left);
+    const span = lastOptPlot.xMax - lastOptPlot.xMin;
+    const ns = Math.min(lastOptPlot.fullMax - lastOptPlot.fullMin, Math.max(40, span * (e.deltaY > 0 ? 1.22 : 0.8)));
+    const f = (anchor - lastOptPlot.xMin) / Math.max(1e-6, span);
+    lastOptPlot.xMin = Math.max(lastOptPlot.fullMin, anchor - f * ns);
+    lastOptPlot.xMax = Math.min(lastOptPlot.fullMax, lastOptPlot.xMin + ns);
+    renderOptChart();
+  }, { passive: false });
+  window.addEventListener('resize', () => { if (lastOptPlot) renderOptChart(); });
 }
 
 function makeLorentzNK(wn, nInf, osc) {
@@ -682,9 +825,8 @@ function runMicrotomeDemo() {
   const nz = 25, zGrid = new Float64Array(nz);
   for (let j = 0; j < nz; j++) zGrid[j] = j * 0.16;
   const t0 = performance.now();
-  let clsName = 'OVERLAYER_SURFACE', dEst = dTrue, r2Ge = 1.0, r2Di = 1.0, backend = 'wasm_c11';
+  let clsName = 'OVERLAYER_SURFACE', dEst = dTrue, r2Ge = 1.0, r2Di = 1.0, backend = 'wasm_c11', usedWasm = false;
   let cProf = new Float64Array(nz);
-  let usedWasm = false;
   if (wasmInst && wasmInst.sa_depth_tomography_2layer) {
     wasmInst.sa_wasm_reset();
     const pWn = wasmInst.sa_wasm_alloc(N*8), pNa = wasmInst.sa_wasm_alloc(N*8), pKa = wasmInst.sa_wasm_alloc(N*8);
@@ -705,8 +847,7 @@ function runMicrotomeDemo() {
       const sum = new Float64Array(mem2, pSum, 8);
       cProf = new Float64Array(mem2, pCp, nz).slice();
       clsName = ['HOMOGENEOUS_BULK', 'OVERLAYER_SURFACE', 'BURIED_SUBLAYER'][cls] || 'OVERLAYER_SURFACE';
-      dEst = sum[1]; r2Ge = sum[3]; r2Di = sum[4];
-      usedWasm = true;
+      dEst = sum[1]; r2Ge = sum[3]; r2Di = sum[4]; usedWasm = true;
     }
   }
   if (!usedWasm) {
@@ -715,38 +856,39 @@ function runMicrotomeDemo() {
   }
   const dt = performance.now() - t0;
   document.getElementById('tomoLog').textContent = st('tomoFmt', {
-    backend,
-    dt: dt.toFixed(2),
-    dTrue: dTrue.toFixed(3),
-    cls: clsName,
-    dEst: dEst.toFixed(3),
-    err: Math.abs(dEst - dTrue).toFixed(4),
-    r2Ge: r2Ge.toFixed(4),
-    r2Di: r2Di.toFixed(4),
+    backend, dt: dt.toFixed(2), dTrue: dTrue.toFixed(3), cls: clsName, dEst: dEst.toFixed(3),
+    err: Math.abs(dEst - dTrue).toFixed(4), r2Ge: r2Ge.toFixed(4), r2Di: r2Di.toFixed(4),
   });
+  lastTomoData = { zGrid, cProf, dEst };
   drawTomoChart(zGrid, cProf, dEst);
 }
 
 function drawTomoChart(zGrid, cProf, dEst) {
   const cv = document.getElementById('tomoCanvas'), ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height, padL = 46, padR = 16, padT = 20, padB = 28;
-  ctx.clearRect(0, 0, W, H);
+  const W = cv.width, H = cv.height, padL = 46, padR = 16, padT = 22, padB = 30;
+  ctx.fillStyle = cssVar('--chart-bg', '#ffffff');
+  ctx.fillRect(0, 0, W, H);
   const zMax = zGrid[zGrid.length - 1];
-  ctx.fillStyle = 'rgba(16,185,129,0.16)';
   const xD = padL + (dEst / zMax) * (W - padL - padR);
+  ctx.fillStyle = 'rgba(15,118,110,0.16)';
   ctx.fillRect(padL, padT, Math.max(2, xD - padL), H - padT - padB);
-  ctx.strokeStyle = '#0f766e'; ctx.lineWidth = 2.4; ctx.beginPath();
+  ctx.strokeStyle = cssVar('--chart-grid', '#e2e8f0'); ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const py = padT + (H - padT - padB) * (g / 4);
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(W - padR, py); ctx.stroke();
+  }
+  ctx.strokeStyle = cssVar('--teal', '#0f766e'); ctx.lineWidth = 2.4; ctx.beginPath();
   for (let i = 0; i < zGrid.length; i++) {
     const x = padL + (zGrid[i] / zMax) * (W - padL - padR);
     const y = H - padB - cProf[i] * (H - padT - padB);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.stroke();
-  ctx.fillStyle = '#0f172a'; ctx.font = 'bold 12px system-ui';
+  ctx.fillStyle = cssVar('--ink', '#0f172a'); ctx.font = 'bold 12px ui-monospace, Consolas, monospace';
   ctx.fillText(`c_Silicone(z) | d = ${dEst.toFixed(3)} µm`, padL + 8, 15);
-  ctx.fillStyle = '#475569'; ctx.font = '11px system-ui';
+  ctx.fillStyle = cssVar('--chart-text', '#475569'); ctx.font = '11px system-ui';
   ctx.fillText(st('surfLbl'), padL, H - 8);
-  ctx.fillText(st('deepLbl', { z: zMax.toFixed(1) }), W - 105, H - 8);
+  ctx.fillText(st('deepLbl', { z: zMax.toFixed(1) }), W - 110, H - 8);
 }
 
 function runFPADemo() {
@@ -773,19 +915,15 @@ function runFPADemo() {
       else if (r > side * 0.74 && c > side * 0.74) ph = 2;
       else if (r > side * 0.68 && c < side * 0.25) ph = 3;
       const isOod = (r < side / 8 && c > side * 7 / 8);
-      for (let k = 0; k < nWn; k++) {
-        cube[p * nWn + k] = isOod ? (0.9 / (1 + ((wn[k] - 2150) / 18)**2)) : basis[ph * nWn + k];
-      }
+      for (let k = 0; k < nWn; k++) cube[p * nWn + k] = isOod ? (0.9 / (1 + ((wn[k] - 2150) / 18)**2)) : basis[ph * nWn + k];
     }
   }
   const t0 = performance.now();
   let domId = new Int32Array(nPix), backend = 'wasm_c11', usedWasm = false;
   if (wasmInst && wasmInst.sa_hyperspectral_fpa_map) {
     wasmInst.sa_wasm_reset();
-    const pCube = wasmInst.sa_wasm_alloc(nPix * nWn * 4);
-    const pWn = wasmInst.sa_wasm_alloc(nWn * 8);
-    const pBas = wasmInst.sa_wasm_alloc(nB * nWn * 4);
-    const pDom = wasmInst.sa_wasm_alloc(nPix * 4);
+    const pCube = wasmInst.sa_wasm_alloc(nPix * nWn * 4), pWn = wasmInst.sa_wasm_alloc(nWn * 8);
+    const pBas = wasmInst.sa_wasm_alloc(nB * nWn * 4), pDom = wasmInst.sa_wasm_alloc(nPix * 4);
     const pDf = wasmInst.sa_wasm_alloc(nPix * 4), pR2 = wasmInst.sa_wasm_alloc(nPix * 4);
     const pAn = wasmInst.sa_wasm_alloc(nPix * 4), pDg = wasmInst.sa_wasm_alloc(nPix * 4);
     const pW = wasmInst.sa_wasm_alloc(nPix * nB * 4);
@@ -812,6 +950,7 @@ function runFPADemo() {
       domId[p] = bestB;
     }
   }
+  lastFpaDom = domId; lastFpaSide = side;
   const dt = performance.now() - t0;
   const cv = document.getElementById('fpaCanvas'), ctx = cv.getContext('2d');
   const pal = { '-1': '#ef4444', '0': '#3b82f6', '1': '#10b981', '2': '#f59e0b', '3': '#ec4899' };
@@ -826,28 +965,27 @@ function runFPADemo() {
     }
   }
   document.getElementById('fpaLog').textContent = st('fpaFmt', {
-    backend,
-    dt: dt.toFixed(2),
-    pps: Math.round(nPix / Math.max(dt / 1000, 1e-4)).toLocaleString(),
-    sil,
-    cal,
-    ood,
+    backend, dt: dt.toFixed(2), pps: Math.round(nPix / Math.max(dt / 1000, 1e-4)).toLocaleString(), sil, cal, ood,
   });
 }
 
-function recomputeLoaded() {
-  if (!loadedSpec) { runQuartzDemo(); return; }
-  runOpticalInvert(loadedSpec.wn, loadedSpec.ab);
-}
+document.getElementById('fpaCanvas').addEventListener('mousemove', e => {
+  if (!lastFpaDom) return;
+  const rect = e.target.getBoundingClientRect();
+  const c = Math.min(lastFpaSide - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * lastFpaSide)));
+  const r = Math.min(lastFpaSide - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * lastFpaSide)));
+  const id = lastFpaDom[r * lastFpaSide + c];
+  const names = { '-1': 'OOD Anomaly', '0': 'Polycarbonate', '1': 'Silicone (PDMS)', '2': 'Calcite (CaCO3)', '3': 'Talc' };
+  document.getElementById('fpaHoverHud').textContent = `Pixel (${c}, ${r}) → ${names[String(id)] || 'Unknown'}`;
+});
+
+function recomputeLoaded() { if (!loadedSpec) { runQuartzDemo(); return; } runOpticalInvert(loadedSpec.wn, loadedSpec.ab); }
 
 async function handleFile(f) {
   if (!f) return;
   try {
-    if (f.size > MAX_FILE_BYTES) {
-      throw new Error(st('errFileSize'));
-    }
-    const buf = await f.arrayBuffer();
-    loadedSpec = parseOpusOrJcamp(buf, f.name);
+    if (f.size > MAX_FILE_BYTES) throw new Error(st('errFileSize'));
+    loadedSpec = parseOpusOrJcamp(await f.arrayBuffer(), f.name);
     runOpticalInvert(loadedSpec.wn, loadedSpec.ab);
   } catch (e) { alert(e.message); }
 }
@@ -858,6 +996,8 @@ dz.addEventListener('dragleave', () => dz.classList.remove('over'));
 dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); handleFile(e.dataTransfer.files[0]); });
 document.getElementById('opusFile').addEventListener('change', e => handleFile(e.target.files[0]));
 
+bindOptInteractions();
+try { setStudioTheme(localStorage.getItem('sa_studio_theme') || 'light'); } catch (e) { setStudioTheme('light'); }
 setStudioLang(detectInitialLang(), false);
 initWasm().then(() => { runQuartzDemo(); runMicrotomeDemo(); runFPADemo(); });
 </script>

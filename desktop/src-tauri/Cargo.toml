@@ -1,0 +1,19 @@
+[package]
+name = "spectra-axiom-desktop"
+version = "1.2.0"
+description = "Spectra-Axiom Cross-Platform Native Desktop Workbench (Windows 11 + Linux)"
+authors = ["Spectra-Axiom Team"]
+edition = "2021"
+
+[lib]
+name = "spectra_axiom_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

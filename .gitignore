@@ -8,5 +8,7 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
 *.0
 !tests/fixtures/*.0

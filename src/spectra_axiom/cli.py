@@ -719,7 +719,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.optical_invert:
-        raw_y = spec.raw_absorbance if spec.raw_absorbance is not None else spec.absorbance
+        raw_y = (
+            spec.raw_absorbance
+            if (spec.raw_absorbance is not None and spec.raw_absorbance.shape == spec.wavenumbers.shape)
+            else spec.absorbance
+        )
         opt = invert_atr_optical_constants(
             spec.wavenumbers,
             raw_y,
