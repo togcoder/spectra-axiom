@@ -14,3 +14,6 @@ desktop/src-tauri/backend/spectra-axiom-backend
 desktop/src-tauri/backend/spectra-axiom-backend.exe
 *.0
 !tests/fixtures/*.0
+
+bench/.cache/
+bench/own/
