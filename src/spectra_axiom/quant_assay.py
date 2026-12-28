@@ -34,6 +34,7 @@ import re
 from typing import Any, Sequence
 
 import numpy as np
+from scipy.signal import savgol_filter
 from scipy.stats import t as student_t
 
 from spectra_axiom.opus_io import Spectrum
@@ -126,6 +127,93 @@ def _resample_roi(
     yi = np.interp(wn_grid, ws, ys)
     nrm = float(np.linalg.norm(yi))
     return yi / nrm if nrm > 1e-9 else np.zeros_like(wn_grid)
+
+
+def _extract_spectral_features(
+    spec: Spectrum,
+    wn_grid: np.ndarray,
+    preprocess: str = "corrected_l2",
+) -> np.ndarray:
+    """Extract chemometric feature vector onto wn_grid under the specified preprocessing mode."""
+    if preprocess == "corrected_l2":
+        return _resample_roi(spec, wn_grid)
+    ws = spec.wavenumbers.astype(np.float64, copy=False)
+    ys = spec.absorbance.astype(np.float64, copy=False)
+    if ws[0] > ws[-1]:
+        ws = ws[::-1]
+        ys = ys[::-1]
+    yi = np.interp(wn_grid, ws, ys)
+    if preprocess == "raw_abs":
+        return yi
+    if preprocess == "sg1_abs":
+        p_len = yi.size
+        if p_len >= 7:
+            win = min(11, p_len if (p_len % 2 == 1) else (p_len - 1))
+            return np.asarray(savgol_filter(yi, window_length=win, polyorder=2, deriv=1), dtype=np.float64)
+        return np.gradient(yi)
+    if preprocess == "snv_abs":
+        mu = float(np.mean(yi))
+        sd = float(np.std(yi))
+        return (yi - mu) / sd if sd > 1e-9 else np.zeros_like(yi)
+    return yi
+
+
+def _fit_ridge_svd_loo(
+    X_mat: np.ndarray,
+    y_vec: np.ndarray,
+    lam_rel_grid: np.ndarray | None = None,
+) -> tuple[float, float, float, np.ndarray, np.ndarray, np.ndarray]:
+    """Exact cancellation-free analytical LOO-CV Ridge via centered SVD over scale-invariant lambdas.
+
+    Returns (best_rmsep, best_alpha, intercept, weights, x_mean, loo_predictions).
+    """
+    n_s = X_mat.shape[0]
+    xm = np.mean(X_mat, axis=0)
+    ym = float(np.mean(y_vec))
+    Xc = X_mat - xm[None, :]
+    yc = y_vec - ym
+    U_full, s_full, Vt_full = np.linalg.svd(Xc, full_matrices=False)
+    max_rank = min(n_s - 1, X_mat.shape[1])
+    if s_full.size > 0 and s_full[0] > 0.0:
+        keep = (np.arange(s_full.size) < max_rank) & (s_full > 1e-14 * s_full[0])
+    else:
+        keep = np.zeros(s_full.size, dtype=bool)
+    U = U_full[:, keep]
+    s = s_full[keep]
+    Vt = Vt_full[keep, :]
+    s2 = s * s
+    scale = float(s2[0]) if s2.size > 0 else 1.0
+    uty = U.T @ yc
+    orth_res = yc - U @ uty
+    u_row_sq = np.sum(U * U, axis=1)
+    orth_h = np.maximum(1.0 - (1.0 / n_s) - u_row_sq, 0.0)
+
+    if lam_rel_grid is None:
+        lam_rel_grid = np.logspace(-11, 1, 49)
+
+    best_rmsep = 1e30
+    best_alpha = float(1e-2 * scale)
+    best_loo = np.full(n_s, ym, dtype=np.float64)
+
+    for lam_rel in lam_rel_grid:
+        alp = float(lam_rel * scale)
+        denom = s2 + alp
+        ratio_a = alp / np.maximum(denom, 1e-300)
+        # Exact cancellation-free residual (y - y_hat) and (1 - H_ii)
+        res = orth_res + U @ (ratio_a * uty)
+        one_minus_h = orth_h + np.sum((U * U) * ratio_a[None, :], axis=1)
+        if np.any(one_minus_h < 1e-12):
+            continue
+        loo_err = res / one_minus_h
+        r_a = float(np.sqrt(np.mean(loo_err * loo_err)))
+        if np.isfinite(r_a) and r_a < best_rmsep:
+            best_rmsep = r_a
+            best_alpha = alp
+            best_loo = y_vec - loo_err
+
+    coeff = (s / np.maximum(s2 + best_alpha, 1e-300)) * uty
+    w_f = Vt.T @ coeff
+    return best_rmsep, best_alpha, ym, w_f, xm, best_loo
 
 
 def _band_ratio_design(
@@ -237,6 +325,7 @@ class QuantitativeAssayModel:
     band_ratio_mode: str = "linear"  # "linear" | "poly2" | "rational"
     rational_k: float = 0.0
     loo_abs_p95: float = 0.0
+    spectral_preprocess: str = "corrected_l2"  # "corrected_l2" | "raw_abs" | "sg1_abs" | "snv_abs"
 
     def predict(
         self,
@@ -248,7 +337,10 @@ class QuantitativeAssayModel:
     ) -> QuantitativePrediction:
         """Predict wt% with calibrated 95% CI and hard OOD / QC-FAIL safety interlock."""
         sname = sample_name or str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "sample")
-        x_spec = _resample_roi(spec, self.wn_grid)
+        if self.method == "band_ratio":
+            x_spec = _resample_roi(spec, self.wn_grid)
+        else:
+            x_spec = _extract_spectral_features(spec, self.wn_grid, self.spectral_preprocess)
 
         # Spectral OOD check: orthogonal distance from the calibration standards manifold
         dx = x_spec - self.spec_mean
@@ -408,9 +500,10 @@ class QuantitativeAssayModel:
             "x_max_feat": float(self.x_max_feat),
             "ridge_alpha": float(self.ridge_alpha),
             "ridge_intercept": float(self.ridge_intercept),
-            "ridge_weights": [round(float(v), 7) for v in self.ridge_weights],
-            "ridge_x_mean": [round(float(v), 7) for v in self.ridge_x_mean],
+            "ridge_weights": [float(v) for v in self.ridge_weights],
+            "ridge_x_mean": [float(v) for v in self.ridge_x_mean],
             "ridge_design_cov_inv": [[float(x) for x in row] for row in self.ridge_design_cov_inv],
+            "spectral_preprocess": self.spectral_preprocess,
             "apparent_eps_ratio": float(self.apparent_eps_ratio) if self.apparent_eps_ratio is not None else None,
             "standard_y_values": [float(v) for v in self.standard_y_values],
             "loo_predictions": [round(float(v), 4) for v in self.loo_predictions],
@@ -455,6 +548,7 @@ class QuantitativeAssayModel:
             ridge_weights=np.asarray(d.get("ridge_weights", []), dtype=np.float64),
             ridge_x_mean=np.asarray(d.get("ridge_x_mean", []), dtype=np.float64),
             ridge_design_cov_inv=np.asarray(d.get("ridge_design_cov_inv", [[1.0]]), dtype=np.float64),
+            spectral_preprocess=str(d.get("spectral_preprocess", "corrected_l2")),
             apparent_eps_ratio=float(d["apparent_eps_ratio"]) if d.get("apparent_eps_ratio") is not None else None,
             standard_y_values=[float(v) for v in d.get("standard_y_values", [])],
             loo_predictions=[float(v) for v in d.get("loo_predictions", [])],
@@ -625,44 +719,57 @@ def calibrate_quantitative_assay(
             metadata=meta_out,
         )
 
-    # Full-spectrum / ROI Ridge regression with LOO-selected alpha (dual kernel trick for fast small-N)
-    alphas = [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0]
-    best_alpha = 1e-2
-    best_rmsep = 1e30
-    best_loo: list[float] = []
+    # Full-spectrum / ROI Ridge regression with native ROI grid preservation and exact SVD LOO-CV
+    wn0 = standards[0].wavenumbers.astype(np.float64, copy=False)
+    if wn0[0] > wn0[-1]:
+        wn0 = wn0[::-1]
+    wn_native_roi = wn0[(wn0 >= lo_w) & (wn0 <= hi_w)]
+    if 10 <= wn_native_roi.size <= max(int(grid_points), 1200):
+        ridge_grid = wn_native_roi.copy()
+    else:
+        ridge_grid = wn_grid
 
-    def _fit_ridge_dual(X_tr: np.ndarray, y_tr: np.ndarray, alpha: float) -> tuple[float, np.ndarray, np.ndarray]:
-        xm = np.mean(X_tr, axis=0)
-        ym = float(np.mean(y_tr))
-        Xc_tr = X_tr - xm[None, :]
-        K = Xc_tr @ Xc_tr.T
-        dual_c = np.linalg.solve(K + alpha * np.eye(Xc_tr.shape[0]), y_tr - ym)
-        w = Xc_tr.T @ dual_c
-        return ym, w, xm
+    candidate_modes = ("raw_abs", "sg1_abs", "snv_abs", "corrected_l2")
+    best_pack = None
+    for prep_mode in candidate_modes:
+        X_cand = np.vstack([_extract_spectral_features(s, ridge_grid, prep_mode) for s in standards])
+        r_m, alp_m, ym_m, w_m, xm_m, loo_m = _fit_ridge_svd_loo(X_cand, y)
+        if best_pack is None or r_m < best_pack[0]:
+            best_pack = (r_m, alp_m, ym_m, w_m, xm_m, loo_m, prep_mode, X_cand)
 
-    for alp in alphas:
-        preds_a: list[float] = []
-        for i in range(n):
-            tr = np.ones(n, dtype=bool)
-            tr[i] = False
-            ym_i, w_i, xm_i = _fit_ridge_dual(X_spec[tr], y[tr], alp)
-            preds_a.append(float(ym_i + np.dot(X_spec[i] - xm_i, w_i)))
-        r_a = float(np.sqrt(np.mean((y - np.asarray(preds_a)) ** 2)))
-        if r_a < best_rmsep:
-            best_rmsep = r_a
-            best_alpha = alp
-            best_loo = preds_a
+    assert best_pack is not None
+    best_rmsep, best_alpha, ym_f, w_f, xm_f, loo_arr, chosen_prep, X_best = best_pack
 
-    ym_f, w_f, xm_f = _fit_ridge_dual(X_spec, y, best_alpha)
-    scores_all = Xc @ spec_basis.T
-    cov_s = scores_all.T @ scores_all + 1e-4 * np.eye(spec_basis.shape[0])
+    # Build OOD subspace in the selected feature representation
+    spec_mean_r = np.mean(X_best, axis=0)
+    Xc_r = X_best - spec_mean_r[None, :]
+    _, _, Vt_r = np.linalg.svd(Xc_r, full_matrices=False)
+    k_ood_r = min(3, max(1, n - 1), Vt_r.shape[0])
+    spec_basis_r = Vt_r[:k_ood_r].copy()
+    loo_ood_r: list[float] = []
+    for i in range(n):
+        tr = np.ones(n, dtype=bool)
+        tr[i] = False
+        mu_i = np.mean(X_best[tr], axis=0)
+        _, _, Vt_i = np.linalg.svd(X_best[tr] - mu_i[None, :], full_matrices=False)
+        bi = Vt_i[: min(k_ood_r, Vt_i.shape[0])]
+        dxi = X_best[i] - mu_i
+        rem_i = dxi - bi.T @ (bi @ dxi)
+        loo_ood_r.append(float(np.linalg.norm(rem_i)) / max(float(np.linalg.norm(X_best[i])), 1e-9))
+    res_limit_r = float(max(max(loo_ood_r) * 2.5, 0.14))
+
+    scores_all = Xc_r @ spec_basis_r.T
+    gram_s = scores_all.T @ scores_all
+    reg_s = max(1e-4, 1e-3 * float(np.trace(gram_s)) / max(spec_basis_r.shape[0], 1))
+    cov_s = gram_s + reg_s * np.eye(spec_basis_r.shape[0])
     cov_s_inv = np.linalg.inv(cov_s)
     df_res = max(n - min(2, n - 1), 1)
-    lev_limit = float(max(3.0 * (spec_basis.shape[0] + 1) / max(n, 1), 1.6))
-    loo_arr = np.asarray(best_loo, dtype=np.float64)
+    lev_limit = float(max(3.0 * (spec_basis_r.shape[0] + 1) / max(n, 1), 1.6))
     ss_tot = float(np.sum((y - np.mean(y)) ** 2))
     loo_r2 = float(1.0 - np.sum((y - loo_arr) ** 2) / max(ss_tot, 1e-12))
     loo_abs_p95 = float(np.percentile(np.abs(y - loo_arr), 95))
+    meta_out_r = dict(metadata or {})
+    meta_out_r["spectral_preprocess"] = chosen_prep
 
     return QuantitativeAssayModel(
         model_id=model_id,
@@ -676,10 +783,10 @@ def calibrate_quantitative_assay(
         loo_rmsep_wt_pct=best_rmsep,
         loo_r2=loo_r2,
         df_residual=df_res,
-        wn_grid=wn_grid,
-        spec_mean=spec_mean,
-        spec_basis=spec_basis,
-        residual_limit=res_limit,
+        wn_grid=ridge_grid,
+        spec_mean=spec_mean_r,
+        spec_basis=spec_basis_r,
+        residual_limit=res_limit_r,
         leverage_limit=lev_limit,
         ridge_alpha=best_alpha,
         ridge_intercept=ym_f,
@@ -687,9 +794,10 @@ def calibrate_quantitative_assay(
         ridge_x_mean=xm_f,
         ridge_design_cov_inv=cov_s_inv,
         loo_abs_p95=loo_abs_p95,
+        spectral_preprocess=chosen_prep,
         standard_y_values=[float(v) for v in y],
-        loo_predictions=best_loo,
-        metadata=dict(metadata or {}),
+        loo_predictions=[float(v) for v in loo_arr],
+        metadata=meta_out_r,
     )
 
 
