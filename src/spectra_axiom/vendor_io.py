@@ -19,13 +19,13 @@ from typing import Any
 import numpy as np
 
 MAX_VENDOR_POINTS = 500_000
-MAX_COLLECTION_SPECTRA = 512
+MAX_COLLECTION_SPECTRA = 4096
 
-# Thermo OMNIC Y-axis unit codes
+# Thermo OMNIC Y-axis unit codes (0x11 = Absorbance / Extinktion in OMNIC 0x02 headers; 0x10 kept as AB for legacy compatibility)
 _SPA_Y_UNIT_MAP: dict[int, str] = {
     0x0F: "TR_PERCENT",
     0x10: "AB",
-    0x11: "KM",
+    0x11: "AB",
     0x12: "LOG_1_R",
     0x16: "REFLECTANCE",
     0x1A: "TR_FRACTION",
@@ -137,7 +137,11 @@ def is_thermo_spa_or_spg(raw: bytes) -> bool:
     if len(raw) < 320:
         return False
     hdr = raw[:32]
-    return hdr.startswith(b"Spectral Data File") or hdr.startswith(b"Spectral Group File")
+    return (
+        hdr.startswith(b"Spectral Data File")
+        or hdr.startswith(b"Spectral Group File")
+        or hdr.startswith(b"Spectral Exte File")
+    )
 
 
 def _parse_spa_header_block(blk: bytes) -> dict[str, Any]:
@@ -173,32 +177,178 @@ def _parse_spa_header_block(blk: bytes) -> dict[str, Any]:
     return out
 
 
+def _parse_thermo_srs_series(
+    raw: bytes,
+    sections: list[tuple[int, int, int]],
+    global_meta: dict[str, Any],
+    file_title: str,
+    filename: str,
+) -> list[RawVendorSpectrum]:
+    """Decode Thermo OMNIC Series (.srs / Spectral Exte File) 0x012D series data section."""
+    sec_map: dict[int, tuple[int, int]] = {}
+    for k, off, ln in sections:
+        sec_map.setdefault(k, (off, ln))
+
+    desc_blk = b""
+    target_key = 0x012D
+    hdr_02_end = 140
+    first_rec_off = 196
+    sub_hdr_hint = 96
+    n_spec_candidates: list[int] = []
+
+    if 0x012C in sec_map:
+        d_off, d_len = sec_map[0x012C]
+        desc_blk = raw[d_off : d_off + d_len]
+        if len(desc_blk) >= 48:
+            tk = struct.unpack_from("<I", desc_blk, 16)[0]
+            if tk in sec_map:
+                target_key = int(tk)
+            h_end = struct.unpack_from("<I", desc_blk, 36)[0]
+            r_off = struct.unpack_from("<I", desc_blk, 40)[0]
+            r_hdr_end = struct.unpack_from("<I", desc_blk, 44)[0]
+            if 28 <= h_end <= 1024:
+                hdr_02_end = int(h_end)
+            if hdr_02_end <= r_off < 4096:
+                first_rec_off = int(r_off)
+            if r_hdr_end > first_rec_off and (r_hdr_end - first_rec_off) <= 512:
+                sub_hdr_hint = int(r_hdr_end - first_rec_off)
+        if len(desc_blk) >= 1260:
+            for cand_off in (1256, 924):
+                c_val = struct.unpack_from("<I", desc_blk, cand_off)[0]
+                if 1 <= c_val <= MAX_COLLECTION_SPECTRA:
+                    n_spec_candidates.append(int(c_val))
+
+    if 0x006F in sec_map:
+        o6f, l6f = sec_map[0x006F]
+        if l6f >= 4:
+            c_val = struct.unpack_from("<I", raw, o6f)[0]
+            if 1 <= c_val <= MAX_COLLECTION_SPECTRA:
+                n_spec_candidates.append(int(c_val))
+    if 0x0145 in sec_map:
+        o45, l45 = sec_map[0x0145]
+        if l45 >= 40:
+            c_val = struct.unpack_from("<I", raw, o45 + 36)[0]
+            if 1 <= c_val <= MAX_COLLECTION_SPECTRA:
+                n_spec_candidates.append(int(c_val))
+
+    if target_key not in sec_map:
+        return []
+    s_off, s_len = sec_map[target_key]
+    if s_len <= first_rec_off + 40:
+        return []
+    s_blk = raw[s_off : s_off + s_len]
+
+    h_info = _parse_spa_header_block(s_blk[: min(hdr_02_end, len(s_blk))])
+    n_pts = int(h_info.get("n_points", 0))
+    if not (10 <= n_pts <= MAX_VENDOR_POINTS):
+        return []
+    data_bytes = n_pts * 4
+    payload_bytes = len(s_blk) - first_rec_off
+
+    n_spec: int | None = None
+    record_stride: int | None = None
+    data_off_in_rec: int | None = None
+
+    for cand_n in n_spec_candidates:
+        if payload_bytes >= cand_n * data_bytes and payload_bytes % cand_n == 0:
+            stride = payload_bytes // cand_n
+            if stride >= data_bytes and (stride - data_bytes) <= 512:
+                n_spec = cand_n
+                record_stride = stride
+                data_off_in_rec = stride - data_bytes
+                break
+
+    if n_spec is None:
+        for cand_hdr in (sub_hdr_hint + 4, sub_hdr_hint, 100, 96, 64, 80, 128, 0):
+            stride = cand_hdr + data_bytes
+            if stride > 0 and payload_bytes >= stride and payload_bytes % stride == 0:
+                cand_n = payload_bytes // stride
+                if 1 <= cand_n <= MAX_COLLECTION_SPECTRA:
+                    n_spec = cand_n
+                    record_stride = stride
+                    data_off_in_rec = cand_hdr
+                    break
+
+    if n_spec is None or record_stride is None or data_off_in_rec is None:
+        return []
+
+    wn_first = float(h_info.get("wn_first", 4000.0))
+    wn_last = float(h_info.get("wn_last", 400.0))
+    # Thermo OMNIC .srs 0x012D series payloads store samples in ascending wavenumber order (wn_min -> wn_max),
+    # even though the embedded 0x02 header lists (wn_max, wn_min) like .spa/.spg.
+    wn_base = np.linspace(min(wn_first, wn_last), max(wn_first, wn_last), n_pts, dtype=np.float64)
+    y_hint = str(h_info.get("y_scale_hint", ""))
+
+    results: list[RawVendorSpectrum] = []
+    for idx in range(min(n_spec, MAX_COLLECTION_SPECTRA)):
+        rec_base = first_rec_off + idx * record_stride
+        y_start = rec_base + data_off_in_rec
+        if y_start + data_bytes > len(s_blk):
+            break
+        y = np.frombuffer(s_blk, dtype="<f4", count=n_pts, offset=y_start).astype(np.float64)
+        if not np.isfinite(y).all():
+            continue
+        rec_title = ""
+        if data_off_in_rec >= 32:
+            rec_title = _clean_cstr(s_blk[rec_base + 16 : rec_base + min(data_off_in_rec, 80)])
+        title = rec_title or (f"{file_title} #{idx + 1}" if file_title else f"{filename} #{idx + 1}")
+        y_scale = detect_y_scale(y, y_hint)
+        meta = dict(global_meta)
+        meta["reader"] = "thermo_srs"
+        meta["NPT"] = int(y.size)
+        meta["FXV"] = round(float(wn_base[0]), 4)
+        meta["LXV"] = round(float(wn_base[-1]), 4)
+        meta["subfile_index"] = idx
+        meta["SNM_DECODED"] = title
+        if "RES" in h_info:
+            meta["RES"] = h_info["RES"]
+        if "SCANS" in h_info:
+            meta["SCANS"] = h_info["SCANS"]
+        results.append(
+            RawVendorSpectrum(
+                wavenumbers=wn_base.copy(),
+                intensity=y,
+                y_scale=y_scale,
+                vendor_format="thermo_srs",
+                title=title,
+                metadata=meta,
+            )
+        )
+    return results
+
+
 def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[RawVendorSpectrum]:
-    """Zero-dependency parser for Thermo OMNIC `.spa` and `.spg` binary files."""
+    """Zero-dependency parser for Thermo OMNIC `.spa`, `.spg`, and `.srs` (Spectral Exte) binary files."""
     if not is_thermo_spa_or_spg(raw):
-        raise ValueError(f"Not a valid Thermo OMNIC .spa/.spg file: {filename}")
+        raise ValueError(f"Not a valid Thermo OMNIC .spa/.spg/.srs file: {filename}")
     is_group = raw[:32].startswith(b"Spectral Group File")
+    is_exte = raw[:32].startswith(b"Spectral Exte File")
     file_title = _clean_cstr(raw[30:286])
 
-    # Number of directory sections is at offset 294 (uint16), table starts at offset 304 (16 bytes/entry)
+    # Number of directory sections is at offset 294 (uint16), table starts at offset 304
+    # Standard .spa/.spg uses 16-byte entries (<HII...); .srs Spectral Exte uses 22-byte entries (<HQIII)
     n_sections = struct.unpack_from("<H", raw, 294)[0]
     if n_sections == 0 or n_sections > 4096:
         raise ValueError(f"Invalid Thermo OMNIC section count ({n_sections}) in {filename}")
 
     sections: list[tuple[int, int, int]] = []
     pos = 304
+    entry_stride = 22 if is_exte else 16
     for _ in range(n_sections):
-        if pos + 16 > len(raw):
+        if pos + entry_stride > len(raw):
             break
-        key, offset, length = struct.unpack_from("<HII", raw, pos)
+        if is_exte:
+            key, offset, length = struct.unpack_from("<HQI", raw, pos)
+        else:
+            key, offset, length = struct.unpack_from("<HII", raw, pos)
         if 0 < offset < len(raw) and length > 0 and offset + length <= len(raw):
             sections.append((int(key), int(offset), int(length)))
-        pos += 16
+        pos += entry_stride
 
     # Collect comments / instrument metadata across text sections (0x04, 0x1B, 0x1D)
     global_meta: dict[str, Any] = {
         "file": filename,
-        "reader": "thermo_spg" if is_group else "thermo_spa",
+        "reader": "thermo_srs" if is_exte else ("thermo_spg" if is_group else "thermo_spa"),
         "vendor": "Thermo Fisher OMNIC",
     }
     if file_title:
@@ -215,6 +365,11 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
                     global_meta.setdefault("INS", txt)
                     if "ATR" in txt.upper():
                         global_meta.setdefault("ACC", txt)
+
+    if is_exte:
+        srs_results = _parse_thermo_srs_series(raw, sections, global_meta, file_title, filename)
+        if srs_results:
+            return srs_results
 
     # Pair each 0x02 header block with its following 0x03 data block (supports both .spa and multi-spectrum .spg)
     headers_02 = [(off, ln) for k, off, ln in sections if k == 0x02]
@@ -293,15 +448,29 @@ def is_grams_spc(raw: bytes) -> bool:
             and np.isfinite(flast)
             and (abs(flast - ffirst) > 1.0 or bool(raw[0] & 0xC0))
         )
-    if fversn == 0x4D and len(raw) >= 288:
-        fnpts = struct.unpack_from("<I", raw, 4)[0]
-        ffirst, flast = struct.unpack_from("<ff", raw, 8)
-        return 10 <= fnpts <= MAX_VENDOR_POINTS and np.isfinite(ffirst) and np.isfinite(flast) and abs(flast - ffirst) > 1.0
+    if fversn == 0x4D and len(raw) >= 256:
+        fnpts_f, ffirst, flast = struct.unpack_from("<fff", raw, 4)
+        if not (np.isfinite(fnpts_f) and np.isfinite(ffirst) and np.isfinite(flast)):
+            return False
+        fnpts = int(round(fnpts_f))
+        return (
+            10 <= fnpts <= MAX_VENDOR_POINTS
+            and abs(fnpts_f - fnpts) < 1e-3
+            and (abs(flast - ffirst) > 1.0 or bool(raw[0] & 0xC0))
+        )
     return False
 
 
-def _decode_spc_y(buf: bytes, offset: int, n_pts: int, fexp: int, is_16bit: bool) -> tuple[np.ndarray, int]:
-    """Decode GRAMS SPC Y array (IEEE-754 float32 or fixed-point int32/int16 exponent scaling)."""
+def _decode_spc_y(
+    buf: bytes,
+    offset: int,
+    n_pts: int,
+    fexp: int,
+    is_16bit: bool,
+    *,
+    word_swap_32: bool = False,
+) -> tuple[np.ndarray, int]:
+    """Decode GRAMS SPC Y array (IEEE-754 float32 or fixed-point int32/int16; supports old 0x4D word-swapped int32)."""
     if fexp == -128:  # 0x80 signed -> IEEE 754 float32
         nbytes = n_pts * 4
         if offset + nbytes > len(buf):
@@ -317,7 +486,14 @@ def _decode_spc_y(buf: bytes, offset: int, n_pts: int, fexp: int, is_16bit: bool
     nbytes = n_pts * 4
     if offset + nbytes > len(buf):
         raise ValueError("Truncated SPC int32 Y block.")
-    raw_i = np.frombuffer(buf, dtype="<i4", count=n_pts, offset=offset).astype(np.float64)
+    if word_swap_32:
+        # Old 1986 Galactic LabCalc 0x4D format stores 32-bit signed integers with swapped 16-bit words (hi16, lo16)
+        raw_u16 = np.frombuffer(buf, dtype="<u2", count=n_pts * 2, offset=offset).reshape(-1, 2)
+        raw_i = ((raw_u16[:, 0].astype(np.uint32) << 16) | raw_u16[:, 1].astype(np.uint32)).view(np.int32).astype(
+            np.float64
+        )
+    else:
+        raw_i = np.frombuffer(buf, dtype="<i4", count=n_pts, offset=offset).astype(np.float64)
     return raw_i * (2.0 ** (float(fexp) - 32.0)), offset + nbytes
 
 
@@ -346,18 +522,18 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         fcmnt = _clean_cstr(raw[232:262])
         pos = 512
     else:
-        # Old 0x4D 256-byte header
-        fexper = raw[2]
-        fexp = struct.unpack_from("<b", raw, 3)[0]
-        fnpts = struct.unpack_from("<I", raw, 4)[0]
+        # Old 0x4D 224-byte header (1986 Galactic LabCalc/SpectraCalc format)
+        fexper = 0
+        fexp = struct.unpack_from("<h", raw, 2)[0]
+        fnpts = int(round(struct.unpack_from("<f", raw, 4)[0]))
         ffirst, flast = struct.unpack_from("<ff", raw, 8)
-        fnsub = 1
+        fnsub = MAX_COLLECTION_SPECTRA if bool(ftflgs & 0x04) else 1
         fxtype, fytype = raw[16], raw[17]
-        fres_str = ""
-        fsource = _clean_cstr(raw[32:48])
-        fmemo = _clean_cstr(raw[48:178])
+        fres_str = _clean_cstr(raw[24:32])
+        fsource = ""
+        fmemo = _clean_cstr(raw[64:194])
         fcmnt = ""
-        pos = 256
+        pos = 224
 
     if fnpts < 10 or fnpts > MAX_VENDOR_POINTS:
         raise ValueError(f"Invalid SPC point count ({fnpts}) in {filename}")
@@ -404,9 +580,12 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         pos += 32
 
         eff_npts = int(sub_npts) if (has_txyxys and 10 <= sub_npts <= MAX_VENDOR_POINTS) else int(fnpts)
-        eff_exp = int(sub_exp) if (sub_exp != 0 or fexp == 0) else int(fexp)
-        if fexp == -128:
+        if fexp == -128 or sub_exp == -128:
             eff_exp = -128
+        elif sub_exp != 0 or bool(sub_flgs & 0x01) or fexp == 0:
+            eff_exp = int(sub_exp)
+        else:
+            eff_exp = int(fexp)
 
         if has_txyxys:
             x_bytes = eff_npts * 4
@@ -419,7 +598,11 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         else:
             wn = np.linspace(float(ffirst), float(flast), eff_npts, dtype=np.float64)
 
-        y, pos = _decode_spc_y(raw, pos, eff_npts, eff_exp, is_16bit and not bool(sub_flgs & 0x08))
+        y_is_16 = is_16bit and not bool(sub_flgs & 0x08)
+        y_nbytes = eff_npts * (2 if (y_is_16 and eff_exp != -128) else 4)
+        if pos + y_nbytes > len(raw):
+            break
+        y, pos = _decode_spc_y(raw, pos, eff_npts, eff_exp, y_is_16, word_swap_32=(fversn == 0x4D))
         y_scale = detect_y_scale(y, y_hint)
         meta = dict(base_meta)
         meta["NPT"] = int(y.size)
@@ -816,105 +999,379 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
 
 
 # ---------------------------------------------------------------------------
-# 5. Pure-Python Zero-Dependency Bruker OPUS Fallback Decoder
+# 4b. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
 # ---------------------------------------------------------------------------
 
-def parse_opus_pure_python_bytes(raw: bytes, filename: str = "spectrum.0") -> RawVendorSpectrum:
-    """Zero-dependency pure-Python Bruker OPUS AB/TR float32 block decoder."""
+_ASP_SCALAR_RE = re.compile(r"^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$")
+
+
+def is_asp_spectrum(raw: bytes) -> bool:
+    """Detect 6-line-header single-column ASCII Spectral Profile (.asp) files."""
+    if len(raw) < 32 or b"\x00" in raw[:1024]:
+        return False
+    text = raw.decode("utf-8-sig", errors="replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 16:
+        return False
+    # First 6 header lines and first 10 data lines must each be a single scalar number
+    for ln in lines[:16]:
+        if not _ASP_SCALAR_RE.match(ln):
+            return False
+    try:
+        n_f = float(lines[0])
+        n_pts = int(round(n_f))
+        x_first = float(lines[1])
+        x_last = float(lines[2])
+    except ValueError:
+        return False
+    if not (
+        abs(n_f - n_pts) < 1e-6
+        and 10 <= n_pts <= MAX_VENDOR_POINTS
+        and np.isfinite(x_first)
+        and np.isfinite(x_last)
+        and abs(x_first - x_last) > 1.0
+    ):
+        return False
+    # Remaining line count must match declared point count
+    return len(lines) - 6 == n_pts
+
+
+def parse_asp_bytes(raw: bytes, filename: str = "spectrum.asp") -> list[RawVendorSpectrum]:
+    """Zero-dependency parser for 6-line-header single-column ASCII Spectral Profile (.asp) files."""
+    if not is_asp_spectrum(raw):
+        raise ValueError(f"Not a valid ASCII .asp spectrum file: {filename}")
+    text = raw.decode("utf-8-sig", errors="replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    n_pts = int(round(float(lines[0])))
+    x_first = float(lines[1])
+    x_last = float(lines[2])
+    x_unit = lines[3]
+    y_unit = lines[4]
+    asp_mode = lines[5]
+
+    try:
+        y = np.asarray([float(v) for v in lines[6 : 6 + n_pts]], dtype=np.float64)
+    except ValueError as exc:
+        raise ValueError(f"Invalid numeric Y value in .asp file {filename}: {exc}") from exc
+    if y.size != n_pts or not np.isfinite(y).all():
+        raise ValueError(f"Malformed or non-finite Y values in .asp file: {filename}")
+
+    wn = np.linspace(x_first, x_last, n_pts, dtype=np.float64)
+    y_scale = detect_y_scale(y, "")
+    meta: dict[str, Any] = {
+        "file": filename,
+        "reader": "ascii_asp",
+        "vendor": "ASCII Spectral Profile (.asp)",
+        "NPT": int(n_pts),
+        "FXV": round(float(wn[0]), 4),
+        "LXV": round(float(wn[-1]), 4),
+        "asp_x_unit": x_unit,
+        "asp_y_unit": y_unit,
+        "asp_mode": asp_mode,
+        "SNM_DECODED": filename,
+    }
+    return [
+        RawVendorSpectrum(
+            wavenumbers=wn,
+            intensity=y,
+            y_scale=y_scale,
+            vendor_format="ascii_asp",
+            title=filename,
+            metadata=meta,
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 5. Pure-Python Zero-Dependency Bruker OPUS Fallback Decoder (1D & 3D)
+# ---------------------------------------------------------------------------
+
+def _parse_opus_param_block(raw: bytes, ptr: int, blen: int) -> dict[str, Any]:
+    """Decode a Bruker OPUS tagged parameter block into a Python dictionary."""
+    p = ptr
+    end = ptr + blen
+    pdict: dict[str, Any] = {}
+    while p + 8 <= end:
+        tag = raw[p : p + 4]
+        if tag[3] == 0 and all(32 <= c < 127 for c in tag[:3]):
+            tname = tag[:3].decode("ascii")
+            if tname == "END":
+                break
+            ptype, plen_w = struct.unpack_from("<HH", raw, p + 4)
+            vs = p + 8
+            vl = plen_w * 2
+            if vs + vl > end:
+                break
+            vraw = raw[vs : vs + vl]
+            if ptype == 0 and vl >= 4:
+                pdict[tname] = struct.unpack_from("<i", vraw, 0)[0]
+            elif ptype == 1 and vl >= 8:
+                pdict[tname] = struct.unpack_from("<d", vraw, 0)[0]
+            elif ptype in (2, 3, 4):
+                pdict[tname] = _clean_cstr(vraw)
+            p = vs + vl
+        else:
+            break
+    return pdict
+
+
+def has_opus_multidim_block(raw: bytes) -> bool:
+    """Return True if a Bruker OPUS binary contains a 3D multi-spectrum (type[5] == 2) spectral data block."""
     if len(raw) < 24 or raw[:4] != b"\x0a\x0a\xfe\xfe":
-        raise ValueError(f"Not a Bruker OPUS binary file: {filename}")
+        return False
     dir_off, _max_blk, num_blk = struct.unpack_from("<III", raw, 12)
-
-    # OPUS block type bits: low byte 0x0F = AB data, 0x1F = AB data params, 0x07/0x17 = TR/SM
-    ab_data: tuple[int, int] | None = None
-    tr_data: tuple[int, int] | None = None
-    params_by_type: dict[int, dict[str, Any]] = {}
-
-    for i in range(min(num_blk, 256)):
+    for i in range(min(num_blk, 512)):
         off = dir_off + i * 12
         if off + 12 > len(raw):
             break
         btype, chunk_words, ptr = struct.unpack_from("<III", raw, off)
         blen = chunk_words * 4
-        if ptr + blen > len(raw) or blen < 4:
+        if ptr == 0 or ptr + blen > len(raw) or blen < 32:
             continue
-        db_kind = btype & 0xFFFF
-        # Data status blocks: AB data = 0x100F (or low byte 0x0F with bit 12 set), TR = 0x1007 / 0x1407
-        if (btype & 0xFF) == 0x0F and (btype & 0x1000):
-            ab_data = (ptr, blen)
-        elif (btype & 0xFF) in (0x07, 0x0B) and (btype & 0x1000) and tr_data is None:
-            tr_data = (ptr, blen)
-        elif (btype & 0xFF) in (0x1F, 0x17, 0x1B, 0x20, 0x30, 0x40, 0x50, 0x60):
-            # Parameter block
-            p = ptr
-            end = ptr + blen
-            pdict: dict[str, Any] = {}
-            while p + 8 <= end:
-                tag = raw[p : p + 4]
-                if tag[3] == 0 and all(32 <= c < 127 for c in tag[:3]):
-                    tname = tag[:3].decode("ascii")
-                    if tname == "END":
-                        break
-                    ptype, plen_w = struct.unpack_from("<HH", raw, p + 4)
-                    vs = p + 8
-                    vl = plen_w * 2
-                    if vs + vl > end:
-                        break
-                    vraw = raw[vs : vs + vl]
-                    if ptype == 0 and vl >= 4:
-                        pdict[tname] = struct.unpack_from("<i", vraw, 0)[0]
-                    elif ptype == 1 and vl >= 8:
-                        pdict[tname] = struct.unpack_from("<d", vraw, 0)[0]
-                    elif ptype in (2, 3, 4):
-                        pdict[tname] = _clean_cstr(vraw)
-                    p = vs + vl
-                else:
-                    break
+        b0 = btype & 0xFF
+        b1 = (btype >> 8) & 0xFF
+        type5 = (btype >> 19) & 0x7
+        if type5 == 2 and b0 == 0x0F and b1 in (0x10, 0x14, 0x18, 0x1C):
+            _, n_spec, hdr_sz, data_bytes, subhdr_bytes = struct.unpack_from("<5I", raw, ptr)
+            if (
+                n_spec > 1
+                and hdr_sz >= 20
+                and data_bytes >= 40
+                and data_bytes % 4 == 0
+                and hdr_sz + n_spec * (data_bytes + subhdr_bytes) <= blen
+            ):
+                return True
+    return False
+
+
+def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectrum.0") -> list[RawVendorSpectrum]:
+    """Zero-dependency pure-Python Bruker OPUS decoder supporting 1D and 3D multi-spectrum blocks."""
+    if len(raw) < 24 or raw[:4] != b"\x0a\x0a\xfe\xfe":
+        raise ValueError(f"Not a Bruker OPUS binary file: {filename}")
+    dir_off, _max_blk, num_blk = struct.unpack_from("<III", raw, 12)
+
+    # Index blocks by (b0, b1, type5) where:
+    #   b0: data/param class (0x0F ratioed data, 0x07 sample data, 0x0B ref data, +0x10 for data-status params)
+    #   b1: spectrum kind (0x10 AB, 0x14 TR, 0x18 KM, 0x1C RA/Z, 0x04 ScSm/ScRf, 0x08 Ig, 0x0C Ph)
+    #   type5 = (btype >> 19) & 0x7: 0 = primary 1D data, 2 = 3D DataSeries (1 = Compound Info, 5 = extra/history -> skip!)
+    data_blocks: dict[tuple[int, int, int], list[tuple[int, int]]] = {}
+    param_blocks: dict[tuple[int, int, int], dict[str, Any]] = {}
+    global_meta: dict[str, Any] = {"file": filename, "reader": "opus_pure_python", "vendor": "Bruker OPUS"}
+
+    for i in range(min(num_blk, 512)):
+        off = dir_off + i * 12
+        if off + 12 > len(raw):
+            break
+        btype, chunk_words, ptr = struct.unpack_from("<III", raw, off)
+        blen = chunk_words * 4
+        if ptr == 0 or ptr + blen > len(raw) or blen < 4:
+            continue
+        b0 = btype & 0xFF
+        b1 = (btype >> 8) & 0xFF
+        type5 = (btype >> 19) & 0x7
+        if type5 not in (0, 2):
+            # Skip non-spectral auxiliary/report/history blocks (type5=1 Compound Info e.g. 0x0048100F, type5=5 history)
+            continue
+
+        if b0 in (0x0F, 0x07, 0x0B):
+            data_blocks.setdefault((b0, b1, type5), []).append((ptr, blen))
+        elif b0 in (0x10, 0x17, 0x1B, 0x1F, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48, 0x60, 0x68, 0xA0):
+            pdict = _parse_opus_param_block(raw, ptr, blen)
             if pdict:
-                params_by_type[db_kind] = pdict
+                param_blocks[(b0, b1, type5)] = pdict
+                if type5 == 0 and b0 in (0x20, 0x30, 0x40, 0x60, 0xA0):
+                    for k, v in pdict.items():
+                        global_meta.setdefault(k, v)
 
-    chosen = ab_data if ab_data is not None else tr_data
-    y_scale = "AB" if ab_data is not None else "TR_PERCENT"
-    if chosen is None:
-        raise ValueError(f"No AB/TR data block found by pure-Python OPUS decoder in {filename}")
+    def _apply_csf(arr: np.ndarray, pdict: dict[str, Any]) -> np.ndarray:
+        csf = pdict.get("CSF")
+        if isinstance(csf, (int, float)) and np.isfinite(csf) and csf > 0.0 and abs(float(csf) - 1.0) > 1e-12:
+            return arr * float(csf)
+        return arr
 
-    ptr, blen = chosen
-    n_floats = blen // 4
-    if n_floats < 10 or n_floats > MAX_VENDOR_POINTS:
-        raise ValueError(f"Invalid OPUS data block length ({n_floats} floats) in {filename}")
-    y = np.frombuffer(raw, dtype="<f4", count=n_floats, offset=ptr).astype(np.float64)
+    # Priority order: 3D multi-spectrum ratioed blocks (type5=2), then 1D ratioed blocks (type5=0)
+    priority: list[tuple[tuple[int, int, int], str]] = [
+        ((0x0F, 0x10, 2), "AB"),
+        ((0x0F, 0x10, 0), "AB"),
+        ((0x0F, 0x14, 2), "TR_PERCENT"),
+        ((0x0F, 0x14, 0), "TR_PERCENT"),
+        ((0x0F, 0x18, 2), "KM"),
+        ((0x0F, 0x18, 0), "KM"),
+        ((0x0F, 0x1C, 2), "REFLECTANCE"),
+        ((0x0F, 0x1C, 0), "REFLECTANCE"),
+        ((0x07, 0x10, 0), "TR_PERCENT"),
+        ((0x0B, 0x10, 0), "TR_PERCENT"),
+    ]
 
-    # Locate FXV / LXV / NPT from parameter blocks (prefer AB data-status block 0x101F)
-    fxv, lxv, npt = 4000.0, 400.0, n_floats
-    merged_meta: dict[str, Any] = {"file": filename, "reader": "opus_pure_python", "vendor": "Bruker OPUS"}
-    for pdict in params_by_type.values():
-        merged_meta.update(pdict)
-    for pref_key in (0x101F, 0x1017, 0x101B):
-        if pref_key in params_by_type:
-            pd = params_by_type[pref_key]
-            if "FXV" in pd and "LXV" in pd:
-                fxv = float(pd["FXV"])
-                lxv = float(pd["LXV"])
-                npt = int(pd.get("NPT", n_floats))
-                break
-    else:
-        if "FXV" in merged_meta and "LXV" in merged_meta:
-            fxv = float(merged_meta["FXV"])
-            lxv = float(merged_meta["LXV"])
-            npt = int(merged_meta.get("NPT", n_floats))
+    for key, scale_hint in priority:
+        cands = data_blocks.get(key)
+        if not cands:
+            continue
+        b0, b1, type5 = key
+        pdict = param_blocks.get((b0 | 0x10, b1, type5), {})
+        z_params = param_blocks.get((0x10, 0x1C, 2), {}) if type5 == 2 else {}
 
-    if 10 <= npt <= y.size:
-        y = y[:npt]
-    wn = np.linspace(fxv, lxv, y.size, dtype=np.float64)
-    y_scale = detect_y_scale(y, "AB" if ab_data is not None else "TR_PERCENT")
-    return RawVendorSpectrum(
-        wavenumbers=wn,
-        intensity=y,
-        y_scale=y_scale,
-        vendor_format="opus_pure_python",
-        title=str(merged_meta.get("SNM", filename)),
-        metadata=merged_meta,
-    )
+        if type5 == 2:
+            # 3D multi-spectrum OPUS block: 32-byte header (_, n_spec, hdr_sz, data_bytes, subhdr_bytes, ...)
+            for ptr, blen in cands:
+                if blen < 32:
+                    continue
+                _flags, n_spec, hdr_sz, data_bytes, subhdr_bytes = struct.unpack_from("<5I", raw, ptr)
+                stride = data_bytes + subhdr_bytes
+                if not (
+                    1 <= n_spec <= MAX_COLLECTION_SPECTRA
+                    and hdr_sz >= 20
+                    and data_bytes >= 40
+                    and data_bytes % 4 == 0
+                    and hdr_sz + n_spec * stride <= blen
+                ):
+                    continue
+                n_floats = data_bytes // 4
+                if n_floats > MAX_VENDOR_POINTS:
+                    continue
+                fxv = float(pdict.get("FXV", global_meta.get("FXV", 4000.0)))
+                lxv = float(pdict.get("LXV", global_meta.get("LXV", 400.0)))
+                npt = int(pdict.get("NPT", n_floats))
+                eff_n = npt if (10 <= npt <= n_floats) else n_floats
+                wn_base = np.linspace(fxv, lxv, eff_n, dtype=np.float64)
+                base_title = str(global_meta.get("SNM", filename))
+
+                out_3d: list[RawVendorSpectrum] = []
+                for k in range(n_spec):
+                    s_off = ptr + hdr_sz + k * stride
+                    y_k = np.frombuffer(raw, dtype="<f4", count=n_floats, offset=s_off).astype(np.float64)[:eff_n]
+                    if not np.isfinite(y_k).all():
+                        continue
+                    y_k = _apply_csf(y_k, pdict)
+                    y_scale = detect_y_scale(y_k, scale_hint)
+                    meta = {**global_meta, **pdict}
+                    meta["file"] = filename
+                    meta["reader"] = "opus_pure_python_3d"
+                    meta["NPT"] = int(eff_n)
+                    meta["FXV"] = round(float(wn_base[0]), 4)
+                    meta["LXV"] = round(float(wn_base[-1]), 4)
+                    meta["subfile_index"] = k
+                    if z_params and "FXV" in z_params and "LXV" in z_params and n_spec > 1:
+                        z_val = float(z_params["FXV"]) + (float(z_params["LXV"]) - float(z_params["FXV"])) * (
+                            k / float(n_spec - 1)
+                        )
+                        meta["z_value"] = round(z_val, 4)
+                        if "DXU" in z_params:
+                            meta["z_unit"] = str(z_params["DXU"])
+                    title = f"{base_title} #{k + 1}" if n_spec > 1 else base_title
+                    meta["SNM_DECODED"] = title
+                    out_3d.append(
+                        RawVendorSpectrum(
+                            wavenumbers=wn_base.copy(),
+                            intensity=y_k,
+                            y_scale=y_scale,
+                            vendor_format="opus_pure_python_3d",
+                            title=title,
+                            metadata=meta,
+                        )
+                    )
+                if out_3d:
+                    return out_3d
+        else:
+            # 1D OPUS data block (with MNY/MXY cross-check when data-status bounds are present)
+            valid_1d: list[tuple[bool, np.ndarray, int]] = []
+            mny = pdict.get("MNY")
+            mxy = pdict.get("MXY")
+            has_minmax = (
+                isinstance(mny, (int, float))
+                and isinstance(mxy, (int, float))
+                and np.isfinite(mny)
+                and np.isfinite(mxy)
+                and float(mxy) >= float(mny)
+            )
+            for ptr, blen in cands:
+                n_floats = blen // 4
+                if not (10 <= n_floats <= MAX_VENDOR_POINTS):
+                    continue
+                npt = int(pdict.get("NPT", n_floats))
+                if "NPT" in pdict and n_floats < npt:
+                    continue
+                eff_n = npt if (10 <= npt <= n_floats) else n_floats
+                y_raw = np.frombuffer(raw, dtype="<f4", count=eff_n, offset=ptr).astype(np.float64)
+                if not np.isfinite(y_raw).all():
+                    continue
+                y = _apply_csf(y_raw, pdict)
+                minmax_ok = True
+                if has_minmax:
+                    span = max(abs(float(mxy) - float(mny)), 1.0)
+                    tol = 1e-2 * span + 1e-3
+                    raw_match = (abs(float(np.min(y_raw)) - float(mny)) <= tol and abs(float(np.max(y_raw)) - float(mxy)) <= tol)
+                    csf_match = (abs(float(np.min(y)) - float(mny)) <= tol and abs(float(np.max(y)) - float(mxy)) <= tol)
+                    minmax_ok = raw_match or csf_match
+                valid_1d.append((minmax_ok, y, eff_n))
+
+            if valid_1d:
+                # Prefer candidates verified against data-status MNY/MXY
+                valid_1d.sort(key=lambda item: (0 if item[0] else 1))
+                _ok, y, eff_n = valid_1d[0]
+                fxv = float(pdict.get("FXV", global_meta.get("FXV", 4000.0)))
+                lxv = float(pdict.get("LXV", global_meta.get("LXV", 400.0)))
+                wn = np.linspace(fxv, lxv, eff_n, dtype=np.float64)
+                y_scale = detect_y_scale(y, scale_hint)
+                meta = {**global_meta, **pdict}
+                meta["file"] = filename
+                meta["reader"] = "opus_pure_python"
+                meta["NPT"] = int(eff_n)
+                return [
+                    RawVendorSpectrum(
+                        wavenumbers=wn,
+                        intensity=y,
+                        y_scale=y_scale,
+                        vendor_format="opus_pure_python",
+                        title=str(meta.get("SNM", filename)),
+                        metadata=meta,
+                    )
+                ]
+
+    # Single-beam fallback: ScSm (0x07, 0x04, type5=0) + ScRf (0x0B, 0x04, type5=0) -> Beer-Lambert -log10(ScSm/ScRf)
+    sm_cands = data_blocks.get((0x07, 0x04, 0))
+    rf_cands = data_blocks.get((0x0B, 0x04, 0))
+    if sm_cands and rf_cands:
+        sm_ptr, sm_len = sm_cands[0]
+        rf_ptr, rf_len = rf_cands[0]
+        sm_p = param_blocks.get((0x17, 0x04, 0), {})
+        rf_p = param_blocks.get((0x1B, 0x04, 0), {})
+        n_sm = int(sm_p.get("NPT", sm_len // 4))
+        n_rf = int(rf_p.get("NPT", rf_len // 4))
+        if 10 <= n_sm <= sm_len // 4 and 10 <= n_rf <= rf_len // 4 and "FXV" in sm_p and "FXV" in rf_p:
+            y_sm = _apply_csf(np.frombuffer(raw, dtype="<f4", count=n_sm, offset=sm_ptr).astype(np.float64), sm_p)
+            y_rf = _apply_csf(np.frombuffer(raw, dtype="<f4", count=n_rf, offset=rf_ptr).astype(np.float64), rf_p)
+            x_sm = np.linspace(float(sm_p["FXV"]), float(sm_p["LXV"]), n_sm, dtype=np.float64)
+            x_rf = np.linspace(float(rf_p["FXV"]), float(rf_p["LXV"]), n_rf, dtype=np.float64)
+            if x_sm[0] > x_sm[-1]:
+                x_sm, y_sm = x_sm[::-1], y_sm[::-1]
+            if x_rf[0] > x_rf[-1]:
+                x_rf, y_rf = x_rf[::-1], y_rf[::-1]
+            lo_ov, hi_ov = max(float(x_sm[0]), float(x_rf[0])), min(float(x_sm[-1]), float(x_rf[-1]))
+            m_ov = (x_sm >= lo_ov) & (x_sm <= hi_ov)
+            if int(np.sum(m_ov)) >= 10:
+                wn = x_sm[m_ov]
+                rf_i = np.interp(wn, x_rf, y_rf)
+                ratio = np.clip(y_sm[m_ov] / np.where(np.abs(rf_i) < 1e-12, np.nan, rf_i), 1e-6, 1e6)
+                y_ab = -np.log10(ratio)
+                meta = {**global_meta, **sm_p, "file": filename, "reader": "opus_pure_python_smrf", "opus_single_beam_beer_lambert": True}
+                return [
+                    RawVendorSpectrum(
+                        wavenumbers=wn,
+                        intensity=y_ab,
+                        y_scale="AB",
+                        vendor_format="opus_pure_python_smrf",
+                        title=str(meta.get("SNM", filename)),
+                        metadata=meta,
+                    )
+                ]
+
+    raise ValueError(f"No valid AB/TR/KM/ScSm+ScRf data block found by pure-Python OPUS decoder in {filename}")
+
+
+def parse_opus_pure_python_bytes(raw: bytes, filename: str = "spectrum.0") -> RawVendorSpectrum:
+    """Zero-dependency pure-Python Bruker OPUS single-spectrum decoder (returns first spectrum)."""
+    return parse_opus_collection_pure_python_bytes(raw, filename=filename)[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1041,7 +1498,7 @@ def encode_perkinelmer_sp_bytes(
 
 
 def load_multi_vendor_bytes(raw: bytes, filename: str = "spectrum") -> list[RawVendorSpectrum]:
-    """Auto-detect and decode Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, Bruker OPUS, or tabular CSV/TSV."""
+    """Auto-detect and decode Thermo .spa/.spg/.srs, GRAMS .spc, PerkinElmer .sp, Bruker OPUS, ASCII .asp, or tabular CSV/TSV."""
     if is_thermo_spa_or_spg(raw):
         return parse_thermo_spa_bytes(raw, filename=filename)
     if is_grams_spc(raw):
@@ -1049,7 +1506,9 @@ def load_multi_vendor_bytes(raw: bytes, filename: str = "spectrum") -> list[RawV
     if is_perkinelmer_sp(raw):
         return parse_perkinelmer_sp_bytes(raw, filename=filename)
     if len(raw) >= 24 and raw[:4] == b"\x0a\x0a\xfe\xfe":
-        return [parse_opus_pure_python_bytes(raw, filename=filename)]
+        return parse_opus_collection_pure_python_bytes(raw, filename=filename)
+    if is_asp_spectrum(raw):
+        return parse_asp_bytes(raw, filename=filename)
     return parse_tabular_spectrum_bytes(raw, filename=filename)
 
 

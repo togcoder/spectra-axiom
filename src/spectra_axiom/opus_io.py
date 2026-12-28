@@ -985,7 +985,7 @@ def _extract_opus_binary_meta(raw: bytes) -> dict[str, Any]:
 
 
 SUPPORTED_SPECTRUM_EXTENSIONS: tuple[str, ...] = (
-    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".spc", ".sp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
+    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".srs", ".spc", ".sp", ".asp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
 )
 
 
@@ -1032,10 +1032,14 @@ def load_spectrum_collection(
 ) -> list[Spectrum]:
     """Load one or more FTIR spectra from any supported vendor format (.0/.1/.2, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv/.txt)."""
     from spectra_axiom.vendor_io import (
+        has_opus_multidim_block,
+        is_asp_spectrum,
         is_grams_spc,
         is_perkinelmer_sp,
         is_thermo_spa_or_spg,
+        parse_asp_bytes,
         parse_grams_spc_bytes,
+        parse_opus_collection_pure_python_bytes,
         parse_perkinelmer_sp_bytes,
         parse_tabular_spectrum_bytes,
         parse_thermo_spa_bytes,
@@ -1069,8 +1073,26 @@ def load_spectrum_collection(
             )
         ]
 
-    # 2. Bruker OPUS binary
+    # 2. Bruker OPUS binary (supports both 1D single-spectrum and 3D multi-spectrum OPUS files)
     if head.startswith(OPUS_MAGIC_PREFIX):
+        if has_opus_multidim_block(raw_bytes):
+            bin_meta = _extract_opus_binary_meta(raw_bytes)
+            raw_list = parse_opus_collection_pure_python_bytes(raw_bytes, file_path.name)
+            out_col: list[Spectrum] = []
+            for r in raw_list:
+                r.metadata = {**bin_meta, **r.metadata}
+                out_col.append(
+                    _condition_raw_vendor(
+                        r,
+                        modality=modality,
+                        grid_step_cm1=grid_step_cm1,
+                        auto_denoise=auto_denoise,
+                        suppress_water_vapor=suppress_water_vapor,
+                        micro_mode=micro_mode,
+                        auto_strip_nc_filter=auto_strip_nc_filter,
+                    )
+                )
+            return out_col
         return [
             load_opus_file(
                 file_path,
@@ -1131,7 +1153,23 @@ def load_spectrum_collection(
             for r in raw_list
         ]
 
-    # 6. Shimadzu / JASCO / Generic CSV / TSV / TXT / ASC / DPT
+    # 6. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
+    if is_asp_spectrum(raw_bytes):
+        raw_list = parse_asp_bytes(raw_bytes, file_path.name)
+        return [
+            _condition_raw_vendor(
+                r,
+                modality=modality,
+                grid_step_cm1=grid_step_cm1,
+                auto_denoise=auto_denoise,
+                suppress_water_vapor=suppress_water_vapor,
+                micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
+            )
+            for r in raw_list
+        ]
+
+    # 7. Shimadzu / JASCO / Generic CSV / TSV / TXT / ASC / DPT
     if ext in (".csv", ".tsv", ".txt", ".asc", ".dpt") or (b"\x00" not in raw_bytes[:1024]):
         try:
             raw_list = parse_tabular_spectrum_bytes(raw_bytes, file_path.name)
@@ -1205,12 +1243,28 @@ def load_opus_file(
 
     bin_meta = _extract_opus_binary_meta(raw_bytes)
 
+    # 3D multi-spectrum OPUS files: decode cleanly via pure-Python 3D reader regardless of optional backends
+    from spectra_axiom.vendor_io import has_opus_multidim_block, parse_opus_collection_pure_python_bytes
+
+    if has_opus_multidim_block(raw_bytes):
+        raw_sp = parse_opus_collection_pure_python_bytes(raw_bytes, file_path.name)[0]
+        raw_sp.metadata = {**bin_meta, **raw_sp.metadata}
+        return _condition_raw_vendor(
+            raw_sp,
+            modality=modality,
+            grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
+        )
+
     # Primary backend: brukeropus
     try:
         from brukeropus import read_opus  # type: ignore
 
         opus = read_opus(str(file_path))
-        dkeys = list(getattr(opus, "data_keys", []))
+        dkeys = list(getattr(opus, "all_data_keys", None) or getattr(opus, "data_keys", []))
         block = None
         is_tr = False
         for key in ("a", "ab"):
@@ -1254,6 +1308,8 @@ def load_opus_file(
         if not smrf_recovered:
             wn = np.asarray(block.x, dtype=float)
             y = np.asarray(block.y, dtype=float)
+            if y.ndim == 2 and y.shape[0] >= 1:
+                y = y[0]
         meta: dict[str, Any] = dict(bin_meta)
         meta["file"] = file_path.name
         meta["reader"] = "brukeropus_smrf" if smrf_recovered else "brukeropus"
