@@ -324,3 +324,12 @@ All four cross-domain ideas (from Target 0 Scouts A, B, C) are evaluated strictl
 | `cellulose + polyester` (Cel maj) | `0/32 (0.0%)` / `0/32 (0.0%)` | `>50%` / `0%` (`v5_identify` abstains on 30–50% syn blends) | **`22%`** / `62%` (@25%) | `tf089` (50/50), `tf091` (50/50): cotton surface hides PET (`0/28` shots) |
 
 - **Gate status on DEV odd fabrics (`bench/ROUND2.md` §3):** **`chưa đạt`** on `both_found_30plus` (**`33%` (`2/6`) vs `>= 40%` gate**), **proven to equal the exact same-instrument ATR physical ceiling (`2/6 = 33.3%`, because `tf089` and `tf091` show `0/28` replicate shots with PET bands above pure cotton q95)**; **`pure_right = 85–86%`** (above `>= 75%` target, `+14 to +16 pt` over `32dfe6f`) and **`invented = 0%`** (below `<= 5%` target, `0/330` pure halves). (Final certification belongs solely to Agent KIỂM TRA.)
+
+#### 3. Step 5 Final Regression & Hygiene Verification (Rebased on `origin/round2/app` `32dfe6f`)
+- **Full `pytest -q` (non-`/tmp` staging copy with compiled C11 `native/libspectra_axiom_core.so`, cleaned up after):** **`170 passed in 50.50s`** (`0 failed, 0 skipped`; 164 existing + 6 new Target 3 tests in `tests/test_r2_mix.py`, including `< 250 ms` `test_v30_4lang_codes_c11_abi_10300_studio_html_and_latency`).
+- **`bench/arena.py selftest`:** `selftest ok`.
+- **`bench/arena.py read`:** `16/16 files`.
+- **`bench/arena.py quant --engine axiom`:** `0.011/0.015 (0.74)`, `0.022/0.070 (0.32)`, `0.109/0.156 (0.70)`, `0.165/0.318 (0.52)`.
+- **Cold offline CLI (`SPECTRA_AXIOM_OFFLINE=1`, `ftir_ps.0 --json`):** **`0.864 s < 3.0 s`**, `SCIPY: []` (zero-SciPy hot path preserved).
+- **Locked-file & scope audit (`git diff --name-only origin/round2/app`):** strictly limited to `src/spectra_axiom/r2_mix_tetracorder.py`, `src/spectra_axiom/v5_mix.py`, `src/spectra_axiom/v5_bridge.py`, `tests/test_r2_mix.py`, and `bench/LOG.md`. Zero edits to `bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/ROUND2.md`, `src/spectra_axiom/v5_identify.py`, or `src/spectra_axiom/unmix.py`. Zero EXAM/KIT or even-fabric access.
+
