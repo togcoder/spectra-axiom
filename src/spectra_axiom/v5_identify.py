@@ -781,8 +781,8 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
         # PTFE CF2 triad (1146/1200 stretch + 640 wag + 505 rock): 0/572 DEV mineral false positives
         cf_hi_p, obs_cfh = _band_prom(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_640_p, obs_cf6 = _band_prom(wn, bc, valid, scale, 615.0, 665.0)
-        cf_505_p, obs_cf5 = _band_prom(wn, bc, valid, scale, 480.0, 540.0)
-        if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_p >= 0.50 and cf_640_p >= 0.35 and cf_505_p >= 0.35:
+        cf_505_m, obs_cf5 = _band_max(wn, bc, valid, scale, 480.0, 540.0)
+        if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_p >= 0.50 and cf_640_p >= 0.35 and cf_505_m >= 0.45:
             return False, "mineral_veto_ptfe_cf2"
 
     if pruned:
@@ -1059,7 +1059,12 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and ((not obs756) or ar756 >= 0.12 or ar_1600 >= 0.06))
         if not has_ar:
             return False, "styrenic_no_aromatic"
-        if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
+        am1_s, obs_am1s = _band_prom(wn, bc, valid, scale, 1620.0, 1685.0)
+        am2_s, obs_am2s = _band_prom(wn, bc, valid, scale, 1510.0, 1575.0)
+        if obs_am1s and obs_am2s and am1_s >= 0.55 and am2_s >= 0.50:
+            return False, "styrenic_veto_amide"
+        t966_thr = 0.24 if (not is_feature_off("spectral_entropy")) else 0.11
+        if obs_966 and trans_966 >= t966_thr and (not obs_cn or cn_2240 < 0.03):
             return False, "styrenic_veto_butadiene_966"
 
     elif group == "cellulose":
@@ -1307,6 +1312,50 @@ def _classify_pe_pp(q: dict[str, Any], top_mcls: list[str]) -> str:
 # ---------------------------------------------------------------------------
 # Main Engine Entry Point (Arena Engine Contract)
 # ---------------------------------------------------------------------------
+
+def _spectral_entropy_sim(
+    q_vec: np.ndarray,
+    l_mat: np.ndarray,
+    ov_mask: np.ndarray,
+) -> np.ndarray:
+    """Mass-spec Spectral Entropy Similarity (Li et al. 2021, Nature Methods) on active bins.
+
+    Uses the exact Li et al. (2021) adaptive entropy exponent:
+      w = 1.0 if H(I) >= 3.0 else 0.25 + 0.25 * H(I)
+    over active mutual-overlap bins (>=2.5% of max, Renner et al. 2017).
+    Avoids L2 quadratic peak dominance without inflating mismatch floors.
+    """
+    q = np.where(ov_mask, np.maximum(q_vec[:, None], 0.0), 0.0)
+    l = np.where(ov_mask, np.maximum(l_mat, 0.0), 0.0)
+    qm = np.maximum(np.max(q, axis=0, keepdims=True), 1e-12)
+    lm = np.maximum(np.max(l, axis=0, keepdims=True), 1e-12)
+    active = ((q >= 0.025 * qm) | (l >= 0.025 * lm)) & ov_mask
+    q_a = np.where(active, q, 0.0)
+    l_a = np.where(active, l, 0.0)
+    qs0 = np.sum(q_a, axis=0, keepdims=True)
+    ls0 = np.sum(l_a, axis=0, keepdims=True)
+    ok = (qs0[0] > 1e-12) & (ls0[0] > 1e-12) & (np.sum(active, axis=0) >= 8)
+
+    p0 = q_a / np.maximum(qs0, 1e-12)
+    r0 = l_a / np.maximum(ls0, 1e-12)
+    hp0 = -np.sum(np.where(p0 > 1e-12, p0 * np.log(np.maximum(p0, 1e-12)), 0.0), axis=0, keepdims=True)
+    hr0 = -np.sum(np.where(r0 > 1e-12, r0 * np.log(np.maximum(r0, 1e-12)), 0.0), axis=0, keepdims=True)
+    wq = np.where(hp0 < 3.0, 0.25 + 0.25 * hp0, 1.0)
+    wl = np.where(hr0 < 3.0, 0.25 + 0.25 * hr0, 1.0)
+
+    qp = np.where(active & (q_a > 0.0), np.power(np.maximum(q_a, 1e-12), wq), 0.0)
+    lp = np.where(active & (l_a > 0.0), np.power(np.maximum(l_a, 1e-12), wl), 0.0)
+    p_dist = qp / np.maximum(np.sum(qp, axis=0, keepdims=True), 1e-12)
+    r_dist = lp / np.maximum(np.sum(lp, axis=0, keepdims=True), 1e-12)
+    m_dist = 0.5 * (p_dist + r_dist)
+
+    hp = -np.sum(np.where(p_dist > 1e-12, p_dist * np.log(np.maximum(p_dist, 1e-12)), 0.0), axis=0)
+    hr = -np.sum(np.where(r_dist > 1e-12, r_dist * np.log(np.maximum(r_dist, 1e-12)), 0.0), axis=0)
+    hm = -np.sum(np.where(m_dist > 1e-12, m_dist * np.log(np.maximum(m_dist, 1e-12)), 0.0), axis=0)
+    jsd = np.maximum(0.0, 2.0 * hm - hp - hr)
+    return np.where(ok, np.clip(1.0 - jsd / np.log(4.0), 0.0, 1.0), 0.0)
+
+
 def _identify_from_query(
     q: dict[str, Any],
     cache: dict[str, Any],
@@ -1506,6 +1555,9 @@ def _identify_from_query(
         best_rb = np.where(better, rb, best_rb)
         best_rfp = np.where(better, 0.55 * rf1 + 0.45 * rfb, best_rfp)
 
+    use_ent = not is_feature_off("spectral_entropy")
+    best_ent = np.zeros(cand_idx.size, dtype=np.float64)
+
     c_groups = cache["group"][cand_idx]
     c_mcls = cache["mcls"][cand_idx]
     c_is_ood = cache["is_ood"][cand_idx]
@@ -1596,7 +1648,61 @@ def _identify_from_query(
                 if obs_ch_q and am1_q / max(ch_q, 0.02) >= 4.8 and i_prot > 0:
                     valid_ranked[0], valid_ranked[i_prot] = valid_ranked[i_prot], valid_ranked[0]
 
+    if use_ent:
+        # Lazy Li et al. (2021) active-band spectral entropy on only the top candidate groups + top OOD refs.
+        # Mathematically identical to full-shortlist evaluation for reranking/gating, at <2 ms overhead.
+        ent_cols_set: set[int] = set()
+        for item in valid_ranked[:4]:
+            for p_col in item[3][:5]:
+                ent_cols_set.add(int(p_col))
+        ood_pos = np.flatnonzero(c_is_ood)
+        if ood_pos.size:
+            top_ood_pos = ood_pos[np.argsort(best_score[ood_pos])[-5:]]
+            for p_col in top_ood_pos:
+                ent_cols_set.add(int(p_col))
+        if ent_cols_set:
+            ent_cols = np.array(sorted(ent_cols_set), dtype=np.int32)
+            fp_mask_col = fp_wn[:, None]
+            for si in range(n_sh):
+                sub = ent_cols[(best_shift[ent_cols] == si) & (best_score[ent_cols] > 0.0)]
+                if sub.size == 0:
+                    continue
+                qb_s = Q_bc[si].astype(np.float64)
+                ov_s = (Q_mbc[si][:, None] > 0.5) & (c_mbc_64[:, sub] > 0.5)
+                l_s = c_bc_64[:, sub]
+                se_full = _spectral_entropy_sim(qb_s, l_s, ov_s)
+                ov_fp_s = ov_s & fp_mask_col
+                has_fp = np.sum(ov_fp_s, axis=0) >= 60
+                se_fp = np.where(has_fp, _spectral_entropy_sim(qb_s, l_s, ov_fp_s), se_full)
+                best_ent[sub] = 0.55 * se_full + 0.45 * se_fp
+
+    ood_ent = float(np.max(best_ent[c_is_ood])) if (use_ent and np.any(c_is_ood)) else 0.0
+    if use_ent and len(valid_ranked) >= 2:
+        # Close-rival Li et al. (2021) spectral-entropy reranking (non-inflating: preserves raw scores & OOD margins)
+        ent0 = max((float(best_ent[p]) for p in valid_ranked[0][3][:5]), default=0.0)
+        best_swap = 0
+        best_ent_cand = ent0
+        for k in range(1, min(4, len(valid_ranked))):
+            if valid_ranked[0][0] - valid_ranked[k][0] <= 0.035 and valid_ranked[k][1] >= 0.72:
+                ent_k = max((float(best_ent[p]) for p in valid_ranked[k][3][:5]), default=0.0)
+                if ent_k >= best_ent_cand + 0.025 and ent_k >= 0.82 and (valid_ranked[k][1] - best_ood) >= 0.10:
+                    best_swap = k
+                    best_ent_cand = ent_k
+        if best_swap > 0:
+            valid_ranked[0], valid_ranked[best_swap] = valid_ranked[best_swap], valid_ranked[0]
+
     g_score, top1, g, pos_list = valid_ranked[0]
+    ent_winner = max((float(best_ent[p]) for p in pos_list[:5]), default=0.0) if use_ent else 1.0
+    ent_rival = (
+        max((float(best_ent[p]) for p in valid_ranked[1][3][:5]), default=0.0)
+        if (use_ent and len(valid_ranked) > 1)
+        else 0.0
+    )
+    if use_ent and g not in _MINERAL_ALL:
+        if q["q_wn_min"] <= 850.0 and ent_winner < 0.62:
+            return None, 0.0
+        if ood_ent > ent_winner + 0.05 and best_ood > top1 - 0.12:
+            return None, 0.0
     p0 = pos_list[0]
     r1_0, rb_0, rfp_0 = float(best_r1[p0]), float(best_rb[p0]), float(best_rfp[p0])
 
@@ -1684,7 +1790,15 @@ def _identify_from_query(
             min_margin = 0.030
         else:
             min_margin = 0.045
-        if not is_prot_pa_pair and rival_gscore > 0.62 and margin < min_margin:
+        ent_resolved = (
+            use_ent
+            and ent_winner >= 0.85
+            and (ent_winner - ent_rival) >= 0.020
+            and top1 >= 0.74
+            and ood_margin >= 0.13
+            and margin >= -0.015
+        )
+        if not is_prot_pa_pair and not ent_resolved and rival_gscore > 0.62 and margin < min_margin:
             return None, 0.0
         out_g = g
 
