@@ -1373,6 +1373,168 @@ def _vim_residual_check(
     return passes, max_res_pk, q_orth, d_loc, len(fg_pks), len(fp_pks)
 
 
+def _snid_group_lap(cache: dict[str, Any], q_valid_mask: np.ndarray, group: str) -> float:
+    """Astronomy SNID diagnostic-band energy overlap lap_diag (Blondin & Tonry 2007, ApJ).
+
+    Measures what fraction of a group's full-range spectral energy (using wn_min <= 800 refs)
+    falls inside the query's measured wavenumber window.
+    """
+    rows = cache["group_rows"].get(group)
+    if rows is None or rows.size == 0:
+        return 1.0
+    full_rows = rows[cache["wn_min"][rows] <= 800.0]
+    if full_rows.size == 0:
+        return 1.0
+    sub = full_rows[:64]
+    bc = cache["BC"][:, sub]
+    mbc = cache["MBC"][:, sub]
+    e_ov = np.sum(np.abs(bc) * (mbc * q_valid_mask[:, None]), axis=0)
+    e_tot = np.maximum(np.sum(np.abs(bc) * mbc, axis=0), 1e-12)
+    return float(np.median(e_ov / e_tot))
+
+
+def _cut_climb_rlap_gate(
+    q: dict[str, Any],
+    cache: dict[str, Any],
+    out_g: str,
+    top1: float,
+    r1_0: float,
+    rfp_0: float,
+    margin: float,
+    ood_margin: float,
+    ent_winner: float,
+    strict_inorg: bool,
+    valid_ranked: list[tuple[float, float, str, list[int]]],
+) -> str | None:
+    """SNID lap_diag + Hierarchical Conformal Climbing (Mortier 2025/2026; Goren 2024) for truncated queries.
+
+    Activates strictly when q_wn_min > 950 cm^-1 (e.g., portable/kit FTIR lacking <1254 cm^-1 fingerprint).
+    Returns accepted label (possibly climbed to coarse 'mineral') or None to abstain.
+    """
+    q_wn_min = float(q["q_wn_min"])
+    if q_wn_min <= 950.0:
+        return out_g
+
+    wn = q["wn"]
+    bc = q["bc_clean"]
+    val = q["valid_good"]
+    sc = max(float(np.max(bc[val])) if np.any(val) else 0.0, 1e-12)
+    q_m = val.astype(np.float64)
+
+    ch_m, _ = _band_max(wn, bc, val, sc, 2820.0, 2980.0)
+    oh_33, _ = _band_max(wn, bc, val, sc, 3180.0, 3500.0)
+    c1420, _ = _band_prom(wn, bc, val, sc, 1380.0, 1480.0)
+
+    # 1. Mineral hierarchical climbing: when <1050 cm^-1 is unmeasured, Si-O / S=O / M-O cannot be separated;
+    #    inside 1254-3498 cm^-1 only carbonate nu3 (~1420) or structural/hydration O-H (~3200-3500) is observable.
+    if out_g in _MINERAL_ALL:
+        if not strict_inorg or ch_m >= 0.18:
+            return None
+        if out_g == "carbonate":
+            if c1420 < 0.40 or top1 < 0.70 or ood_margin < 0.08:
+                return None
+            return "carbonate"
+        if q_wn_min > 1050.0:
+            h2o_1630, _ = _band_prom(wn, bc, val, sc, 1615.0, 1665.0)
+            has_carb = c1420 >= 0.45
+            has_hyd = (oh_33 >= 0.08) or (h2o_1630 >= 0.10)
+            if top1 >= 0.70 and r1_0 >= 0.50 and ood_margin >= 0.08 and (has_carb or has_hyd):
+                return "mineral"
+            return None
+        return out_g
+
+    # 2. SNID diagnostic-band L1 energy overlap lap_diag (Blondin & Tonry 2007):
+    #    abstain when <16% of diagnostic mass falls inside measured window
+    #    (exception: silicone has sharp 1260 Si-CH3 + 2962 CH3 inside 1254-3498).
+    lap_diag = _snid_group_lap(cache, q_m, out_g)
+    if lap_diag < 0.16 and out_g != "silicone":
+        return None
+
+    # 3. Observable high-wavenumber diagnostic gates when <1050 cm^-1 fingerprint is cut off
+    if q_wn_min > 1050.0:
+        co_est, _ = _band_prom(wn, bc, val, sc, 1705.0, 1775.0)
+        cn_22, _ = _band_prom(wn, bc, val, sc, 2215.0, 2265.0)
+        ar_3050, _ = _band_prom(wn, bc, val, sc, 3005.0, 3100.0)
+        ar_1492, _ = _band_prom(wn, bc, val, sc, 1480.0, 1506.0)
+        ar_1600, _ = _band_prom(wn, bc, val, sc, 1588.0, 1615.0)
+        cc_1650, _ = _band_prom(wn, bc, val, sc, 1625.0, 1675.0)
+
+        # General truncated-window floor (blocks IR-inactive OOD & low-SNR artifacts)
+        if top1 < 0.71 or r1_0 < 0.54 or ood_margin < 0.08 or ent_winner < 0.66:
+            return None
+
+        if out_g == "styrenic":
+            # Polystyrene has aromatic C-H (3005-3100) + ring 1492/1600 and NO strong alkene C=C (1650, SBR)
+            if ar_3050 < 0.05 or ar_1492 < 0.14 or ar_1600 < 0.04 or ch_m < 0.15:
+                return None
+            if cc_1650 >= 0.35:
+                return None
+            # Guard PS vs SBR when 966 is absent: require aromatic ring dominance or nitrile (ABS) or margin
+            diene_sc = next((e[0] for e in valid_ranked[1:] if e[2] == "diene"), 0.0)
+            if cn_22 < 0.04 and ar_3050 < 0.16 and (valid_ranked[0][0] - diene_sc) < 0.035:
+                return None
+            if top1 < 0.73 or ood_margin < 0.09:
+                return None
+
+        elif out_g == "olefin":
+            # Without 720/966/1240, veto ester carbonyl (EVA) & alkene C=C (diene)
+            if co_est >= 0.10 or cc_1650 >= 0.12 or ch_m < 0.40:
+                return None
+            if top1 < 0.73 or r1_0 < 0.58 or ent_winner < 0.70 or margin < 0.03 or ood_margin < 0.09:
+                return None
+
+        elif out_g == "vinylester":
+            # PVAc/EVA has ester C=O + clean low O-H (vetoes oxidized/hydrated cellulose)
+            if co_est < 0.20 or oh_33 >= 0.15 or top1 < 0.72 or ood_margin < 0.10:
+                return None
+            if ch_m < 0.15 and top1 < 0.80:
+                return None
+
+        elif out_g == "cellulose":
+            # Pyranose 1030-1160 unmeasured -> require high score + CH stretch + separation from oxidized olefin
+            if ch_m < 0.20 or top1 < 0.80 or ood_margin < 0.12 or ent_winner < 0.76:
+                return None
+            if co_est >= 0.50 and ch_m > 0.65:
+                return None
+
+        elif out_g == "pan":
+            if cn_22 < 0.35 or (cn_22 / max(ch_m, 0.05)) < 0.45:
+                return None
+
+        elif out_g == "diene":
+            # Without 966/910/730, accept only high-confidence NBR/SBR/rubber with clean low OH and nitrile or vinyl/aromatic C-H
+            if top1 < 0.80 or oh_33 >= 0.08 or ood_margin < 0.08:
+                return None
+            if ar_3050 < 0.06 and cn_22 < 0.10:
+                return None
+
+        elif out_g in ("pvc", "pvoh"):
+            if top1 < 0.80 or r1_0 < 0.68 or ood_margin < 0.14 or margin < 0.05 or cn_22 >= 0.06:
+                return None
+
+        elif out_g == "polyamide":
+            am1_p, _ = _band_prom(wn, bc, val, sc, 1620.0, 1680.0)
+            am2_p, _ = _band_prom(wn, bc, val, sc, 1515.0, 1575.0)
+            if am1_p < 0.18 or am2_p < 0.12 or top1 < 0.71 or ood_margin < 0.08:
+                return None
+
+        elif out_g == "acrylic":
+            # Without 1150 C-O-C, PMMA/acrylic needs ester C=O + strong score to avoid polyester confusion
+            if co_est < 0.30 or top1 < 0.78 or margin < 0.04 or ood_margin < 0.12:
+                return None
+
+        elif out_g == "silicone":
+            si1260, _ = _band_prom(wn, bc, val, sc, 1252.0, 1278.0)
+            if si1260 < 0.12 or ch_m < 0.18 or top1 < 0.72 or ood_margin < 0.10:
+                return None
+
+        elif out_g == "pc":
+            c1770, _ = _band_prom(wn, bc, val, sc, 1748.0, 1792.0)
+            if c1770 < 0.18 or top1 < 0.72 or ood_margin < 0.10:
+                return None
+
+    return out_g
+
 def _classify_pe_pp(q: dict[str, Any], top_mcls: list[str]) -> str:
     """Distinguish PE vs PP using Axiom C-H vibrational physics + library consensus."""
     wn = q["wn"]
@@ -1973,6 +2135,15 @@ def _identify_from_query(
             if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
                 return None, 0.0
             out_g = "mineral"
+
+    if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
+        strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
+        climbed = _cut_climb_rlap_gate(
+            q, cache, out_g, top1, r1_0, rfp_0, margin, ood_margin, ent_winner, strict_inorg_cut, valid_ranked
+        )
+        if climbed is None:
+            return None, 0.0
+        out_g = climbed
 
     conf = float(np.clip(0.55 * top1 + 0.30 * rfp_0 + 0.15 * min(max(margin, 0.0) * 3.0, 0.15) - 0.10 * max_res, 0.0, 1.0))
 

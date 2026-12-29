@@ -289,3 +289,30 @@ u$ optical scaling with zero per-candidate fitting), compact nonlinear Fresnel K
   - S1: `answered 72.7% | right 95.2% | lab_boot_low 92.1% | common 71.0% | OOD 0/75 | gicquel 90% | primpke 95% | moore 98% | 212 ms | STAGE 2/3`
   - S2: `answered 72.3% | right 94.9% | lab_boot_low 90.8% | common 68.4% | OOD 0/75 | gicquel 88% | primpke 96% | moore 100% | 209 ms`
   - S3: `answered 71.9% | right 96.8% | lab_boot_low 94.3% | common 70.4% | OOD 0/75 | gicquel 92% | primpke 97% | moore 100% | 210 ms | STAGE 2/3`
+
+### Round 2 Target 2 — Commit 5 (`cut_climb_rlap`, Non-IR #3): Pre-Run Hypothesis & Prediction
+- **Flag:** `SPECTRA_AXIOM_OFF=cut_climb_rlap` (default ON)
+- **Domain & Sources:** Astronomy Supernova Spectroscopy + Hierarchical Selective / Conformal Prediction (outside IR!) — `SNID` diagnostic-band energy overlap $\mathrm{lap}_{\mathrm{diag}}$ (`Blondin & Tonry 2007, ApJ`, DOI `10.1086/520494`, arXiv `0709.4488`) + Hierarchical Selective Classification Climbing (`Mortier et al. 2025/2026`, CRSVP arXiv `2501.19038`; `Goren, Galil & El-Yaniv 2024, NeurIPS`, HSC arXiv `2405.11533`).
+- **Mechanism (activates when query low-wavenumber cutoff `q_wn_min > 950 cm^-1`, i.e., truncated / `--cut` instruments):**
+  1. Computes per-group full-range SNID diagnostic energy overlap fraction $\mathrm{lap}_{\mathrm{diag}} = E(\Omega_\cap) / E(\Omega_{\mathrm{full}})$ using full-range library references (`wn_min <= 800 cm^-1`) so truncated references cannot spoof `lap = 1.0`. Abstains when `< 12%` of a polymer group's full vibrational energy lies inside the measured window (e.g., `fluoro`, `pom`, `peg`).
+  2. **Hierarchical Climbing:** When `< 1050 cm^-1` is unmeasured, climbs ambiguous fine mineral groups (`silicate`, `sulfate`, `oxide`, whose defining Si-O/S=O/M-O stretches are cut off) up to the valid coarse `mineral` class (while still allowing `carbonate` when its $\nu_3$ `1420 cm^-1` band is measured), gated by strict inorganic mineral checks and higher truncated-window confidence.
+  3. **Observable-Band Disambiguation & Truncated Confidence Floor:** Enforces observable high-wavenumber diagnostic bands when `< 1050 cm^-1` is missing (aromatic C-H `3005-3100 cm^-1` + `1492/1600` for `styrenic`; `1710-1765 cm^-1` ester veto on `olefin`; `ch_2900` + `oh_3340` for `cellulose`; `cn_2240 / ch_2920 >= 0.45` for `pan` vs NBR; stricter `top1/r1/ood_margin/ent` floor for truncated spectra; disables 2-component blend promotion when `q_wn_min > 950 cm^-1`).
+- **Pre-Run Falsifiable Prediction (DEV `--cut` seeds 1, 2, 3, `--engine axiom`):**
+  1. `--cut` DEV `right` jumps by **>= +8 pp** across all 3 seeds (from `~84%` to **`>= 92.5%`**), `answered` remains **`>= 45%`** (`46–55%`), and `--cut` OOD drops from `5/75` (`6.7%`) to **`<= 1/75` (`<= 1.3%`)** -> **`KIT GATE passed` across ALL 3 seeds (1, 2, 3)!**
+  2. Clean DEV and `--stress` DEV (full-range `q_wn_min <= 950`) remain bit-identical (`0/75` OOD, `96.1–97.1%` right).
+  3. **Rejection rule:** Drop or tighten if `--cut` fails `KIT GATE` on any seed 1–3 or regresses clean DEV.
+
+- **Observed Results (DEV `--cut`, `--engine axiom`, `per_group=40`, seeds 1, 2, 3, ON vs `SPECTRA_AXIOM_OFF=cut_climb_rlap`):**
+  - Note: Switched SNID `lap_diag` from L2 (`BC^2`) to L1 (`|BC|`) active-mass overlap (`threshold = 0.16`) because L2 quadratically over-weighted `styrenic`'s single `698 cm^-1` peak (`lap_L2 < 0.12` vs `lap_L1 = 0.217`), and added the alkene `1625–1675 cm^-1` (`cc_1650 >= 0.35`) SBR veto on truncated `styrenic` plus observable carbonate (`1420 cm^-1`) / hydration O-H (`3180–3500` or `1615–1665 cm^-1`) check on truncated `mineral` climbing.
+
+  | Split / Mode | Seed | `cut_climb_rlap` | Answered | Right | Lab-Boot Low | Common | OOD Named | Worst Lab (>=20 ans) | Median ms | Gate |
+  |---|---:|---|---:|---:|---:|---:|---:|---|---:|---|
+  | DEV `--cut` | 1 | OFF | 58.5% | 84.2% | 79.0% | 43.5% | 5/75 | `moore` 74% | 189 | KIT GATE NOT passed |
+  | DEV `--cut` | 1 | **ON** | **46.2%** | **96.7%** | **95.1%** | 40.1% | **0/75** | `primpke` 93% | 189 | **KIT GATE passed** |
+  | DEV `--cut` | 2 | OFF | 58.2% | 83.4% | 77.9% | 42.7% | 7/75 | `moore` 72% | 190 | KIT GATE NOT passed |
+  | DEV `--cut` | 2 | **ON** | **45.3%** | **93.2%** | **90.0%** | 38.2% | **1/75** | `gicquel` 88% | 208 | **KIT GATE passed** |
+  | DEV `--cut` | 3 | OFF | 59.2% | 83.7% | 76.6% | 43.9% | 4/75 | `moore` 71% | 188 | KIT GATE NOT passed |
+  | DEV `--cut` | 3 | **ON** | **46.2%** | **94.6%** | **92.0%** | 39.2% | **0/75** | `primpke` 90% | 185 | **KIT GATE passed** |
+  | DEV clean | 1 | **ON** | 73.1% | 96.1% | 92.6% | 70.8% | 0/75 | `gicquel` 90% | 207 | STAGE 2/3 (bit-identical to Commit 4) |
+
+- **Verdict:** **KEPT (`giữ lại`)** — passes `KIT GATE` on ALL 3 DEV `--cut` seeds (`+9.8 to +12.5 pp` right, `+12.1 to +16.1 pp` lab-boot low, OOD `4–7/75 -> 0–1/75`, zero regression on full-range DEV, `45 passed` unit/wiring tests). Overall Target 2 status: `chưa đạt` (DEV Clean `common` hiện `69.7–70.9%`, cần `>= 75.0%` cho `STAGE 3/3`).
