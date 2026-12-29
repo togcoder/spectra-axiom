@@ -229,3 +229,53 @@ Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davids
     - `--stress` seed 1 (`n=520`): `right_overall = 72.7%` (`+1.4 pt`), `precision = 92.0%` (`+0.2 pt`), `OOD = 6/75` (`+0`).
     - `--cut` seed 1 (`n=520`): `right_overall = 55.0%` (`+3.3 pt`), `precision = 83.9%` (`-0.4 pt`, within `<= 0.5 pt`), `OOD = 14/75` (`+1`).
 - **Decision:** **KEEP** (`SPECTRA_AXIOM_OFF=mix_pure_fallback`). Raises `pure_right` cleanly above the `75%` gate (`70-71% -> 85-86%`, `+14 to +16 pt` across all 3 seeds, `0%` invented) while improving DEV `identify` `right_overall` by `+1.4 to +3.3 pt` with zero OOD leaks on clean and stress.
+
+
+### Round 2 — Target 3 (`round2/mix`): Step 3 Pre-Registered Cross-Domain Unmixing Experiments (M1–M4)
+
+All four cross-domain ideas (from Target 0 Scouts A, B, C) are evaluated strictly on DEV odd fabrics (`k % 2 == 1`, zero even fabrics, zero EXAM/KIT labs) using both `bench/arena.py mix --engine axiom --split dev` (seeds 1, 2, 3) and the Leave-One-Fabric-Out (LOFO) DEV evaluation table, plus DEV `identify --engine axiom` safety check (`<= 0.5 pt` delta, `invented <= 5%`). Each kept idea must beat seed-to-seed spread and gets its own commit + `SPECTRA_AXIOM_OFF` toggle; ideas that do not beat spread are removed and logged `"đã loại"` (`dropped`).
+
+- **M1 (`mix_osp_ace` — Remote Sensing Subpixel Detection: Class-Subspace OSP + Positive-Constrained CFAR-ACE / GLRT; Scharf & Kraut 1999; Kraut et al. 2001; Chang et al. 2021):**
+  - *Hypothesis:* Projecting the query orthogonal to the multi-lab primary class SVD subspace $B_{c_1}$ and scoring candidate secondary prototypes $t_{c_2}$ with Ledoit-Wolf shrunk positive-constrained ACE/GLRT will detect weak minor components (especially `tf007` `polyamide+pu` and possibly `tf093` `cellulose+pu`) more consistently than plain residual cosine across cross-lab variability.
+  - *Falsifiable prediction:* On DEV `mix --engine axiom` (seeds 1–3) + LOFO DEV, `mix_osp_ace` will increase all-blend recall from `2/18` (`tf087` only) to `>= 4/18` (recovering `tf007` and/or `tf093`) while keeping `invented <= 5%` and `pure_right >= 83%`. Drop (`"đã loại"`) if cross-lab primary variability causes `invented > 5%` or if it fails to beat baseline spread at `invented <= 5%`.
+
+- **M2 (`mix_elmm_mesma` — Remote Sensing + ATR Physics: Bundle MESMA + ATR-Aware ELMM $1/\nu$ Penetration Tilt; Drumetz et al. 2016; Borsoi et al. 2021; Uezato et al. 2020):**
+  - *Hypothesis:* Dropping sum-to-one and fitting a bounded $1/\nu$ ATR penetration-depth tilt mode on primary and secondary endmember bundles ($\psi_k(\nu;\gamma_k) = s_k(\nu) + \gamma_k s_k(\nu)(\nu_0/\nu - 1)$) will absorb cross-lab ATR-vs-transmission slope differences on pure fabrics (reducing false residual variance) while sharpening $\Delta\mathrm{RMSE}$ separation for genuine blends (`tf087`, `tf007`, `tf093`).
+  - *Falsifiable prediction:* `mix_elmm_mesma` will either raise DEV blend recall (`>= +2/18` halves across seeds 1–3) OR measurably lower the synthetic per-pair detection limit (`f_50%` improved by `>= 5` percentage points at matched `<= 5%` pure FAR) without hurting `pure_right` or `identify`. Drop (`"đã loại"`) if it fails to beat seed-to-seed spread on DEV `mix` + LOFO DEV.
+
+- **M3 (`mix_tetracorder_btem` — Imaging Spectroscopy / Chemometrics: Tetracorder Local Continuum-Removed Exclusive-Band Depth + `fratio` / BTEM 3-Gate Verification; Clark et al. 2024; Kneale & Brown 2018; Cura et al. 2021):**
+  - *Hypothesis:* Evaluating secondary candidates strictly on exclusive vibrational bands $M_{c_2 \setminus c_1}$ (e.g., urethane `C=O` at `1690-1735 cm^-1` exclusive to `pu` on `polyamide`, requiring co-occurring aromatic bands for `polyester` on `cellulose` to veto oxidized cotton and cellulose acetate `tf001`) with local continuum removal and residual band-shape correlation (`fratio`) will cleanly verify minor components even when full-spectrum `v5_mix` primary penalty rejects minor-scale bands (recovering `tf007` `polyamide+pu` from `0/6` to `>= 5/6` halves on `axiom`, and checking `tf093` `cellulose+pu`) at `invented == 0%`.
+  - *Falsifiable prediction:* On DEV `mix --engine axiom` (seeds 1–3) + LOFO DEV, `mix_tetracorder_btem` will lift all-9-blend detection from `6/54` (`tf087` only, `2/18` per seed) to `>= 11/54` (`>= 4/18` per seed, recovering `tf007` `polyamide+pu` across all 3 seeds) while holding `invented <= 2%` (target `0%`), `pure_right >= 85%`, and DEV `identify` delta `<= 0.5 pt`. Drop (`"đã loại"`) if it increases `invented > 5%`, degrades `identify > 0.5 pt`, or fails to beat seed-to-seed spread.
+
+- **M4 (`mix_rev_entropy` — Mass Spectrometry Similarity: Asymmetric Reverse Spectral Entropy Shortlisting; Li et al. 2021; An et al. 2024):**
+  - *Hypothesis:* Computing reverse spectral entropy similarity between the positive primary-subtracted residual $r_+(\nu)$ and candidate secondary spectra $t_{c_2}(\nu)$ restricted to the library support $\mathrm{supp}(t_{c_2})$ will rank true minor components higher than symmetric cosine similarity when unmodeled primary features remain in $r_+$.
+  - *Falsifiable prediction:* `mix_rev_entropy` will improve DEV `mix --engine axiom` blend recall (`>= +2/18` halves across seeds 1–3) at `invented <= 5%` over baseline / kept M1–M3 modules. Drop (`"đã loại"`) if it fails to beat seed-to-seed spread on DEV `mix` + LOFO DEV.
+
+#### Step 3 Verified Results & Keep/Drop Verdicts (DEV Odd Fabrics, Seeds 1–3 + DEV `identify` Safety)
+
+1. **M3 (`mix_tetracorder_btem` — `src/spectra_axiom/r2_mix_tetracorder.py`) — KEPT:**
+   - *Design:* Zero-SciPy local linear continuum-removed shift-tolerant `fratio` (`depth * (0.55*cos + 0.45*max(0, pearson))` over `+-max_shift` steps to absorb H-bonding shifts such as urethane C=O `1692-1716` vs `1720-1734 cm^-1`) evaluated on primary-subtracted positive residuals `r_pos = max(y_norm - c*s1_abs, 0)`, paired with multi-band co-occurrence vetoes (blocking oxidized cotton & cellulose acetate `tf001` 1735 C=O, ABS nitrile inside styrenics, and aromatic/imide interference) and an O(1) raw-absorbance pre-screen (`has_exclusive_band_candidate`) in `v5_bridge.py` for `[0.18, 0.28)` residual energy.
+   - *DEV `mix --engine axiom` (ON vs `SPECTRA_AXIOM_OFF=mix_tetracorder_btem`, 3 seeds = 330 pure + 54 blend halves):*
+     - Seed 1: `tf007` (`polyamide+pu`) **`2/2`** (OFF: `1/2`), `tf087` (`polyester+cellulose`) **`2/2`** (OFF: `2/2`), all-9-blend = **`4/18`** (OFF: `3/18`), `both_35_50 = 33% of 6`, `minor_5to20 = 0% of 8`, `pure_right = 86%`, `invented = 0%`, `any_wrong = 1%`.
+     - Seed 2: `tf007` **`2/2`** (OFF: `0/2`), `tf087` **`2/2`** (OFF: `2/2`), all-9-blend = **`4/18`** (OFF: `2/18`), `both_35_50 = 33% of 6`, `minor_5to20 = 0% of 8`, `pure_right = 85%`, `invented = 0%`, `any_wrong = 0%`.
+     - Seed 3: `tf007` **`2/2`** (OFF: `1/2`), `tf087` **`2/2`** (OFF: `2/2`), all-9-blend = **`4/18`** (OFF: `3/18`), `both_35_50 = 33% of 6`, `minor_5to20 = 0% of 8`, `pure_right = 85%`, `invented = 0%`, `any_wrong = 1%`.
+     - *Summary:* Lifts `tf007` (`polyamide+pu`) from **`2/6` -> `6/6` (100%)** and all-9-blend detection from **`8/54` -> `12/54`** (`+1/+2/+1` halves per seed, cleanly beating seed-to-seed spread on every seed!) at **`0/330 (0.00%)` pure FAR** (`invented = 0%`). Standalone `v5_mix` also improves `tf007` from `5/6` -> `6/6` at `0%` invented (`100%` pure_right).
+   - *DEV `identify --engine axiom` safety (vs `510beca` baseline):*
+     - Clean seed 1: `74.0% / 91.9%`, OOD `6/75` (**`0.00 pt`** delta).
+     - Clean seed 2: `73.2% / 91.6%`, OOD `6/75` (**`0.00 pt`** delta).
+     - Clean seed 3: `73.4% / 91.6%`, OOD `4/75` (**`0.00 pt`** delta).
+     - `--stress` seed 1: `72.7% / 92.0%`, OOD `6/75` (**`0.00 pt`** delta).
+     - `--cut` seed 1: `55.0% / 83.9%`, OOD `14/75` (**`0.00 pt`** delta).
+   - *Verdict:* **KEEP** (`SPECTRA_AXIOM_OFF=mix_tetracorder_btem`).
+
+2. **M1 (`mix_osp_ace` — Class-Subspace OSP + Positive-Constrained CFAR-ACE) — `đã loại` (DROPPED):**
+   - *3-seed DEV cross-lab probe (`n=330` pure halves, `n=54` blend halves):* Under cross-lab primary subspace mismatch, `polyamide -> pu` collapsed to `[0.0000, 0.0019]` on `tf007` vs pure PA `q95=0.0377 / max=0.0431` (`0/6 > q95`); `polyester -> cellulose` scored `[0.3314, 0.3825]` on `tf087` vs pure PET `q95=0.4919 / max=0.5134` (`0/6 > q95`); `cellulose -> pu` scored `[0.0033, 0.0228]` on `tf093` vs pure cellulose `q95=0.1765 / max=0.2394` (`0/6 > q95`); and `cellulose -> polyester` suffered a severe false-alarm peak on pure cellulose acetate `tf001` (`max=0.6175`).
+   - *Verdict:* **`đã loại` (dropped)** — does not beat baseline spread at `invented <= 5%`; code not added.
+
+3. **M2 (`mix_elmm_mesma` — Bundle MESMA + ATR `1/nu` Penetration Tilt) — `đã loại` (DROPPED):**
+   - *3-seed DEV cross-lab probe (`n=330` pure halves, `n=54` blend halves):* Only separated `tf007` (`polyamide -> pu`: `[0.0619, 0.1141]` vs pure PA `max=0.0479`, `6/6`) — already detected `6/6` by M3 (`mix_tetracorder_btem`) with 4x larger SNR margin (`0.405–0.471` vs `0.000`) — while missing `tf087` (`polyester -> cellulose`: `[0.1435, 0.2167]` vs pure PET `q95=0.2575`, `0/6`), missing `tf093` (`cellulose -> pu`: `[0.1964, 0.2495]` vs pure cellulose `q95=0.3468`, `0/6`), and spuriously triggering `3/6` on `tf085` (`polyester -> pu` `[0.2276, 0.3357]` vs pure PET `max=0.3026`) where PU is ATR-absent.
+   - *Verdict:* **`đã loại` (dropped)** — adds zero orthogonal gain beyond M3 and raises cross-lab false-alarm risk; code not added.
+
+4. **M4 (`mix_rev_entropy` — Asymmetric Reverse Spectral Entropy Shortlisting) — `đã loại` (DROPPED):**
+   - *3-seed DEV cross-lab probe (`n=330` pure halves, `n=54` blend halves):* Because positive cross-lab primary subtraction residuals retain broad baseline shoulders across the full fingerprint, pure controls saturated reverse-entropy similarity (`cellulose -> polyester` pure `q95=0.9526`, `cellulose -> pu` pure `q95=0.9012`, `polyester -> cellulose` pure `q95=0.9213`, `protein -> cellulose` pure `q95=0.9497`), yielding `0/6` on `tf087` (`0.7888–0.8342`), `0/6` on `tf093` (`0.6379–0.7625`), and only a tiny margin on `tf007` (`0.6457–0.7012` vs pure PA `max=0.6352`, already solved `6/6` by M3).
+   - *Verdict:* **`đã loại` (dropped)** — does not beat baseline spread at `invented <= 5%`; code not added.

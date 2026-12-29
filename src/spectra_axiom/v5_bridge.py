@@ -439,6 +439,7 @@ def _norm_pos(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
 #      (zero diagnostic functional-group contradiction for the proposed minor component).
 _BLEND_PROMOTE_MIN_PRIMARY_SCORE: float = 0.60
 _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY: float = 0.28
+_BLEND_PROMOTE_TETRA_MIN_UNEXPLAINED_D1_ENERGY: float = 0.18
 _BLEND_PROMOTE_MAX_SECONDARY_PENALTY: float = 0.05
 
 # Purely physical single-material recovery gates (when v5_identify abstains):
@@ -630,6 +631,51 @@ def _compute_unexplained_d1_energy(
     return float(max(0.0, 1.0 - min(best_r1, 1.0) ** 2))
 
 
+def _fit_primary_bundle_s1(
+    wn_lib: np.ndarray,
+    y_grid: np.ndarray,
+    yd1: np.ndarray,
+    valid_mask: np.ndarray,
+    fam: str,
+    idx: dict[str, Any],
+) -> np.ndarray | None:
+    """Fit non-negative primary class bundle in D1 space to construct primary absorbance `s1_abs`."""
+    from spectra_axiom._fast_dsp import nnls
+    fin = np.isfinite(y_grid)
+    if not np.any(fin) or int(np.sum(valid_mask)) < 25:
+        return None
+    q2 = yd1[valid_mask]
+    qn = float(np.linalg.norm(q2))
+    if qn < 1e-12:
+        return None
+    q2 = q2 / qn
+    g1_idx = np.where(idx["G"] == fam)[0]
+    if g1_idx.size == 0:
+        return None
+    M1 = np.where(np.isfinite(idx["D1"][valid_mask, :][:, g1_idx]), idx["D1"][valid_mask, :][:, g1_idx], 0.0)
+    n1 = np.linalg.norm(M1, axis=0)
+    ok1 = n1 > 0.08
+    if not np.any(ok1):
+        return None
+    g1_idx = g1_idx[ok1]
+    M1n = M1[:, ok1] / (n1[ok1] + 1e-12)
+    sims = M1n.T @ q2
+    top_k = np.argsort(sims)[::-1][:5]
+    w1, _ = nnls(M1n[:, top_k], q2)
+    X_top = idx["X"][:, g1_idx[top_k]]
+    with np.errstate(all="ignore"):
+        s1_abs = (
+            np.nansum(X_top * w1[None, :], axis=1)
+            if float(np.sum(w1)) > 1e-8
+            else idx["X"][:, g1_idx[top_k[0]]]
+        )
+    s1_fin = s1_abs[fin]
+    s1_max = float(np.nanmax(s1_fin)) if np.any(np.isfinite(s1_fin)) else 1.0
+    if s1_max > 1e-6:
+        s1_abs = s1_abs / s1_max
+    return s1_abs
+
+
 def _compute_blend_promotion_physics(
     wn_ok: np.ndarray,
     y_ok: np.ndarray,
@@ -645,7 +691,13 @@ def _compute_blend_promotion_physics(
     """Evaluate purely physical residual-energy and functional-group arbitration for 2-component blend promotion."""
     if unexplained_energy is None:
         unexplained_energy = _compute_unexplained_d1_energy(fam, cache, q)
-    if unexplained_energy is None or unexplained_energy < _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY:
+    tetra_on = not is_feature_off("mix_tetracorder_btem")
+    min_unexp = (
+        _BLEND_PROMOTE_TETRA_MIN_UNEXPLAINED_D1_ENERGY
+        if tetra_on
+        else _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+    )
+    if unexplained_energy is None or unexplained_energy < min_unexp:
         return False, unexplained_energy, None
     if rival_margin is not None and rival_margin <= 0.0:
         return False, unexplained_energy, None
@@ -664,8 +716,6 @@ def _compute_blend_promotion_physics(
         y_grid = y_ok
 
     sec_penalty = float(_mix_primary_physics_penalty(wn_lib, y_grid, secondary_group))
-    if sec_penalty > _BLEND_PROMOTE_MAX_SECONDARY_PENALTY:
-        return False, unexplained_energy, None
 
     noco2 = ~((wn_lib >= 2285.0) & (wn_lib <= 2420.0))
     fp_m = (wn_lib >= 650.0) & (wn_lib <= 1850.0) & noco2
@@ -716,12 +766,29 @@ def _compute_blend_promotion_physics(
     sc = np.sort(comb[gi])[::-1]
     mix_primary_score = float(np.mean(sc[: min(3, sc.size)])) - _mix_primary_physics_penalty(wn_lib, y_grid, fam)
 
-    promote = (
-        mix_primary_score >= _BLEND_PROMOTE_MIN_PRIMARY_SCORE
-        and unexplained_energy >= _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+    if mix_primary_score < _BLEND_PROMOTE_MIN_PRIMARY_SCORE:
+        return False, unexplained_energy, mix_primary_score
+
+    # Path A: Standard 4-criterion full-spectrum residual promotion
+    if (
+        unexplained_energy >= _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
         and sec_penalty <= _BLEND_PROMOTE_MAX_SECONDARY_PENALTY
-    )
-    return promote, unexplained_energy, mix_primary_score
+    ):
+        return True, unexplained_energy, mix_primary_score
+
+    # Path B: Tetracorder/BTEM exclusive-band local continuum-removed fratio verification
+    if tetra_on and unexplained_energy >= _BLEND_PROMOTE_TETRA_MIN_UNEXPLAINED_D1_ENERGY:
+        from spectra_axiom.r2_mix_tetracorder import detect_secondary_tetracorder_btem
+        reg_m = valid_fp if int(np.sum(valid_fp)) >= 25 else valid_q
+        s1_abs = _fit_primary_bundle_s1(wn_lib, y_grid, yd1, reg_m, fam, idx)
+        if s1_abs is not None:
+            tetra_g2, _, _ = detect_secondary_tetracorder_btem(
+                wn_lib, y_grid, s1_abs, fam, idx["X"], idx["G"], target_g2=secondary_group
+            )
+            if tetra_g2 == secondary_group:
+                return True, unexplained_energy, mix_primary_score
+
+    return False, unexplained_energy, mix_primary_score
 
 
 def run_v5_engines(
@@ -888,9 +955,23 @@ def run_v5_engines(
         except Exception:
             unexplained_d1_energy = None
 
+    _tetra_candidate = False
+    if (
+        want_mix
+        and fam is not None
+        and unexplained_d1_energy is not None
+        and _BLEND_PROMOTE_TETRA_MIN_UNEXPLAINED_D1_ENERGY
+        <= unexplained_d1_energy
+        < _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+        and not is_feature_off("mix_tetracorder_btem")
+    ):
+        from spectra_axiom.r2_mix_tetracorder import has_exclusive_band_candidate
+        _tetra_candidate = has_exclusive_band_candidate(wn_ok, y_ok, fam)
+
     should_run_mix = want_mix and (
         unexplained_d1_energy is None
         or unexplained_d1_energy >= _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+        or _tetra_candidate
     )
     if should_run_mix and pred is not None:
         try:

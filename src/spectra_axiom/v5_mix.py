@@ -972,6 +972,15 @@ def mix_v5(wn: np.ndarray, y: np.ndarray, lib: Any) -> list[str]:
                                     best_co_score = cons_co
                                     best_sec = g2
 
+    # --- Stage 2d: Tetracorder / BTEM Exclusive-Band Local Continuum-Removed fratio ---
+    if best_sec is None and ctx:
+        from spectra_axiom.r2_mix_tetracorder import detect_secondary_tetracorder_btem
+        tetra_g2, _, _ = detect_secondary_tetracorder_btem(
+            wn_lib, y_grid, ctx["s1_abs"], best_g, idx["X"], idx["G"]
+        )
+        if tetra_g2 is not None and tetra_g2 != best_g:
+            best_sec = tetra_g2
+
     if best_sec is not None:
         return [best_g, best_sec]
     return [best_g]
