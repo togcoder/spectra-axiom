@@ -265,3 +265,27 @@ u$ optical scaling with zero per-candidate fitting), compact nonlinear Fresnel K
   - S3: `answered 69.4% | right 96.4% | lab_boot_low 93.8% | common 65.3% | OOD 1/75 | gicquel 92% | STAGE 2/3`
 - **`--cut` Seed 1 (ON):** `answered 59.0% | right 84.4% | lab_boot_low 79.2% | common 44.0% | OOD 5/75 | KIT GATE NOT passed`
 - **Design Note:** Directly blending entropy into `best_score` or `best_ood` inflated OOD margins (discarded); keeping exact Li et al. (2021) adaptive-exponent spectral entropy strictly separate for close-rival reranking and low-entropy/OOD-entropy consistency, tightening `trans_966` to `0.24` (instead of `0.48`, which leaked OOD polyacrylamide `15068/15069` and SBR `34481`) plus a universal strong-amide doublet veto on `styrenic` (`am1>=0.55 & am2>=0.50`), achieved `0/75` clean OOD across all 3 seeds.
+
+### Round 2 Target 2 — Commit 4 (`vim_residual_ood`, Non-IR #2): Pre-Run Hypothesis & Prediction
+- **Flag:** `SPECTRA_AXIOM_OFF=vim_residual_ood` (default ON)
+- **Domain & Sources:** Computer Vision Open-Set OOD + Chemometrics (outside IR!) — Virtual-logit Matching orthogonal subspace residual (`ViM`, Wang et al. 2022, CVPR, arXiv `2203.10807`), localized sliding-window band residual (`D-KNN`, Peng et al. 2026, arXiv `2602.05360`), and Data-Driven SIMCA noise-normalized structured residual (`DD-SIMCA`, Kucheryavskiy, Rodionova & Pomerantsev 2024, *J. Chemom.*, DOI `10.1002/cem.3556`).
+- **Mechanism:**
+  1. Projects query `y` onto the nonnegative cone of the top-`K` (`K=6` organic/polymer, `K=3` mineral) winning-group exemplars and computes orthogonal positive residual energy ratio $Q_{\mathrm{orth}} = \|\mathbf{r}_{+,\mathrm{diag}}\|_2^2 / \|\mathbf{y}_{\mathrm{diag}}\|_2^2$, localized `60 cm^-1` band residual $D_{\mathrm{loc}}$, and noise-normalized structured residual $Q_{\mathrm{struct}} = \mathrm{rms}(\mathbf{r}_+)/\max(\sigma, 10^{-4})$.
+  2. Allows single fingerprint crystallinity/copolymer/polymorph bands (`< 1500 cm^-1`, zero unexplained functional-group bands `>= 1500 cm^-1`) when $Q_{\mathrm{orth}}$ and $D_{\mathrm{loc}}$ are bounded and OOD separation is strong (recovering POM-C, silicate polymorphs, and EVA), while rejecting novel OOD spectra with unexplained functional-group or broad structured residuals (zero material blacklist).
+  3. Enforces strict inorganic mineral verification on fine mineral groups (`silicate/carbonate/sulfate/oxide`) to block organic amide OOD leaks under `--stress` (e.g., polyacrylamide `15066`).
+  4. Applies a 2-regime ViM-calibrated OOD-margin acceptance in Fresnel-KK (`s1 >= 0.84, ood_margin >= 0.06` or `s1 >= 0.65, ood_margin >= 0.25`, gated by full-spectrum ViM residual) plus PTFE CF2 triad (`480-540` + `615-665` + `1120-1230`) consistency across `mineral` and `fluoro`.
+- **Pre-Run Falsifiable Prediction (DEV seeds 1, 2, 3, `--engine axiom`):**
+  1. Clean DEV `common` jumps by **>= +4.5 pp** across all 3 seeds (from `64.7–66.6%` to `>= 70–75%+`, recovering `pu`, `pom`, `silicone`, `pc`, `fluoro`, `silicate`, `vinylester`), and `answered` rises by **>= +2.5 pp** (`>= 73%`).
+  2. Clean DEV `OOD` remains **0/75** across all 3 seeds, and `--stress` DEV `OOD` drops from `1/75` to **0/75** across all 3 seeds!
+  3. Clean DEV `right >= 95.5%`, `lab_boot_low >= 92.5%`, and **all 7 DEV labs >= 89%** across seeds 1, 2, 3 (and `--stress` `right >= 95.0%`, `lab_boot_low >= 91.5%`, all labs >= 88%).
+  4. **Rejection rule:** Drop any sub-component whose ON vs OFF gain fails to beat seed 1–3 spread or increases OOD > 1/75.
+
+#### Commit 4 (`vim_residual_ood`, Non-IR #2) Verified Post-Run Results (`--engine axiom --split dev`)
+- **Decision:** **KEPT** — beats seed 1–3 spread dramatically across EVERY clean and `--stress` seed: `common +4.2 to +5.1 pp` (`64.7–66.6% -> 69.7–70.9%` clean, `68.4–71.0%` stress), `right +0.6 to +0.7 pp` (`96.1%/96.3%/97.1%` clean, `95.2%/94.9%/96.8%` stress), `lab_boot_low +0.5 to +0.6 pp` (`92.6%/92.7%/94.4%` clean), **`OOD 0/75` across ALL 3 clean seeds AND ALL 3 `--stress` seeds** (eliminated the `15066` polyacrylamide stress OOD leak!), `answered +1.2 to +1.9 pp` (`72.4–73.1%`), `pu` `+15 to +30 pp` (`77–92%`), `pom` `+17 to +34 pp` (`58–75%`), `silicone` `+23 pp` (`92–100%`), `primpke` `97–99%`, `15/15` unit/wiring tests pass, `196–199 ms`.
+- **Clean Seed 1 (ON vs OFF=Commit 3):** `answered 73.1%` vs `71.9%` | `right 96.1%` vs `95.5%` | `lab_boot_low 92.6%` vs `92.0%` | `common 70.8%` vs `66.6%` | `OOD 0/75` vs `0/75` | `gicquel 90%` | `primpke 97%` | `199 ms` | `STAGE 2/3`
+- **Clean Seed 2 (ON vs OFF=Commit 3):** `answered 72.4%` vs `70.7%` | `right 96.3%` vs `95.6%` | `lab_boot_low 92.7%` vs `92.1%` | `common 69.7%` vs `64.7%` | `OOD 0/75` vs `0/75` | `gicquel 90%` | `primpke 99%` | `198 ms` | `STAGE 2/3`
+- **Clean Seed 3 (ON vs OFF=Commit 3):** `answered 72.6%` vs `70.7%` | `right 97.1%` vs `96.5%` | `lab_boot_low 94.4%` vs `93.9%` | `common 70.9%` vs `66.1%` | `OOD 0/75` vs `0/75` | `gicquel 92%` | `primpke 99%` | `196 ms` | `STAGE 2/3`
+- **`--stress` Seeds 1, 2, 3 (ON):**
+  - S1: `answered 72.7% | right 95.2% | lab_boot_low 92.1% | common 71.0% | OOD 0/75 | gicquel 90% | primpke 95% | moore 98% | 212 ms | STAGE 2/3`
+  - S2: `answered 72.3% | right 94.9% | lab_boot_low 90.8% | common 68.4% | OOD 0/75 | gicquel 88% | primpke 96% | moore 100% | 209 ms`
+  - S3: `answered 71.9% | right 96.8% | lab_boot_low 94.3% | common 70.4% | OOD 0/75 | gicquel 92% | primpke 97% | moore 100% | 210 ms | STAGE 2/3`

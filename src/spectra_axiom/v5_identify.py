@@ -393,7 +393,16 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any]) -> tuple[str | N
     s2 = valid_kk[1][0] if len(valid_kk) > 1 else 0.0
     if g1 in _MINERAL_ALL:
         return None, 0.0
-    if s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and (s1 - ood_kk) >= 0.16 and (ranked[0][0] - s1) <= 0.08:
+    use_vim = not is_feature_off("vim_residual_ood")
+    kk_pass = (
+        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and (s1 - ood_kk) >= 0.16 and (ranked[0][0] - s1) <= 0.08
+    ) or (
+        use_vim and (ranked[0][0] - s1) <= 0.06 and (
+            (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and (s1 - ood_kk) >= 0.06)
+            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and (s1 - ood_kk) >= 0.25)
+        )
+    )
+    if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
         # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.
         si1 = int(best_si[j1])
@@ -780,9 +789,11 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if not is_feature_off("ric_emsc"):
         # PTFE CF2 triad (1146/1200 stretch + 640 wag + 505 rock): 0/572 DEV mineral false positives
         cf_hi_p, obs_cfh = _band_prom(wn, bc, valid, scale, 1130.0, 1230.0)
+        cf_hi_m, _ = _band_max(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_640_p, obs_cf6 = _band_prom(wn, bc, valid, scale, 615.0, 665.0)
         cf_505_m, obs_cf5 = _band_max(wn, bc, valid, scale, 480.0, 540.0)
-        if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_p >= 0.50 and cf_640_p >= 0.35 and cf_505_m >= 0.45:
+        cf_hi_ok = (cf_hi_p >= 0.50) or ((not is_feature_off("vim_residual_ood")) and cf_hi_m >= 0.70 and cf_640_p >= 0.50 and cf_505_m >= 0.60)
+        if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_ok and cf_640_p >= 0.35 and cf_505_m >= 0.45:
             return False, "mineral_veto_ptfe_cf2"
 
     if pruned:
@@ -1031,7 +1042,12 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         pvdf_1402, _ = bprom(1390.0, 1418.0)
         has_ptfe = (cf1 >= 0.35 and cf2 >= 0.42 and pr2 >= 0.14 and cf2_pk_wn >= 1198.0)
         has_pvdf = (cf1 >= 0.35 and pvdf_878 >= 0.15 and pvdf_1402 >= 0.15)
-        if not (has_ptfe or has_pvdf):
+        has_ptfe_triad = False
+        if not is_feature_off("vim_residual_ood"):
+            cf_640, o640 = bprom(615.0, 665.0)
+            cf_505, o505 = bmax(480.0, 540.0)
+            has_ptfe_triad = (cf1 >= 0.70 and o640 and cf_640 >= 0.50 and o505 and cf_505 >= 0.60)
+        if not (has_ptfe or has_pvdf or has_ptfe_triad):
             return False, "fluoro_no_cf_doublet"
 
     elif group == "acrylic":
@@ -1267,6 +1283,94 @@ def _check_residual_veto(
     if fg_pks or len(very_strong) >= 1 or len(true_pks) >= 3:
         return False, max_res_pk
     return True, max_res_pk
+
+
+def _vim_residual_check(
+    q_bc_shift: np.ndarray,
+    q_mbc_shift: np.ndarray,
+    lib_bc_cols: np.ndarray,
+    lib_mbc_cols: np.ndarray,
+    wn: np.ndarray,
+    sigma: float,
+    mask_silicate_substrate: bool = False,
+) -> tuple[bool, float, float, float, int, int]:
+    """Non-IR ViM (Wang et al. 2022) + D-KNN (Peng et al. 2026) + DD-SIMCA (Kucheryavskiy et al. 2024).
+
+    Projects query onto the nonnegative cone of top-K class exemplars (K<=6) and evaluates:
+      - Q_orth: ViM orthogonal positive residual energy ratio ||r_+||_2^2 / ||y||_2^2 on diagnostic region
+      - D_loc:  D-KNN max localized 60 cm^-1 window positive residual norm / ||y||_2
+      - Q_str:  DD-SIMCA noise-normalized structured residual rms(r_+) / max(sigma, 1e-4)
+      - n_fg:   count of unexplained functional-group peaks (>= 1500 cm^-1, >= 0.38)
+      - n_fp:   count of unexplained fingerprint peaks (< 1500 cm^-1, >= 0.30)
+    Returns (passes_strict, max_res_pk, Q_orth, D_loc, n_fg, n_fp).
+    """
+    ov = (q_mbc_shift > 0.5) & (lib_mbc_cols[:, 0] > 0.5)
+    if ov.sum() < 80:
+        return True, 0.0, 0.0, 0.0, 0, 0
+    good_c = np.all(lib_mbc_cols[ov] > 0.5, axis=0)
+    A = (lib_bc_cols[ov][:, good_c] if np.any(good_c) else lib_bc_cols[ov][:, :1]).astype(np.float64)
+    y = q_bc_shift[ov].astype(np.float64)
+    w_ov = wn[ov]
+    scale = float(np.max(y))
+    if scale <= 1e-8:
+        return False, 1.0, 1.0, 1.0, 1, 0
+
+    An = A / np.maximum(np.linalg.norm(A, axis=0), 1e-9)
+    coef, _ = nnls(An, y)
+    yhat = An @ coef
+    r_pos = np.maximum(0.0, y - yhat)
+    pos_res = r_pos / scale
+
+    diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
+    if mask_silicate_substrate:
+        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+    if not np.any(diag):
+        return True, 0.0, 0.0, 0.0, 0, 0
+
+    yd = y[diag]
+    rd = r_pos[diag]
+    yhd = yhat[diag]
+    wd = w_ov[diag]
+    res_diag = pos_res[diag]
+
+    # ViM orthogonal positive residual energy fraction
+    q_orth = float(np.dot(rd, rd) / max(float(np.dot(yd, yd)), 1e-12))
+    # D-KNN localized 60 cm^-1 band positive residual energy ratio
+    y_norm = max(float(np.linalg.norm(y)), 1e-9)
+    d_loc = 0.0
+    for c_wn in range(610, 2260, 30):
+        wm = (wd >= c_wn - 30.0) & (wd <= c_wn + 30.0)
+        if np.any(wm):
+            val = float(np.linalg.norm(rd[wm])) / y_norm
+            if float(np.max(yhd[wm])) >= 0.25 * scale:
+                val *= 0.5
+            if val > d_loc:
+                d_loc = val
+    # DD-SIMCA structured residual SNR (noise-normalized)
+    q_str = float(np.sqrt(np.mean(rd * rd)) / max(sigma, 1e-4))
+
+    min_h = max(0.30, 8.0 * sigma / scale)
+    min_p = max(0.20, 6.0 * sigma / scale)
+    pks, props = find_peaks(res_diag, height=min_h, prominence=min_p, distance=3)
+    true_pks: list[int] = []
+    true_proms: list[float] = []
+    for k_i, pk in enumerate(pks):
+        wp = float(wd[pk])
+        near = (w_ov >= wp - 24.0) & (w_ov <= wp + 24.0)
+        if np.any(near) and float(np.max(yhat[near])) >= 0.22 * scale:
+            continue
+        true_pks.append(int(pk))
+        true_proms.append(float(props["prominences"][k_i]))
+
+    max_res_pk = float(np.max([res_diag[pk] for pk in true_pks])) if true_pks else 0.0
+    fg_pks = [pk for pk in true_pks if wd[pk] >= 1500.0 and res_diag[pk] >= 0.38]
+    fp_pks = [pk for pk in true_pks if wd[pk] < 1500.0]
+    very_strong = [pk for pk, pr in zip(true_pks, true_proms) if res_diag[pk] >= 0.54 and pr >= 0.34]
+
+    # Strict DD-SIMCA + ViM + D-KNN pass (catches broad unexplained OOD bands too)
+    broad_ood = (q_orth >= 0.42 and d_loc >= 0.45 and q_str >= 25.0)
+    passes = not (fg_pks or very_strong or len(true_pks) >= 3 or broad_ood)
+    return passes, max_res_pk, q_orth, d_loc, len(fg_pks), len(fp_pks)
 
 
 def _classify_pe_pp(q: dict[str, Any], top_mcls: list[str]) -> str:
@@ -1767,8 +1871,10 @@ def _identify_from_query(
                 return None, 0.0
             out_g = "mineral"
         else:
+            use_vim = not is_feature_off("vim_residual_ood")
             fine_ok = (
-                top1 >= 0.80
+                (strict_inorg or (not use_vim))
+                and top1 >= 0.80
                 and rfp_0 >= 0.72
                 and (g_score - rival_min >= 0.05 or rival_min < 0.68)
                 and (best_ood < top1 - 0.06)
@@ -1802,25 +1908,68 @@ def _identify_from_query(
             return None, 0.0
         out_g = g
 
-    # Gate 3: Local-band-aware multi-exemplar NNLS unexplained sharp-peak residual veto
-    ex_pos = pos_list[:3]
+    # Gate 3: ViM orthogonal subspace + D-KNN localized band + DD-SIMCA structured residual gate
+    use_vim = not is_feature_off("vim_residual_ood")
     si0 = int(best_shift[p0])
-    res_ok, max_res = _check_residual_veto(
-        Q_bc[si0], Q_mbc[si0],
-        c_bc[:, ex_pos], c_mbc[:, ex_pos],
-        q["wn"], q["sigma"],
-        mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
-    )
-    if not res_ok:
-        if out_g not in _MINERAL_ALL:
-            minor_add_ok = (
-                top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
-            )
-            if not minor_add_ok:
-                return None, 0.0
-        else:
-            if pruned:
-                return None, 0.0
+    if use_vim:
+        k_sub = 3 if (out_g in _MINERAL_ALL) else 6
+        ex_pos = pos_list[:k_sub]
+        res_ok, max_res, q_orth, d_loc, n_fg, n_fp = _vim_residual_check(
+            Q_bc[si0], Q_mbc[si0],
+            c_bc[:, ex_pos], c_mbc[:, ex_pos],
+            q["wn"], q["sigma"],
+            mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
+        )
+        if not res_ok:
+            if out_g not in _MINERAL_ALL:
+                # High-confidence single-band fingerprint polymorph/copolymer relief (zero unexplained FG >=1500 cm^-1)
+                poly_relief = (
+                    n_fg == 0
+                    and n_fp <= 1
+                    and top1 >= 0.80
+                    and rfp_0 >= 0.78
+                    and margin >= 0.05
+                    and ood_margin >= 0.14
+                    and q_orth < 0.36
+                    and d_loc < 0.46
+                )
+                minor_add_ok = (
+                    n_fg == 0
+                    and top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
+                )
+                if not (poly_relief or minor_add_ok):
+                    return None, 0.0
+            else:
+                # Mineral polymorph relief: strict inorganic mineral with bounded ViM & D-KNN residual and zero FG band
+                min_poly_ok = (
+                    strict_inorg
+                    and n_fg == 0
+                    and n_fp <= 1
+                    and top1 >= 0.66
+                    and ood_margin >= 0.06
+                    and q_orth < 0.22
+                    and d_loc < 0.26
+                )
+                if not min_poly_ok:
+                    return None, 0.0
+    else:
+        ex_pos = pos_list[:3]
+        res_ok, max_res = _check_residual_veto(
+            Q_bc[si0], Q_mbc[si0],
+            c_bc[:, ex_pos], c_mbc[:, ex_pos],
+            q["wn"], q["sigma"],
+            mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
+        )
+        if not res_ok:
+            if out_g not in _MINERAL_ALL:
+                minor_add_ok = (
+                    top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
+                )
+                if not minor_add_ok:
+                    return None, 0.0
+            else:
+                if pruned:
+                    return None, 0.0
             if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
                 return None, 0.0
             out_g = "mineral"
