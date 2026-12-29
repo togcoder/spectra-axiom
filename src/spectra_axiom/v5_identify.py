@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 from spectra_axiom._fast_dsp import find_peaks, hilbert, nnls, savgol_filter
 
+from spectra_axiom._cross_domain_scoring import local_band_peak_prom, peak_constellation_sim
 from spectra_axiom.library import is_feature_off
 from spectra_axiom.opus_io import arpls_baseline
 
@@ -741,12 +742,17 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
             return False, "mineral_veto_organic_amide_oh"
         # ATR silicone (Si-O-Si 1030 + Si-C 790 + Si-CH3 1260 + CH3 2962)
         b780_s, _ = _band_max(wn, bc, valid, scale, 760.0, 825.0)
-        if sich3 >= 0.05 and b780_s >= 0.35 and obs_ch2962 and ch_2962 >= 0.025:
+        _sich3_min = 0.04 if not is_feature_off("peak_constellation") else 0.05
+        _ch2962_min = 0.022 if not is_feature_off("peak_constellation") else 0.025
+        if sich3 >= _sich3_min and b780_s >= 0.35 and obs_ch2962 and ch_2962 >= _ch2962_min:
             return False, "mineral_veto_atr_silicone"
 
     # Veto cotton/cellulose ATR (1030-1060 C-O-C without silicate 765-820 ring band)
     b765_820, _ = _band_max(wn, bc, valid, scale, 765.0, 820.0)
-    if c1030 >= 0.70 and b765_820 < 0.30 and obs_oh and oh_broad >= 0.06 and obs_ch and ch_str >= (0.012 if pruned else 0.025) and (not obs_moh or min_oh < oh_broad * 0.8):
+    _ch_cell_min = (0.012 if pruned else 0.025)
+    if not is_feature_off("peak_constellation"):
+        _ch_cell_min = max(_ch_cell_min, 2.5 * float(q.get("sigma", 0.0)))
+    if c1030 >= 0.70 and b765_820 < 0.30 and obs_oh and oh_broad >= 0.06 and obs_ch and ch_str >= _ch_cell_min and (not obs_moh or min_oh < oh_broad * 0.8):
         return False, "mineral_veto_cellulose"
 
     # Veto specular-reflectance PVOH (isolated sharp 1110 peak)
@@ -932,29 +938,59 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         return _is_strict_inorganic_mineral(q)
 
     if group == "olefin":
+        use_pc_phys = not is_feature_off("peak_constellation")
+        rock_720, obs_720 = bmax(708.0, 742.0)
+        ch3_1377, _ = bprom(1365.0, 1388.0)
         if obs_ch and ch_str < 0.22:
-            return False, "olefin_no_ch_stretch"
+            b1368_pe, o1368_pe = bmax(1345.0, 1385.0)
+            b2022_pe, o2022_pe = bmax(2005.0, 2040.0)
+            b1465_pe, o1465_pe = bmax(1430.0, 1495.0)
+            thick_pe_ok = (
+                use_pc_phys and q["q_wn_min"] <= 700.0
+                and obs_720 and o1465_pe and o1368_pe and o2022_pe
+                and rock_720 >= 0.65 and b1465_pe >= 0.35 and b1368_pe >= 0.25 and b2022_pe >= 0.20
+                and sio < 0.22 and co_all < 0.15
+            )
+            if not thick_pe_ok:
+                return False, "olefin_no_ch_stretch"
         if obs_chb and ch_bend < 0.10:
             return False, "olefin_no_ch_bend"
         if pruned and amide1 >= 0.35 and amide2 >= 0.20:
             return False, "olefin_veto_amide"
         ester_co_rng, _ = bmax(1050.0, 1275.0)
-        rock_720, obs_720 = bmax(712.0, 736.0)
-        ch3_1377, _ = bprom(1365.0, 1388.0)
         has_quartet = (
             obs_ch and ch_str >= 0.65 and obs_chb and ch_bend >= 0.18
             and ((obs_720 and rock_720 >= 0.18) or ch3_1377 >= 0.15)
         )
-        if pruned and obs_co and co_est >= 0.20 and ester_co_rng >= 0.18:
+        # Oxidized isotactic polypropylene: unmistakable CH3 quartet (2952 + 1374 > 1455) with weak acetate 1240
+        is_oxidized_pp = False
+        if use_pc_phys and obs_ch and obs_chb and obs_co and co_est >= 0.20:
+            c2952, _ = bmax(2944.0, 2966.0)
+            c2916, _ = bmax(2906.0, 2932.0)
+            c1374, _ = bmax(1364.0, 1386.0)
+            c1455, _ = bmax(1442.0, 1474.0)
+            c1240, _ = bmax(1228.0, 1256.0)
+            is_oxidized_pp = (
+                c2916 >= 0.30 and (c2952 / max(c2916, 1e-4)) >= 0.65
+                and (c1374 / max(c1455, 1e-4)) >= 1.15
+                and (c1240 / max(co_est, 1e-4)) < 0.55
+                and amide2 < 0.15
+            )
+        if pruned and obs_co and co_est >= 0.20 and ester_co_rng >= 0.18 and not is_oxidized_pp:
             return False, "olefin_veto_ester"
-        is_weathered = (has_quartet and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75)
+        is_weathered = (has_quartet and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75) or is_oxidized_pp
         if obs_co and co_all > 0.30 and not is_weathered:
             return False, "olefin_veto_carbonyl"
         if obs_cn and cn_2240 > 0.10:
             return False, "olefin_veto_nitrile"
         ar700, obs700 = bprom(686.0, 708.0)
         if obs700 and ar700 > 0.30:
-            return False, "olefin_veto_696_band"
+            if use_pc_phys and obs_720 and rock_720 >= 0.65 and q["q_wn_min"] <= 670.0:
+                loc696, _ = local_band_peak_prom(wn, bc, valid, scale, 684.0, 708.0, 660.0, 728.0)
+                if loc696 >= 0.15:
+                    return False, "olefin_veto_696_band"
+            else:
+                return False, "olefin_veto_696_band"
         if obs_moh and min_oh > 0.25:
             return False, "olefin_veto_mineral_oh"
         b840, obs840 = bprom(825.0, 855.0)
@@ -1020,7 +1056,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
 
     elif group == "silicone":
         b780_si, _ = bmax(760.0, 825.0)
-        atr_sil_ok = pruned and (sich3 >= 0.05 and b780_si >= 0.35 and sio >= 0.70)
+        _sil_sich3 = 0.04 if not is_feature_off("peak_constellation") else 0.05
+        atr_sil_ok = pruned and (sich3 >= _sil_sich3 and b780_si >= 0.35 and sio >= 0.70)
         if sich3 < 0.12 and not atr_sil_ok:
             return False, "silicone_no_sich3"
         if obs_ch2962 and ch_2962 < (0.022 if pruned else 0.03):
@@ -1068,6 +1105,19 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         co_va, obs_cova = bmax(1185.0, 1275.0)
         if obs_cova and co_va < 0.12:
             return False, "vinylester_no_acetate_co"
+        if not is_feature_off("peak_constellation") and obs_ch and obs_chb and obs_co and co_est >= 0.20:
+            c2952_v, _ = bmax(2944.0, 2966.0)
+            c2916_v, _ = bmax(2906.0, 2932.0)
+            c1374_v, _ = bmax(1364.0, 1386.0)
+            c1455_v, _ = bmax(1442.0, 1474.0)
+            c1240_v, _ = bmax(1228.0, 1256.0)
+            if (
+                c2916_v >= 0.30 and (c2952_v / max(c2916_v, 1e-4)) >= 0.65
+                and (c1374_v / max(c1455_v, 1e-4)) >= 1.15
+                and (c1240_v / max(co_est, 1e-4)) < 0.55
+                and amide2 < 0.15
+            ):
+                return False, "vinylester_veto_oxidized_pp"
 
     elif group == "styrenic":
         ar700, obs700 = bmax(688.0, 712.0)
@@ -1079,9 +1129,14 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         am2_s, obs_am2s = _band_prom(wn, bc, valid, scale, 1510.0, 1575.0)
         if obs_am1s and obs_am2s and am1_s >= 0.55 and am2_s >= 0.50:
             return False, "styrenic_veto_amide"
-        t966_thr = 0.24 if (not is_feature_off("spectral_entropy")) else 0.11
-        if obs_966 and trans_966 >= t966_thr and (not obs_cn or cn_2240 < 0.03):
-            return False, "styrenic_veto_butadiene_966"
+        if not is_feature_off("peak_constellation"):
+            loc966, obs_loc966 = local_band_peak_prom(wn, bc, valid, scale, 952.0, 980.0, 915.0, 1005.0)
+            if obs_loc966 and loc966 >= 0.08 and (not obs_cn or cn_2240 < 0.03):
+                return False, "styrenic_veto_butadiene_966"
+        else:
+            t966_thr = 0.24 if (not is_feature_off("spectral_entropy")) else 0.11
+            if obs_966 and trans_966 >= t966_thr and (not obs_cn or cn_2240 < 0.03):
+                return False, "styrenic_veto_butadiene_966"
 
     elif group == "cellulose":
         coc_cel, obs_cel = bmax(985.0, 1175.0)
@@ -1863,8 +1918,44 @@ def _identify_from_query(
             if res_ok:
                 return "fluoro", float(np.clip(0.75 + 0.20 * f_top1 - 0.10 * max_res, 0.60, 0.95))
 
-    # Thick-crystal inorganic carbonate & crystalline PE overtone triads (unit-tested optical physics)
+    # Saturated PTFE 5-mode CF2 constellation (rock 503 + bend 554 + wag 639 + sym/asym CF2 1152/1208, zero C-H/C=O/O-H/Si-O)
+    use_pc = not is_feature_off("peak_constellation")
     bc_q = q["bc_clean"]; val_q = q["valid_good"]; sc_q0 = float(np.max(bc_q[val_q]))
+    if use_pc and sc_q0 > 1e-8 and q["q_wn_min"] <= 520.0 and best_ood < 0.72:
+        b498, o498 = _band_max(q["wn"], bc_q, val_q, sc_q0, 485.0, 520.0)
+        b552, o552 = _band_max(q["wn"], bc_q, val_q, sc_q0, 535.0, 570.0)
+        b640, o640 = _band_max(q["wn"], bc_q, val_q, sc_q0, 620.0, 660.0)
+        b1150, o1150 = _band_max(q["wn"], bc_q, val_q, sc_q0, 1130.0, 1175.0)
+        b1205, o1205 = _band_max(q["wn"], bc_q, val_q, sc_q0, 1185.0, 1235.0)
+        ch_f, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 2820.0, 3000.0)
+        co_f, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1660.0, 1780.0)
+        oh_f, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 3150.0, 3550.0)
+        sio_f, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 940.0, 1085.0)
+        if (
+            o498 and o552 and o640 and o1150 and o1205
+            and b498 >= 0.40 and b552 >= 0.40 and b640 >= 0.40
+            and b1150 >= 0.65 and b1205 >= 0.65
+            and ch_f < 0.15 and co_f < 0.15 and oh_f < 0.15 and sio_f < 0.25
+        ):
+            return "fluoro", 0.84
+    if use_pc and sc_q0 > 1e-8 and q["q_wn_min"] <= 660.0 and best_ood < 0.68:
+        b1122_r, o1_r = _band_max(q["wn"], bc_q, val_q, sc_q0, 1108.0, 1136.0)
+        b1302_r, o2_r = _band_max(q["wn"], bc_q, val_q, sc_q0, 1288.0, 1318.0)
+        b672_r, o3_r = _band_max(q["wn"], bc_q, val_q, sc_q0, 650.0, 690.0)
+        mid_rf = val_q & (q["wn"] >= 1155.0) & (q["wn"] <= 1255.0)
+        dip_r = float(np.min(bc_q[mid_rf]) / sc_q0) if np.any(mid_rf) else 1.0
+        lo_rf = val_q & (q["wn"] >= 760.0) & (q["wn"] <= 1060.0)
+        hi_rf = val_q & (q["wn"] >= 1370.0) & (q["wn"] <= 3450.0)
+        lo_max_r = float(np.max(bc_q[lo_rf]) / sc_q0) if np.any(lo_rf) else 0.0
+        hi_max_r = float(np.max(bc_q[hi_rf]) / sc_q0) if np.any(hi_rf) else 0.0
+        if (
+            o1_r and o2_r and o3_r
+            and b1122_r >= 0.70 and b1302_r >= 0.55 and dip_r < 0.45 and b672_r >= 0.35
+            and lo_max_r < 0.12 and hi_max_r < 0.12
+        ):
+            return "fluoro", 0.82
+
+    # Thick-crystal inorganic carbonate & crystalline PE overtone triads (unit-tested optical physics)
     if sc_q0 > 1e-8 and best_ood < 0.65:
         c2514, o2514 = _band_max(q["wn"], bc_q, val_q, sc_q0, 2490.0, 2540.0)
         c1794, o1794 = _band_max(q["wn"], bc_q, val_q, sc_q0, 1775.0, 1815.0)
@@ -1887,6 +1978,35 @@ def _identify_from_query(
             and sio_pe < 0.15 and est_pe < 0.15 and ar15_pe < 0.15
         ):
             return "olefin/polyethylene", 0.82
+        if use_pc and q["q_wn_min"] <= 700.0:
+            b720_c, o720_c = _band_max(q["wn"], bc_q, val_q, sc_q0, 708.0, 742.0)
+            b1465_c, o1465_c = _band_max(q["wn"], bc_q, val_q, sc_q0, 1430.0, 1495.0)
+            b1368_c, o1368_c = _band_max(q["wn"], bc_q, val_q, sc_q0, 1345.0, 1385.0)
+            co_c, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1680.0, 1780.0)
+            ch_c, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 2820.0, 2990.0)
+            sio_c, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 940.0, 1140.0)
+            if (
+                o720_c and o1465_c and o1368_c and o2022_pe and o1896_pe
+                and b720_c >= 0.70 and b1465_c >= 0.45 and b1368_c >= 0.35
+                and b2022_pe >= 0.25 and b1896_pe >= 0.10
+                and sio_c < 0.22 and co_c < 0.10 and ch_c < 0.25
+            ):
+                return "olefin/polyethylene", 0.80
+    if use_pc and sc_q0 > 1e-8 and q["q_wn_min"] <= 640.0 and best_ood < 0.68:
+        # Reststrahlen specular polycarbonate optical constellation (1270 C-O + 655 ring def + aromatic, quiet mid/C=O dip)
+        b1270_pc, o1270_pc = _band_max(q["wn"], bc_q, val_q, sc_q0, 1252.0, 1288.0)
+        b655_pc, o655_pc = _band_max(q["wn"], bc_q, val_q, sc_q0, 615.0, 695.0)
+        qmid_pc, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 820.0, 1160.0)
+        qhi_pc, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1650.0, 2700.0)
+        b3070_pc, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 3045.0, 3095.0)
+        b1515_pc, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1500.0, 1528.0)
+        if (
+            o1270_pc and o655_pc
+            and b1270_pc >= 0.55 and b655_pc >= 0.55
+            and qmid_pc < 0.12 and qhi_pc < 0.12
+            and (b3070_pc >= 0.04 or b1515_pc >= 0.04)
+        ):
+            return "pc", 0.80
 
     if not ranked_groups:
         return None, 0.0
@@ -1899,6 +2019,9 @@ def _identify_from_query(
         phys_status[g] = _check_group_physics(g, q, is_kk=False)[0]
 
     valid_ranked = [entry for entry in ranked_groups[:6] if phys_status.get(entry[2], False)]
+    if use_pc and valid_ranked and any(e[2] == "mineral" for e in valid_ranked):
+        if not _is_strict_inorganic_mineral(q)[0]:
+            valid_ranked = [e for e in valid_ranked if e[2] != "mineral"]
     if not valid_ranked:
         return None, 0.0
 
@@ -1957,6 +2080,45 @@ def _identify_from_query(
         if best_swap > 0:
             valid_ranked[0], valid_ranked[best_swap] = valid_ranked[best_swap], valid_ranked[0]
 
+    _pc_cache: dict[int, tuple[float, float, float, float, float]] = {}
+
+    def _get_pc(col_pos: int) -> tuple[float, float, float, float, float]:
+        if col_pos not in _pc_cache:
+            si_c = int(best_shift[col_pos])
+            _pc_cache[col_pos] = peak_constellation_sim(
+                q["wn"], Q_bc[si_c], Q_mbc[si_c], c_bc[:, col_pos], c_mbc[:, col_pos]
+            )
+        return _pc_cache[col_pos]
+
+    mineral_swapped_by_pc = False
+    if use_pc and len(valid_ranked) >= 2 and valid_ranked[0][2] == "mineral":
+        # Prefer a close physics-validated polymer over coarse "mineral" when 1D peak-pair constellation
+        # or 1st-derivative matching decisively confirms structured polymer peaks.
+        p0_m = valid_ranked[0][3][0]
+        r1_0_m = float(best_r1[p0_m])
+        cf1_0_m, _, _, _, _ = _get_pc(p0_m)
+        best_poly_swap = 0
+        best_poly_score = -1.0
+        for k in range(1, min(4, len(valid_ranked))):
+            if valid_ranked[k][2] in _MINERAL_ALL:
+                continue
+            if (valid_ranked[0][0] - valid_ranked[k][0]) <= 0.048 and valid_ranked[k][1] >= 0.72:
+                if (valid_ranked[k][1] - best_ood) < 0.08:
+                    continue
+                pk = valid_ranked[k][3][0]
+                r1_k = float(best_r1[pk])
+                cf1_k, _, _, _, ufp_k = _get_pc(pk)
+                if (
+                    (cf1_k >= 0.55 and (cf1_k - cf1_0_m) >= 0.25 and ufp_k <= 0.08)
+                    or ((r1_k - r1_0_m) >= 0.10 and cf1_k >= 0.55 and cf1_k > cf1_0_m and ufp_k <= 0.40)
+                ):
+                    if valid_ranked[k][0] > best_poly_score:
+                        best_poly_score = valid_ranked[k][0]
+                        best_poly_swap = k
+        if best_poly_swap > 0:
+            valid_ranked[0], valid_ranked[best_poly_swap] = valid_ranked[best_poly_swap], valid_ranked[0]
+            mineral_swapped_by_pc = True
+
     g_score, top1, g, pos_list = valid_ranked[0]
     ent_winner = max((float(best_ent[p]) for p in pos_list[:5]), default=0.0) if use_ent else 1.0
     ent_rival = (
@@ -1964,12 +2126,23 @@ def _identify_from_query(
         if (use_ent and len(valid_ranked) > 1)
         else 0.0
     )
+    p0 = pos_list[0]
+
     if use_ent and g not in _MINERAL_ALL:
         if q["q_wn_min"] <= 850.0 and ent_winner < 0.62:
-            return None, 0.0
+            pc_ok_floor = False
+            if use_pc and top1 >= 0.72 and (top1 - best_ood) >= 0.18:
+                cf1_fl, _, _, _, ufp_fl = _get_pc(p0)
+                pc_ok_floor = (cf1_fl >= 0.60 and ufp_fl <= 0.05)
+            if not pc_ok_floor:
+                return None, 0.0
         if ood_ent > ent_winner + 0.05 and best_ood > top1 - 0.12:
-            return None, 0.0
-    p0 = pos_list[0]
+            pc_ok_ent = False
+            if use_pc and top1 >= 0.67 and (top1 - best_ood) >= 0.10:
+                cf1_e, _, _, _, ufp_e = _get_pc(p0)
+                pc_ok_ent = (cf1_e >= 0.55 and ufp_e <= 0.05) or (cf1_e >= 0.35 and ufp_e <= 0.02 and float(best_rfp[p0]) >= 0.70)
+            if not pc_ok_ent:
+                return None, 0.0
     r1_0, rb_0, rfp_0 = float(best_r1[p0]), float(best_rb[p0]), float(best_rfp[p0])
 
     # Gate 1: Library OOD competition veto
@@ -1988,7 +2161,11 @@ def _identify_from_query(
 
     non_min_rivals = [e for e in valid_ranked[1:] if e[2] not in _MINERAL_ALL]
     min_rivals = [e for e in valid_ranked[1:] if e[2] in _MINERAL_ALL]
-    rival_gscore = valid_ranked[1][0] if len(valid_ranked) > 1 else 0.0
+    if mineral_swapped_by_pc:
+        _eff_rivals = [e for e in valid_ranked[1:] if e[2] != "mineral"]
+        rival_gscore = _eff_rivals[0][0] if _eff_rivals else 0.0
+    else:
+        rival_gscore = valid_ranked[1][0] if len(valid_ranked) > 1 else 0.0
     margin_g = g_score - rival_gscore
     ood_margin = top1 - best_ood
 
@@ -2000,7 +2177,11 @@ def _identify_from_query(
             return None, 0.0
         fp_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.70 and r1_0 >= 0.50 and rb_0 >= 0.48 and ood_margin >= 0.10)
         hi_ood_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.60 and r1_0 >= 0.58 and rb_0 >= 0.56 and ood_margin >= 0.18)
-        if not (fp_min_ok or hi_ood_min_ok) and (top1 < 0.65 or rfp_0 < 0.55 or rb_0 < 0.56 or r1_0 < 0.46):
+        broad_clay_ok = (
+            use_pc and strict_inorg and g == "mineral"
+            and top1 >= 0.62 and r1_0 >= 0.58 and rb_0 >= 0.80 and rfp_0 >= 0.45 and ood_margin >= 0.18
+        )
+        if not (fp_min_ok or hi_ood_min_ok or broad_clay_ok) and (top1 < 0.65 or rfp_0 < 0.55 or rb_0 < 0.56 or r1_0 < 0.46):
             return None, 0.0
     else:
         high_margin = (margin_g >= 0.08) and (ood_margin >= 0.12)
@@ -2066,7 +2247,14 @@ def _identify_from_query(
             and ood_margin >= 0.13
             and margin >= -0.015
         )
-        if not is_prot_pa_pair and not ent_resolved and rival_gscore > 0.62 and margin < min_margin:
+        pc_resolved = False
+        if use_pc and (not is_prot_pa_pair) and (not ent_resolved) and rival_gscore > 0.62 and margin < min_margin:
+            _riv_entry = (_eff_rivals[0] if (mineral_swapped_by_pc and _eff_rivals) else (valid_ranked[1] if len(valid_ranked) >= 2 else None))
+            if top1 >= 0.74 and ood_margin >= 0.09 and _riv_entry is not None:
+                cf1_w, _, _, _, ufp_w = _get_pc(p0)
+                cf1_r, _, _, _, _ = _get_pc(_riv_entry[3][0])
+                pc_resolved = (cf1_w >= 0.40 and (cf1_w - cf1_r) >= 0.20 and ufp_w <= 0.12)
+        if not is_prot_pa_pair and not ent_resolved and not pc_resolved and rival_gscore > 0.62 and margin < min_margin:
             return None, 0.0
         out_g = g
 
@@ -2099,7 +2287,37 @@ def _identify_from_query(
                     n_fg == 0
                     and top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
                 )
-                if not (poly_relief or minor_add_ok):
+                pc_weather_ok = False
+                if use_pc and (not (poly_relief or minor_add_ok)):
+                    if (
+                        n_fg == 1 and n_fp == 0
+                        and top1 >= 0.78 and rfp_0 >= 0.78 and margin >= 0.04 and ood_margin >= 0.14
+                        and q_orth < 0.32 and d_loc < 0.42
+                    ):
+                        cf1_v, _, _, _, ufp_v = _get_pc(p0)
+                        pc_weather_ok = (cf1_v >= 0.28 and ufp_v <= 0.16)
+                    elif (
+                        n_fg == 1 and n_fp == 0
+                        and top1 >= 0.85 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.25
+                        and ent_winner >= 0.85 and q_orth < 0.40 and d_loc < 0.32
+                    ):
+                        cf1_v, _, _, _, ufp_v = _get_pc(p0)
+                        pc_weather_ok = (cf1_v >= 0.18 and ufp_v <= 0.22)
+                    elif (
+                        n_fg == 0 and n_fp <= 1
+                        and top1 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.030 and ood_margin >= 0.16
+                        and q_orth < 0.38 and d_loc < 0.52
+                    ):
+                        cf1_v, _, _, _, ufp_v = _get_pc(p0)
+                        pc_weather_ok = (cf1_v >= 0.55 and ufp_v <= 0.05)
+                    elif (
+                        n_fg == 0 and n_fp <= 1
+                        and top1 >= 0.78 and r1_0 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.08 and ood_margin >= 0.12
+                        and q_orth < 0.38 and d_loc < 0.52
+                    ):
+                        cf1_v, _, _, _, _ = _get_pc(p0)
+                        pc_weather_ok = (cf1_v >= 0.60)
+                if not (poly_relief or minor_add_ok or pc_weather_ok):
                     return None, 0.0
             else:
                 # Mineral polymorph relief: strict inorganic mineral with bounded ViM & D-KNN residual and zero FG band
@@ -2112,7 +2330,17 @@ def _identify_from_query(
                     and q_orth < 0.22
                     and d_loc < 0.26
                 )
-                if not min_poly_ok:
+                min_pc_ok = False
+                if use_pc and (not min_poly_ok) and strict_inorg:
+                    if n_fg == 1 and n_fp == 0 and top1 >= 0.65 and rb_0 >= 0.78 and ood_margin >= 0.01 and q_orth < 0.22 and d_loc < 0.26:
+                        _, _, _, _, ufp_m = _get_pc(p0)
+                        if ufp_m <= 0.22:
+                            min_pc_ok = True
+                            out_g = "mineral"
+                    elif n_fg == 0 and n_fp <= 1 and top1 >= 0.65 and rfp_0 >= 0.65 and ood_margin >= 0.14 and q_orth < 0.56 and d_loc < 0.52:
+                        min_pc_ok = True
+                        out_g = "mineral"
+                if not (min_poly_ok or min_pc_ok):
                     return None, 0.0
     else:
         ex_pos = pos_list[:3]

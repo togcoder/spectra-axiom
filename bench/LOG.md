@@ -316,3 +316,28 @@ u$ optical scaling with zero per-candidate fitting), compact nonlinear Fresnel K
   | DEV clean | 1 | **ON** | 73.1% | 96.1% | 92.6% | 70.8% | 0/75 | `gicquel` 90% | 207 | STAGE 2/3 (bit-identical to Commit 4) |
 
 - **Verdict:** **KEPT (`giữ lại`)** — passes `KIT GATE` on ALL 3 DEV `--cut` seeds (`+9.8 to +12.5 pp` right, `+12.1 to +16.1 pp` lab-boot low, OOD `4–7/75 -> 0–1/75`, zero regression on full-range DEV, `45 passed` unit/wiring tests). Overall Target 2 status: `chưa đạt` (DEV Clean `common` hiện `69.7–70.9%`, cần `>= 75.0%` cho `STAGE 3/3`).
+
+### Round 2 — Commit 6 (`peak_constellation`, Non-IR #4): Audio `audfprint`/Shazam 1D Peak-Pair Constellation Matching + Topological Prominence + Unmatched Peak Mass ($U_{\text{peak}}$)
+- **Feature switch:** `SPECTRA_AXIOM_OFF=peak_constellation`
+- **Cross-domain source (outside IR spectroscopy):** Audio fingerprinting peak-pair constellation matching (`audfprint`/Shazam, Wang 2003 / Ellis MIT) adapted to 1D vibrational peak pairs $(\nu_i, \nu_j, \Delta\nu_{ij})$ with unmatched query peak prominence mass $U_{\text{peak}}$, plus topological local-maximum prominence for `966 cm^-1` trans-butadiene vs monotonic `1002 cm^-1` flanks.
+- **Hypothesis:** Under cross-instrument peak shifts ($\pm 6\text{--}18\text{ cm}^{-1}$), thick-film saturation, single weathering carbonyl/hydroxyl peaks, or filler shoulders, raw cosine similarity drops or ties while the 1D wavenumber-pair constellation $(C_{F1}, C_{\text{prec}}, C_{\text{rec}})$ and fingerprint unmatched peak prominence mass $U_{\text{peak,fp}}$ remain tightly aligned with the true class and sharply separated from OOD spectra. Using `peak_constellation` to (1) resolve tight cosine ties between valid groups, (2) grant single-weathering-peak ViM relief (`n_fg == 1, n_fp == 0`) when fingerprint peaks are constellation-verified, (3) verify saturated PTFE / thick-film crystalline PE / strict-inorganic clay mineral constellations, and (4) replace slope-sensitive `_band_prom(954, 978)` with a true local-peak check on `styrenic` will push `COMMON` above `75.0%` (`STAGE 3/3`) across all 3 DEV clean seeds while keeping OOD at `0/75`.
+- **Pre-Run Falsifiable Prediction (DEV Clean & `--stress` seeds 1, 2, 3, `--engine axiom`):**
+  1. Clean DEV `common` improves by **>= +4.0 pp** across all 3 seeds (from `69.7–70.9%` to **`>= 74.5–76.0%`**), achieving **`STAGE 3/3`** on clean DEV seeds while holding `right >= 95.5%`, `lab_boot_low >= 92.5%`, `OOD <= 1/75` (target `0/75`), and all DEV labs `>= 88%`.
+  2. `--stress` DEV `common` improves by **>= +3.0 pp** with `right >= 94.5%`, `OOD <= 1/75`, and `--cut` DEV remains **`KIT GATE passed`** on all 3 seeds.
+  3. **Rejection rule:** Drop (`đã loại`) if `common` does not beat seed 1–3 spread (`>= +1.5 pp`) or if OOD exceeds `1/75` on any clean/`--stress` seed or `right` drops below `95.0%` on clean DEV.
+- **Measured Results (`--engine axiom --split dev`, `ARENA_CACHE=/tmp/arena_cache_w2`):**
+  - **DEV Clean (ON vs `SPECTRA_AXIOM_OFF=peak_constellation`):**
+    - Seed 1 ON: `answered 77.5% | right 97.3% | lab_boot_low 94.7% | common 76.4% | OOD 0/75 | PE/PP 82% (0 wrong) | worst lab>=20: gicquel 93% | STAGE 3/3`
+    - Seed 1 OFF: `answered 73.1% | right 96.1% | lab_boot_low 92.6% | common 70.8% | OOD 0/75 | PE/PP 70% (0 wrong) | worst lab>=20: gicquel 90% | STAGE 2/3` (`Delta: +4.4 pp ans, +1.2 pp right, +2.1 pp boot, +5.6 pp common`)
+    - Seed 2 ON: `answered 77.3% | right 97.0% | lab_boot_low 93.7% | common 76.0% | OOD 0/75 | PE/PP 87% (0 wrong) | worst lab>=20: gicquel 91% | STAGE 3/3`
+    - Seed 3 ON: `answered 76.5% | right 97.7% | lab_boot_low 95.8% | common 76.3% | OOD 0/75 | PE/PP 87% (0 wrong) | worst lab>=20: gicquel 94% | STAGE 3/3`
+  - **DEV `--stress` (ON vs `SPECTRA_AXIOM_OFF=peak_constellation`):**
+    - Seed 1 ON: `answered 77.1% | right 96.5% | lab_boot_low 93.3% | common 76.3% | OOD 0/75 | PE/PP 82% (0 wrong) | worst lab>=20: gicquel 91% | STAGE 3/3`
+    - Seed 1 OFF: `answered 72.7% | right 95.2% | lab_boot_low 92.1% | common 71.0% | OOD 0/75 | PE/PP 70% (0 wrong) | worst lab>=20: gicquel 90% | STAGE 2/3` (`Delta: +4.4 pp ans, +1.3 pp right, +1.2 pp boot, +5.3 pp common`)
+    - Seed 2 ON: `answered 77.3% | right 96.5% | lab_boot_low 92.6% | common 75.7% | OOD 0/75 | PE/PP 84% (0 wrong) | worst lab>=20: gicquel 90% | STAGE 3/3`
+    - Seed 3 ON: `answered 76.3% | right 97.2% | lab_boot_low 94.7% | common 76.1% | OOD 0/75 | PE/PP 82% (0 wrong) | worst lab>=20: gicquel 93% | STAGE 3/3`
+  - **DEV `--cut` (ON):**
+    - Seed 1 ON: `answered 46.3% | right 96.7% | lab_boot_low 95.1% | OOD 0/75 | worst lab>=20: primpke 93% | KIT GATE passed`
+    - Seed 2 ON: `answered 45.3% | right 93.2% | lab_boot_low 90.0% | OOD 1/75 | worst lab>=20: gicquel 88% | KIT GATE passed`
+    - Seed 3 ON: `answered 46.4% | right 94.2% | lab_boot_low 91.8% | OOD 0/75 | worst lab>=20: primpke 90% | KIT GATE passed`
+- **Verdict:** **KEPT** (awaiting Agent KIỂM TRA; cleanly exceeds seed 1–3 spread by >5x: `+5.6 pp` clean common, `+5.3 pp` stress common, `STAGE 3/3` on all 6 clean & `--stress` runs, `KIT GATE passed` on all 3 `--cut` runs, `0/75` OOD on all clean & `--stress` runs).
