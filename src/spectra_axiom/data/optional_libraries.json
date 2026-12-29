@@ -1,0 +1,47 @@
+{
+  "openspecy_nobaseline": {
+    "name": "Open Specy FTIR Library (nobaseline.rds)",
+    "url": "https://d2jrxerjcsjhs7.cloudfront.net/nobaseline.rds",
+    "filename": "nobaseline.rds",
+    "sha256": "f7eedc12528e2cf4cfe688c49f74377618370c89f855aaf5c46b92c9c8b0c6f0",
+    "licence": "Mixed upstream licences (package CC-BY-4.0; upstream contributors include CC-BY-NC-4.0, CC-BY-SA-4.0, and unlicenced labs — NOT commercially redistributable as a bundle)",
+    "commercial_redistributable": false,
+    "notes": "Requires explicit user-initiated download and local conversion; see docs/LIBRARY.md for contributor licence audit."
+  },
+  "flopp": {
+    "name": "FLOPP & FLOPP-e FTIR Library of Plastic Particles (De Frond et al.)",
+    "url": "https://doi.org/10.1021/acs.est.1c01788",
+    "filename": null,
+    "sha256": null,
+    "licence": "CC-BY-NC-4.0 (Non-Commercial — excluded from shipped package)",
+    "commercial_redistributable": false,
+    "notes": "Download manually from the publisher/repository for non-commercial research only."
+  },
+  "primpke": {
+    "name": "Primpke et al. FTIR Microplastics Reference Database",
+    "url": "https://doi.org/10.1007/s00216-018-1156-x",
+    "filename": null,
+    "sha256": null,
+    "licence": "CC-BY-SA-4.0 (ShareAlike copyleft — excluded from shipped package)",
+    "commercial_redistributable": false,
+    "notes": "Download manually if copyleft obligations are acceptable for your deployment."
+  },
+  "moore_hida": {
+    "name": "Moore Institute / HIDA Plastic Pollution FTIR Library",
+    "url": "https://openanalysis.org/openspecy/",
+    "filename": null,
+    "sha256": null,
+    "licence": "CC-BY-NC-4.0 (Non-Commercial — excluded from shipped package)",
+    "commercial_redistributable": false,
+    "notes": "Download manually via Open Specy for non-commercial research only."
+  },
+  "davidson": {
+    "name": "Davidson Lab FTIR Polymer Library",
+    "url": "https://openanalysis.org/openspecy/",
+    "filename": null,
+    "sha256": null,
+    "licence": "CC-BY-NC-4.0 (Non-Commercial — excluded from shipped package)",
+    "commercial_redistributable": false,
+    "notes": "Download manually via Open Specy for non-commercial research only."
+  }
+}
