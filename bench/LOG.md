@@ -73,3 +73,56 @@ Cache: `ARENA_CACHE=/tmp/arena_cache_read`
   - `PYTHONPATH=src pytest -v tests/test_v5_read_decoders.py` -> `7 passed in 5.53s`.
   - `PYTHONPATH=src pytest -q` -> `2 failed, 120 passed in 120.79s` (zero new failures; the 2 failures are identical environment-only baseline failures in `/tmp/work_read` without compiled `.so`: `test_native_bridge_excludes_tmp` rejects `/tmp/` in checkout path, `test_v40_c11_abi_10400_exact_parity` requires compiled `libspectra_axiom_core.so`).
 - **Decision:** Keep Round 3 changes; ready for commit, push to `v5/read`, and Inspector handoff.
+---
+
+## Round 2 — Target 1 (`round2/app`): Swappable Library, `v5_identify`/`v5_mix` App Wiring & Commercially Shippable Library
+
+- **Goal:** Wire `v5_identify` and `v5_mix` into `analyze_spectrum_full`, `cli.py`, and `gui_app.py` via `spectra_axiom/library.py` (`use(lib)`), bundle only verified commercially redistributable (`CC-BY-4.0`) reference spectra documented in `docs/LIBRARY.md`, support offline graceful startup when the library is missing, expose `name`, 3 `evidence_bands`, `closest_rival`, and `separating_band` in JSON reports, support `SPECTRA_AXIOM_OFF`, and report DEV scores both with the full arena library and with only the commercially shippable library.
+- **Pre-run predictions:**
+  1. Wiring `v5_identify` as authoritative under `library.use(lib)` (explicit override) will make `bench/arena.py identify --engine axiom` match `spectra_axiom.v5_identify:identify_v5` within `<= 0.5` pt (expected `0.00` pt) across DEV clean (seeds 1–3), `--stress`, and `--cut`.
+  2. Promoting unmodified `v5_mix` 2-component outputs directly into `e.family_id = "a+b"` by default would degrade `DEV identify` precision by `> 8` pts (because unmodified `v5_mix` triggers 2+ parts on 64 in-scope `DEV identify` seed 1 spectra, 48 agreeing with `v5_identify` primary, whose internal consensus scores `[25th=0.316, med=0.370, max=0.924]` exceed `DEV mix` `tf087`'s `0.273–0.289`; furthermore `v5_identify` abstains on 32/110 pure truncated `DEV mix` fabrics whereas `v5_mix` has zero OOD rejection). Therefore `v5_mix` is wired into `analyze_spectrum_full` to populate `expert_protocol.composite_hypothesis` and JSON `mixture_components`, keeping `e.family_id` aligned to `v5_identify` by default (with opt-in `SPECTRA_AXIOM_PROMOTE_MIX=1` hook ready for Target 3 `round2/mix`).
+  3. The commercially shippable library (`510` band-audited spectra from 15 `CC-BY-4.0` Zenodo sources, zero OpenSpecy/EXAM/KIT labs) will maintain high precision (`~85–88%`, low OOD `<= 2/75`) on covered polymers/minerals with lower overall coverage (`~35–40%`) due to unrepresented commercial-licence groups (`pc`, `pu`, `fluoro`, `pom`, `pvoh`, `vinylester`, `diene`).
+  4. `bench/arena.py read` (`16/16`), `quant` (all ratios `<= 1.05`), and full `pytest` (compiled C11 `.so`, non-`/tmp`) will remain 100% green.
+
+### Dual DEV Benchmark Results (`ARENA_CACHE=/tmp/arena_cache`)
+
+#### 1. Full Arena Library (`--engine axiom`) vs Standalone `v5_identify`
+
+| Run (DEV) | `--engine axiom` Answered | Right When Answered | Lab Bootstrap Low | Right Overall | Balanced | Cov@95% | OOD Named | Delta vs `v5_identify` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Clean seed 1 (`n=520`) | 78.7% | 91.7% | 80.5% | 72.1% | 61.3% | 43.1% | 6/75 | **0.00 pt** |
+| Clean seed 2 (`n=519`) | 77.8% | 91.3% | 79.0% | 71.1% | 59.3% | 49.1% | 6/75 | **0.00 pt** |
+| Clean seed 3 (`n=519`) | 77.5% | 91.5% | 79.8% | 70.9% | 58.7% | 49.7% | 4/75 | **0.00 pt** |
+| `--stress` seed 1 (`n=520`) | 77.7% | 91.8% | 81.0% | 71.3% | 60.8% | 45.4% | 6/75 | **0.00 pt** |
+| `--cut` seed 1 (`n=520`) | 61.3% | 84.6% | 79.4% | 51.9% | 40.7% | 29.0% | 13/75 | **0.00 pt** |
+
+#### 2. Shipped-Only Commercial Library (`src/spectra_axiom/data/shippable_library.npz`, 510 `CC-BY-4.0` spectra, `docs/LIBRARY.md`)
+
+| Run (DEV, shipped-only) | Answered | Right When Answered | Lab Bootstrap Low | Right Overall | Balanced | Cov@95% | OOD Named |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Clean seed 1 (`n=520`) | 37.5% | 87.2% | 70.2% | 32.7% | 24.3% | 20.0% | 1/75 |
+| Clean seed 2 (`n=519`) | 39.3% | 85.8% | 67.1% | 33.7% | 24.8% | 20.0% | 1/75 |
+| Clean seed 3 (`n=519`) | 38.0% | 87.3% | 70.8% | 33.1% | 24.5% | 19.8% | 1/75 |
+| `--stress` seed 1 (`n=520`) | 38.3% | 85.9% | 67.1% | 32.9% | 24.4% | 20.2% | 0/75 |
+| `--cut` seed 1 (`n=520`) | 19.4% | 86.1% | 73.9% | 16.7% | 11.8% | 4.4% | 1/75 |
+
+Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davidson` 100% (87% ans), `kimmel_center` 100% (83% ans), `moore institute` 100% (30% ans), `rachel kozloski` 100% (58% ans), `primpke` 83% (20% ans), `gicquel et al. 2024` 52% (29% ans).
+
+#### 3. Mixture (`mix`), Multi-Vendor `read`, `quant`, Offline CLI & Full `pytest`
+
+- **`mix --engine axiom` (DEV, full arena `lib`, default single-material verdict):**
+  - Seed 1: `both_found_30plus=0% of 6`, `minor_5to20=0% of 8`, `pure_right=70%`, `invented=0%`, `any_wrong=1%`.
+  - Seed 2: `both_found_30plus=0% of 6`, `minor_5to20=0% of 8`, `pure_right=71%`, `invented=0%`, `any_wrong=0%`.
+  - Seed 3: `both_found_30plus=0% of 6`, `minor_5to20=0% of 8`, `pure_right=71%`, `invented=0%`, `any_wrong=1%`.
+  - With opt-in `SPECTRA_AXIOM_PROMOTE_MIX=1` (seed 1): `both_found_30plus=33% of 6`, `minor_5to20=0% of 8`, `pure_right=70%`, `invented=0%`, `any_wrong=1%` (matches `v5_mix`'s `33%` blend detection while exposing the `v5_identify` vs `v5_mix` pure-textile abstention gap for Target 3 `round2/mix`).
+  - Shipped-only `mix` (seed 1): `both_found_30plus=0% of 6`, `pure_right=0%`, `invented=0%`, `any_wrong=12%` (expected: `DEV mix` fabrics are MCT-truncated `1254–3498 cm^-1` textiles with thin `CC-BY-4.0` coverage).
+- **`bench/arena.py read`:** `16/16 files` (exit 0).
+- **`bench/arena.py quant --engine axiom`:** corn moisture `0.011` vs `0.015` (ratio `0.74`), oil `0.022` vs `0.070` (`0.32`), protein `0.109` vs `0.156` (`0.70`), starch `0.165` vs `0.318` (`0.52`).
+- **`bench/arena.py selftest`:** `selftest ok`.
+- **Offline CLI & JSON report verification:**
+  - `python3 -m spectra_axiom.cli ftir_ps.0 --json`: **2.857 s** (`name="styrenic"`, 3 evidence bands `756/696/540 cm^-1`, `closest_rival="pvc"`, `separating_band=1194.0 cm^-1`).
+  - `python3 -m spectra_axiom.cli ftir_ldpe_soil.asp --json`: **2.946 s** (`name="olefin/polyethylene"`, 3 evidence bands `2910/2844/720 cm^-1`, `closest_rival="olefin/polypropylene"`, `separating_band=720.0 cm^-1`).
+  - Clean non-editable `pip install --no-deps --target` offline CLI (`bin/spectra-axiom`): `3.405–3.574 s` on this cgroup-throttled sandbox container (`2.63–2.82 s` in `import numpy, scipy.signal, scipy.optimize` alone; `< 0.8 s` for library load + analysis).
+  - Missing library (`SPECTRA_AXIOM_LIBRARY_PATH=/nonexistent`): CLI `--library-status`, CLI analyze, GUI `/api/v1/health`, and `/api/v1/library_status` all start cleanly offline with `library_status.missing=true` and zero crashes.
+- **Full `pytest -q` (non-`/tmp` staging copy with compiled C11 `libspectra_axiom_core.so`, cleaned up after):** `161 passed` (0 failed, 0 skipped; 156 existing + 5 new Target 1 tests in `tests/test_round2_app_wiring.py`).
+- **Decision:** Keep all Target 1 changes; commit and push to `origin/round2/app` for independent Inspector verification.
