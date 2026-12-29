@@ -15,6 +15,7 @@ expert verdict inspired by rigorous physical falsification:
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 import math
 from typing import Any
@@ -587,13 +588,19 @@ def _evaluate_band(
     min_wn: float,
     max_wn: float,
     modality: str = "diamond_atr",
+    *,
+    _wn_list: list[float] | None = None,
+    _valid_csum: list[int] | None = None,
+    _y_pos_valid: np.ndarray | None = None,
 ) -> BandEvidence:
     """Evaluate one band specification with strict physical observability checks."""
+    lo = spec_band.lo
+    hi = spec_band.hi
     # 1. Check spectral range truncation
-    if spec_band.hi < min_wn + 4.0 or spec_band.lo > max_wn - 4.0:
+    if hi < min_wn + 4.0 or lo > max_wn - 4.0:
         return BandEvidence(
-            lo=spec_band.lo,
-            hi=spec_band.hi,
+            lo=lo,
+            hi=hi,
             status="UNOBSERVABLE_MASKED",
             peak_wn=None,
             rel_height=0.0,
@@ -604,33 +611,55 @@ def _evaluate_band(
             role=role,
         )
 
-    in_win = (wn >= spec_band.lo) & (wn <= spec_band.hi)
-    if not np.any(in_win):
-        return BandEvidence(
-            lo=spec_band.lo,
-            hi=spec_band.hi,
-            status="UNOBSERVABLE_MASKED",
-            peak_wn=None,
-            rel_height=0.0,
-            fwhm_cm1=None,
-            weight=spec_band.weight,
-            assignment_en=spec_band.assignment_en,
-            assignment_vi=spec_band.assignment_vi,
-            role=role,
-        )
+    i0 = 0
+    i1 = 0
+    in_win: np.ndarray | None = None
+    if _wn_list is not None and _valid_csum is not None:
+        i0 = bisect_left(_wn_list, lo)
+        i1 = bisect_right(_wn_list, hi)
+        cnt = i1 - i0
+        if cnt <= 0:
+            return BandEvidence(
+                lo=lo,
+                hi=hi,
+                status="UNOBSERVABLE_MASKED",
+                peak_wn=None,
+                rel_height=0.0,
+                fwhm_cm1=None,
+                weight=spec_band.weight,
+                assignment_en=spec_band.assignment_en,
+                assignment_vi=spec_band.assignment_vi,
+                role=role,
+            )
+        valid_frac = (_valid_csum[i1] - _valid_csum[i0]) / cnt
+    else:
+        in_win = (wn >= lo) & (wn <= hi)
+        if not np.any(in_win):
+            return BandEvidence(
+                lo=lo,
+                hi=hi,
+                status="UNOBSERVABLE_MASKED",
+                peak_wn=None,
+                rel_height=0.0,
+                fwhm_cm1=None,
+                weight=spec_band.weight,
+                assignment_en=spec_band.assignment_en,
+                assignment_vi=spec_band.assignment_vi,
+                role=role,
+            )
+        valid_frac = float(np.mean(valid[in_win]))
 
     # Check Diamond ATR two-phonon absorption blind zone (1900-2228 cm^-1 core; exempt 2225-2295 triple-bond window)
-    is_triple_bond_window = (spec_band.lo >= 2225.0 and spec_band.hi <= 2295.0)
-    band_w = max(spec_band.hi - spec_band.lo, 1.0)
+    is_triple_bond_window = (lo >= 2225.0 and hi <= 2295.0)
+    band_w = max(hi - lo, 1.0)
     di_hi = 2228.0 if is_triple_bond_window else 2260.0
-    di_overlap = max(0.0, min(spec_band.hi, di_hi) - max(spec_band.lo, 1900.0)) / band_w
+    di_overlap = max(0.0, min(hi, di_hi) - max(lo, 1900.0)) / band_w
     in_diamond_phonon_zone = (modality == "diamond_atr") and (not is_triple_bond_window) and (di_overlap >= 0.45)
 
-    valid_frac = float(np.mean(valid[in_win]))
     if valid_frac < 0.35 or (in_diamond_phonon_zone and valid_frac < 0.70):
         return BandEvidence(
-            lo=spec_band.lo,
-            hi=spec_band.hi,
+            lo=lo,
+            hi=hi,
             status="UNOBSERVABLE_MASKED",
             peak_wn=None,
             rel_height=0.0,
@@ -642,7 +671,7 @@ def _evaluate_band(
         )
 
     # 2. Search genuine detected peaks inside [lo, hi]
-    in_pks = [p for p in peaks if spec_band.lo <= p[0] <= spec_band.hi]
+    in_pks = [p for p in peaks if lo <= p[0] <= hi]
     best_pk: tuple[float, float, float, float] | None = None
     if in_pks:
         # Prefer peak satisfying width constraints if any
@@ -654,17 +683,10 @@ def _evaluate_band(
         pool = compat if compat else in_pks
         best_pk = max(pool, key=lambda p: p[1])
 
-    # 3. Also check observable local max (captures shoulders on broad overlapping bands)
-    m_obs = in_win & valid
-    y_obs = np.maximum(y[m_obs], 0.0)
-    wn_obs = wn[m_obs]
-    local_idx = int(np.argmax(y_obs))
-    local_h = float(y_obs[local_idx] / max(scale, 1e-8))
-    local_wn = float(wn_obs[local_idx])
-
     # Require SNR above noise floor; apply Harrick ATR 1/nu observability scaling for organic C-H stretch region (2800-3160 cm^-1)
-    noise_rel = float(4.0 * sigma / max(scale, 1e-8))
-    band_center = 0.5 * (spec_band.lo + spec_band.hi)
+    inv_scale = 1.0 / (scale if scale > 1e-8 else 1e-8)
+    noise_rel = float(4.0 * sigma * inv_scale)
+    band_center = 0.5 * (lo + hi)
     atr_scale_factor = 1.0
     if modality in ("diamond_atr", "ge_atr", "znse_atr") and role in ("mandatory", "supporting"):
         if 2800.0 <= band_center <= 3160.0:
@@ -691,8 +713,8 @@ def _evaluate_band(
         if status == "ABSENT" and in_diamond_phonon_zone:
             status = "UNOBSERVABLE_MASKED"
         return BandEvidence(
-            lo=spec_band.lo,
-            hi=spec_band.hi,
+            lo=lo,
+            hi=hi,
             status=status,
             peak_wn=round(pk_wn, 1) if status != "UNOBSERVABLE_MASKED" else None,
             rel_height=round(pk_h, 3),
@@ -702,6 +724,21 @@ def _evaluate_band(
             assignment_vi=spec_band.assignment_vi,
             role=role,
         )
+
+    # 3. No discrete peak: check observable local max (captures shoulders on broad overlapping bands)
+    if _wn_list is not None and _y_pos_valid is not None:
+        sub_yv = _y_pos_valid[i0:i1]
+        rel_idx = int(np.argmax(sub_yv))
+        local_h = float(sub_yv[rel_idx] * inv_scale)
+        local_wn = _wn_list[i0 + rel_idx]
+    else:
+        assert in_win is not None
+        m_obs = in_win & valid
+        y_obs = np.maximum(y[m_obs], 0.0)
+        wn_obs = wn[m_obs]
+        local_idx = int(np.argmax(y_obs))
+        local_h = float(y_obs[local_idx] * inv_scale)
+        local_wn = float(wn_obs[local_idx])
 
     # No discrete peak; allow shoulder credit ONLY for non-sharp bands with genuine intensity
     if not spec_band.is_sharp and local_h >= eff_min * 1.15 and role != "forbidden":
@@ -748,18 +785,39 @@ def _score_ontology_on_arrays(
     top_peaks = [p for p in peaks if p[1] >= 0.16 and p[2] >= 0.06][:7]
     top_peak_total_h = sum(p[1] for p in top_peaks) if top_peaks else 1.0
 
+    # Precompute O(log n) sorted wavenumber index & O(1) prefix-sum valid counts once per spectrum
+    wn_list: list[float] | None = None
+    valid_csum: list[int] | None = None
+    y_pos_valid: np.ndarray | None = None
+    if wn.size > 1 and bool(np.all(wn[:-1] <= wn[1:])):
+        wn_list = wn.tolist()
+        vc = np.empty(wn.size + 1, dtype=np.int32)
+        vc[0] = 0
+        np.cumsum(valid, out=vc[1:])
+        valid_csum = vc.tolist()
+        y_pos_valid = np.where(valid, np.maximum(y, 0.0), -1.0)
+
     evals: list[CandidateEvaluation] = []
     for arch in ontology:
         mand_evs = [
-            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "mandatory", min_wn, max_wn, modality)
+            _evaluate_band(
+                wn, y, valid, scale, sigma, peaks, b, "mandatory", min_wn, max_wn, modality,
+                _wn_list=wn_list, _valid_csum=valid_csum, _y_pos_valid=y_pos_valid,
+            )
             for b in arch.mandatory_bands
         ]
         supp_evs = [
-            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "supporting", min_wn, max_wn, modality)
+            _evaluate_band(
+                wn, y, valid, scale, sigma, peaks, b, "supporting", min_wn, max_wn, modality,
+                _wn_list=wn_list, _valid_csum=valid_csum, _y_pos_valid=y_pos_valid,
+            )
             for b in arch.supporting_bands
         ]
         forb_evs = [
-            _evaluate_band(wn, y, valid, scale, sigma, peaks, b, "forbidden", min_wn, max_wn, modality)
+            _evaluate_band(
+                wn, y, valid, scale, sigma, peaks, b, "forbidden", min_wn, max_wn, modality,
+                _wn_list=wn_list, _valid_csum=valid_csum, _y_pos_valid=y_pos_valid,
+            )
             for b in arch.forbidden_if_pure
         ]
 

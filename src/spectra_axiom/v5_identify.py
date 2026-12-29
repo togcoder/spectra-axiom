@@ -1266,29 +1266,36 @@ def _score_kk_bank(q: dict[str, Any], cache: dict[str, Any]) -> list[tuple[str, 
     Q_bc, Q_mbc = q["Q_bc"], q["Q_mbc"]
     fp_wn = cache["fp_wn"]
 
+    # Restrict to fingerprint rows once and use exact BLAS matvecs (masked entries are strictly 0.0)
+    fp_idx = np.flatnonzero(fp_wn)
+    K_d1_fp = K_d1[fp_idx].astype(np.float64, copy=False)
+    K_m1_fp = K_m1[fp_idx].astype(np.float64, copy=False)
+    K_d1_fp_sq = K_d1_fp * K_d1_fp
+    K_bc_fp = K_bc[fp_idx].astype(np.float64, copy=False)
+    K_mbc_fp = K_mbc[fp_idx].astype(np.float64, copy=False)
+    K_bc_fp_sq = K_bc_fp * K_bc_fp
+
     best_s = np.full(n_kk, -1.0, dtype=np.float64)
     best_r1 = np.zeros(n_kk, dtype=np.float64)
     best_rb = np.zeros(n_kk, dtype=np.float64)
     for si in range(len(_FINE_SHIFTS)):
-        ov1 = (Q_m1[si][:, None] > 0.5) & (K_m1 > 0.5) & fp_wn[:, None]
-        n1 = ov1.sum(axis=0)
-        q1 = np.where(ov1, Q_d1[si][:, None], 0.0)
-        l1 = np.where(ov1, K_d1, 0.0)
+        q1_v = Q_d1[si, fp_idx].astype(np.float64, copy=False)
+        qm1_v = Q_m1[si, fp_idx].astype(np.float64, copy=False)
+        n1 = qm1_v @ K_m1_fp
         r1 = np.where(
-            n1 >= 80,
-            (q1 * l1).sum(axis=0) / np.sqrt(np.maximum((q1 * q1).sum(axis=0) * (l1 * l1).sum(axis=0), 1e-12)),
+            n1 >= 79.5,
+            (q1_v @ K_d1_fp) / np.sqrt(np.maximum(((q1_v * q1_v) @ K_m1_fp) * (qm1_v @ K_d1_fp_sq), 1e-12)),
             -1.0,
         )
-        ovb = (Q_mbc[si][:, None] > 0.5) & (K_mbc > 0.5) & fp_wn[:, None]
-        nb = ovb.sum(axis=0)
-        qb = np.where(ovb, Q_bc[si][:, None], 0.0)
-        lb = np.where(ovb, K_bc, 0.0)
+        qb_v = Q_bc[si, fp_idx].astype(np.float64, copy=False)
+        qmb_v = Q_mbc[si, fp_idx].astype(np.float64, copy=False)
+        nb = qmb_v @ K_mbc_fp
         rb = np.where(
-            nb >= 80,
-            (qb * lb).sum(axis=0) / np.sqrt(np.maximum((qb * qb).sum(axis=0) * (lb * lb).sum(axis=0), 1e-12)),
+            nb >= 79.5,
+            (qb_v @ K_bc_fp) / np.sqrt(np.maximum(((qb_v * qb_v) @ K_mbc_fp) * (qmb_v @ K_bc_fp_sq), 1e-12)),
             -1.0,
         )
-        comb = np.where((n1 >= 80) & (nb >= 80), 0.62 * r1 + 0.38 * rb, -1.0)
+        comb = np.where((n1 >= 79.5) & (nb >= 79.5), 0.62 * r1 + 0.38 * rb, -1.0)
         better = comb > best_s
         best_s = np.where(better, comb, best_s)
         best_r1 = np.where(better, r1, best_r1)
@@ -1425,14 +1432,32 @@ def _identify_from_query(
     if cand_idx.size == 0:
         return None, 0.0
 
-    # Stage 1b: Exact 5-shift mutual-overlap dual-view reranking
+    # Stage 1b: Exact 5-shift mutual-overlap dual-view reranking via BLAS matvec
+    # All masked entries of Q_d1, c_d1, Q_bc, c_bc are strictly 0.0 and masks are binary {0.0, 1.0}.
     fp_wn = cache["fp_wn"]
+    fp_idx = np.flatnonzero(fp_wn)
     c_d1 = D1[:, cand_idx]
     c_m1 = M1[:, cand_idx]
     c_bc = BC[:, cand_idx]
     c_mbc = MBC[:, cand_idx]
+    c_d1_64 = c_d1.astype(np.float64)
+    c_m1_64 = c_m1.astype(np.float64)
+    c_d1_sq_64 = c_d1_64 * c_d1_64
+    c_bc_64 = c_bc.astype(np.float64)
+    c_mbc_64 = c_mbc.astype(np.float64)
+    c_bc_sq_64 = c_bc_64 * c_bc_64
+
+    c_d1_fp = c_d1_64[fp_idx]
+    c_m1_fp = c_m1_64[fp_idx]
+    c_d1_sq_fp = c_d1_sq_64[fp_idx]
+    c_bc_fp = c_bc_64[fp_idx]
+    c_mbc_fp = c_mbc_64[fp_idx]
+    c_bc_sq_fp = c_bc_sq_64[fp_idx]
+
     c_l_tote = BC_tot_e[cand_idx]
     c_fpa_mis = is_fpa_mismatch[cand_idx]
+    qc_min_thr = np.where(c_fpa_mis, 0.65, 0.30)
+    lc_s_min = 0.45 if (q["q_wn_min"] <= 850.0) else 0.52
 
     n_sh = len(_FINE_SHIFTS)
     best_score = np.full(cand_idx.size, -1.0, dtype=np.float64)
@@ -1442,48 +1467,43 @@ def _identify_from_query(
     best_rfp = np.zeros(cand_idx.size, dtype=np.float64)
 
     for si in range(n_sh):
-        ov1 = (Q_m1[si][:, None] > 0.5) & (c_m1 > 0.5)
-        n1 = ov1.sum(axis=0)
-        q1 = np.where(ov1, Q_d1[si][:, None], 0.0)
-        l1 = np.where(ov1, c_d1, 0.0)
+        qd_s = Q_d1[si].astype(np.float64)
+        qm1_s = Q_m1[si].astype(np.float64)
+        qd_s2 = qd_s * qd_s
+        n1 = qm1_s @ c_m1_64
         r1 = np.where(
-            n1 >= _MIN_OVERLAP_PTS,
-            (q1 * l1).sum(axis=0) / np.sqrt(np.maximum((q1 * q1).sum(axis=0) * (l1 * l1).sum(axis=0), 1e-12)),
+            n1 >= (_MIN_OVERLAP_PTS - 0.5),
+            (qd_s @ c_d1_64) / np.sqrt(np.maximum((qd_s2 @ c_m1_64) * (qm1_s @ c_d1_sq_64), 1e-12)),
             -1.0,
         )
 
-        ovb = (Q_mbc[si][:, None] > 0.5) & (c_mbc > 0.5)
-        nb = ovb.sum(axis=0)
-        qb = np.where(ovb, Q_bc[si][:, None], 0.0)
-        lb = np.where(ovb, c_bc, 0.0)
-        qe = (qb * qb).sum(axis=0)
-        le = (lb * lb).sum(axis=0)
+        qb_s = Q_bc[si].astype(np.float64)
+        qmb_s = Q_mbc[si].astype(np.float64)
+        qb_s2 = qb_s * qb_s
+        nb = qmb_s @ c_mbc_64
+        qe = qb_s2 @ c_mbc_64
+        le = qmb_s @ c_bc_sq_64
         q_tote_s = max(float(np.sum(Q_bc[si] * Q_bc[si])), 1e-12)
         qc_s = qe / q_tote_s
         lc_s = le / np.maximum(c_l_tote, 1e-12)
-        lc_s_min = 0.45 if (q["q_wn_min"] <= 850.0) else 0.52
-        cov_ok = (
-            (nb >= _MIN_OVERLAP_PTS)
-            & (qc_s >= np.where(c_fpa_mis, 0.65, 0.30))
-            & (lc_s >= lc_s_min)
-        )
-        rb = np.where(cov_ok, (qb * lb).sum(axis=0) / np.sqrt(np.maximum(qe * le, 1e-12)), -1.0)
+        cov_ok = (nb >= (_MIN_OVERLAP_PTS - 0.5)) & (qc_s >= qc_min_thr) & (lc_s >= lc_s_min)
+        rb = np.where(cov_ok, (qb_s @ c_bc_64) / np.sqrt(np.maximum(qe * le, 1e-12)), -1.0)
 
-        ov_fp1 = ov1 & fp_wn[:, None]
-        qf1 = np.where(ov_fp1, Q_d1[si][:, None], 0.0)
-        lf1 = np.where(ov_fp1, c_d1, 0.0)
+        qd_fp = qd_s[fp_idx]
+        qm1_fp = qm1_s[fp_idx]
+        nfp1 = qm1_fp @ c_m1_fp
         rf1 = np.where(
-            ov_fp1.sum(axis=0) >= 60,
-            (qf1 * lf1).sum(axis=0) / np.sqrt(np.maximum((qf1 * qf1).sum(axis=0) * (lf1 * lf1).sum(axis=0), 1e-12)),
+            nfp1 >= 59.5,
+            (qd_fp @ c_d1_fp) / np.sqrt(np.maximum(((qd_fp * qd_fp) @ c_m1_fp) * (qm1_fp @ c_d1_sq_fp), 1e-12)),
             r1,
         )
 
-        ov_fpb = ovb & fp_wn[:, None]
-        qfb = np.where(ov_fpb, Q_bc[si][:, None], 0.0)
-        lfb = np.where(ov_fpb, c_bc, 0.0)
+        qb_fp = qb_s[fp_idx]
+        qmb_fp = qmb_s[fp_idx]
+        nfpb = qmb_fp @ c_mbc_fp
         rfb = np.where(
-            ov_fpb.sum(axis=0) >= 60,
-            (qfb * lfb).sum(axis=0) / np.sqrt(np.maximum((qfb * qfb).sum(axis=0) * (lfb * lfb).sum(axis=0), 1e-12)),
+            nfpb >= 59.5,
+            (qb_fp @ c_bc_fp) / np.sqrt(np.maximum(((qb_fp * qb_fp) @ c_mbc_fp) * (qmb_fp @ c_bc_sq_fp), 1e-12)),
             rb,
         )
 
@@ -1782,13 +1802,8 @@ def _identify_from_query(
     return out_g, conf
 
 
-def identify_v5(wn: np.ndarray, y: np.ndarray, lib) -> tuple[str | None, float]:
-    """Identify FTIR spectrum using Dual-View Shift-Tolerant Library + Axiom Physics Veto."""
-    cache = _get_cache(lib)
-    q = _prepare_query(wn, y, cache)
-    if q is None:
-        return None, 0.0
-
+def _identify_v5_with_prepared(q: dict[str, Any], cache: dict[str, Any]) -> tuple[str | None, float]:
+    """Run full v5_identify decision pipeline on an already-prepared query `q` and library `cache`."""
     pred, conf = _identify_from_query(q, cache, core_mode=False)
     if pred is not None:
         return pred, conf
@@ -1943,3 +1958,12 @@ def identify_v5(wn: np.ndarray, y: np.ndarray, lib) -> tuple[str | None, float]:
                 return g1, conf_l
 
     return None, 0.0
+
+
+def identify_v5(wn: np.ndarray, y: np.ndarray, lib) -> tuple[str | None, float]:
+    """Identify FTIR spectrum using Dual-View Shift-Tolerant Library + Axiom Physics Veto."""
+    cache = _get_cache(lib)
+    q = _prepare_query(wn, y, cache)
+    if q is None:
+        return None, 0.0
+    return _identify_v5_with_prepared(q, cache)

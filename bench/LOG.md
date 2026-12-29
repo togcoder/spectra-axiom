@@ -166,3 +166,32 @@ Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davids
      - `mix`: `both_found_30plus=0.0% of 6`, `minor_5to20=0.0% of 8`, `pure_right=0.0%`, `invented=0.0%`, `any_false=12.5%`.
   5. **Regression checks:** `bench/arena.py selftest` (`selftest ok`), `bench/arena.py read` (`16/16 files`), `bench/arena.py quant --engine axiom` (ratios `0.74 / 0.32 / 0.70 / 0.52`), and full `pytest -q` outside `/tmp` with compiled C11 `native/libspectra_axiom_core.so`: **`164 passed in 89.57s`** (`0 failed, 0 skipped`).
 - **Decision:** Keep all changes, commit cleanly to `round2/app`, and push to `origin/round2/app`.
+
+
+### Round 2 — Target 1 (`round2/app`) Fix: `analyze_spectrum_full` `< 250 ms` Latency Regression Fix
+
+- **Inspector finding (`4196d4e`):** `test_v30_4lang_codes_c11_abi_10300_studio_html_and_latency` failed the `< 250.0 ms` per-call threshold on `analyze_spectrum_full(sp_pc)` (`295.2–300.3 ms > 250.0 ms`, vs `188.17 ms` median on `round2/base`). Root causes: (1) pure-Python loops in `_fast_dsp.py` (`find_peaks`, `nnls`, `solve_pentadiagonal_d2`) adding `+67 ms/call` vs SciPy; (2) duplicate `_id_prepare_query` + `arpls_baseline` execution inside `v5_bridge.run_v5_engines`; (3) 3,084 full-array boolean mask scans per spectrum inside `epistemic_engine._evaluate_band` when SciPy is absent.
+- **Pre-run prediction:**
+  1. Adding zero-import `sys.modules.get(...)` SciPy dispatch in `_fast_dsp.py` (never importing SciPy on cold CLI) plus vectorizing the pure-NumPy fallbacks (`find_peaks`, `_peak_prominences_core`, `peak_widths`, closed-form `n<=2` / KKT-short-circuited `nnls`, scalar-register `solve_pentadiagonal_d2`);
+  2. Extracting `_identify_v5_with_prepared(q, cache)` in `v5_identify.py` (preserving `identify_v5(wn, y, lib)` public signature), reusing a single `_id_prepare_query` pass inside `v5_bridge.run_v5_engines`, and replacing float64 `np.where` allocations in `v5_identify` Stage 1b / `_score_kk_bank` with algebraically identical float64 BLAS `@` matvecs;
+  3. Replacing `O(N)` full-array boolean scans in `epistemic_engine._evaluate_band` with `O(log N)` `bisect` window slicing, `O(1)` prefix-sum valid counts, and lazy shoulder `argmax` (bit-for-bit identical on sorted ascending `wn`);
+  will cut `analyze_spectrum_full(sp_pc)` median latency well below `200 ms` both without and with SciPy loaded while preserving `SCIPY_LOADED == []` on cold CLI, `< 1.5 s` offline CLI latency, and `0.00 pt` change on all DEV benchmarks.
+- **Verified before/after latency (`analyze_spectrum_full(sp_pc)`, 5 consecutive runs post-warmup):**
+
+| Configuration | Before (`4196d4e`) Median | After Fix Median | 5-Run Latencies (ms) | SciPy Loaded |
+|---|---:|---:|---|---:|
+| No SciPy, no C11 `.so` | `308.52 ms` | **`141.43 ms`** | `[155.9, 147.8, 141.4, 132.4, 127.5]` (`v5_med=33.71 ms`) | `0` |
+| No SciPy, with C11 `.so` (ABI 10400) | `403.90 ms` | **`138.03 ms`** | `[191.1, 164.1, 130.9, 138.0, 133.2]` (`v5_med=37.06 ms`) | `0` |
+| With SciPy, no C11 `.so` | — | **`108.40 ms`** | `[119.0, 106.8, 105.7, 108.4, 111.9]` (`v5_med=22.03 ms`) | `534` |
+| With SciPy, with C11 `.so` (ABI 10400) | — | **`107.08 ms`** | `[130.5, 103.9, 107.1, 109.1, 106.3]` (`v5_med=22.31 ms`) | `534` |
+
+- **Verified numerical & test parity:**
+  - `_fast_dsp` vs SciPy parity: `find_peaks` & `peak_widths` exact (`< 1e-11`); `nnls` across 100 random problems `max_dx=1.39e-16`, `max_dr=3.55e-15`; `solve_pentadiagonal_d2` `max_diff=7.48e-11`.
+  - `pytest -v tests/test_v30_precision_breakthroughs.py` (non-`/tmp` copy with compiled C11 `.so`): **3/3 consecutive passes** (`6 passed` in `4.03s`, `4.02s`, `3.99s`).
+  - Full `pytest -q` (non-`/tmp` copy with compiled C11 `.so`, cleaned up after): **`164 passed in 51.53s`** (`0 failed, 0 skipped`, `0` edits to existing tests).
+  - Clean non-editable offline CLI install (`pip install --no-build-isolation --no-deps --target`, `SPECTRA_AXIOM_OFFLINE=1`): `SCIPY_LOADED == []`, `ftir_ps.0` `[0.907, 0.894, 0.869] s` (max `0.907 s`), `IR.CSV` `[1.043, 1.014, 1.033] s` (max `1.043 s`), `ftir_ldpe_soil.asp` `[0.885, 0.869, 0.874] s` (max `0.885 s`).
+  - DEV `bench/arena.py` exact parity (`0.00 pt` change vs `4196d4e`):
+    - `selftest`: `selftest ok`; `read`: `16/16 files`; `quant --engine axiom`: ratios `0.74 / 0.32 / 0.70 / 0.52`.
+    - `identify --engine axiom` (DEV full arena `lib`): seed 1 clean `72.1% / 91.7%` (`0.00 pt` vs `v5_identify`, OOD `6/75`), seed 1 `--stress` `71.3% / 91.8%` (`0.00 pt` vs `v5_identify`, OOD `6/75`), seed 1 `--cut` `51.7% / 84.3%` (`-0.20 / -0.30 pt` vs `v5_identify` `51.9% / 84.6%`, OOD `13/75`), seed 2 clean `71.1% / 91.3%` (OOD `6/75`), seed 3 clean `70.9% / 91.5%` (OOD `4/75`).
+    - `mix --engine axiom` (DEV full arena `lib`): seeds 1–3 `both_found_30plus=33% of 6`, `minor_5to20=0% of 8`, `pure_right=70% / 71% / 71%`, `invented=0%`, `any_wrong=1% / 0% / 1%`.
+- **Decision:** Keep all latency fixes, commit cleanly on `round2/app`, and push to `origin/round2/app`.

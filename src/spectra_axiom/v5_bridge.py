@@ -21,6 +21,7 @@ from spectra_axiom.v5_identify import (
     _CO2_LO,
     _FINE_SHIFTS,
     _get_cache as _id_get_cache,
+    _identify_v5_with_prepared as _id_with_prepared,
     _prepare_query as _id_prepare_query,
     identify_v5,
 )
@@ -576,7 +577,21 @@ def run_v5_engines(
     wn_ok = np.asarray(wn[ok], dtype=np.float64)
     y_ok = np.asarray(y[ok], dtype=np.float64)
 
-    pred, conf = identify_v5(wn_ok, y_ok, lib)
+    # Single-pass query preparation: prepare `cache` and `q` (including arPLS baseline) ONCE
+    # and reuse identically across `v5_identify`, evidence/rival extraction, and blend gating.
+    cache: dict[str, Any] | None = None
+    q: dict[str, Any] | None = None
+    try:
+        cache = _id_get_cache(lib)
+        q = _id_prepare_query(wn_ok, y_ok, cache)
+    except Exception:
+        cache = None
+        q = None
+
+    if cache is not None and q is not None:
+        pred, conf = _id_with_prepared(q, cache)
+    else:
+        pred, conf = None, 0.0
     conf = float(conf) if np.isfinite(conf) else 0.0
 
     fam: str | None = None
@@ -599,15 +614,6 @@ def run_v5_engines(
     want_evidence = extract_evidence and not is_feature_off("evidence_bands")
     want_mix = run_mix and not is_feature_off("v5_mix")
     mix_parts: list[str] = [fam] if (want_mix and fam is not None) else []
-    cache: dict[str, Any] | None = None
-    q: dict[str, Any] | None = None
-    if want_evidence or (want_mix and pred is not None and fam is not None):
-        try:
-            cache = _id_get_cache(lib)
-            q = _id_prepare_query(wn_ok, y_ok, cache)
-        except Exception:
-            cache = None
-            q = None
 
     if want_evidence and cache is not None and q is not None:
         try:
