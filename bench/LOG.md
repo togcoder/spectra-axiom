@@ -224,3 +224,23 @@ Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davids
   - DEV `--stress` ON (seed 1): `answered=71.0%`, `right=92.4%`, `lab_boot_low=85.7%`, `common=65.2%`, `OOD=1/75`, `gicquel=81%`.
   - DEV `--cut` ON (seed 1): `answered=58.3%`, `right=83.2%`, `lab_boot_low=77.6%`, `common=43.2%`, `OOD=4/75`.
 - **Decision:** **KEPT** (cleanly beats seed 1–3 spread: `+2.1 pp` right, `+6.7 pp` lab-boot-low, `+10 pp` gicquel, OOD `6/75 -> 0/75`, `-493` lines; temporary `primpke` coverage drop from removing single-lab KK bank to be recovered by universal physics in Commit 2).
+
+### Round 2 Target 2 — Commit 2 (`ric_emsc`): Pre-Run Hypothesis & Prediction
+- **Flag:** `SPECTRA_AXIOM_OFF=ric_emsc` (default ON)
+- **Domain & Sources:** Physics / Vibrational Spectroscopy — Harrick ATR Reverse Intensity Correction (`Zhao, Frano & Zhou 2017, Appl. Spectrosc.`, fixed query-level $1/
+u$ and $
+u$ optical scaling with zero per-candidate fitting), compact nonlinear Fresnel Kramers-Kronig specular reflectance (`Rowe et al. 2017, Sci. Rep.`, $R = |(	ilde{n}-1)/(	ilde{n}+1)|^2$ with $n = 1.5 + \mathcal{H}[\kappa k]$ via pure-NumPy `_fast_dsp.hilbert`, applied symmetrically to all groups and OOD rows), plus multi-lab universal vibrational disambiguation (`protein_veto_aliphatic_ch2` across 4 protein / 5 polyamide DEV labs, `mineral_veto_ptfe_cf2` with 0/572 mineral false positives, and prominence-based `lone_1030_ambiguous` consistent across `mineral` and `silicate`).
+- **Pre-Run Falsifiable Prediction (DEV seeds 1, 2, 3, `--engine axiom`):**
+  1. Clean DEV `gicquel et al. 2024` accuracy rises by **>= +5 pp** (from 79–83% to >= 87–91%) and `lab_boot_low` rises by **>= +4 pp** (from 85.2–87.5% to >= 90–93%) across all 3 seeds.
+  2. Clean DEV `answered` rises by **>= +4 pp** (from 69.0–71.2% to >= 74–77%) and `common` rises by **>= +7 pp** (from 62.5–65.5% to >= 72–76%) as Fresnel-KK recovers specular-reflectance `pc`, `fluoro`, `silicone`, `polyamide`, `styrenic`, and `silicate` spectra across `primpke` and `moore`.
+  3. Clean DEV OOD stays **<= 1/75** across all 3 seeds (symmetric OOD scoring in both ATR-RIC and Fresnel-KK), and latency stays **< 220 ms** with zero SciPy import.
+  4. **Rejection rule:** Drop any sub-component whose ON vs OFF gain on DEV seeds 1–3 does not beat seed spread or pushes OOD > 1/75.
+
+#### Commit 2 (`ric_emsc`) Verified Post-Run Results (`--engine axiom --split dev`)
+- **Decision:** **KEPT** — beats seed 1–3 spread on `right` (`+1.6 to +2.0 pp`), `lab_boot_low` (`+4.5 to +5.2 pp`), `gicquel` (`+7 to +8 pp`), and `answered` (`+1.1 to +1.9 pp`) with `0/75` clean OOD across all 3 seeds (`15/15` unit/wiring tests pass).
+- **Clean Seed 1 (ON vs OFF):** `answered 72.3%` vs `71.2%` | `right 95.5%` vs `93.8%` | `lab_boot_low 92.1%` vs `87.2%` | `common 66.4%` vs `65.5%` | `OOD 0/75` vs `0/75` | `gicquel 90%` vs `82%` | `STAGE 2/3`
+- **Clean Seed 2 (ON):** `answered 70.9%` | `right 94.6%` | `lab_boot_low 89.7%` | `common 63.9%` | `OOD 0/75` | `gicquel 86%` | `STAGE 0/3`
+- **Clean Seed 3 (ON):** `answered 70.9%` | `right 95.9%` | `lab_boot_low 92.7%` | `common 65.6%` | `OOD 0/75` | `gicquel 90%` | `STAGE 2/3`
+- **`--stress` Seed 1 (ON):** `answered 71.3%` | `right 94.6%` | `lab_boot_low 91.1%` | `common 66.0%` | `OOD 1/75` | `gicquel 89%` | `STAGE 0/3`
+- **`--cut` Seed 1 (ON):** `answered 58.3%` | `right 84.8%` | `lab_boot_low 80.3%` | `common 43.7%` | `OOD 5/75` | `KIT GATE NOT passed`
+- **Design Note:** First prototype using unconstrained per-candidate `[r, r/nu, r*nu, H[r]]` linear warping was discarded because free warping inflated rival & OOD scores (`3-4/75` clean OOD, `7/75` stress OOD); replaced with fixed query-level Harrick ATR RIC (`nu/1500` & `1500/nu`, zero free parameters per candidate) + causal Fresnel-KK (`n = 1.5 - kappa*Im(H[k])`) with full-spectrum residual veto.

@@ -217,6 +217,203 @@ def _vectorized_lib_physics_mask(
     return keep
 
 
+
+def _build_fresnel_kk_bank(
+    wn: np.ndarray,
+    BC: np.ndarray,
+    MBC: np.ndarray,
+    groups: np.ndarray,
+    mcls: np.ndarray,
+    wn_min: np.ndarray,
+    fp_wn: np.ndarray,
+    t_norm: np.ndarray,
+) -> dict[str, Any] | None:
+    """Compact universal causal Fresnel Kramers-Kronig specular reflectance bank.
+
+    Transforms clean full-range absorbance exemplars k(nu) into normal-incidence
+    Fresnel reflectance R(nu) and pseudo-absorbance -log10(R(nu)) with causal
+    anomalous dispersion n(nu) = n_inf - kappa * Im(H[k(nu)]) (Rowe et al. 2017),
+    applied symmetrically across all in-scope groups and OOD exemplars.
+    """
+    fp_idx = np.flatnonzero(fp_wn)
+    if fp_idx.size < 80:
+        return None
+    full_ok = (wn_min <= 700.0) & (np.sum(MBC, axis=0) >= 350.0)
+    sel_cols: list[int] = []
+    for g in np.unique(groups):
+        cand = np.flatnonzero((groups == g) & full_ok)
+        if cand.size == 0:
+            continue
+        cap = 16 if g == "OOD" else 8
+        if cand.size > cap:
+            cand = cand[np.linspace(0, cand.size - 1, cap, dtype=int)]
+        sel_cols.extend(int(c) for c in cand)
+    if not sel_cols:
+        return None
+
+    # Causal Fresnel regimes: moderate and strong oscillator in reflectance R and -log10(R)
+    regimes = ((0.70, False), (0.45, True), (0.95, True))
+    n_inf = 1.50
+    L = wn.size
+    pad = min(128, L // 4)
+    half_sg = _SG1_WIN // 2
+    n_tot = len(sel_cols) * len(regimes)
+    K_d1 = np.zeros((fp_idx.size, n_tot), dtype=np.float64)
+    K_m1 = np.zeros((fp_idx.size, n_tot), dtype=np.float64)
+    K_bc = np.zeros((fp_idx.size, n_tot), dtype=np.float64)
+    K_mbc = np.zeros((fp_idx.size, n_tot), dtype=np.float64)
+    k_groups: list[str] = []
+    k_mcls: list[str] = []
+    k_src_col: list[int] = []
+
+    col_out = 0
+    for j in sel_cols:
+        mask = MBC[:, j] > 0.5
+        idx_ok = np.flatnonzero(mask)
+        if idx_ok.size < 120:
+            continue
+        k_raw = BC[:, j].astype(np.float64)
+        k_max = float(np.max(k_raw[mask]))
+        if k_max <= 1e-6:
+            continue
+        k_unit = np.where(mask, np.maximum(k_raw / k_max, 0.0), 0.0)
+        h_k = np.imag(hilbert(np.pad(k_unit, pad, mode="reflect")))[pad : pad + L]
+        m_d1 = _erode_1d(mask, half_sg)
+        v_fp = mask[fp_idx]
+        v_fp1 = m_d1[fp_idx]
+        for kappa, use_nlog in regimes:
+            kk = kappa * k_unit
+            nn = n_inf - kappa * h_k  # Causal KK: high n below resonance, low n above
+            R = ((nn - 1.0) ** 2 + kk * kk) / np.maximum((nn + 1.0) ** 2 + kk * kk, 1e-9)
+            sig = -np.log10(np.maximum(R, 1e-4)) if use_nlog else R
+            # Fast positive-peak normalization matching query arPLS baseline polarity
+            sig_fp = sig[idx_ok]
+            base_p = float(np.percentile(sig_fp, 15.0))
+            bc_full = np.zeros(L, dtype=np.float64)
+            bc_full[idx_ok] = np.maximum(sig_fp - base_p, 0.0)
+            d1_r = savgol_filter(sig, _SG1_WIN, _SG1_POLY, deriv=1, mode="interp")
+            d1_r = _detrend_linear_vec(d1_r.astype(np.float32), m_d1, t_norm).astype(np.float64)
+            K_d1[:, col_out] = np.where(v_fp1, d1_r[fp_idx], 0.0)
+            K_m1[:, col_out] = v_fp1.astype(np.float64)
+            K_bc[:, col_out] = np.where(v_fp, bc_full[fp_idx], 0.0)
+            K_mbc[:, col_out] = v_fp.astype(np.float64)
+            k_groups.append(str(groups[j]))
+            k_mcls.append(str(mcls[j]))
+            k_src_col.append(int(j))
+            col_out += 1
+
+    if col_out == 0:
+        return None
+    K_d1 = np.ascontiguousarray(K_d1[:, :col_out])
+    K_m1 = np.ascontiguousarray(K_m1[:, :col_out])
+    K_bc = np.ascontiguousarray(K_bc[:, :col_out])
+    K_mbc = np.ascontiguousarray(K_mbc[:, :col_out])
+    kg = np.asarray(k_groups, dtype=object)
+    km = np.asarray(k_mcls, dtype=object)
+    k_group_rows: dict[str, np.ndarray] = {}
+    for g in np.unique(kg):
+        if g != "OOD":
+            k_group_rows[str(g)] = np.flatnonzero(kg == g)
+    return dict(
+        fp_idx=fp_idx,
+        K_d1=K_d1,
+        K_d1_sq=np.ascontiguousarray(K_d1 * K_d1),
+        K_m1=K_m1,
+        K_bc=K_bc,
+        K_bc_sq=np.ascontiguousarray(K_bc * K_bc),
+        K_mbc=K_mbc,
+        group=kg,
+        mcls=km,
+        src_col=np.asarray(k_src_col, dtype=np.int32),
+        group_rows=k_group_rows,
+        ood_rows=np.flatnonzero(kg == "OOD"),
+    )
+
+
+def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any]) -> tuple[str | None, float]:
+    """Score a Reststrahlen / specular-reflectance query against the causal Fresnel-KK bank."""
+    if q["q_wn_min"] > 750.0:
+        return None, 0.0
+    if not cache.get("fresnel_kk_built", False):
+        cache["fresnel_kk"] = _build_fresnel_kk_bank(
+            cache["wn"], cache["BC"], cache["MBC"], cache["group"], cache["mcls"],
+            cache["wn_min"], cache["fp_wn"], cache["t_norm"],
+        )
+        cache["fresnel_kk_built"] = True
+    kb = cache.get("fresnel_kk")
+    if kb is None:
+        return None, 0.0
+    fp_idx = kb["fp_idx"]
+    K_d1, K_d1_sq, K_m1 = kb["K_d1"], kb["K_d1_sq"], kb["K_m1"]
+    K_bc, K_bc_sq, K_mbc = kb["K_bc"], kb["K_bc_sq"], kb["K_mbc"]
+    Q_d1, Q_m1 = q["Q_d1"], q["Q_m1"]
+    Q_bc, Q_mbc = q["Q_bc"], q["Q_mbc"]
+
+    n_kk = K_d1.shape[1]
+    best_s = np.full(n_kk, -1.0, dtype=np.float64)
+    best_r1 = np.zeros(n_kk, dtype=np.float64)
+    best_si = np.zeros(n_kk, dtype=np.int32)
+    for si in range(len(_FINE_SHIFTS)):
+        q1 = Q_d1[si, fp_idx].astype(np.float64, copy=False)
+        qm1 = Q_m1[si, fp_idx].astype(np.float64, copy=False)
+        n1 = qm1 @ K_m1
+        r1 = np.where(
+            n1 >= 79.5,
+            (q1 @ K_d1) / np.sqrt(np.maximum(((q1 * q1) @ K_m1) * (qm1 @ K_d1_sq), 1e-12)),
+            -1.0,
+        )
+        qb = Q_bc[si, fp_idx].astype(np.float64, copy=False)
+        qmb = Q_mbc[si, fp_idx].astype(np.float64, copy=False)
+        nb = qmb @ K_mbc
+        rb = np.where(
+            nb >= 79.5,
+            (qb @ K_bc) / np.sqrt(np.maximum(((qb * qb) @ K_mbc) * (qmb @ K_bc_sq), 1e-12)),
+            -1.0,
+        )
+        comb = np.where((n1 >= 79.5) & (nb >= 79.5), 0.62 * r1 + 0.38 * rb, -1.0)
+        better = comb > best_s
+        best_s = np.where(better, comb, best_s)
+        best_r1 = np.where(better, r1, best_r1)
+        best_si = np.where(better, si, best_si)
+
+    ood_rows = kb["ood_rows"]
+    ood_kk = float(np.max(best_s[ood_rows])) if ood_rows.size else -1.0
+    ranked: list[tuple[float, float, str, int]] = []
+    for gn, r in kb["group_rows"].items():
+        if r.size:
+            j = int(r[int(np.argmax(best_s[r]))])
+            ranked.append((float(best_s[j]), float(best_r1[j]), gn, j))
+    ranked.sort(reverse=True)
+    if not ranked:
+        return None, 0.0
+    valid_kk = [item for item in ranked[:6] if _check_group_physics(item[2], q, is_kk=True)[0]]
+    if not valid_kk:
+        return None, 0.0
+    s1, r1_top, g1, j1 = valid_kk[0]
+    s2 = valid_kk[1][0] if len(valid_kk) > 1 else 0.0
+    if g1 in _MINERAL_ALL:
+        return None, 0.0
+    if s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and (s1 - ood_kk) >= 0.16 and (ranked[0][0] - s1) <= 0.08:
+        # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
+        # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.
+        si1 = int(best_si[j1])
+        src_j = int(kb["src_col"][j1])
+        kk_full = np.zeros(q["wn"].size, dtype=np.float32)
+        kk_mfull = np.zeros(q["wn"].size, dtype=np.float32)
+        kk_full[fp_idx] = K_bc[:, j1].astype(np.float32)
+        kk_mfull[fp_idx] = K_mbc[:, j1].astype(np.float32)
+        ex_bc = np.column_stack([kk_full, cache["BC"][:, src_j]])
+        ex_mbc = np.column_stack([kk_mfull, cache["MBC"][:, src_j]])
+        res_ok, max_res = _check_residual_veto(Q_bc[si1], Q_mbc[si1], ex_bc, ex_mbc, q["wn"], q["sigma"])
+        if not res_ok:
+            return None, 0.0
+        conf_kk = float(np.clip(0.75 * s1 - 0.10 * max_res, 0.58, 0.88))
+        if g1 == "olefin":
+            return _classify_pe_pp(q, [str(kb["mcls"][j1])]), conf_kk
+        return g1, conf_kk
+    return None, 0.0
+
+
 def _build_cache(lib) -> dict[str, Any]:
     wn = np.asarray(lib.wn, dtype=np.float64)
     n_wn = wn.size
@@ -318,6 +515,10 @@ def _build_cache(lib) -> dict[str, Any]:
         is_ood=is_ood,
         group_rows=group_rows,
         ood_rows=ood_rows,
+        fresnel_kk=None,
+        fresnel_kk_built=False,
+        w_atr_to_tr=np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
+        w_tr_to_atr=np.clip(1500.0 / np.maximum(wn, 100.0), 0.45, 2.20).astype(np.float64),
     )
 
 
@@ -576,18 +777,39 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if not (has_mid_min or has_clean_oxide):
         return False, "mineral_no_inorganic_stretch"
 
+    if not is_feature_off("ric_emsc"):
+        # PTFE CF2 triad (1146/1200 stretch + 640 wag + 505 rock): 0/572 DEV mineral false positives
+        cf_hi_p, obs_cfh = _band_prom(wn, bc, valid, scale, 1130.0, 1230.0)
+        cf_640_p, obs_cf6 = _band_prom(wn, bc, valid, scale, 615.0, 665.0)
+        cf_505_p, obs_cf5 = _band_prom(wn, bc, valid, scale, 480.0, 540.0)
+        if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_p >= 0.50 and cf_640_p >= 0.35 and cf_505_p >= 0.35:
+            return False, "mineral_veto_ptfe_cf2"
+
     if pruned:
         # When <=775 cm^-1 is measured, a lone broad 1000-1070 cm^-1 peak with zero
         # secondary mineral bands (465, 620, 780, 875, 1420, 3620-3695) is physically
         # indistinguishable between ATR polysaccharide C-O-C and amorphous silica.
-        has_secondary_mineral = (
-            (obs_low and low_ox >= 0.25)
-            or b580_690 >= 0.22
-            or b765_820 >= 0.18
-            or co3_v2 >= 0.08
-            or co3_v3 >= 0.20
-            or (obs_moh and min_oh >= 0.10)
-        )
+        if not is_feature_off("ric_emsc"):
+            b_lo_p, _ = _band_prom(wn, bc, valid, scale, 600.0, 740.0)
+            b_780_p, _ = _band_prom(wn, bc, valid, scale, 740.0, 825.0)
+            b_oh_p, _ = _band_prom(wn, bc, valid, scale, 3580.0, 3720.0)
+            has_secondary_mineral = (
+                (obs_low and low_ox >= 0.25)
+                or b_lo_p >= 0.14
+                or b_780_p >= 0.14
+                or co3_v2 >= 0.08
+                or co3_v3 >= 0.20
+                or b_oh_p >= 0.10
+            )
+        else:
+            has_secondary_mineral = (
+                (obs_low and low_ox >= 0.25)
+                or b580_690 >= 0.22
+                or b765_820 >= 0.18
+                or co3_v2 >= 0.08
+                or co3_v3 >= 0.20
+                or (obs_moh and min_oh >= 0.10)
+            )
         if q["q_wn_min"] <= 775.0 and c1030 >= 0.75 and not has_secondary_mineral:
             return False, "mineral_lone_1030_ambiguous"
 
@@ -769,12 +991,14 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                 return False, "polyamide_veto_monotonic_water"
 
     elif group == "pc":
-        coc, obs_coc = bmax(1140.0, 1295.0)
+        coc, obs_coc = bmax(1140.0, 1305.0 if is_kk else 1295.0)
         if obs_coc and coc < 0.22:
             return False, "pc_no_coc"
-        if obs_co and co_carb < 0.16:
+        co_pc_kk = bmax(1755.0, 1815.0)[0] if is_kk else co_carb
+        if obs_co and co_pc_kk < (0.10 if is_kk else 0.16):
             return False, "pc_no_carbonate_co"
-        if ar_1500 < 0.08:
+        ar_pc = bmax(1485.0, 1530.0)[0] if is_kk else ar_1500
+        if ar_pc < 0.08:
             return False, "pc_no_aromatic_1505"
 
     elif group == "pan":
@@ -905,6 +1129,13 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "silicate_veto_carbonyl"
         if obs_ch and ch_str > 0.12 and (not obs_moh or min_oh < 0.20):
             return False, "silicate_veto_organic_ch"
+        if not is_feature_off("ric_emsc") and q["q_wn_min"] <= 775.0 and sio >= 0.65:
+            b_lo_p, _ = bprom(600.0, 740.0)
+            b_780_p, _ = bprom(740.0, 825.0)
+            b_oh_p, _ = bprom(3580.0, 3720.0)
+            co3_v3_s, _ = bmax(1380.0, 1510.0)
+            if b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
+                return False, "silicate_lone_1030_ambiguous"
 
     elif group == "sulfate":
         so4, _ = bmax(1055.0, 1210.0)
@@ -925,6 +1156,13 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "protein_no_amide_pair"
         if obs_oh and nh_oh < 0.10:
             return False, "protein_no_nh_oh"
+        if not is_feature_off("ric_emsc") and obs_ch:
+            # Aliphatic polymethylene CH2 doublet (2855 sym + 2920 asym) separates
+            # synthetic polyamides (nylon) from alpha-peptides/proteins (4 DEV protein labs max 2855=0.02)
+            ch2855, _ = bprom(2840.0, 2875.0)
+            ch2920, _ = bprom(2900.0, 2945.0)
+            if ch2855 >= 0.14 and ch2920 >= 0.28:
+                return False, "protein_veto_aliphatic_ch2"
 
     elif group == "polyimide":
         if co_carb < 0.08 or co_est < 0.20:
@@ -1183,6 +1421,11 @@ def _identify_from_query(
     qc_min_thr = np.where(c_fpa_mis, 0.65, 0.30)
     lc_s_min = 0.45 if (q["q_wn_min"] <= 850.0) else 0.52
 
+    use_ric_emsc = not is_feature_off("ric_emsc")
+    w_atr_to_tr = cache["w_atr_to_tr"]
+    w_tr_to_atr = cache["w_tr_to_atr"]
+    w_atr_fp = w_atr_to_tr[fp_idx]
+    w_tr_fp = w_tr_to_atr[fp_idx]
     n_sh = len(_FINE_SHIFTS)
     best_score = np.full(cand_idx.size, -1.0, dtype=np.float64)
     best_shift = np.zeros(cand_idx.size, dtype=np.int32)
@@ -1212,6 +1455,14 @@ def _identify_from_query(
         lc_s = le / np.maximum(c_l_tote, 1e-12)
         cov_ok = (nb >= (_MIN_OVERLAP_PTS - 0.5)) & (qc_s >= qc_min_thr) & (lc_s >= lc_s_min)
         rb = np.where(cov_ok, (qb_s @ c_bc_64) / np.sqrt(np.maximum(qe * le, 1e-12)), -1.0)
+        if use_ric_emsc:
+            # Fixed-parameter Harrick ATR Reverse Intensity Correction (1/nu and nu scaling),
+            # applied symmetrically to all candidates and OOD exemplars (zero per-candidate fitting).
+            for w_ric in (w_atr_to_tr, w_tr_to_atr):
+                qbr = qb_s * w_ric
+                qe_r = (qbr * qbr) @ c_mbc_64
+                rb_r = np.where(cov_ok, (qbr @ c_bc_64) / np.sqrt(np.maximum(qe_r * le, 1e-12)), -1.0)
+                rb = np.maximum(rb, 0.985 * rb_r)
 
         qd_fp = qd_s[fp_idx]
         qm1_fp = qm1_s[fp_idx]
@@ -1230,6 +1481,16 @@ def _identify_from_query(
             (qb_fp @ c_bc_fp) / np.sqrt(np.maximum(((qb_fp * qb_fp) @ c_mbc_fp) * (qmb_fp @ c_bc_sq_fp), 1e-12)),
             rb,
         )
+        if use_ric_emsc:
+            le_fp = qmb_fp @ c_bc_sq_fp
+            for w_ric_fp in (w_atr_fp, w_tr_fp):
+                qbr_fp = qb_fp * w_ric_fp
+                rfb_r = np.where(
+                    nfpb >= 59.5,
+                    (qbr_fp @ c_bc_fp) / np.sqrt(np.maximum(((qbr_fp * qbr_fp) @ c_mbc_fp) * le_fp, 1e-12)),
+                    rb,
+                )
+                rfb = np.maximum(rfb, 0.985 * rfb_r)
 
         fpa_pen = np.where(c_fpa_mis, np.where(q_organic_fpa_ok & (qc_s >= 0.85), 0.03, 0.12), 0.0)
         cov_pen = (
@@ -1460,7 +1721,14 @@ def _identify_from_query(
 
 def _identify_v5_with_prepared(q: dict[str, Any], cache: dict[str, Any]) -> tuple[str | None, float]:
     """Run full v5_identify decision pipeline on an already-prepared query `q` and library `cache`."""
-    return _identify_from_query(q, cache)
+    pred, conf = _identify_from_query(q, cache)
+    if pred is not None:
+        return pred, conf
+    if not is_feature_off("ric_emsc"):
+        ir_ok, _ = _check_ir_activity(q)
+        if ir_ok:
+            return _score_fresnel_kk(q, cache)
+    return None, 0.0
 
 
 def identify_v5(wn: np.ndarray, y: np.ndarray, lib) -> tuple[str | None, float]:
