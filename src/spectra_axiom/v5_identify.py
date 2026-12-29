@@ -33,6 +33,7 @@ from spectra_axiom._cross_domain_scoring import (
     _spectral_entropy_sim,
     _vectorized_lib_physics_mask,
     _vim_residual_check,
+    arpls_baseline,
     local_band_peak_prom,
     peak_constellation_sim,
 )
