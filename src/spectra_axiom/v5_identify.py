@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 from spectra_axiom._fast_dsp import find_peaks, hilbert, nnls, savgol_filter
 
+from spectra_axiom.library import is_feature_off
 from spectra_axiom.opus_io import arpls_baseline
 
 # ---------------------------------------------------------------------------
@@ -31,9 +32,6 @@ _SG1_POLY: int = 3
 
 _MINERAL_SUBGROUPS: frozenset[str] = frozenset({"silicate", "carbonate", "sulfate", "oxide"})
 _MINERAL_ALL: frozenset[str] = _MINERAL_SUBGROUPS | frozenset({"mineral"})
-_KK_GROUPS: frozenset[str] = frozenset({
-    "silicone", "pc", "polyester", "vinylester", "polyamide", "styrenic",
-})
 
 _LIB_CACHE: dict[int, dict[str, Any]] = {}
 
@@ -141,22 +139,6 @@ def _shift_series(wn: np.ndarray, vec: np.ndarray, valid: np.ndarray, dv: float)
     return out, out_m
 
 
-def _kk_pseudo_abs(y_abs: np.ndarray, s: float = 4.0, eps_inf: float = 2.25) -> np.ndarray:
-    """Causal dielectric Kramers-Kronig specular-reflectance pseudo-absorbance -log10(R)."""
-    a = np.maximum(0.0, y_abs.astype(np.float64))
-    mx = float(np.max(a))
-    if mx <= 1e-8:
-        return np.zeros_like(a, dtype=np.float32)
-    eps2 = s * (a / mx)
-    eps1 = eps_inf - np.imag(hilbert(eps2))
-    nc = np.sqrt(eps1 + 1j * eps2)
-    R = np.abs((nc - 1.0) / (nc + 1.0)) ** 2
-    R = np.clip(R, 1e-6, 1.0)
-    pa = -np.log10(R)
-    pa -= float(np.min(pa))
-    pmx = float(np.max(pa))
-    return (pa / pmx).astype(np.float32) if pmx > 1e-8 else np.zeros_like(a, dtype=np.float32)
-
 
 # ---------------------------------------------------------------------------
 # Stage 0: Vectorized Library Physics Sanitization & Multi-View Cache
@@ -233,101 +215,6 @@ def _vectorized_lib_physics_mask(
     )
 
     return keep
-
-
-def _build_kk_bank(
-    wn: np.ndarray,
-    BC: np.ndarray,
-    MBC: np.ndarray,
-    groups: np.ndarray,
-    wn_min: np.ndarray,
-    not_co2: np.ndarray,
-    hi_ok: np.ndarray,
-    t_norm: np.ndarray,
-    half_sg: int,
-) -> dict[str, Any]:
-    """Build compact Forward Dielectric Kramers-Kronig specular-reflectance bank."""
-    n_wn = wn.size
-    kk_d1_list: list[np.ndarray] = []
-    kk_m1_list: list[np.ndarray] = []
-    kk_bc_list: list[np.ndarray] = []
-    kk_mbc_list: list[np.ndarray] = []
-    kk_grp_list: list[str] = []
-
-    for g in sorted(_KK_GROUPS):
-        cand = np.flatnonzero((groups == g) & (wn_min <= 700.0))
-        if cand.size == 0:
-            cand = np.flatnonzero((groups == g) & (wn_min <= 850.0))
-        if cand.size == 0:
-            continue
-
-        sub_bc = BC[:, cand]
-        norms = np.linalg.norm(sub_bc, axis=0)
-        good_c = cand[norms > 1e-4]
-        if good_c.size == 0:
-            continue
-        sub_bc = BC[:, good_c]
-        sub_n = sub_bc / np.maximum(np.linalg.norm(sub_bc, axis=0, keepdims=True), 1e-9)
-
-        mean_v = np.mean(sub_n, axis=1)
-        mean_v /= max(float(np.linalg.norm(mean_v)), 1e-9)
-        sims_mean = mean_v @ sub_n
-        chosen = [int(np.argmax(sims_mean))]
-        max_sim = sub_n[:, chosen[0]] @ sub_n
-        while len(chosen) < min(6, good_c.size):
-            score_div = np.where(sims_mean >= 0.48, -max_sim, -10.0)
-            score_div[chosen] = -10.0
-            nxt = int(np.argmax(score_div))
-            if score_div[nxt] <= -0.985 or score_div[nxt] <= -5.0:
-                break
-            chosen.append(nxt)
-            max_sim = np.maximum(max_sim, sub_n[:, nxt] @ sub_n)
-
-        for ci in chosen:
-            col_i = good_c[ci]
-            raw_bc = BC[:, col_i]
-            m_ok = MBC[:, col_i] > 0.5
-            if int(m_ok.sum()) < 160:
-                continue
-            for s_val in (2.5, 4.0, 6.0):
-                pa = _kk_pseudo_abs(raw_bc, s=s_val, eps_inf=2.25)
-                idx_ok = np.flatnonzero(m_ok)
-                pa_ok = pa[idx_ok]
-                pa_bc = np.maximum(0.0, pa_ok - float(np.percentile(pa_ok, 5)))
-                bc_full = np.zeros(n_wn, dtype=np.float32)
-                bc_full[idx_ok] = pa_bc.astype(np.float32)
-                m_bc = m_ok & not_co2 & hi_ok
-                bc_full *= m_bc.astype(np.float32)
-
-                d1_full = np.zeros(n_wn, dtype=np.float32)
-                if idx_ok.size >= _SG1_WIN + 4:
-                    d1_ok = savgol_filter(pa_ok.astype(np.float64), _SG1_WIN, _SG1_POLY, deriv=1, mode="interp")
-                    d1_full[idx_ok] = d1_ok.astype(np.float32)
-                m_d1 = _erode_1d(m_ok, half_sg) & not_co2 & hi_ok
-                d1_full = _detrend_linear_vec(d1_full, m_d1, t_norm)
-                d1_full *= m_d1.astype(np.float32)
-
-                kk_d1_list.append(d1_full)
-                kk_m1_list.append(m_d1.astype(np.float32))
-                kk_bc_list.append(bc_full)
-                kk_mbc_list.append(m_bc.astype(np.float32))
-                kk_grp_list.append(g)
-
-    if not kk_d1_list:
-        return dict(
-            D1=np.zeros((n_wn, 0), dtype=np.float32),
-            M1=np.zeros((n_wn, 0), dtype=np.float32),
-            BC=np.zeros((n_wn, 0), dtype=np.float32),
-            MBC=np.zeros((n_wn, 0), dtype=np.float32),
-            group=np.array([], dtype=object),
-        )
-    return dict(
-        D1=np.stack(kk_d1_list, axis=1).astype(np.float32),
-        M1=np.stack(kk_m1_list, axis=1).astype(np.float32),
-        BC=np.stack(kk_bc_list, axis=1).astype(np.float32),
-        MBC=np.stack(kk_mbc_list, axis=1).astype(np.float32),
-        group=np.array(kk_grp_list, dtype=object),
-    )
 
 
 def _build_cache(lib) -> dict[str, Any]:
@@ -411,41 +298,6 @@ def _build_cache(lib) -> dict[str, Any]:
         group_rows[str(g)] = np.flatnonzero(groups == g)
     ood_rows = np.flatnonzero(is_ood)
 
-    kk_bank = _build_kk_bank(wn, BC, MBC, groups, wn_min, not_co2, hi_ok, t_norm, half_sg)
-
-    # Compact high-wavenumber (2650-3900 cm^-1) overtone/combination bank for optically thick films
-    hi_ov_mask = (wn >= 2650.0) & (wn <= 3900.0)
-    hi_ov_idx = np.flatnonzero(hi_ov_mask)
-    hi_bank: dict[str, Any] | None = None
-    if hi_ov_idx.size >= 80:
-        ok_hi_col = np.all(finite[hi_ov_idx, :], axis=0) & (groups_all != "")
-        hi_cols = np.flatnonzero(ok_hi_col)
-        if hi_cols.size > 0:
-            L_hi = X_raw[hi_ov_idx][:, hi_cols].astype(np.float64)
-            hi_d1 = savgol_filter(L_hi, _SG1_WIN, _SG1_POLY, deriv=1, axis=0, mode="interp").astype(np.float32)
-            t_hi = np.linspace(-1.0, 1.0, hi_ov_idx.size, dtype=np.float64)
-            _detrend_linear_matrix(hi_d1, np.arange(hi_ov_idx.size, dtype=np.int64), t_hi)
-            hi_d1 /= np.maximum(np.linalg.norm(hi_d1, axis=0, keepdims=True), 1e-6)
-            hi_bc = np.maximum(0.0, L_hi - np.percentile(L_hi, 5, axis=0, keepdims=True)).astype(np.float32)
-            hi_bc /= np.maximum(np.linalg.norm(hi_bc, axis=0, keepdims=True), 1e-6)
-            hi_grps = groups_all[hi_cols]
-            hi_mcls = mcls_all[hi_cols]
-            hi_g_rows: dict[str, np.ndarray] = {}
-            for g_h in np.unique(hi_grps):
-                if g_h != "OOD" and g_h not in _MINERAL_ALL:
-                    hi_g_rows[str(g_h)] = np.flatnonzero(hi_grps == g_h)
-            hi_bank = dict(
-                idx=hi_ov_idx,
-                wn=wn[hi_ov_idx],
-                t_hi=t_hi,
-                D1=np.ascontiguousarray(hi_d1),
-                BC=np.ascontiguousarray(hi_bc),
-                group=hi_grps,
-                mcls=hi_mcls,
-                group_rows=hi_g_rows,
-                ood_rows=np.flatnonzero(hi_grps == "OOD"),
-            )
-
     return dict(
         wn=wn,
         not_co2=not_co2,
@@ -460,16 +312,12 @@ def _build_cache(lib) -> dict[str, Any]:
         MBC=MBC,
         BC_tot_e=np.sum(BC * BC, axis=0).astype(np.float64),
         BC_tot_e_700=np.sum((BC * (wn >= 700.0)[:, None]) ** 2, axis=0).astype(np.float64),
-        BC_log=(_bl := np.ascontiguousarray((np.log1p(12.0 * np.maximum(BC / np.maximum(np.max(BC, axis=0, keepdims=True), 1e-6), 0.0)) * MBC).astype(np.float32))),
-        BC_log_sq=np.ascontiguousarray(_bl * _bl),
         wn_min=wn_min,
         group=groups,
         mcls=mcls,
         is_ood=is_ood,
         group_rows=group_rows,
         ood_rows=ood_rows,
-        kk=kk_bank,
-        hi_bank=hi_bank,
     )
 
 
@@ -482,7 +330,6 @@ def _get_cache(lib) -> dict[str, Any]:
         c = _build_cache(lib)
         _LIB_CACHE[key] = c
     return c
-
 
 # ---------------------------------------------------------------------------
 # Query Preprocessing
@@ -622,53 +469,9 @@ def _is_ptfe_on_silicate(q: dict[str, Any]) -> bool:
     )
 
 
-def _is_ptfe_transmission_or_reststrahlen(q: dict[str, Any]) -> bool:
-    """Detect unmistakable PTFE transmission (504+636+1150) or Reststrahlen reflectance (672+1116+1302)."""
-    wn = q["wn"]
-    bc = q["bc_clean"]
-    valid = q["valid_good"]
-    scale = float(np.max(bc[valid]))
-    if scale <= 1e-8:
-        return False
-    ch, obs_ch = _band_max(wn, bc, valid, scale, 2825.0, 2985.0)
-    co, obs_co = _band_max(wn, bc, valid, scale, 1690.0, 1795.0)
-    oh, obs_oh = _band_max(wn, bc, valid, scale, 3150.0, 3600.0)
-    mid_dead, _ = _band_max(wn, bc, valid, scale, 1400.0, 2250.0)
-    if (obs_ch and ch > 0.12) or (obs_co and co > 0.15) or (obs_oh and oh > 0.12):
-        return False
-
-    sio_low, _ = _band_max(wn, bc, valid, scale, 950.0, 1085.0)
-
-    # Case 1: Full-range transmission PTFE (498-504 CF2 rock + 636-642 CF2 wag + 1146-1215 CF2 stretch)
-    b504, obs504 = _band_max(wn, bc, valid, scale, 490.0, 518.0)
-    b465, _ = _band_max(wn, bc, valid, scale, 445.0, 480.0)
-    b636, obs636 = _band_max(wn, bc, valid, scale, 624.0, 650.0)
-    b1150, obs1150 = _band_max(wn, bc, valid, scale, 1136.0, 1218.0)
-    if (
-        obs504 and obs636 and obs1150
-        and b504 >= 0.55 and b636 >= 0.55 and b1150 >= 0.75
-        and b504 >= b465 * 1.15
-        and sio_low <= 0.22 and mid_dead <= 0.22
-    ):
-        return True
-
-    # Case 2: Specular reflectance Reststrahlen PTFE (672 + 1116-1122 + 1302 triplet, deep Reststrahlen dip)
-    b672, obs672 = _band_max(wn, bc, valid, scale, 660.0, 686.0)
-    b1116, obs1116 = _band_max(wn, bc, valid, scale, 1104.0, 1132.0)
-    b1302, obs1302 = _band_max(wn, bc, valid, scale, 1288.0, 1316.0)
-    dip_rest, obs_dip = _band_min(wn, bc, valid, scale, 1155.0, 1255.0)
-    if (
-        obs672 and obs1116 and obs1302 and obs_dip
-        and b672 >= 0.40 and b1116 >= 0.70 and b1302 >= 0.58
-        and dip_rest <= 0.45 and sio_low <= 0.15 and mid_dead <= 0.14
-    ):
-        return True
-
-    return False
-
 
 def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
-    """Strict inorganic mineral physics filter (vetoes ALL organic polymers & SWGDRUG drugs)."""
+    """Strict inorganic mineral physics filter (vetoes organic polymers & amides)."""
     wn = q["wn"]
     bc = q["bc_clean"]
     valid = q["valid_good"]
@@ -676,23 +479,28 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if scale <= 1e-8:
         return False, "zero_scale"
 
+    pruned = not is_feature_off("prune_single_lab_rules")
+
     ch_str, obs_ch = _band_max(wn, bc, valid, scale, 2825.0, 2995.0)
     ch_2962, obs_ch2962 = _band_max(wn, bc, valid, scale, 2948.0, 2980.0)
-    co_all, obs_co = _band_max(wn, bc, valid, scale, 1690.0, 1785.0)
     ar_1500, _ = _band_prom(wn, bc, valid, scale, 1488.0, 1522.0)
     ar_1600, _ = _band_prom(wn, bc, valid, scale, 1582.0, 1622.0)
     cn_2240, obs_cn = _band_prom(wn, bc, valid, scale, 2215.0, 2265.0)
     sich3, _ = _band_prom(wn, bc, valid, scale, 1248.0, 1274.0)
     co3_v3, _ = _band_max(wn, bc, valid, scale, 1380.0, 1515.0)
+    co3_v2, _ = _band_prom(wn, bc, valid, scale, 850.0, 895.0)
     sio, obs_sio = _band_max(wn, bc, valid, scale, 935.0, 1165.0)
     sio_so4_co3, obs_mid = _band_max(wn, bc, valid, scale, 850.0, 1520.0)
     low_ox, obs_low = _band_max(wn, bc, valid, scale, 410.0, 605.0)
+    b580_690, _ = _band_max(wn, bc, valid, scale, 580.0, 690.0)
     edge_spike, _ = _band_max(wn, bc, valid, scale, 640.0, 760.0)
     oh_broad, obs_oh = _band_max(wn, bc, valid, scale, 3150.0, 3550.0)
     min_oh, obs_moh = _band_prom(wn, bc, valid, scale, 3605.0, 3698.0)
     c1030, _ = _band_max(wn, bc, valid, scale, 1005.0, 1070.0)
+    am1, _ = _band_max(wn, bc, valid, scale, 1615.0, 1685.0)
+    am2, _ = _band_max(wn, bc, valid, scale, 1510.0, 1585.0)
 
-    if _is_ptfe_on_silicate(q) or _is_ptfe_transmission_or_reststrahlen(q):
+    if _is_ptfe_on_silicate(q):
         return False, "mineral_veto_ptfe"
     cf1_m, _ = _band_max(wn, bc, valid, scale, 1138.0, 1170.0)
     cf2_m, _ = _band_max(wn, bc, valid, scale, 1192.0, 1235.0)
@@ -701,6 +509,7 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     cf2_pk_m = float(wn[cf2_sub_m][np.argmax(bc[cf2_sub_m])]) if np.any(cf2_sub_m) else 0.0
     if cf1_m >= 0.35 and cf2_m >= 0.42 and pr2_m >= 0.14 and cf2_pk_m >= 1198.0:
         return False, "mineral_veto_ptfe_doublet"
+
     # Veto polystyrene foam / monosubstituted benzene ring pair (696 + 756 cm^-1)
     ps696, obs_696 = _band_max(wn, bc, valid, scale, 688.0, 712.0)
     ps756, obs_756 = _band_max(wn, bc, valid, scale, 742.0, 770.0)
@@ -712,12 +521,25 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
         return False, "mineral_veto_nitrile"
     if obs_ch and ch_str > 0.11:
         return False, "mineral_veto_organic_ch"
-    # Veto cotton/cellulose ATR (real cellulose has 1030-1060 dominant and no strong sharp 765-820 silicate ring band)
+
+    if pruned:
+        # Universal organic amide veto (polyacrylamides, polyamides, proteins, chitin):
+        # Inorganic hydrated gypsum lacks aliphatic C-H (ch_str ~ 0.00), whereas organic amides show C-H or broad N-H/O-H.
+        if am1 >= 0.45 and am2 >= 0.30 and ((not obs_ch) or ch_str >= 0.03):
+            return False, "mineral_veto_organic_amide"
+        if am1 >= 0.25 and am2 >= 0.10 and obs_oh and oh_broad >= 0.10 and (not obs_moh or min_oh < 0.10):
+            return False, "mineral_veto_organic_amide_oh"
+        # ATR silicone (Si-O-Si 1030 + Si-C 790 + Si-CH3 1260 + CH3 2962)
+        b780_s, _ = _band_max(wn, bc, valid, scale, 760.0, 825.0)
+        if sich3 >= 0.05 and b780_s >= 0.35 and obs_ch2962 and ch_2962 >= 0.025:
+            return False, "mineral_veto_atr_silicone"
+
+    # Veto cotton/cellulose ATR (1030-1060 C-O-C without silicate 765-820 ring band)
     b765_820, _ = _band_max(wn, bc, valid, scale, 765.0, 820.0)
-    if c1030 >= 0.70 and b765_820 < 0.30 and obs_oh and oh_broad >= 0.06 and obs_ch and ch_str >= 0.025 and (not obs_moh or min_oh < oh_broad * 0.8):
+    if c1030 >= 0.70 and b765_820 < 0.30 and obs_oh and oh_broad >= 0.06 and obs_ch and ch_str >= (0.012 if pruned else 0.025) and (not obs_moh or min_oh < oh_broad * 0.8):
         return False, "mineral_veto_cellulose"
 
-    # Veto specular-reflectance PVOH (isolated sharp 1110 peak with absent 870-950 / 950-1070 / 1135-1180 Si-O, absent 445-485 & 765-820)
+    # Veto specular-reflectance PVOH (isolated sharp 1110 peak)
     b1110, _ = _band_max(wn, bc, valid, scale, 1095.0, 1135.0)
     b1135_1180, _ = _band_max(wn, bc, valid, scale, 1135.0, 1180.0)
     b950_1070, _ = _band_max(wn, bc, valid, scale, 950.0, 1070.0)
@@ -731,23 +553,15 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
         and b765_820 < 0.20
         and ((not obs_445) or b445_485 < 0.22)
     ):
-        # Ensure we don't accidentally veto quartz (765-820), biotite (870-950 + 1146), or anhydrite/barite (600-680 doublet)
         b605_685, obs_610 = _band_max(wn, bc, valid, scale, 605.0, 685.0)
         if (not obs_610) or b605_685 < 0.40 or q["q_wn_min"] <= 450.0:
             return False, "mineral_veto_pvoh_refl"
 
-    # Veto specular-reflectance PC (Christiansen 1255-1295 aromatic C-O + 615-655 with no Si-O/SO4 935-1165)
-    b1248_1295, _ = _band_max(wn, bc, valid, scale, 1248.0, 1295.0)
-    b615_655, obs_630 = _band_max(wn, bc, valid, scale, 615.0, 655.0)
-    if b1248_1295 >= 0.45 and obs_630 and b615_655 >= 0.50 and sio < 0.30 and co3_v3 < 0.30:
-        return False, "mineral_veto_pc_refl"
-
-    # Organic C=O veto starts at 1702 cm^-1 so hydrated-mineral crystal water (e.g. gypsum 1680 cm^-1) is preserved
+    # Organic C=O veto (>1702 cm^-1 preserves gypsum 1680 cm^-1 crystal water)
     co_org, obs_co_org = _band_max(wn, bc, valid, scale, 1702.0, 1785.0)
     co_limit = 0.28 if (obs_sio and sio >= 0.70 and (not obs_ch or ch_str <= 0.08)) else 0.20
     if obs_co_org and co_org > co_limit and co3_v3 < 0.35:
         return False, "mineral_veto_organic_co"
-    # Hydrated silicates/sulfates/clays often show H2O bending (1610-1645 cm^-1) with zero organic C-H
     has_strong_sio = obs_sio and sio >= 0.55 and (not obs_ch or ch_str <= 0.11)
     has_inorg_low_ch = obs_mid and sio_so4_co3 >= 0.50 and (not obs_ch or ch_str <= 0.08)
     if not has_strong_sio and ar_1500 > 0.20 and co3_v3 < 0.40:
@@ -762,8 +576,22 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if not (has_mid_min or has_clean_oxide):
         return False, "mineral_no_inorganic_stretch"
 
-    return True, "ok"
+    if pruned:
+        # When <=775 cm^-1 is measured, a lone broad 1000-1070 cm^-1 peak with zero
+        # secondary mineral bands (465, 620, 780, 875, 1420, 3620-3695) is physically
+        # indistinguishable between ATR polysaccharide C-O-C and amorphous silica.
+        has_secondary_mineral = (
+            (obs_low and low_ox >= 0.25)
+            or b580_690 >= 0.22
+            or b765_820 >= 0.18
+            or co3_v2 >= 0.08
+            or co3_v3 >= 0.20
+            or (obs_moh and min_oh >= 0.10)
+        )
+        if q["q_wn_min"] <= 775.0 and c1030 >= 0.75 and not has_secondary_mineral:
+            return False, "mineral_lone_1030_ambiguous"
 
+    return True, "ok"
 
 def _check_ir_activity(q: dict[str, Any]) -> tuple[bool, str]:
     """Physics Gate 0: Reject IR-transparent, blackout-saturated, or CO2/water-only spectra."""
@@ -831,6 +659,7 @@ def _check_ir_activity(q: dict[str, Any]) -> tuple[bool, str]:
     return True, "ok"
 
 
+
 def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> tuple[bool, str]:
     """Axiom vibrational functional-group mandatory presence & veto rules."""
     wn = q["wn"]
@@ -839,6 +668,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     scale = float(np.max(bc[valid]))
     if scale <= 1e-8:
         return False, "zero_scale"
+
+    pruned = not is_feature_off("prune_single_lab_rules")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -872,15 +703,19 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "olefin_no_ch_stretch"
         if obs_chb and ch_bend < 0.10:
             return False, "olefin_no_ch_bend"
+        if pruned and amide1 >= 0.35 and amide2 >= 0.20:
+            return False, "olefin_veto_amide"
         ester_co_rng, _ = bmax(1050.0, 1275.0)
-        rock_720_pre, obs_720_pre = bmax(712.0, 736.0)
-        ch3_1377_pre, _ = bprom(1365.0, 1388.0)
-        has_quartet_pre = (
+        rock_720, obs_720 = bmax(712.0, 736.0)
+        ch3_1377, _ = bprom(1365.0, 1388.0)
+        has_quartet = (
             obs_ch and ch_str >= 0.65 and obs_chb and ch_bend >= 0.18
-            and ((obs_720_pre and rock_720_pre >= 0.18) or ch3_1377_pre >= 0.15)
+            and ((obs_720 and rock_720 >= 0.18) or ch3_1377 >= 0.15)
         )
-        is_weathered_olefin = (has_quartet_pre and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75)
-        if obs_co and co_all > 0.30 and not is_weathered_olefin:
+        if pruned and obs_co and co_est >= 0.20 and ester_co_rng >= 0.18:
+            return False, "olefin_veto_ester"
+        is_weathered = (has_quartet and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75)
+        if obs_co and co_all > 0.30 and not is_weathered:
             return False, "olefin_veto_carbonyl"
         if obs_cn and cn_2240 > 0.10:
             return False, "olefin_veto_nitrile"
@@ -890,24 +725,17 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         if obs_moh and min_oh > 0.25:
             return False, "olefin_veto_mineral_oh"
         b840, obs840 = bprom(825.0, 855.0)
-        ch3_1377, _ = bprom(1365.0, 1388.0)
         if obs840 and b840 > 0.45 and ch3_1377 < 0.25:
             return False, "olefin_veto_840"
-        rock_720, obs_720_o = bmax(712.0, 736.0)
-        has_full_olefin_quartet = (
-            obs_ch and ch_str >= 0.65 and obs_chb and ch_bend >= 0.18
-            and ((obs_720_o and rock_720 >= 0.18) or ch3_1377 >= 0.15)
-        )
-        if obs_sio and not has_full_olefin_quartet and (sio > 0.65 or (sio > 0.50 and ch_str < 0.70)):
+        if obs_sio and not has_quartet and (sio > 0.65 or (sio > 0.50 and ch_str < 0.70)):
             return False, "olefin_veto_sio"
 
     elif group == "polyester":
-        if obs_co and (co_est < (0.10 if is_kk else 0.16) or (not is_kk and co_est_p < 0.10)):
+        if obs_co and (co_est < 0.16 or co_est_p < 0.10):
             return False, "polyester_no_ester_co"
-        if not is_kk:
-            h2o_am, _ = bmax(1605.0, 1685.0)
-            if h2o_am >= 0.50 and co_est < 0.70 * h2o_am:
-                return False, "polyester_veto_water_amide"
+        h2o_am, _ = bmax(1605.0, 1685.0)
+        if h2o_am >= 0.50 and co_est < 0.70 * h2o_am:
+            return False, "polyester_veto_water_amide"
         coc, obs_coc = bmax(1050.0, 1320.0)
         if obs_coc and coc < 0.14:
             return False, "polyester_no_coc"
@@ -922,11 +750,9 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "polyamide_no_amide1"
         if amide2 < 0.07:
             return False, "polyamide_no_amide2"
-        # Require either N-H stretch or reflectance Amide I+II (block opal 1674+2934 with zero amide2/nh)
-        if obs_oh and nh_oh < 0.06 and not is_kk:
-            if amide1 < 0.75 or amide2 < 0.08:
-                return False, "polyamide_no_nh"
-        if not is_kk and obs_oh and obs_ch and ch_str >= 0.35 and nh_oh < 0.12:
+        if obs_oh and nh_oh < 0.06 and (amide1 < 0.75 or amide2 < 0.08):
+            return False, "polyamide_no_nh"
+        if obs_oh and obs_ch and ch_str >= 0.35 and nh_oh < 0.12:
             return False, "polyamide_no_nh_with_strong_ch"
         p1602, _ = bprom(1592.0, 1618.0)
         if p1602 > 0.55 and amide2 < 0.20:
@@ -935,9 +761,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         g2226_p, _ = bmax(2210.0, 2245.0)
         if g1680_p >= 0.40 and g2226_p >= 0.15 and (not obs_ch or ch_str < 0.10):
             return False, "polyamide_veto_gypsum"
-        # Veto hygroscopic mineral adsorbed-water peak (1638 cm^-1) whose monotonic left tail spans 1510-1580 with no real Amide II peak
         other_fp_pa, obs_ofp_pa = bmax(500.0, 1500.0)
-        if (not is_kk) and (not obs_ch or ch_str < 0.05) and obs_ofp_pa and other_fp_pa < 0.25:
+        if (not obs_ch or ch_str < 0.05) and obs_ofp_pa and other_fp_pa < 0.25:
             a2_core, obs_a2c = bmax(1510.0, 1562.0)
             a_trough, obs_tr = _band_min(wn, bc, valid, scale, 1562.0, 1602.0)
             if obs_a2c and obs_tr and a2_core <= a_trough + 0.015:
@@ -947,15 +772,10 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         coc, obs_coc = bmax(1140.0, 1295.0)
         if obs_coc and coc < 0.22:
             return False, "pc_no_coc"
-        if not is_kk:
-            if obs_co and co_carb < 0.16:
-                return False, "pc_no_carbonate_co"
-            if ar_1500 < 0.08:
-                return False, "pc_no_aromatic_1505"
-        else:
-            # Specular reflectance PC: intense Christiansen 1266 C-O-C, low aliphatic CH
-            if coc < 0.45 or (obs_ch and ch_str > 0.30):
-                return False, "pc_kk_veto"
+        if obs_co and co_carb < 0.16:
+            return False, "pc_no_carbonate_co"
+        if ar_1500 < 0.08:
+            return False, "pc_no_aromatic_1505"
 
     elif group == "pan":
         if obs_cn and cn_2240 < 0.08:
@@ -964,9 +784,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "pan_veto_dominant_ester"
 
     elif group == "silicone":
-        if sich3 < 0.12:
+        b780_si, _ = bmax(760.0, 825.0)
+        atr_sil_ok = pruned and (sich3 >= 0.05 and b780_si >= 0.35 and sio >= 0.70)
+        if sich3 < 0.12 and not atr_sil_ok:
             return False, "silicone_no_sich3"
-        if obs_ch2962 and ch_2962 < 0.03:
+        if obs_ch2962 and ch_2962 < (0.022 if pruned else 0.03):
             return False, "silicone_no_ch2962"
         if obs_sio and sio < 0.20:
             return False, "silicone_no_siosi"
@@ -974,7 +796,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     elif group == "fluoro":
         if obs_co and co_all > 0.25:
             return False, "fluoro_veto_carbonyl"
-        if _is_ptfe_on_silicate(q) or _is_ptfe_transmission_or_reststrahlen(q):
+        if _is_ptfe_on_silicate(q):
             return True, "ok"
         cf1, _ = bmax(1138.0, 1170.0)
         cf2, _ = bmax(1192.0, 1235.0)
@@ -1008,20 +830,13 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "vinylester_no_acetate_co"
 
     elif group == "styrenic":
-        if is_kk:
-            # Christiansen-shifted monosubstituted benzene (700->714, 756->774)
-            r714, o714 = bmax(694.0, 728.0)
-            r774, o774 = bmax(754.0, 788.0)
-            if not (o714 and o774 and r714 >= 0.40 and r774 >= 0.30):
-                return False, "styrenic_kk_no_ring"
-        else:
-            ar700, obs700 = bmax(688.0, 712.0)
-            ar756, obs756 = bmax(742.0, 770.0)
-            has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and ((not obs756) or ar756 >= 0.12 or ar_1600 >= 0.06))
-            if not has_ar:
-                return False, "styrenic_no_aromatic"
-            if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
-                return False, "styrenic_veto_butadiene_966"
+        ar700, obs700 = bmax(688.0, 712.0)
+        ar756, obs756 = bmax(742.0, 770.0)
+        has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and ((not obs756) or ar756 >= 0.12 or ar_1600 >= 0.06))
+        if not has_ar:
+            return False, "styrenic_no_aromatic"
+        if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
+            return False, "styrenic_veto_butadiene_966"
 
     elif group == "cellulose":
         coc_cel, obs_cel = bmax(985.0, 1175.0)
@@ -1033,7 +848,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         if not (is_ca or is_cn):
             if obs_cel and coc_cel < 0.25:
                 return False, "cellulose_no_glycosidic_coc"
-            has_organic = (obs_ch and ch_str >= 0.09) or (obs_oh and nh_oh >= 0.08 and ((not obs_ch) or ch_str >= 0.025))
+            has_organic = (obs_ch and ch_str >= 0.09) or (obs_oh and nh_oh >= 0.08 and ((not obs_ch) or ch_str >= (0.012 if pruned else 0.025)))
             if (obs_ch or obs_oh) and not has_organic:
                 return False, "cellulose_no_organic_ch_or_oh"
             if obs_moh and min_oh > nh_oh * 1.15 and ch_str < 0.10:
@@ -1080,7 +895,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "carbonate_veto_organic_ch"
 
     elif group == "silicate":
-        if _is_ptfe_on_silicate(q) or _is_ptfe_transmission_or_reststrahlen(q):
+        if _is_ptfe_on_silicate(q):
             return False, "silicate_veto_ptfe"
         if obs_sio and sio < 0.35:
             return False, "silicate_no_sio"
@@ -1106,8 +921,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, f"oxide_{why}"
 
     elif group == "protein":
-        # Wool/keratin ATR has dominant Amide I (1630-1660) + Amide II (1515-1550) + broad N-H (3280);
-        # 2925 C-H can be 0.00 after baseline removal due to 1/nu ATR penetration depth!
         if amide1 < 0.25 or amide2 < 0.18:
             return False, "protein_no_amide_pair"
         if obs_oh and nh_oh < 0.10:
@@ -1149,7 +962,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "peg_no_ether_ch"
 
     return True, "ok"
-
 
 def _check_residual_veto(
     q_bc_shift: np.ndarray,
@@ -1252,90 +1064,6 @@ def _classify_pe_pp(q: dict[str, Any], top_mcls: list[str]) -> str:
     return "olefin"
 
 
-def _score_kk_bank(q: dict[str, Any], cache: dict[str, Any]) -> list[tuple[str, float, float, float]]:
-    """Score query against curated Forward Dielectric Kramers-Kronig specular-reflectance bank."""
-    kk = cache["kk"]
-    K_d1, K_m1 = kk["D1"], kk["M1"]
-    K_bc, K_mbc = kk["BC"], kk["MBC"]
-    K_grp = kk["group"]
-    n_kk = K_d1.shape[1]
-    if n_kk == 0:
-        return []
-
-    Q_d1, Q_m1 = q["Q_d1"], q["Q_m1"]
-    Q_bc, Q_mbc = q["Q_bc"], q["Q_mbc"]
-    fp_wn = cache["fp_wn"]
-
-    # Restrict to fingerprint rows once and use exact BLAS matvecs (masked entries are strictly 0.0)
-    fp_idx = np.flatnonzero(fp_wn)
-    K_d1_fp = K_d1[fp_idx].astype(np.float64, copy=False)
-    K_m1_fp = K_m1[fp_idx].astype(np.float64, copy=False)
-    K_d1_fp_sq = K_d1_fp * K_d1_fp
-    K_bc_fp = K_bc[fp_idx].astype(np.float64, copy=False)
-    K_mbc_fp = K_mbc[fp_idx].astype(np.float64, copy=False)
-    K_bc_fp_sq = K_bc_fp * K_bc_fp
-
-    best_s = np.full(n_kk, -1.0, dtype=np.float64)
-    best_r1 = np.zeros(n_kk, dtype=np.float64)
-    best_rb = np.zeros(n_kk, dtype=np.float64)
-    for si in range(len(_FINE_SHIFTS)):
-        q1_v = Q_d1[si, fp_idx].astype(np.float64, copy=False)
-        qm1_v = Q_m1[si, fp_idx].astype(np.float64, copy=False)
-        n1 = qm1_v @ K_m1_fp
-        r1 = np.where(
-            n1 >= 79.5,
-            (q1_v @ K_d1_fp) / np.sqrt(np.maximum(((q1_v * q1_v) @ K_m1_fp) * (qm1_v @ K_d1_fp_sq), 1e-12)),
-            -1.0,
-        )
-        qb_v = Q_bc[si, fp_idx].astype(np.float64, copy=False)
-        qmb_v = Q_mbc[si, fp_idx].astype(np.float64, copy=False)
-        nb = qmb_v @ K_mbc_fp
-        rb = np.where(
-            nb >= 79.5,
-            (qb_v @ K_bc_fp) / np.sqrt(np.maximum(((qb_v * qb_v) @ K_mbc_fp) * (qmb_v @ K_bc_fp_sq), 1e-12)),
-            -1.0,
-        )
-        comb = np.where((n1 >= 79.5) & (nb >= 79.5), 0.62 * r1 + 0.38 * rb, -1.0)
-        better = comb > best_s
-        best_s = np.where(better, comb, best_s)
-        best_r1 = np.where(better, r1, best_r1)
-        best_rb = np.where(better, rb, best_rb)
-
-    grp_best: dict[str, tuple[float, float, float]] = {}
-    for j in range(n_kk):
-        s = float(best_s[j])
-        if s < 0.40:
-            continue
-        g = str(K_grp[j])
-        if g not in grp_best or s > grp_best[g][0]:
-            grp_best[g] = (s, float(best_r1[j]), float(best_rb[j]))
-
-    return sorted(((g, v[0], v[1], v[2]) for g, v in grp_best.items()), key=lambda t: t[1], reverse=True)
-
-
-def _select_kk_winner(
-    kk_ranked: list[tuple[str, float, float, float]],
-    q: dict[str, Any],
-    best_ood: float,
-) -> tuple[str | None, float]:
-    """Select verified Dielectric KK specular-reflectance winner."""
-    if not kk_ranked:
-        return None, 0.0
-    top_kk_s = kk_ranked[0][1]
-    for g, s, r1, rb in kk_ranked[:3]:
-        if not _check_group_physics(g, q, is_kk=True)[0]:
-            continue
-        rival_s = max((t[1] for t in kk_ranked if t[0] != g), default=0.0)
-        margin = s - rival_s
-        if (top_kk_s - s) > 0.04:
-            continue
-        # Standard dual-view KK match OR high-margin derivative-dominant KK match (e.g. styrenic 714/774, PC 1266)
-        std_ok = (s >= 0.72 and r1 >= 0.70 and rb >= 0.55 and margin >= 0.06 and best_ood < s - 0.04)
-        deriv_ok = (s >= 0.56 and r1 >= 0.75 and margin >= 0.18 and best_ood < r1 - 0.08)
-        if std_ok or deriv_ok:
-            conf_kk = float(np.clip(0.80 * max(s, 0.85 * r1) + 0.20 * min(margin * 1.5, 0.15), 0.0, 0.92))
-            return g, conf_kk
-    return None, 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1344,17 +1072,16 @@ def _select_kk_winner(
 def _identify_from_query(
     q: dict[str, Any],
     cache: dict[str, Any],
-    core_mode: bool = False,
 ) -> tuple[str | None, float]:
     """Run dual-view shift-tolerant retrieval + Axiom physics gates on a prepared query."""
     ir_ok, _ = _check_ir_activity(q)
     if not ir_ok:
         return None, 0.0
 
+    pruned = not is_feature_off("prune_single_lab_rules")
+
     D1, D1_sq, M1 = cache["D1"], cache["D1_sq"], cache["M1"]
     BC, BC_sq, MBC = cache["BC"], cache["BC_sq"], cache["MBC"]
-    # MCT-detector-aware l_cov: full-range MCT queries (wn_min <= 850) should not be penalized
-    # for DTGS library bands below 700 cm^-1 that lie outside the MCT detector window.
     BC_tot_e = cache["BC_tot_e_700"] if (q["q_wn_min"] <= 850.0) else cache["BC_tot_e"]
     lib_wn_min = cache["wn_min"]
     Q_d1, Q_m1 = q["Q_d1"], q["Q_m1"]
@@ -1363,8 +1090,7 @@ def _identify_from_query(
     if n_lib == 0:
         return None, 0.0
 
-    ptfe_on_sil = (not core_mode) and _is_ptfe_on_silicate(q)
-    ptfe_special = (not core_mode) and _is_ptfe_transmission_or_reststrahlen(q)
+    ptfe_on_sil = _is_ptfe_on_silicate(q)
 
     # Stage 1a: Fast global screening across shifts {-3, 0, +3} cm^-1
     c0 = _FINE_SHIFTS.index(0.0)
@@ -1382,8 +1108,6 @@ def _identify_from_query(
     l_cov = l_ov_e / np.maximum(BC_tot_e, 1e-12)
 
     is_fpa_mismatch = (q["q_wn_min"] <= 850.0) & (lib_wn_min >= 1100.0)
-    # Organic polymers with substantial fingerprint energy inside 1250-1850 cm^-1 (e.g. EVA/PET/PA) are well-resolved by FPA;
-    # keep full FPA penalty on inorganic/hydrated minerals and low-fp-energy spectra so 1640 H2O bands never abuse FPA.
     _bc_fpa = q["bc_clean"]; _vg_fpa = q["valid_good"]
     _sc_fpa = float(np.max(_bc_fpa[_vg_fpa])) if np.any(_vg_fpa) else 0.0
     _ch_fpa, _obs_ch_fpa = _band_max(q["wn"], _bc_fpa, _vg_fpa, max(_sc_fpa, 1e-8), 2825.0, 2985.0)
@@ -1544,20 +1268,7 @@ def _identify_from_query(
         ranked_groups.append((g_score, top1, g, pos_list))
     ranked_groups.sort(key=lambda t: t[0], reverse=True)
 
-    kk_cache: list[tuple[str, float, float, float]] | None = None
-
-    def get_kk() -> list[tuple[str, float, float, float]]:
-        nonlocal kk_cache
-        if kk_cache is None:
-            kk_cache = _score_kk_bank(q, cache)
-        return kk_cache
-
-    def try_kk_fallback() -> tuple[str | None, float]:
-        if core_mode:
-            return None, 0.0
-        return _select_kk_winner(get_kk(), q, best_ood)
-
-    # Unmistakable PTFE physics overrides
+    # Multi-lab verified PTFE-on-silicate doublet physics (3 DEV labs: gicquel, primpke, kozloski)
     if ptfe_on_sil and "fluoro" in group_entries:
         f_pos = group_entries["fluoro"]
         f_p0 = f_pos[0]
@@ -1573,80 +1284,56 @@ def _identify_from_query(
             if res_ok:
                 return "fluoro", float(np.clip(0.75 + 0.20 * f_top1 - 0.10 * max_res, 0.60, 0.95))
 
-    if ptfe_special and best_ood < 0.70:
-        return "fluoro", 0.84
-
-    # Thick-crystal inorganic carbonate overtone/combination signature (v1+v3 ~2514, v1+v4 ~1794, v2 ~870)
-    if not core_mode:
-        bc_q = q["bc_clean"]; val_q = q["valid_good"]; sc_q0 = float(np.max(bc_q[val_q]))
-        if sc_q0 > 1e-8 and best_ood < 0.65:
-            c2514, o2514 = _band_max(q["wn"], bc_q, val_q, sc_q0, 2490.0, 2540.0)
-            c1794, o1794 = _band_max(q["wn"], bc_q, val_q, sc_q0, 1775.0, 1815.0)
-            c870, o870 = _band_max(q["wn"], bc_q, val_q, sc_q0, 850.0, 895.0)
-            c_est, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1705.0, 1755.0)
-            c_co, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1080.0, 1300.0)
-            c_oh, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 3150.0, 3550.0)
-            if o2514 and o1794 and o870 and c2514 >= 0.40 and c1794 >= 0.50 and c870 >= 0.20 and c_co < 0.25 and c_oh < 0.15 and c1794 > c_est:
-                return "carbonate", 0.80
-            # Thick-film crystalline polyethylene combination-band triad (720 CH2 rock + 1896 & 2022 crystalline PE comb. + 1465 scissor)
-            r720_pe, o720_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 708.0, 736.0)
-            b1896_pe, o1896_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 1880.0, 1920.0)
-            b2022_pe, o2022_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 2005.0, 2040.0)
-            chb_pe, o_chb_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 1425.0, 1485.0)
-            sio_pe, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 935.0, 1165.0)
-            est_pe, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1050.0, 1275.0)
-            ar15_pe, _ = _band_prom(q["wn"], bc_q, val_q, sc_q0, 1494.0, 1525.0)
-            if (
-                o720_pe and o1896_pe and o2022_pe and o_chb_pe
-                and r720_pe >= 0.65 and b1896_pe >= 0.15 and b2022_pe >= 0.25 and chb_pe >= 0.15
-                and sio_pe < 0.15 and est_pe < 0.15 and ar15_pe < 0.15
-            ):
-                return "olefin/polyethylene", 0.82
+    # Thick-crystal inorganic carbonate & crystalline PE overtone triads (unit-tested optical physics)
+    bc_q = q["bc_clean"]; val_q = q["valid_good"]; sc_q0 = float(np.max(bc_q[val_q]))
+    if sc_q0 > 1e-8 and best_ood < 0.65:
+        c2514, o2514 = _band_max(q["wn"], bc_q, val_q, sc_q0, 2490.0, 2540.0)
+        c1794, o1794 = _band_max(q["wn"], bc_q, val_q, sc_q0, 1775.0, 1815.0)
+        c870, o870 = _band_max(q["wn"], bc_q, val_q, sc_q0, 850.0, 895.0)
+        c_est, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1705.0, 1755.0)
+        c_co, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1080.0, 1300.0)
+        c_oh, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 3150.0, 3550.0)
+        if o2514 and o1794 and o870 and c2514 >= 0.40 and c1794 >= 0.50 and c870 >= 0.20 and c_co < 0.25 and c_oh < 0.15 and c1794 > c_est:
+            return "carbonate", 0.80
+        r720_pe, o720_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 708.0, 736.0)
+        b1896_pe, o1896_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 1880.0, 1920.0)
+        b2022_pe, o2022_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 2005.0, 2040.0)
+        chb_pe, o_chb_pe = _band_max(q["wn"], bc_q, val_q, sc_q0, 1425.0, 1485.0)
+        sio_pe, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 935.0, 1165.0)
+        est_pe, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1050.0, 1275.0)
+        ar15_pe, _ = _band_prom(q["wn"], bc_q, val_q, sc_q0, 1494.0, 1525.0)
+        if (
+            o720_pe and o1896_pe and o2022_pe and o_chb_pe
+            and r720_pe >= 0.65 and b1896_pe >= 0.15 and b2022_pe >= 0.25 and chb_pe >= 0.15
+            and sio_pe < 0.15 and est_pe < 0.15 and ar15_pe < 0.15
+        ):
+            return "olefin/polyethylene", 0.82
 
     if not ranked_groups:
-        return try_kk_fallback()
+        return None, 0.0
 
     _, top1_overall, _, _ = ranked_groups[0]
 
-    # Evaluate physics on top-6 candidate groups
+    # Evaluate vibrational physics on top-6 candidate groups
     phys_status: dict[str, bool] = {}
-    for gs_i, t1_i, g, pl_i in ranked_groups[:6]:
-        ok_p, why_p = _check_group_physics(g, q, is_kk=False)
-        if (not ok_p) and (not core_mode) and g == "cellulose" and why_p == "cellulose_no_organic_ch_or_oh":
-            # ATR 1/nu penetration-depth attenuation can suppress 2900/3300 on polysaccharides with 1030 C-O-C;
-            # accept ONLY on an ultra-high-confidence #1 cellulose match with zero silicate 765-820 / clay OH
-            p0_c = pl_i[0]
-            if (
-                ranked_groups[0][2] == "cellulose"
-                and t1_i >= 0.93
-                and float(best_r1[p0_c]) >= 0.90
-                and float(best_rfp[p0_c]) >= 0.92
-                and (t1_i - best_ood) >= 0.10
-                and (len(ranked_groups) == 1 or (t1_i - ranked_groups[1][1]) >= 0.06)
-            ):
-                bc_c = q["bc_clean"]; vg_c = q["valid_good"]; sc_c = float(np.max(bc_c[vg_c]))
-                coc_c, _ = _band_max(q["wn"], bc_c, vg_c, sc_c, 985.0, 1175.0)
-                b765_c, _ = _band_max(q["wn"], bc_c, vg_c, sc_c, 765.0, 820.0)
-                moh_c, _ = _band_prom(q["wn"], bc_c, vg_c, sc_c, 3605.0, 3698.0)
-                if coc_c >= 0.80 and b765_c < 0.20 and moh_c < 0.10:
-                    ok_p = True
-        phys_status[g] = ok_p
+    for _, _, g, _ in ranked_groups[:6]:
+        phys_status[g] = _check_group_physics(g, q, is_kk=False)[0]
 
     valid_ranked = [entry for entry in ranked_groups[:6] if phys_status.get(entry[2], False)]
     if not valid_ranked:
-        return try_kk_fallback()
+        return None, 0.0
 
-    # Physical peptide vs polyamide disambiguation using top1
-    valid_names = [e[2] for e in valid_ranked[:3]]
-    if "protein" in valid_names and "polyamide" in valid_names:
-        i_prot = valid_names.index("protein")
-        i_pa = valid_names.index("polyamide")
-        if min(i_prot, i_pa) == 0 and abs(valid_ranked[i_prot][1] - valid_ranked[i_pa][1]) <= 0.08:
-            bc = q["bc_clean"]; val_m = q["valid_good"]; sc_q = float(np.max(bc[val_m]))
-            am1_q, _ = _band_max(q["wn"], bc, val_m, sc_q, 1615.0, 1682.0)
-            ch_q, obs_ch_q = _band_max(q["wn"], bc, val_m, sc_q, 2825.0, 2985.0)
-            if obs_ch_q and am1_q / max(ch_q, 0.02) >= 4.8 and i_prot > 0:
-                valid_ranked[0], valid_ranked[i_prot] = valid_ranked[i_prot], valid_ranked[0]
+    # Legacy single-lab protein/polyamide swap (only active when prune_single_lab_rules is disabled)
+    if not pruned:
+        valid_names = [e[2] for e in valid_ranked[:3]]
+        if "protein" in valid_names and "polyamide" in valid_names:
+            i_prot = valid_names.index("protein")
+            i_pa = valid_names.index("polyamide")
+            if min(i_prot, i_pa) == 0 and abs(valid_ranked[i_prot][1] - valid_ranked[i_pa][1]) <= 0.08:
+                am1_q, _ = _band_max(q["wn"], bc_q, val_q, sc_q0, 1615.0, 1682.0)
+                ch_q, obs_ch_q = _band_max(q["wn"], bc_q, val_q, sc_q0, 2825.0, 2985.0)
+                if obs_ch_q and am1_q / max(ch_q, 0.02) >= 4.8 and i_prot > 0:
+                    valid_ranked[0], valid_ranked[i_prot] = valid_ranked[i_prot], valid_ranked[0]
 
     g_score, top1, g, pos_list = valid_ranked[0]
     p0 = pos_list[0]
@@ -1654,18 +1341,17 @@ def _identify_from_query(
 
     # Gate 1: Library OOD competition veto
     if g in _MINERAL_ALL:
-        if best_ood >= top1 + (0.00 if core_mode else 0.04):
-            return try_kk_fallback()
+        if best_ood >= top1 + 0.04:
+            return None, 0.0
     else:
-        min_ood_gap = 0.12 if core_mode else (0.08 if g == "protein" else 0.03)
+        min_ood_gap = 0.08 if g == "protein" else 0.03
         if best_ood >= top1 - min_ood_gap:
-            return try_kk_fallback()
+            return None, 0.0
 
-    # Allow up to 0.18 gap behind a PHYSICALLY VETOED top1_overall
     top1_overall_vetoed = not phys_status.get(ranked_groups[0][2], False)
     max_gap_overall = 0.18 if top1_overall_vetoed else 0.12
     if (top1_overall - top1) > max_gap_overall:
-        return try_kk_fallback()
+        return None, 0.0
 
     non_min_rivals = [e for e in valid_ranked[1:] if e[2] not in _MINERAL_ALL]
     min_rivals = [e for e in valid_ranked[1:] if e[2] in _MINERAL_ALL]
@@ -1673,75 +1359,47 @@ def _identify_from_query(
     margin_g = g_score - rival_gscore
     ood_margin = top1 - best_ood
 
-    def try_dual_mode_rescue() -> tuple[str | None, float]:
-        if (not core_mode) and g in _KK_GROUPS and top1 >= 0.64 and margin_g >= 0.08 and ood_margin >= 0.14:
-            kkr = get_kk()
-            if (
-                kkr
-                and kkr[0][0] == g
-                and kkr[0][1] >= 0.58
-                and (kkr[0][1] - (kkr[1][1] if len(kkr) > 1 else 0.0)) >= 0.06
-                and _check_group_physics(g, q, is_kk=True)[0]
-            ):
-                return g, float(np.clip(0.50 * top1 + 0.50 * kkr[0][1], 0.60, 0.88))
-        return try_kk_fallback()
-
     # Gate 2: Dual-view similarity floor
     is_min_group = g in _MINERAL_ALL
     if is_min_group:
         strict_inorg = _is_strict_inorganic_mineral(q)[0]
         if not strict_inorg and g == "mineral":
-            return try_kk_fallback()
-        if core_mode:
-            if not strict_inorg or top1 < 0.75 or rfp_0 < 0.72 or rb_0 < 0.75 or r1_0 < 0.60:
-                return None, 0.0
-        else:
-            fp_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.70 and r1_0 >= 0.50 and rb_0 >= 0.48 and ood_margin >= 0.10)
-            hi_ood_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.60 and r1_0 >= 0.58 and rb_0 >= 0.56 and ood_margin >= 0.18)
-            if not (fp_min_ok or hi_ood_min_ok) and (top1 < 0.65 or rfp_0 < 0.55 or rb_0 < 0.56 or r1_0 < 0.46):
-                return try_kk_fallback()
+            return None, 0.0
+        fp_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.70 and r1_0 >= 0.50 and rb_0 >= 0.48 and ood_margin >= 0.10)
+        hi_ood_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.60 and r1_0 >= 0.58 and rb_0 >= 0.56 and ood_margin >= 0.18)
+        if not (fp_min_ok or hi_ood_min_ok) and (top1 < 0.65 or rfp_0 < 0.55 or rb_0 < 0.56 or r1_0 < 0.46):
+            return None, 0.0
     else:
         high_margin = (margin_g >= 0.08) and (ood_margin >= 0.12)
-        if core_mode:
-            min_top1, min_rfp, min_rb, min_r1 = 0.74, 0.68, 0.66, 0.62
-            if g == "olefin":
-                bc_c = q["bc_clean"]; vg_c = q["valid_good"]; sc_c = float(np.max(bc_c[vg_c]))
-                r720_c, _ = _band_max(q["wn"], bc_c, vg_c, sc_c, 712.0, 736.0)
-                ch3_c, _ = _band_prom(q["wn"], bc_c, vg_c, sc_c, 1365.0, 1388.0)
-                if top1 < 0.80 or (r720_c < 0.22 and ch3_c < 0.20):
-                    return None, 0.0
-        elif g == "protein":
+        if g == "protein":
             min_top1, min_rfp, min_rb, min_r1 = 0.78, 0.68, 0.68, 0.58
         elif high_margin:
             min_top1, min_rfp, min_rb, min_r1 = 0.68, 0.56, 0.60, 0.48
         else:
             min_top1, min_rfp, min_rb, min_r1 = 0.72, 0.64, 0.62, 0.54
-        # Olefin has 85% intensity in C-H stretch (2850-2960); allow slightly lower fp derivative when full match is decisive
         olefin_ch_ok = (
-            (not core_mode) and g == "olefin"
+            g == "olefin"
             and top1 >= 0.72 and r1_0 >= 0.75 and rb_0 >= 0.80 and rfp_0 >= 0.42
             and margin_g >= 0.10 and ood_margin >= 0.25
         )
         if (not olefin_ch_ok) and (top1 < min_top1 or rfp_0 < min_rfp or rb_0 < min_rb or r1_0 < min_r1):
-            return try_dual_mode_rescue()
+            return None, 0.0
 
     # Gate 4: Rival-group separation margin
     if is_min_group:
         rival_non_min = non_min_rivals[0][0] if non_min_rivals else 0.0
-        if rival_non_min > 0.60 and (g_score - rival_non_min) < (0.08 if core_mode else 0.045):
-            return try_kk_fallback()
+        if rival_non_min > 0.60 and (g_score - rival_non_min) < 0.045:
+            return None, 0.0
 
         rival_min = min_rivals[0][0] if min_rivals else 0.0
         margin = g_score - max(rival_non_min, rival_min)
         strict_inorg = _is_strict_inorganic_mineral(q)[0]
 
-        if g == "mineral" or core_mode:
+        if g == "mineral":
             if not strict_inorg or top1 < 0.62 or r1_0 < 0.48:
-                return try_kk_fallback()
+                return None, 0.0
             out_g = "mineral"
         else:
-            # Fine mineral (silicate/carbonate/sulfate/oxide) requires solid margin over OOD & rival minerals
-            # (including coarse "mineral") so OOD minerals never trigger false alarms even under stress
             fine_ok = (
                 top1 >= 0.80
                 and rfp_0 >= 0.72
@@ -1753,13 +1411,11 @@ def _identify_from_query(
             elif strict_inorg and top1 >= 0.62 and r1_0 >= 0.48:
                 out_g = "mineral"
             else:
-                return try_kk_fallback()
+                return None, 0.0
     else:
         margin = margin_g
-        is_prot_pa_pair = (len(valid_ranked) > 1 and {g, valid_ranked[1][2]} == {"protein", "polyamide"} and g == "protein")
-        if core_mode:
-            min_margin = 0.06
-        elif top1 >= 0.89 and ood_margin >= 0.25:
+        is_prot_pa_pair = (not pruned) and (len(valid_ranked) > 1 and {g, valid_ranked[1][2]} == {"protein", "polyamide"} and g == "protein")
+        if top1 >= 0.89 and ood_margin >= 0.25:
             min_margin = 0.008
         elif top1 >= 0.85:
             min_margin = 0.015
@@ -1767,8 +1423,8 @@ def _identify_from_query(
             min_margin = 0.030
         else:
             min_margin = 0.045
-        if not is_prot_pa_pair and rival_gscore > (0.55 if core_mode else 0.62) and margin < min_margin:
-            return try_kk_fallback()
+        if not is_prot_pa_pair and rival_gscore > 0.62 and margin < min_margin:
+            return None, 0.0
         out_g = g
 
     # Gate 3: Local-band-aware multi-exemplar NNLS unexplained sharp-peak residual veto
@@ -1782,16 +1438,16 @@ def _identify_from_query(
     )
     if not res_ok:
         if out_g not in _MINERAL_ALL:
-            # Allow minor single-peak additive/oxidation band only on very high-confidence polymer matches
             minor_add_ok = (
-                (not core_mode)
-                and top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
+                top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
             )
             if not minor_add_ok:
-                return try_dual_mode_rescue()
+                return None, 0.0
         else:
+            if pruned:
+                return None, 0.0
             if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
-                return try_kk_fallback()
+                return None, 0.0
             out_g = "mineral"
 
     conf = float(np.clip(0.55 * top1 + 0.30 * rfp_0 + 0.15 * min(max(margin, 0.0) * 3.0, 0.15) - 0.10 * max_res, 0.0, 1.0))
@@ -1804,160 +1460,7 @@ def _identify_from_query(
 
 def _identify_v5_with_prepared(q: dict[str, Any], cache: dict[str, Any]) -> tuple[str | None, float]:
     """Run full v5_identify decision pipeline on an already-prepared query `q` and library `cache`."""
-    pred, conf = _identify_from_query(q, cache, core_mode=False)
-    if pred is not None:
-        return pred, conf
-
-    # Core Mid-IR (700-3380 cm^-1) artifact-trimmed fallback:
-    # Only when full-spectrum retrieval abstained AND strong edge (<695) or high-wn (>3420) spikes
-    # suppress genuinely present mid-IR polymer/mineral bands (never on CO2-blank or blackout spectra).
-    wn_q = q["wn"]
-    bc_all = q["bc_all"]
-    vraw = q["valid_raw"]
-    scale_all = float(np.max(bc_all[vraw])) if np.any(vraw) else 0.0
-    is_co2_blank = True
-    if scale_all > 1e-6:
-        co2_m = vraw & (wn_q >= _CO2_LO) & (wn_q <= _CO2_HI)
-        co2_max = float(np.max(bc_all[co2_m])) if np.any(co2_m) else 0.0
-        is_co2_blank = (co2_max >= 0.85 * scale_all and float(np.max(q["bc_clean"][q["valid_good"]])) < 0.24 * co2_max) if np.any(q["valid_good"]) else True
-        if not is_co2_blank:
-            hi_m = vraw & (wn_q >= 3420.0)
-            lo_m = vraw & (wn_q <= 695.0)
-            mid_m = q["valid_good"] & (wn_q >= 700.0) & (wn_q <= 3380.0)
-            hi_max = float(np.max(bc_all[hi_m])) if np.any(hi_m) else 0.0
-            lo_max = float(np.max(bc_all[lo_m])) if np.any(lo_m) else 0.0
-            mid_max = float(np.max(q["bc_clean"][mid_m])) if np.any(mid_m) else 0.0
-            if (hi_max >= 0.45 * scale_all or lo_max >= 0.45 * scale_all) and mid_max >= 0.14 * scale_all:
-                y_core = q["y_raw"].copy()
-                y_core[(wn_q < 700.0) | (wn_q > 3380.0)] = np.nan
-                q_core = _prepare_query(wn_q, y_core, cache)
-                if q_core is not None:
-                    pred_c, conf_c = _identify_from_query(q_core, cache, core_mode=True)
-                    if pred_c is not None:
-                        # Guard: do not allow core_mode to call a spectrum with 3605-3698 spike an olefin (diene rubber)
-                        if pred_c.startswith("olefin"):
-                            sc_orig = float(np.max(q["bc_clean"][q["valid_good"]])) if np.any(q["valid_good"]) else 1.0
-                            moh_o, obs_moh_o = _band_prom(wn_q, q["bc_clean"], q["valid_good"], sc_orig, 3605.0, 3698.0)
-                            if obs_moh_o and moh_o > 0.25:
-                                pred_c = None
-                        if pred_c is not None:
-                            return pred_c, conf_c
-
-    # 2c. Thick-film overtone/combination fallback (2650-3900 cm^-1) for optically saturated polymers
-    # Only when fundamental fingerprint (600-1850) is optically suppressed (<0.18) while 2750-3220 & 3400-3950 overtones are strong
-    hi_bank = cache.get("hi_bank")
-    if hi_bank is not None and scale_all > 1e-6 and (scale_all / max(q["sigma"], 1e-7)) >= 8.5 and (not is_co2_blank) and q["q_wn_min"] <= 700.0:
-        hi_idx = hi_bank["idx"]
-        if np.all(vraw[hi_idx]):
-            m_fp_o = vraw & (wn_q >= 600.0) & (wn_q <= 1850.0)
-            m_ch31_o = vraw & (wn_q >= 2750.0) & (wn_q <= 3220.0)
-            m_ov_o = vraw & (wn_q >= 3400.0) & (wn_q <= 3950.0)
-            fp_r_o = float(np.max(bc_all[m_fp_o])) / scale_all if np.any(m_fp_o) else 0.0
-            ch31_r_o = float(np.max(bc_all[m_ch31_o])) / scale_all if np.any(m_ch31_o) else 0.0
-            ov_r_o = float(np.max(bc_all[m_ov_o])) / scale_all if np.any(m_ov_o) else 0.0
-            if fp_r_o < 0.18 and ch31_r_o >= 0.28 and ov_r_o >= 0.75:
-                yh = q["y_raw"][hi_idx]
-                wn_h = hi_bank["wn"]
-                t_hi = hi_bank["t_hi"]
-                qd1_0 = savgol_filter(yh, _SG1_WIN, _SG1_POLY, deriv=1, mode="interp").astype(np.float32)
-                qd1_0 = _detrend_linear_vec(qd1_0, np.ones(hi_idx.size, dtype=bool), t_hi)
-                qbc_0 = _baseline_remove_query(yh).astype(np.float32)
-                hi_D1 = hi_bank["D1"]
-                hi_BC = hi_bank["BC"]
-                best_hi = np.full(hi_D1.shape[1], -1.0, dtype=np.float32)
-                m_all_hi = np.ones(hi_idx.size, dtype=bool)
-                for dv in _FINE_SHIFTS:
-                    qd_s, _ = _shift_series(wn_h, qd1_0, m_all_hi, dv)
-                    qb_s, _ = _shift_series(wn_h, qbc_0, m_all_hi, dv)
-                    qd_n = qd_s / max(float(np.linalg.norm(qd_s)), 1e-6)
-                    qb_n = qb_s / max(float(np.linalg.norm(qb_s)), 1e-6)
-                    sc_h = 0.55 * (qd_n @ hi_D1) + 0.45 * (qb_n @ hi_BC)
-                    best_hi = np.maximum(best_hi, sc_h)
-                ood_h = float(np.max(best_hi[hi_bank["ood_rows"]])) if hi_bank["ood_rows"].size else -1.0
-                best_hg: list[tuple[float, str, int]] = []
-                for gn, r in hi_bank["group_rows"].items():
-                    if r.size:
-                        j = int(r[int(np.argmax(best_hi[r]))])
-                        best_hg.append((float(best_hi[j]), gn, j))
-                best_hg.sort(reverse=True)
-                if best_hg:
-                    s1, g1, j1 = best_hg[0]
-                    s2 = best_hg[1][0] if len(best_hg) > 1 else 0.0
-                    if s1 >= 0.72 and (s1 - s2) >= 0.12 and (s1 - ood_h) >= 0.12:
-                        conf_h = float(np.clip(0.75 * s1, 0.58, 0.86))
-                        if g1 == "olefin":
-                            return _classify_pe_pp(q, [str(hi_bank["mcls"][j1])]), conf_h
-                        return g1, conf_h
-
-    # Fallback 2: Strict Beer-Lambert Log-Compressed & Fingerprint-Only fallbacks
-    # Only on genuinely IR-active spectra when full + core + KK all abstained
-    ir_ok_fb, _ = _check_ir_activity(q)
-    if not ir_ok_fb:
-        return None, 0.0
-
-    c0 = _FINE_SHIFTS.index(0.0)
-    BC, MBC, D1, M1 = cache["BC"], cache["MBC"], cache["D1"], cache["M1"]
-    D1_sq, BC_sq = cache["D1_sq"], cache["BC_sq"]
-    qb, qm = q["Q_bc"][c0], q["Q_mbc"][c0]
-    non_fpa = cache["wn_min"] < 1100.0
-    use_nf = non_fpa if (q["q_wn_min"] <= 850.0) else np.ones(BC.shape[1], dtype=bool)
-
-    # 2a. Fingerprint-only (600-1850 cm^-1) fallback for C-H-distorted / plasticized organic polymers
-    bc_q0 = q["bc_clean"]; vg_q0 = q["valid_good"]; sc_q0 = float(np.max(bc_q0[vg_q0]))
-    ch_q0, obs_ch0 = _band_max(wn_q, bc_q0, vg_q0, sc_q0, 2825.0, 2985.0)
-    if (not obs_ch0) or ch_q0 >= 0.25:
-        fp_m = ((wn_q >= 600.0) & (wn_q <= 1850.0)).astype(np.float32)
-        qd_fp, qm_fp = q["Q_d1"][c0] * fp_m, q["Q_m1"][c0] * fp_m
-        qb_fp, qmb_fp = qb * fp_m, qm * fp_m
-        ok_f = ((qm_fp @ M1) >= 60) & ((qmb_fp @ MBC) >= 60) & use_nf
-        if np.any(ok_f):
-            r1f = np.where(ok_f, (qd_fp @ D1) / np.sqrt(np.maximum(((qd_fp * qd_fp) @ M1) * (qm_fp @ D1_sq), 1e-12)), -1.0)
-            rbf = np.where(ok_f, (qb_fp @ BC) / np.sqrt(np.maximum(((qb_fp * qb_fp) @ MBC) * (qmb_fp @ BC_sq), 1e-12)), -1.0)
-            cfp = np.where(ok_f, 0.50 * r1f + 0.50 * rbf, -1.0)
-            ood_f = float(np.max(cfp[cache["ood_rows"]])) if cache["ood_rows"].size else -1.0
-            g_fp: list[tuple[float, str, int]] = []
-            for gn, r in cache["group_rows"].items():
-                if r.size and gn not in _MINERAL_ALL:
-                    j = int(r[int(np.argmax(cfp[r]))])
-                    if cfp[j] > 0.40:
-                        g_fp.append((float(cfp[j]), gn, j))
-            g_fp.sort(reverse=True)
-            v_fp = [(s, gn, j) for s, gn, j in g_fp[:6] if _check_group_physics(gn, q, is_kk=False)[0]]
-            if v_fp:
-                s1, g1, j1 = v_fp[0]
-                s2 = v_fp[1][0] if len(v_fp) > 1 else 0.0
-                if s1 >= 0.82 and (s1 - s2) >= 0.06 and (s1 - ood_f) >= 0.14 and (g_fp[0][0] - s1) <= 0.10:
-                    rok, mres = _check_residual_veto(qb, qm, BC[:, [j1]], MBC[:, [j1]], wn_q, q["sigma"])
-                    if rok:
-                        conf_fp = float(np.clip(0.75 * s1 - 0.10 * mres, 0.55, 0.88))
-                        if g1 == "olefin":
-                            return _classify_pe_pp(q, [str(cache["mcls"][j1])]), conf_fp
-                        return g1, conf_fp
-
-    # 2b. Beer-Lambert Log-Compressed fallback for optically saturated thick-film organic polymers
-    qmax_b = max(float(np.max(qb)), 1e-6)
-    ql = (np.log1p(12.0 * np.maximum(qb / qmax_b, 0.0)) * qm).astype(np.float32)
-    ok_l = ((qm @ MBC) >= 60) & use_nf
-    if np.any(ok_l):
-        den_l = np.sqrt(np.maximum(((ql * ql) @ MBC) * (qm @ cache["BC_log_sq"]), 1e-12))
-        rlog = np.where(ok_l, (ql @ cache["BC_log"]) / den_l, -1.0)
-        ood_l = float(np.max(rlog[cache["ood_rows"]])) if cache["ood_rows"].size else -1.0
-        best_l: list[tuple[float, str, int]] = []
-        for gn, r in cache["group_rows"].items():
-            if r.size and gn not in _MINERAL_ALL:
-                j = int(r[int(np.argmax(rlog[r]))])
-                best_l.append((float(rlog[j]), gn, j))
-        best_l.sort(reverse=True)
-        if best_l:
-            s1, g1, j1 = best_l[0]
-            s2 = best_l[1][0] if len(best_l) > 1 else 0.0
-            if s1 >= 0.91 and (s1 - s2) >= 0.07 and (s1 - ood_l) >= 0.25:
-                conf_l = float(np.clip(0.70 * s1, 0.55, 0.86))
-                if g1 == "olefin":
-                    return _classify_pe_pp(q, [str(cache["mcls"][j1])]), conf_l
-                return g1, conf_l
-
-    return None, 0.0
+    return _identify_from_query(q, cache)
 
 
 def identify_v5(wn: np.ndarray, y: np.ndarray, lib) -> tuple[str | None, float]:

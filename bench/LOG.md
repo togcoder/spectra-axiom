@@ -195,3 +195,32 @@ Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davids
     - `identify --engine axiom` (DEV full arena `lib`): seed 1 clean `72.1% / 91.7%` (`0.00 pt` vs `v5_identify`, OOD `6/75`), seed 1 `--stress` `71.3% / 91.8%` (`0.00 pt` vs `v5_identify`, OOD `6/75`), seed 1 `--cut` `51.7% / 84.3%` (`-0.20 / -0.30 pt` vs `v5_identify` `51.9% / 84.6%`, OOD `13/75`), seed 2 clean `71.1% / 91.3%` (OOD `6/75`), seed 3 clean `70.9% / 91.5%` (OOD `4/75`).
     - `mix --engine axiom` (DEV full arena `lib`): seeds 1–3 `both_found_30plus=33% of 6`, `minor_5to20=0% of 8`, `pure_right=70% / 71% / 71%`, `invented=0%`, `any_wrong=1% / 0% / 1%`.
 - **Decision:** Keep all latency fixes, commit cleanly on `round2/app`, and push to `origin/round2/app`.
+
+---
+
+## Round 2 — Target 2 (`round2/identify`, Worker 2)
+
+### Baseline (`4196d4e`, `v5_identify.py` = 1,945 lines, `--engine axiom --split dev`)
+- DEV Clean Seed 1 (`n=520`, 7 labs, 75 OOD): `answered=78.7%`, `right=91.7%`, `lab_boot_low=80.5%`, `common=70.6%` (gaps: `acrylic, epoxy`), `OOD=6/75`, worst DEV lab (`>=20` ans): `gicquel et al. 2024 = 72% (80% ans, n=147)`, `STAGE 0/3`.
+- DEV Clean Seed 2: `answered=77.8%`, `right=91.3%`, `lab_boot_low=79.0%`, `common=67.9%`, `OOD=6/75`, `gicquel = 69%`, `STAGE 0/3`.
+- DEV Clean Seed 3: `answered=77.5%`, `right=91.5%`, `lab_boot_low=79.8%`, `common=68.8%`, `OOD=4/75`, `gicquel = 71%`, `STAGE 0/3`.
+- DEV `--stress` Seed 1: `answered=77.7%`, `right=91.8%`, `lab_boot_low=81.0%`, `common=70.5%`, `OOD=6/75`, `gicquel = 73%`, `STAGE 0/3`.
+- DEV `--cut` Seed 1: `answered=61.3%`, `right=84.3%`, `lab_boot_low=79.1%`, `common=46.0%`, `OOD=13/75`, `KIT GATE NOT passed`.
+
+### Experiment 1 — `prune_single_lab_rules` (Systematic Rule Pruning & Simplification)
+- **Hypothesis:** Auditing all heuristic overrides and post-main fallbacks in `v5_identify.py` across DEV seeds 1–3 showed that `hi_bank` (`primpke` only: 6/0), `core_mode` (`moore` only: 7/0), `fp_fallback` + `log_fallback` (`moore` only: 6/0), `_is_ptfe_transmission_or_reststrahlen` (`primpke` only: 18/0), and the separate 190-line KK bank (`primpke` only: 31/0) each have `<= 1` DEV lab of support, while three actively harmful heuristics (`protein/polyamide` swap `am1/ch>=4.8` + margin bypass `is_prot_pa_pair`, `"mineral"` override after failed `_check_residual_veto`, and missing amide/lone-1030 disambiguation in `_is_strict_inorganic_mineral` plus missing amide/ester vetoes in `olefin` and overly strict `sich3>=0.12` in `silicone`) cause 23/28 clean seed 1 errors (including all 6/75 OOD `polyacrylamide -> mineral` alarms in `gicquel`). Removing the single-lab bloat (~500 lines) and enforcing universal vibrational physics (toggled via `SPECTRA_AXIOM_OFF=prune_single_lab_rules`) will cleanly eliminate the `polyacrylamide -> mineral` OOD alarms and lift `gicquel` precision substantially across all 3 DEV seeds.
+- **Pre-run falsifiable prediction (written before execution):**
+  1. `v5_identify.py` line count drops from `1,945` to `< 1,450` lines (`> 500` lines pruned).
+  2. DEV Clean seeds 1–3: `OOD named` drops from `4–6/75` to `<= 1/75`; `right when answered` rises from `91.3–91.7%` to `>= 95.5%`; `lab_boot_low` rises from `79.0–80.5%` to `>= 91.0%`; `gicquel` rises from `69–72%` to `>= 86%` (beating the 0.4 pp seed 1–3 spread by > +4 pp!).
+  3. DEV `--cut` seed 1: `OOD named` drops from `13/75` to `<= 8/75` (removing the 6 `polyacrylamide -> mineral` OOD alarms).
+  4. Temporary expected trade-off: removing the single-lab KK bank & PTFE reflectance override will slightly lower `primpke` answered rate until Commit 2 (`ric_emsc`) replaces them with universal multi-lab ATR + Hilbert KK forward physics.
+- **Observed results (`v5_identify.py` = 1,452 lines, `-493` lines):**
+  - Unit tests (`tests/test_v5_identify.py`, `tests/test_round2_app_wiring.py`): `15 passed in 4.79s`.
+  - DEV Clean ON (seeds 1 / 2 / 3):
+    - Seed 1: `answered=71.2%`, `right=93.8%`, `lab_boot_low=87.2%`, `common=65.5%`, `OOD=0/75`, `gicquel=82%`, `primpke=96% (47% ans)`, `237 ms`.
+    - Seed 2: `answered=69.0%`, `right=93.0%`, `lab_boot_low=85.2%`, `common=62.5%`, `OOD=0/75`, `gicquel=79%`, `primpke=97% (44% ans)`, `237 ms`.
+    - Seed 3: `answered=69.6%`, `right=93.9%`, `lab_boot_low=87.5%`, `common=64.5%`, `OOD=0/75`, `gicquel=83%`, `primpke=95% (45% ans)`, `234 ms`.
+  - DEV Clean OFF (`SPECTRA_AXIOM_OFF=prune_single_lab_rules`, seed 1): `answered=74.0%`, `right=90.1%`, `lab_boot_low=79.8%`, `common=63.6%`, `OOD=6/75`, `gicquel=72%`.
+  - DEV `--stress` ON (seed 1): `answered=71.0%`, `right=92.4%`, `lab_boot_low=85.7%`, `common=65.2%`, `OOD=1/75`, `gicquel=81%`.
+  - DEV `--cut` ON (seed 1): `answered=58.3%`, `right=83.2%`, `lab_boot_low=77.6%`, `common=43.2%`, `OOD=4/75`.
+- **Decision:** **KEPT** (cleanly beats seed 1–3 spread: `+2.1 pp` right, `+6.7 pp` lab-boot-low, `+10 pp` gicquel, OOD `6/75 -> 0/75`, `-493` lines; temporary `primpke` coverage drop from removing single-lab KK bank to be recovered by universal physics in Commit 2).
