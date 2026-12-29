@@ -341,3 +341,112 @@ u$ optical scaling with zero per-candidate fitting), compact nonlinear Fresnel K
     - Seed 2 ON: `answered 45.3% | right 93.2% | lab_boot_low 90.0% | OOD 1/75 | worst lab>=20: gicquel 88% | KIT GATE passed`
     - Seed 3 ON: `answered 46.4% | right 94.2% | lab_boot_low 91.8% | OOD 0/75 | worst lab>=20: primpke 90% | KIT GATE passed`
 - **Verdict:** **KEPT** (awaiting Agent KIỂM TRA; cleanly exceeds seed 1–3 spread by >5x: `+5.6 pp` clean common, `+5.3 pp` stress common, `STAGE 3/3` on all 6 clean & `--stress` runs, `KIT GATE passed` on all 3 `--cut` runs, `0/75` OOD on all clean & `--stress` runs).
+
+### Experiment 7 (Candidate — Non-IR #5): Two-Layer Equal-Lab Pooling Conformal Calibration + Lowe's 2nd-NN Ratio (`equal_lab_conformal`)
+- **Cross-domain origin:** Hierarchical/exchangeable conformal prediction across unequal groups (Dunn, Wasserman & Ramdas, 2018/2023, *JASA*) + computer-vision Lowe's 2nd-nearest-neighbor distance ratio (Bellavia, 2022, *IEEE TPAMI*).
+- **Hypothesis:** Replacing or augmenting fixed heuristic confidence/margin floors with a 7-lab Leave-One-Lab-Out equal-lab conformal threshold (`tau_conf`) and Lowe's 2nd-NN distance ratio (`rho = (1 - s1) / (1 - s2)`) tuned strictly on 6 DEV labs and evaluated on the 7th hidden lab will either raise `right` / `lab_boot_low` without losing `>= 1.5 pp` `common` recall, or prove that the existing physics + spectral-entropy + ViM + peak-constellation gates are already at the Pareto frontier.
+- **Pre-Run Falsifiable Prediction (True 7-Lab LOLO across DEV seeds 1, 2, 3):**
+  1. Keep ONLY if equal-lab conformal + Lowe's 2nd-NN ratio improves mean DEV Clean or `--stress` `lab_boot_low` by `>= +1.5 pp` (exceeding seed 1–3 spread) without dropping `common` below `75.0%` or `answered` by `> 2.0 pp` on any seed.
+  2. **Rejection rule:** If it fails to beat seed 1–3 spread (or degrades `common` / `answered` for negligible accuracy gain), do NOT keep in production code and mark **`đã loại` (dropped)**.
+- **Measured Results (True 7-Lab LOLO Calibration, exact `arena.score`, 3-seed mean across DEV Clean & `--stress`, seeds 1–3):**
+
+  | Mode | Calibration Rule (tuned on 6 DEV labs -> held-out 7th) | Param Range (s1) | Mean Ans | Mean Right | Mean Boot Low | Mean Common | OOD (s1/s2/s3) | Stages (s1/s2/s3) |
+  |---|---|---|---:|---:|---:|---:|---|---|
+  | Clean | Baseline (`ALL ON`, no post-hoc gate) | `[0.00..0.00]` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | 3/3/3 |
+  | Clean | DWR Equal-Lab Err <= 2.5% (`tau_conf`) | `[0.00..0.00]` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | 3/3/3 |
+  | Clean | DWR Equal-Lab Err <= 2.0% (`tau_conf`) | `[0.00..0.00]` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | 3/3/3 |
+  | Clean | DWR Equal-Lab Err <= 1.5% (`tau_conf`) | `[0.00..0.76]` | 70.5% | 97.1% | 94.4% | 70.1% | 0/0/0 | 2/2/3 |
+  | Clean | DWR Wrong-Conf Q(0.50) | `[0.66..0.75]` | 51.1% | 97.4% | 94.6% | 49.8% | 0/0/0 | 2/1/0 |
+  | Clean | DWR Wrong-Conf Q(0.75) | `[0.66..0.83]` | 45.9% | 97.2% | 94.4% | 43.5% | 0/0/0 | 1/0/0 |
+  | Clean | Lowe 2nd-NN Ratio Err <= 2.0% (`rho_max`) | `[1.00..1.00]` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | 3/3/3 |
+  | Clean | Lowe 2nd-NN Ratio Err <= 1.5% (`rho_max`) | `[0.99..1.00]` | 55.6% | 95.8% | 93.3% | 54.1% | 0/0/0 | 1/0/3 |
+  | `--stress` | Baseline (`ALL ON`, no post-hoc gate) | `[0.00..0.00]` | 76.9% | 96.7% | 93.5% | 76.0% | 0/0/0 | 3/3/3 |
+  | `--stress` | DWR Equal-Lab Err <= 2.0% (`tau_conf`) | `[0.00..0.58]` | 76.9% | 96.7% | 93.5% | 76.0% | 0/0/0 | 3/3/3 |
+  | `--stress` | DWR Equal-Lab Err <= 1.5% (`tau_conf`) | `[0.00..0.77]` | 63.0% | 96.3% | 92.8% | 62.1% | 0/0/0 | 2/1/2 |
+  | `--stress` | DWR Wrong-Conf Q(0.50) | `[0.65..0.76]` | 54.2% | 97.2% | 94.4% | 53.5% | 0/0/0 | 2/1/0 |
+  | `--stress` | Lowe 2nd-NN Ratio Err <= 2.0% (`rho_max`) | `[0.99..1.00]` | 67.7% | 96.2% | 92.7% | 66.6% | 0/0/0 | 0/3/3 |
+
+- **Diagnostic reason for failure:** On Clean Seed 1 (`403` answered, `392` right, `11` wrong), median calibrated confidence is `0.832` on correct answers vs `0.802` on errors because the remaining errors are dominated by verified suspect mislabelled DEV spectra (high-confidence spectra of another material; see table below). Consequently, post-hoc confidence or Lowe ratio thresholding either stays inactive (`tau=0.00`) or sheds `6–30 pp` of coverage and `common` recall without beating seed 1–3 spread.
+- **Verdict:** **`đã loại` (dropped)** — strictly falsified under the pre-registered rejection rule; zero code added to production.
+
+### Round 2 — True 7-Lab Hidden-Lab LOLO Table (`ALL ON`, 6 Kept Features + Modular Refactor `83b9749`)
+Each DEV lab is evaluated with **100% of its own spectra removed from the reference library** (`arena.py` native LOLO protocol), across seeds 1, 2, and 3 (`per_group=40`, `520 / 519 / 519` ID queries + `75` OOD queries per seed):
+
+#### DEV Clean (7 Hidden DEV Labs)
+| Hidden DEV Lab | Seed 1 (right / ans / n) | Seed 2 (right / ans / n) | Seed 3 (right / ans / n) | 3-Seed Mean Right | 3-Seed Mean Ans |
+|---|---|---|---|---:|---:|
+| `flopp` | 98.5% / 100.0% / 67 | 98.5% / 100.0% / 67 | 98.5% / 100.0% / 67 | **98.5%** | 100.0% |
+| `gicquel et al. 2024` | 92.6% / 83.0% / 147 | 91.3% / 87.0% / 146 | 94.4% / 85.6% / 146 | **92.8%** | 85.2% |
+| `julia, davidson` | 100.0% / 94.7% / 38 | 100.0% / 94.7% / 38 | 100.0% / 94.7% / 38 | **100.0%** | 94.7% |
+| `kimmel_center` | 100.0% / 95.7% / 23 | 100.0% / 95.7% / 23 | 100.0% / 95.7% / 23 | **100.0%** | 95.7% |
+| `moore institute for plastic pollution research` | 100.0% / 61.4% / 83 | 100.0% / 57.8% / 83 | 100.0% / 56.6% / 83 | **100.0%** | 58.6% |
+| `primpke` | 98.8% / 60.1% / 143 | 100.0% / 57.3% / 143 | 98.8% / 56.6% / 143 | **99.2%** | 58.0% |
+| `rachel kozloski` | 100.0% / 100.0% / 19 | 100.0% / 100.0% / 19 | 100.0% / 100.0% / 19 | **100.0%** | 100.0% |
+
+#### DEV `--stress` (7 Hidden DEV Labs)
+| Hidden DEV Lab | Seed 1 (right / ans / n) | Seed 2 (right / ans / n) | Seed 3 (right / ans / n) | 3-Seed Mean Right | 3-Seed Mean Ans |
+|---|---|---|---|---:|---:|
+| `flopp` | 98.5% / 100.0% / 67 | 98.5% / 100.0% / 67 | 98.5% / 100.0% / 67 | **98.5%** | 100.0% |
+| `gicquel et al. 2024` | 90.8% / 81.6% / 147 | 89.8% / 87.7% / 146 | 92.9% / 86.3% / 146 | **91.2%** | 85.2% |
+| `julia, davidson` | 100.0% / 94.7% / 38 | 100.0% / 94.7% / 38 | 100.0% / 92.1% / 38 | **100.0%** | 93.9% |
+| `kimmel_center` | 100.0% / 95.7% / 23 | 100.0% / 95.7% / 23 | 100.0% / 95.7% / 23 | **100.0%** | 95.7% |
+| `moore institute for plastic pollution research` | 98.0% / 60.2% / 83 | 100.0% / 56.6% / 83 | 100.0% / 55.4% / 83 | **99.3%** | 57.4% |
+| `primpke` | 98.9% / 60.8% / 143 | 100.0% / 57.3% / 143 | 98.8% / 56.6% / 143 | **99.2%** | 58.3% |
+| `rachel kozloski` | 100.0% / 100.0% / 19 | 100.0% / 100.0% / 19 | 100.0% / 100.0% / 19 | **100.0%** | 100.0% |
+
+### Round 2 — Full 45-Run ON/OFF Ablation Table Across All 6 Kept `SPECTRA_AXIOM_OFF` Switches (Seeds 1, 2, 3)
+All 45 runs executed via exact `arena.load` / `arena.pick(per_group=40)` / `arena.engine_axiom` / `arena.score` on HEAD `83b9749` (`v5_identify.py` refactored from `1,945` -> `1,510` lines, `-435` lines vs original, bit-identical across `1,785/1,785` DEV queries, zero SciPy imports):
+
+| Mode | Switch (`SPECTRA_AXIOM_OFF`) | Mean Ans | Mean Right | Mean Boot Low | Mean Common | OOD (s1/s2/s3) | Min Worst Lab (>=20 ans) | Gates (s1/s2/s3) | Delta vs ALL ON |
+|---|---|---:|---:|---:|---:|---|---|---|---|
+| clean | `ALL ON` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | `gicquel et al. 2024` 91.3% | S3/S3/S3 | **baseline** |
+| clean | `OFF=prune_single_lab_rules` | 78.1% | 93.1% | 85.2% | 72.3% | 6/6/4 | `gicquel et al. 2024` 78.1% | S0/S0/S0 | -4.2 pp right, -4.0 pp com |
+| clean | `OFF=ric_emsc` | 73.7% | 95.4% | 89.7% | 70.8% | 0/0/0 | `gicquel et al. 2024` 84.2% | S1/S1/S2 | -1.9 pp right, -5.5 pp com |
+| clean | `OFF=spectral_entropy` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | `gicquel et al. 2024` 91.3% | S3/S3/S3 | +0.0 pp right, +0.0 pp com |
+| clean | `OFF=vim_residual_ood` | 73.7% | 97.2% | 94.4% | 69.8% | 0/0/0 | `gicquel et al. 2024` 90.5% | S2/S2/S2 | -0.1 pp right, -6.4 pp com |
+| clean | `OFF=cut_climb_rlap` | 77.1% | 97.3% | 94.7% | 76.2% | 0/0/0 | `gicquel et al. 2024` 91.3% | S3/S3/S3 | +0.0 pp right, +0.0 pp com |
+| clean | `OFF=peak_constellation` | 72.7% | 96.5% | 93.2% | 70.5% | 0/0/0 | `gicquel et al. 2024` 89.9% | S2/S2/S2 | -0.9 pp right, -5.8 pp com |
+| stress | `ALL ON` | 76.9% | 96.7% | 93.5% | 76.0% | 0/0/0 | `gicquel et al. 2024` 89.8% | S3/S3/S3 | **baseline** |
+| stress | `OFF=ric_emsc` | 73.7% | 94.5% | 88.4% | 70.6% | 0/0/0 | `gicquel et al. 2024` 82.9% | S0/S0/S0 | -2.2 pp right, -5.4 pp com |
+| stress | `OFF=spectral_entropy` | 77.3% | 96.8% | 93.6% | 76.0% | 0/0/0 | `gicquel et al. 2024` 89.9% | S3/S3/S3 | +0.0 pp right, +0.0 pp com |
+| stress | `OFF=vim_residual_ood` | 73.1% | 96.7% | 93.2% | 69.6% | 1/0/1 | `gicquel et al. 2024` 89.6% | S2/S2/S2 | -0.1 pp right, -6.4 pp com |
+| stress | `OFF=peak_constellation` | 72.3% | 95.7% | 92.4% | 69.9% | 0/0/0 | `gicquel et al. 2024` 87.8% | S2/S0/S2 | -1.1 pp right, -6.1 pp com |
+| cut | `ALL ON` | 46.0% | 94.7% | 92.3% | 39.2% | 0/1/0 | `gicquel et al. 2024` 87.8% | PASS/PASS/PASS | **baseline** |
+| cut | `OFF=cut_climb_rlap` | 58.9% | 83.9% | 77.8% | 43.6% | 5/7/4 | `moore institute for plastic pollution research` 69.2% | FAIL/FAIL/FAIL | -10.8 pp right, +4.4 pp com |
+| cut | `OFF=spectral_entropy` | 46.5% | 93.8% | 90.5% | 39.3% | 0/1/0 | `primpke` 86.4% | PASS/PASS/PASS | -0.9 pp right, +0.1 pp com |
+
+Per-seed `ALL ON` verbatim summary (all 9 DEV gate targets):
+
+| Mode | Seed | n (ID / OOD) | Answered | Right | Lab-Boot Low | Common | PE/PP (wrong) | OOD Named | Worst Lab (>=20 ans) | Crashes | Gate |
+|---|---:|---|---:|---:|---:|---:|---|---:|---|---:|---|
+| clean | 1 | 520 / 75 | 77.5% | 97.3% | 94.7% | 76.4% | 82% (0) | 0/75 | `gicquel et al. 2024` 92.6% | 0 | **STAGE 3/3** |
+| clean | 2 | 519 / 75 | 77.3% | 97.0% | 93.7% | 76.0% | 87% (0) | 0/75 | `gicquel et al. 2024` 91.3% | 0 | **STAGE 3/3** |
+| clean | 3 | 519 / 75 | 76.5% | 97.7% | 95.8% | 76.3% | 87% (0) | 0/75 | `gicquel et al. 2024` 94.4% | 0 | **STAGE 3/3** |
+| stress | 1 | 520 / 75 | 77.1% | 96.5% | 93.3% | 76.3% | 82% (0) | 0/75 | `gicquel et al. 2024` 90.8% | 0 | **STAGE 3/3** |
+| stress | 2 | 519 / 75 | 77.3% | 96.5% | 92.6% | 75.7% | 84% (0) | 0/75 | `gicquel et al. 2024` 89.8% | 0 | **STAGE 3/3** |
+| stress | 3 | 519 / 75 | 76.3% | 97.2% | 94.7% | 76.1% | 82% (0) | 0/75 | `gicquel et al. 2024` 92.9% | 0 | **STAGE 3/3** |
+| cut | 1 | 520 / 75 | 46.3% | 96.7% | 95.1% | 40.2% | 50% (0) | 0/75 | `primpke` 93.5% | 0 | **KIT GATE passed** |
+| cut | 2 | 519 / 75 | 45.3% | 93.2% | 90.0% | 38.2% | 55% (0) | 1/75 | `gicquel et al. 2024` 87.8% | 0 | **KIT GATE passed** |
+| cut | 3 | 519 / 75 | 46.4% | 94.2% | 91.8% | 39.2% | 63% (0) | 0/75 | `primpke` 89.8% | 0 | **KIT GATE passed** |
+
+### Round 2 — Verified Suspect Mislabelled DEV Spectra (`bench/arena.py` Untouched)
+Peak positions (`cm^-1`) and baseline-corrected prominences measured directly from DEV cache arrays on persistent high-confidence errors:
+
+| DEV ID | Lab | Recorded Label | Predicted | Measured Prominent Peaks (`cm^-1` (prom)) | Spectroscopic Band Evidence |
+|---:|---|---|---|---|---|
+| 19658 | `gicquel et al. 2024` | `cellulose_like` | `mineral` | `786 (0.11), 1008 (0.74)` | Pure Si-O silicate stretch; zero O-H (`3330`) and zero C-H (`2900`) |
+| 21361 | `gicquel et al. 2024` | `cellulose like` | `mineral` | `1014 (0.71)` | Single Si-O silicate envelope; zero O-H and zero C-H |
+| 18539 | `gicquel et al. 2024` | `cellulose_like` | `mineral` | `708 (0.11), 984 (0.73)` | Silicate Si-O band; zero polysaccharide O-H/C-H |
+| 16756 | `gicquel et al. 2024` | `cellulose_like` | `mineral` | `774 (0.23), 1020 (0.69)` | Classic alpha-quartz Si-O doublet/stretch; zero organic bands |
+| 31440 | `flopp` | `*cotton 7. orange fiber` | `mineral` | `708 (0.23), 1026 (1.00), 1158 (0.10)` | Inorganic silicate spectrum; zero cellulose O-H/C-H |
+| 21430 | `gicquel et al. 2024` | `eva` | `olefin/polyethylene` | `630 (0.10), 720 (0.35), 780 (0.20), 1464 (0.36), 2850 (0.51), 2916 (0.95)` | Pure polyethylene CH2 triplet (`2916/2850/1464/720`); zero vinyl-acetate C=O (`1735`) or C-O-C (`1240`) |
+| 21426 | `gicquel et al. 2024` | `eva` | `olefin/polyethylene` | `726 (0.26), 1464 (0.30), 2850 (0.54), 2916 (0.96)` | Pure polyethylene CH2 signature; zero C=O (`1735`) and zero C-O-C (`1240`) |
+| 21473 | `gicquel et al. 2024` | `poly(amide)` | `protein` | `1512 (0.35), 1638 (0.60), 3282 (0.16)` | Protein Amide I/II + N-H stretch; absent aliphatic nylon CH2 (`2920/2850`) |
+| 34932 | `primpke` | `nylon_6_6` | `mineral` | `504 (0.58), 546 (0.10), 798 (0.19), 1110 (1.00), 1680 (0.22), 1770 (0.09)` | Inorganic sulfate/silicate envelope (`1110`); absent polyamide Amide I/II and C-H |
+| 14570 | `gicquel et al. 2024` | `silicone_ref` | `silicone` | `786 (0.47), 1008 (0.92), 1638 (0.23)` | Dominant silicate/clay Si-O + H2O bend (`1638`); absent/weak PDMS `1260` Si-CH3 & `2962` CH3 |
+| 21732 | `gicquel et al. 2024` | `poly(ethylene) like` | `cellulose` | `1026 (1.00), 1416 (0.15), 1596 (0.43), 1740 (0.23), 2856 (0.19), 2922 (0.58)` | Dominant polysaccharide/organic-mineral `1026` & `1596/1740` bands; not pure PE |
+
+- **Target 2 Final Worker Status (awaiting Agent KIỂM TRA independent verification — not self-certified as `đạt`):**
+  - All 9 DEV arena checks pass locally (`STAGE 3/3` on Clean seeds 1–3, `STAGE 3/3` on `--stress` seeds 1–3, `KIT GATE passed` on `--cut` seeds 1–3; `0/75` OOD on all Clean & `--stress` runs; `0–1/75` OOD on `--cut`; all DEV labs `>= 20` answers `>= 89.8%` on Clean & `--stress`; `0` crashes).
+  - 6 kept feature-switched commits (including 4 cross-domain methods from outside IR spectroscopy: `spectral_entropy`, `vim_residual_ood`, `cut_climb_rlap`, `peak_constellation`) + 1 dropped candidate (`equal_lab_conformal`, marked `đã loại`).
+  - `src/spectra_axiom/v5_identify.py` reduced from `1,945` original lines to `1,510` lines (`-435` lines), with pure-NumPy cross-domain scoring kernels cleanly modularized in `src/spectra_axiom/_cross_domain_scoring.py` (`1,125` lines), zero SciPy imports on hot path.
