@@ -441,6 +441,169 @@ _BLEND_PROMOTE_MIN_PRIMARY_SCORE: float = 0.60
 _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY: float = 0.28
 _BLEND_PROMOTE_MAX_SECONDARY_PENALTY: float = 0.05
 
+# Purely physical single-material recovery gates (when v5_identify abstains):
+# zero wavenumber-range, array-length, lab, or filename shortcuts.
+_PURE_FALLBACK_MIN_SCORE: float = 0.60
+_PURE_FALLBACK_MIN_RIVAL_MARGIN: float = 0.12
+_PURE_FALLBACK_MAX_PHYSICS_PENALTY: float = 0.0
+_PURE_FALLBACK_MAX_UNEXPLAINED_D1: float = 0.62
+_PURE_FALLBACK_MIN_OOD_MARGIN: float = 0.00
+_PURE_FALLBACK_MAX_CROSS_ENGINE_GAP: float = 0.04
+
+
+def _is_co2_blank_query(q: dict[str, Any]) -> bool:
+    wn_q = q["wn"]
+    bc_all = q["bc_all"]
+    vraw = q["valid_raw"]
+    if not np.any(vraw) or not np.any(q["valid_good"]):
+        return True
+    scale_all = float(np.max(bc_all[vraw]))
+    if scale_all <= 1e-6:
+        return True
+    co2_m = vraw & (wn_q >= 2250.0) & (wn_q <= 2430.0)
+    co2_max = float(np.max(bc_all[co2_m])) if np.any(co2_m) else 0.0
+    good_max = float(np.max(q["bc_clean"][q["valid_good"]]))
+    return (co2_max >= 0.85 * scale_all) and (good_max < 0.24 * co2_max)
+
+
+def _compute_harmonized_d1_scores(
+    wn_ok: np.ndarray,
+    y_ok: np.ndarray,
+    lib: Any,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]] | None:
+    """Project query onto v5_mix grid and compute ATR/transmission-harmonized D1 similarities."""
+    idx = _mix_get_index(lib)
+    wn_lib = idx["wn"]
+    if len(wn_ok) != len(wn_lib) or np.max(np.abs(wn_ok - wn_lib)) > 1e-3:
+        order = np.argsort(wn_ok)
+        wqs, yqs = wn_ok[order], y_ok[order]
+        y_grid = np.interp(wn_lib, wqs, yqs, left=np.nan, right=np.nan)
+        step = float(np.median(np.diff(wn_lib)))
+        for g_i in np.where(np.diff(wqs) > 4.0 * step)[0]:
+            y_grid[(wn_lib > wqs[g_i]) & (wn_lib < wqs[g_i + 1])] = np.nan
+    else:
+        y_grid = y_ok
+
+    noco2 = ~((wn_lib >= 2285.0) & (wn_lib <= 2420.0))
+    fp_m = (wn_lib >= 650.0) & (wn_lib <= 1850.0) & noco2
+    yd1 = _mix_mask_aware_sg(y_grid, deriv=1, win=idx["win"], poly=idx["poly"], trim=idx["trim"])
+    y_inv = y_grid / (wn_lib / 1500.0)
+    yd1_inv = _mix_mask_aware_sg(y_inv, deriv=1, win=idx["win"], poly=idx["poly"], trim=idx["trim"])
+    valid_q = np.isfinite(yd1) & noco2
+    valid_fp = valid_q & fp_m
+    if int(np.sum(valid_q)) < 25:
+        return None
+
+    with np.errstate(all="ignore"):
+        ex_max_in = np.nanmax(idx["X"][valid_q, :], axis=0)
+        ex_max_fp = np.nanmax(idx["X"][valid_fp, :], axis=0) if int(np.sum(valid_fp)) >= 15 else ex_max_in
+    low_sig_full = ~np.isfinite(ex_max_in) | (ex_max_in < 0.25)
+    low_sig_fp = ~np.isfinite(ex_max_fp) | (ex_max_fp < 0.18)
+
+    def _cos_mat(q_vec: np.ndarray, D_mat: np.ndarray, mask: np.ndarray, low_sig: np.ndarray) -> np.ndarray:
+        if int(np.sum(mask)) < 15:
+            return np.zeros(D_mat.shape[1], dtype=np.float64)
+        qv = q_vec[mask]
+        qn = float(np.linalg.norm(qv))
+        if qn < 1e-12:
+            return np.zeros(D_mat.shape[1], dtype=np.float64)
+        qv = qv / qn
+        M = D_mat[mask, :]
+        fin_m = np.isfinite(M)
+        ov = fin_m.mean(axis=0)
+        M0 = np.where(fin_m, M, 0.0)
+        norms = np.linalg.norm(M0, axis=0)
+        sims = (M0.T @ qv) / (norms + 1e-12)
+        sims[(ov < 0.70) | low_sig | (norms < 0.08)] = -1.0
+        return sims
+
+    s_full = np.maximum.reduce([
+        _cos_mat(yd1, idx["D1"], valid_q, low_sig_full),
+        _cos_mat(yd1, idx["D1_har"], valid_q, low_sig_full),
+        _cos_mat(yd1_inv, idx["D1"], valid_q, low_sig_full),
+    ])
+    s_fp = np.maximum(
+        _cos_mat(yd1, idx["D1"], valid_fp, low_sig_fp),
+        _cos_mat(yd1, idx["D1_har"], valid_fp, low_sig_fp),
+    )
+    comb = 0.60 * s_full + 0.40 * s_fp
+    return wn_lib, y_grid, comb, idx
+
+
+def _evaluate_pure_fallback(
+    wn_ok: np.ndarray,
+    y_ok: np.ndarray,
+    lib: Any,
+    cache: dict[str, Any],
+    q: dict[str, Any],
+) -> tuple[str, float, float] | None:
+    """OOD-vetoed, purely physical single-material fallback when v5_identify abstains.
+
+    Requires all five universal physical gates:
+      1. Zero functional-group physics penalty (`pen <= 0.0`).
+      2. Strong ATR/transmission-harmonized top-3 D1 fit (`best_sc >= 0.60`).
+      3. Clear margin over second-best material class (`margin >= 0.12`).
+      4. Bounded unexplained D1 residual (`unexplained_d1_energy <= 0.62`).
+      5. Strict library OOD veto (`id_best_g_sc - id_ood_max >= 0.00`).
+    """
+    if _is_co2_blank_query(q):
+        return None
+    h = _compute_harmonized_d1_scores(wn_ok, y_ok, lib)
+    if h is None:
+        return None
+    wn_lib, y_grid, comb, idx = h
+    G = idx["G"]
+    g_scores: list[tuple[float, float, str]] = []
+    for g in np.unique(G):
+        gs = str(g)
+        if gs in ("", "OOD"):
+            continue
+        gi = np.where(G == g)[0]
+        if gi.size == 0:
+            continue
+        sc = np.sort(comb[gi])[::-1]
+        raw3 = float(np.mean(sc[: min(3, sc.size)]))
+        pen = float(_mix_primary_physics_penalty(wn_lib, y_grid, gs))
+        g_scores.append((raw3 - pen, pen, gs))
+    if not g_scores:
+        return None
+    g_scores.sort(key=lambda t: t[0], reverse=True)
+    best_sc, best_pen, best_g = g_scores[0]
+    riv_sc = g_scores[1][0] if len(g_scores) > 1 else 0.0
+    if best_pen > _PURE_FALLBACK_MAX_PHYSICS_PENALTY:
+        return None
+    if best_sc < _PURE_FALLBACK_MIN_SCORE or (best_sc - riv_sc) < _PURE_FALLBACK_MIN_RIVAL_MARGIN:
+        return None
+
+    unexp = _compute_unexplained_d1_energy(best_g, cache, q)
+    if unexp is None or unexp > _PURE_FALLBACK_MAX_UNEXPLAINED_D1:
+        return None
+
+    # Cross-representation consistency + Library OOD veto
+    ranked_id = _compute_group_ranking(q, cache)
+    if not ranked_id:
+        return None
+    id_top_sc = float(ranked_id[0][0])
+    id_best_g_sc = next((float(sc) for sc, gn, _ in ranked_id if gn == best_g), -1.0)
+    if (id_top_sc - id_best_g_sc) > _PURE_FALLBACK_MAX_CROSS_ENGINE_GAP:
+        return None
+    ood_rows = cache.get("ood_rows")
+    if ood_rows is not None and ood_rows.size > 0:
+        c0 = _FINE_SHIFTS.index(0.0)
+        qd, qm1 = q["Q_d1"][c0], q["Q_m1"][c0]
+        qb, qmb = q["Q_bc"][c0], q["Q_mbc"][c0]
+        D1o, M1o, D1sq = cache["D1"][:, ood_rows], cache["M1"][:, ood_rows], cache["D1_sq"][:, ood_rows]
+        BCo, MBCo, BCsq = cache["BC"][:, ood_rows], cache["MBC"][:, ood_rows], cache["BC_sq"][:, ood_rows]
+        r1o = (qd @ D1o) / np.sqrt(np.maximum(((qd * qd) @ M1o) * (qm1 @ D1sq), 1e-12))
+        rbo = (qb @ BCo) / np.sqrt(np.maximum(((qb * qb) @ MBCo) * (qmb @ BCsq), 1e-12))
+        id_ood_max = float(np.max(0.55 * r1o + 0.45 * rbo))
+        if (id_best_g_sc - id_ood_max) < _PURE_FALLBACK_MIN_OOD_MARGIN:
+            return None
+
+    # Conservative calibrated confidence below high-confidence v5_identify commits
+    fallback_conf = float(min(0.75, max(0.50, 0.72 * best_sc)))
+    return best_g, fallback_conf, float(unexp)
+
 
 def _compute_unexplained_d1_energy(
     fam: str,
@@ -613,6 +776,20 @@ def run_v5_engines(
     mix_primary_score: float | None = None
     want_evidence = extract_evidence and not is_feature_off("evidence_bands")
     want_mix = run_mix and not is_feature_off("v5_mix")
+    want_pure_fallback = (pred is None) and not is_feature_off("mix_pure_fallback")
+    pure_fallback_used = False
+
+    if want_pure_fallback and cache is not None and q is not None:
+        try:
+            fb = _evaluate_pure_fallback(wn_ok, y_ok, lib, cache, q)
+            if fb is not None:
+                pred, conf, unexplained_d1_energy = fb[0], fb[1], fb[2]
+                fam = pred
+                sp = None
+                pure_fallback_used = True
+        except Exception:
+            pass
+
     mix_parts: list[str] = [fam] if (want_mix and fam is not None) else []
 
     if want_evidence and cache is not None and q is not None:
@@ -757,7 +934,7 @@ def run_v5_engines(
         separating_band=separating_band,
         mixture_components=mix_parts,
         winner_score=round(float(winner_score), 4) if winner_score is not None else None,
-        engine_used="v5_identify+v5_mix" if blend_promoted else "v5_identify",
+        engine_used="v5_identify+v5_mix" if blend_promoted else ("v5_mix_pure_fallback" if pure_fallback_used else "v5_identify"),
         blend_promoted=blend_promoted,
         unexplained_d1_energy=round(float(unexplained_d1_energy), 4) if unexplained_d1_energy is not None else None,
         mix_primary_score=round(float(mix_primary_score), 4) if mix_primary_score is not None else None,
