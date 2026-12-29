@@ -1,0 +1,622 @@
+"""Bridge connecting `v5_identify` and `v5_mix` to `analyze_spectrum_full` and structured JSON reports.
+
+Preserves exact `identify_v5(wn, y, lib)` verdicts while extracting:
+  - `name`: identified material name (or `None` when abstaining)
+  - `evidence_bands`: top 3 matched diagnostic peak bands with wavenumber, query/ref intensities, and vibrational assignment
+  - `closest_rival`: competing material group with similarity score and margin
+  - `separating_band`: the diagnostic wavenumber band separating the winner from the closest rival
+  - `mixture_components`: 2+ component blend output from `mix_v5` when present
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from scipy.signal import find_peaks
+
+from spectra_axiom.library import is_feature_off
+from spectra_axiom.v5_identify import (
+    _CO2_HI,
+    _CO2_LO,
+    _FINE_SHIFTS,
+    _get_cache as _id_get_cache,
+    _prepare_query as _id_prepare_query,
+    identify_v5,
+)
+from spectra_axiom.v5_mix import mix_v5
+
+# Canonical mapping from v4.2.0 ontology family_ids to arena/v5 group names
+V4_FAMILY_TO_CANONICAL: dict[str, str] = {
+    "polyolefin_pe": "olefin",
+    "polyolefin_pp": "olefin",
+    "polyolefin": "olefin",
+    "olefin": "olefin",
+    "polyethylene": "olefin",
+    "polypropylene": "olefin",
+    "polyester": "polyester",
+    "polyester_pet": "polyester",
+    "polyester_pbt": "polyester",
+    "polyester_pla": "polyester",
+    "polyamide": "polyamide",
+    "polyamide_pa": "polyamide",
+    "polyamide_nylon": "polyamide",
+    "styrenic": "styrenic",
+    "styrenic_ps": "styrenic",
+    "styrenic_abs": "styrenic",
+    "styrenic_sbs": "styrenic",
+    "vinyl_pvc": "pvc",
+    "pvc": "pvc",
+    "acrylic": "acrylic",
+    "acrylic_pmma": "acrylic",
+    "acrylic_cyanoacrylate": "acrylic",
+    "polyurethane": "pu",
+    "polyurethane_pu": "pu",
+    "pu": "pu",
+    "epoxy_phenolic": "epoxy",
+    "epoxy_bpa": "epoxy",
+    "epoxy": "epoxy",
+    "silicone": "silicone",
+    "silicone_pdms": "silicone",
+    "fluoropolymer": "fluoro",
+    "fluoropolymer_ptfe": "fluoro",
+    "fluoro": "fluoro",
+    "polycarbonate": "pc",
+    "polycarbonate_pc": "pc",
+    "pc": "pc",
+    "polyacetal_pom": "pom",
+    "pom": "pom",
+    "cellulose": "cellulose",
+    "cellulose_natural": "cellulose",
+    "protein": "protein",
+    "protein_keratin": "protein",
+    "polyacrylonitrile": "pan",
+    "pan": "pan",
+    "polyimide": "polyimide",
+    "polyimide_pi": "polyimide",
+    "vinylester": "vinylester",
+    "eva_pvac": "vinylester",
+    "pvoh": "pvoh",
+    "diene": "diene",
+    "elastomer_diene": "diene",
+    "inorganic_carbonate": "carbonate",
+    "carbonate": "carbonate",
+    "inorganic_silicate": "silicate",
+    "silicate": "silicate",
+    "inorganic_sulfate": "sulfate",
+    "sulfate": "sulfate",
+    "inorganic_oxide": "oxide",
+    "oxide": "oxide",
+    "silicate_mineral": "silicate",
+    "carbonate_mineral": "carbonate",
+    "sulfate_mineral": "sulfate",
+    "oxide_mineral": "oxide",
+    "mineral": "mineral",
+}
+
+_MINERAL_SET: frozenset[str] = frozenset({"mineral", "silicate", "carbonate", "sulfate", "oxide"})
+
+
+def families_agree(v4_family_id: str | None, v5_family_id: str | None) -> bool:
+    c4 = canonicalize_family(v4_family_id)
+    c5 = canonicalize_family(v5_family_id)
+    if not c4 or not c5:
+        return False
+    if c4 == c5:
+        return True
+    return c4 in _MINERAL_SET and c5 in _MINERAL_SET
+
+GROUP_DISPLAY_NAMES: dict[str, tuple[str, str]] = {
+    "olefin": ("Polyolefin (PE/PP)", "Polyolefin (PE/PP)"),
+    "olefin/polyethylene": ("Polyethylene (PE)", "Polyethylene (PE)"),
+    "olefin/polypropylene": ("Polypropylene (PP)", "Polypropylene (PP)"),
+    "polyester": ("Polyester (PET/PBT/PLA)", "Polyester (PET/PBT/PLA)"),
+    "polyamide": ("Polyamide (Nylon)", "Polyamide (Nylon)"),
+    "styrenic": ("Styrenic Polymer (PS/ABS/SAN)", "Nhựa Styrenic (PS/ABS/SAN)"),
+    "pvc": ("Polyvinyl Chloride (PVC)", "Nhựa PVC (Polyvinyl Chloride)"),
+    "acrylic": ("Acrylic / Methacrylate (PMMA)", "Nhựa Acrylic / PMMA"),
+    "pu": ("Polyurethane (PU)", "Polyurethane (PU)"),
+    "epoxy": ("Epoxy Resin", "Nhựa Epoxy"),
+    "silicone": ("Silicone / Polydimethylsiloxane (PDMS)", "Silicone / PDMS"),
+    "fluoro": ("Fluoropolymer (PTFE/FEP/PVDF)", "Polymer Flo (PTFE/FEP/PVDF)"),
+    "pc": ("Polycarbonate (PC)", "Polycarbonate (PC)"),
+    "pom": ("Polyoxymethylene (POM / Acetal)", "Nhựa POM / Acetal"),
+    "cellulose": ("Cellulose / Natural Fibre", "Cellulose / Sợi tự nhiên"),
+    "protein": ("Protein / Keratin Fibre", "Protein / Sợi tự nhiên"),
+    "pan": ("Polyacrylonitrile (PAN / Acrylic Fibre)", "Polyacrylonitrile (PAN)"),
+    "polyimide": ("Polyimide (PI)", "Polyimide (PI)"),
+    "vinylester": ("Vinyl Ester / EVA / PVAc", "Vinyl Ester / EVA / PVAc"),
+    "pvoh": ("Polyvinyl Alcohol (PVOH)", "Polyvinyl Alcohol (PVOH)"),
+    "diene": ("Diene Elastomer (SBR/NBR/BR)", "Cao su Diene (SBR/NBR/BR)"),
+    "carbonate": ("Carbonate Mineral (CaCO3 / Dolomite)", "Khoáng Carbonate (CaCO3)"),
+    "silicate": ("Silicate Mineral (Quartz / Talc / Clay)", "Khoáng Silicate (Thạch anh / Talc / Đất sét)"),
+    "sulfate": ("Sulfate Mineral (Gypsum / Barite)", "Khoáng Sulfate (Thạch cao / Barite)"),
+    "oxide": ("Metal Oxide Mineral", "Khoáng Oxit kim loại"),
+}
+
+# Ordered (lo_cm1, hi_cm1, vibrational_assignment) lookup table
+_VIBRATIONAL_ASSIGNMENTS: tuple[tuple[float, float, str], ...] = (
+    (3600.0, 3720.0, "Free/structural mineral O-H stretch"),
+    (3200.0, 3599.0, "Hydrogen-bonded O-H / N-H stretch"),
+    (3000.0, 3130.0, "Aromatic / vinylic =C-H stretch"),
+    (2945.0, 2999.0, "Aliphatic CH3 asymmetric stretch"),
+    (2905.0, 2945.0, "Aliphatic CH2 asymmetric stretch"),
+    (2865.0, 2904.0, "Aliphatic CH3 symmetric stretch"),
+    (2825.0, 2864.0, "Aliphatic CH2 symmetric stretch"),
+    (2215.0, 2275.0, "Nitrile C#N stretch"),
+    (2276.0, 2292.0, "Isocyanate N=C=O stretch"),
+    (1760.0, 1815.0, "Carbonate / anhydride / strained ester C=O stretch"),
+    (1705.0, 1759.0, "Ester / ketone / urethane C=O stretch"),
+    (1625.0, 1690.0, "Amide I C=O stretch / conjugated C=C"),
+    (1575.0, 1624.0, "Aromatic ring C=C stretch"),
+    (1505.0, 1574.0, "Amide II N-H bend + C-N stretch / aromatic ring"),
+    (1480.0, 1504.0, "Aromatic ring quadrant C=C stretch"),
+    (1435.0, 1479.0, "Aliphatic CH2 scissor / CH3 asymmetric bend"),
+    (1395.0, 1434.0, "Carbonate CO3^2- asymmetric stretch / CH2 bend"),
+    (1355.0, 1394.0, "Aliphatic CH3 symmetric umbrella bend"),
+    (1310.0, 1354.0, "CH2 wagging / C-N stretch"),
+    (1245.0, 1285.0, "Si-CH3 symmetric bend / aromatic ester C-O stretch"),
+    (1200.0, 1244.0, "C-O-C / C-F asymmetric stretch"),
+    (1135.0, 1199.0, "C-O-C ester / C-F / SO4^2- asymmetric stretch"),
+    (1065.0, 1134.0, "C-O / Si-O-Si asymmetric stretch"),
+    (985.0, 1064.0, "Si-O-Si / glycosidic C-O-C / silicate stretch"),
+    (935.0, 984.0, "Trans =C-H out-of-plane bend / C-C skeletal"),
+    (855.0, 934.0, "Carbonate CO3^2- out-of-plane bend / epoxide / C-C"),
+    (780.0, 854.0, "Si-C rock / para-substituted aromatic C-H bend / C-Cl"),
+    (736.0, 779.0, "Monosubstituted / ortho aromatic C-H out-of-plane bend"),
+    (712.0, 735.0, "Long-chain (CH2)n rocking / aromatic C-H / carbonate bend"),
+    (675.0, 711.0, "Monosubstituted phenyl ring puckering / C-Cl stretch"),
+    (590.0, 674.0, "C-Cl stretch / SO4^2- bend / silicate bend"),
+    (400.0, 589.0, "Skeletal / Si-O / metal-oxide lattice vibration"),
+)
+
+
+def assign_vibrational_band(wn_cm1: float) -> str:
+    """Return a concise physical FTIR vibrational assignment for a wavenumber (cm^-1)."""
+    v = float(wn_cm1)
+    for lo, hi, label in _VIBRATIONAL_ASSIGNMENTS:
+        if lo <= v <= hi:
+            return label
+    return f"Mid-IR vibrational band near {v:.0f} cm^-1"
+
+
+def canonicalize_family(family_id: str | None) -> str | None:
+    if not family_id:
+        return None
+    low = str(family_id).strip().lower()
+    if "/" in low:
+        low = low.split("/", 1)[0]
+    if low in V4_FAMILY_TO_CANONICAL:
+        return V4_FAMILY_TO_CANONICAL[low]
+    for prefix, canon in V4_FAMILY_TO_CANONICAL.items():
+        if low.startswith(prefix):
+            return canon
+    return low
+
+
+@dataclass
+class V5BridgeResult:
+    """Structured result from the v5 identification & mixture bridge."""
+
+    name: str | None
+    confidence: float
+    family_id: str | None
+    species_id: str | None
+    evidence_bands: list[dict[str, Any]] = field(default_factory=list)
+    closest_rival: dict[str, Any] | None = None
+    separating_band: dict[str, Any] | None = None
+    mixture_components: list[str] = field(default_factory=list)
+    winner_score: float | None = None
+    engine_used: str = "v5_identify"
+
+
+def _local_env_max(wn: np.ndarray, arr: np.ndarray, half_win_cm1: float = 18.0) -> np.ndarray:
+    """Sliding local maximum along wavenumber axis within +/- half_win_cm1."""
+    if wn.size < 3:
+        return arr.copy()
+    step = max(float(np.median(np.abs(np.diff(wn)))), 1.0)
+    r = max(1, int(round(half_win_cm1 / step)))
+    out = arr.copy()
+    for d in range(1, r + 1):
+        out[d:] = np.maximum(out[d:], arr[:-d])
+        out[:-d] = np.maximum(out[:-d], arr[d:])
+    return out
+
+
+def _extract_three_evidence_bands(
+    wn: np.ndarray,
+    q_norm: np.ndarray,
+    ref_norm: np.ndarray | None,
+    valid: np.ndarray,
+) -> list[dict[str, Any]]:
+    """Extract top 3 distinct diagnostic peak bands (>= 45 cm^-1 apart, outside CO2)."""
+    obs = valid & ~((wn >= _CO2_LO) & (wn <= _CO2_HI))
+    if not np.any(obs):
+        return []
+    q_clean = np.where(obs, np.maximum(q_norm, 0.0), 0.0)
+    r_env = _local_env_max(wn, np.where(obs, np.maximum(ref_norm, 0.0), 0.0), 14.0) if ref_norm is not None else None
+
+    step = max(float(np.median(np.abs(np.diff(wn)))), 1.0)
+    min_dist = max(2, int(round(42.0 / step)))
+    pks, _ = find_peaks(q_clean, height=0.05, prominence=0.02, distance=min_dist)
+
+    candidates: list[tuple[float, float, float, float, bool]] = []
+    for idx in pks:
+        w = float(wn[idx])
+        qh = float(q_clean[idx])
+        if r_env is not None:
+            rh = float(r_env[idx])
+            score = float(np.sqrt(max(qh * rh, 0.0))) + 0.15 * qh
+            matched = rh >= 0.08
+        else:
+            rh = qh
+            score = qh
+            matched = True
+        candidates.append((score, w, qh, rh, matched))
+
+    candidates.sort(key=lambda t: t[0], reverse=True)
+    selected: list[dict[str, Any]] = []
+    for _sc, w, qh, rh, matched in candidates:
+        if any(abs(w - float(prev["wavenumber_cm1"])) < 45.0 for prev in selected):
+            continue
+        selected.append(
+            {
+                "wavenumber_cm1": round(w, 1),
+                "query_intensity": round(qh, 3),
+                "reference_intensity": round(rh, 3) if ref_norm is not None else None,
+                "matched_in_reference": bool(matched),
+                "assignment": assign_vibrational_band(w),
+            }
+        )
+        if len(selected) == 3:
+            break
+
+    # If fewer than 3 peaks found (e.g., ultra-sparse or heavily truncated spectrum), fill from strongest observable regions
+    if len(selected) < 3:
+        order = np.argsort(-q_clean)
+        for idx in order:
+            if not obs[idx] or q_clean[idx] <= 0.0:
+                break
+            w = float(wn[idx])
+            if any(abs(w - float(prev["wavenumber_cm1"])) < 45.0 for prev in selected):
+                continue
+            qh = float(q_clean[idx])
+            rh = float(r_env[idx]) if r_env is not None else None
+            selected.append(
+                {
+                    "wavenumber_cm1": round(w, 1),
+                    "query_intensity": round(qh, 3),
+                    "reference_intensity": round(rh, 3) if rh is not None else None,
+                    "matched_in_reference": bool(rh is not None and rh >= 0.08),
+                    "assignment": assign_vibrational_band(w),
+                }
+            )
+            if len(selected) == 3:
+                break
+
+    selected.sort(key=lambda b: float(b["wavenumber_cm1"]), reverse=True)
+    return selected
+
+
+def _extract_separating_band(
+    wn: np.ndarray,
+    q_norm: np.ndarray,
+    win_norm: np.ndarray | None,
+    riv_norm: np.ndarray | None,
+    valid: np.ndarray,
+    winner_name: str,
+    rival_name: str,
+) -> dict[str, Any] | None:
+    """Identify the single most diagnostic wavenumber band separating winner from closest rival."""
+    if win_norm is None or riv_norm is None:
+        return None
+    obs = valid & ~((wn >= _CO2_LO) & (wn <= _CO2_HI))
+    if np.any(obs & (wn >= 520.0) & (wn <= 3680.0)):
+        obs = obs & (wn >= 520.0) & (wn <= 3680.0)
+    if not np.any(obs):
+        return None
+
+    q_c = np.where(obs, np.maximum(q_norm, 0.0), 0.0)
+    w_c = np.where(obs, np.maximum(win_norm, 0.0), 0.0)
+    r_c = np.where(obs, np.maximum(riv_norm, 0.0), 0.0)
+
+    q_env = _local_env_max(wn, q_c, 18.0)
+    w_env = _local_env_max(wn, w_c, 18.0)
+    r_env = _local_env_max(wn, r_c, 18.0)
+
+    # Mode 1: Band strongly present in both query & winner, absent/weak in rival
+    win_unique = np.where(obs, np.minimum(q_c, w_env) - r_env, -1.0)
+    # Mode 2: Band strongly required by rival, absent/weak in both query & winner
+    riv_absent = np.where(obs, r_c - np.maximum(q_env, w_env), -1.0)
+
+    idx_w = int(np.argmax(win_unique))
+    val_w = float(win_unique[idx_w])
+    idx_r = int(np.argmax(riv_absent))
+    val_r = float(riv_absent[idx_r])
+
+    if val_w <= 0.02 and val_r <= 0.02:
+        # Fallback to max absolute difference
+        diff = np.where(obs, np.abs(w_c - r_c), -1.0)
+        idx_d = int(np.argmax(diff))
+        wn_best = float(wn[idx_d])
+        qi, wi, ri = float(q_c[idx_d]), float(w_c[idx_d]), float(r_c[idx_d])
+        direction = "present_in_winner_absent_in_rival" if wi >= ri else "absent_in_winner_present_in_rival"
+        delta = wi - ri
+    elif val_w >= 0.85 * val_r:
+        wn_best = float(wn[idx_w])
+        qi, wi, ri = float(q_c[idx_w]), float(w_env[idx_w]), float(r_env[idx_w])
+        direction = "present_in_winner_absent_in_rival"
+        delta = wi - ri
+    else:
+        wn_best = float(wn[idx_r])
+        qi, wi, ri = float(q_env[idx_r]), float(w_env[idx_r]), float(r_c[idx_r])
+        direction = "absent_in_winner_present_in_rival"
+        delta = ri - max(qi, wi)
+
+    assign = assign_vibrational_band(wn_best)
+    if direction == "present_in_winner_absent_in_rival":
+        desc = (
+            f"{wn_best:.0f} cm^-1 ({assign}): present in {winner_name} "
+            f"(query={qi:.2f}, ref={wi:.2f}) vs weak/absent in {rival_name} (ref={ri:.2f})"
+        )
+    else:
+        desc = (
+            f"{wn_best:.0f} cm^-1 ({assign}): diagnostic band of {rival_name} "
+            f"(ref={ri:.2f}) absent in {winner_name} (query={qi:.2f}, ref={wi:.2f})"
+        )
+
+    return {
+        "wavenumber_cm1": round(wn_best, 1),
+        "window_cm1": [round(max(float(wn[0]), wn_best - 18.0), 1), round(min(float(wn[-1]), wn_best + 18.0), 1)],
+        "query_intensity": round(qi, 3),
+        "winner_intensity": round(wi, 3),
+        "rival_intensity": round(ri, 3),
+        "delta_intensity": round(float(abs(delta)), 3),
+        "direction": direction,
+        "assignment": assign,
+        "description": desc,
+    }
+
+
+def _compute_group_ranking(q: dict[str, Any], cache: dict[str, Any]) -> list[tuple[float, str, int]]:
+    """Fast per-group similarity ranking on the active library using cached D1 + BC matrices."""
+    c0 = _FINE_SHIFTS.index(0.0)
+    qd = q["Q_d1"][c0]
+    qm1 = q["Q_m1"][c0]
+    qb = q["Q_bc"][c0]
+    qmb = q["Q_mbc"][c0]
+
+    D1, M1, D1_sq = cache["D1"], cache["M1"], cache["D1_sq"]
+    BC, MBC, BC_sq = cache["BC"], cache["MBC"], cache["BC_sq"]
+
+    q_wn_max = float(np.max(q["wn"][q["valid_raw"]])) if np.any(q["valid_raw"]) else float(q["wn"][-1])
+    min_ov = 45 if (q_wn_max - float(q["q_wn_min"])) < 2400.0 else 80
+    ok = ((qm1 @ M1) >= min_ov) & ((qmb @ MBC) >= min_ov)
+    if not np.any(ok):
+        ok = ((qm1 @ M1) >= 20) & ((qmb @ MBC) >= 20)
+    if not np.any(ok):
+        return []
+
+    r1 = np.where(ok, (qd @ D1) / np.sqrt(np.maximum(((qd * qd) @ M1) * (qm1 @ D1_sq), 1e-12)), -1.0)
+    rb = np.where(ok, (qb @ BC) / np.sqrt(np.maximum(((qb * qb) @ MBC) * (qmb @ BC_sq), 1e-12)), -1.0)
+    comb = np.where(ok, 0.55 * r1 + 0.45 * rb, -1.0)
+
+    ranked: list[tuple[float, str, int]] = []
+    for gn, rows in cache["group_rows"].items():
+        if rows.size == 0:
+            continue
+        sub = comb[rows]
+        best_pos = int(np.argmax(sub))
+        sc = float(sub[best_pos])
+        if sc > -0.9:
+            ranked.append((sc, str(gn), int(rows[best_pos])))
+    ranked.sort(key=lambda t: t[0], reverse=True)
+    return ranked
+
+
+def _norm_pos(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    a = np.where(valid, np.maximum(np.nan_to_num(arr, nan=0.0), 0.0), 0.0)
+    mx = float(np.max(a)) if a.size else 0.0
+    return a / mx if mx > 1e-9 else a
+
+
+def run_v5_engines(
+    wn: np.ndarray,
+    y: np.ndarray,
+    lib: Any,
+    *,
+    run_mix: bool = True,
+    extract_evidence: bool = True,
+) -> V5BridgeResult:
+    """Run `v5_identify` (exact) and optionally `v5_mix` plus evidence/rival/separating band extraction."""
+    ok = np.isfinite(wn) & np.isfinite(y)
+    if int(np.sum(ok)) < 10:
+        return V5BridgeResult(name=None, confidence=0.0, family_id=None, species_id=None)
+
+    wn_ok = np.asarray(wn[ok], dtype=np.float64)
+    y_ok = np.asarray(y[ok], dtype=np.float64)
+
+    pred, conf = identify_v5(wn_ok, y_ok, lib)
+    conf = float(conf) if np.isfinite(conf) else 0.0
+
+    fam: str | None = None
+    sp: str | None = None
+    if pred is not None:
+        if "/" in pred:
+            fam, sp = pred.split("/", 1)
+        else:
+            fam = pred
+            sp = None
+
+    mix_parts: list[str] = []
+    if run_mix and not is_feature_off("v5_mix"):
+        try:
+            raw_mix = mix_v5(wn_ok, y_ok, lib)
+            if isinstance(raw_mix, list):
+                mix_parts = [str(p) for p in raw_mix if p]
+        except Exception:
+            mix_parts = []
+
+    evidence_bands: list[dict[str, Any]] = []
+    closest_rival: dict[str, Any] | None = None
+    separating_band: dict[str, Any] | None = None
+    winner_score: float | None = None
+
+    if extract_evidence and not is_feature_off("evidence_bands"):
+        try:
+            cache = _id_get_cache(lib)
+            q = _id_prepare_query(wn_ok, y_ok, cache)
+            if q is not None:
+                ranked = _compute_group_ranking(q, cache)
+                wn_grid = cache["wn"]
+                valid_q = q["valid_good"].astype(bool)
+                q_norm = _norm_pos(q["bc_clean"], valid_q)
+                BC = cache["BC"]
+                mcls = cache["mcls"]
+
+                win_group = fam
+                win_col: int | None = None
+                riv_group: str | None = None
+                riv_col: int | None = None
+                riv_score: float | None = None
+
+                # Locate winner column
+                if win_group is not None:
+                    for sc, gn, col in ranked:
+                        if gn == win_group:
+                            winner_score = sc
+                            win_col = col
+                            break
+                elif ranked:
+                    winner_score, win_group, win_col = ranked[0]
+
+                # Handle PE vs PP intra-family rival when winner is olefin/polyethylene or olefin/polypropylene
+                if sp in ("polyethylene", "polypropylene") and win_group == "olefin":
+                    rows_ol = cache["group_rows"].get("olefin", np.array([], dtype=np.int64))
+                    if rows_ol.size:
+                        c0 = _FINE_SHIFTS.index(0.0)
+                        qd, qm1 = q["Q_d1"][c0], q["Q_m1"][c0]
+                        qb, qmb = q["Q_bc"][c0], q["Q_mbc"][c0]
+                        D1, M1, D1_sq = cache["D1"][:, rows_ol], cache["M1"][:, rows_ol], cache["D1_sq"][:, rows_ol]
+                        BC_o, MBC_o, BC_sq_o = BC[:, rows_ol], cache["MBC"][:, rows_ol], cache["BC_sq"][:, rows_ol]
+                        r1 = (qd @ D1) / np.sqrt(np.maximum(((qd * qd) @ M1) * (qm1 @ D1_sq), 1e-12))
+                        rb = (qb @ BC_o) / np.sqrt(np.maximum(((qb * qb) @ MBC_o) * (qmb @ BC_sq_o), 1e-12))
+                        sc_ol = 0.55 * r1 + 0.45 * rb
+                        opp_kw = "polypropylene" if sp == "polyethylene" else "polyethylene"
+                        self_kw = sp
+                        self_idx = [k for k, r in enumerate(rows_ol) if self_kw in str(mcls[r]).lower()]
+                        opp_idx = [k for k, r in enumerate(rows_ol) if opp_kw in str(mcls[r]).lower()]
+                        if self_idx:
+                            b_self = self_idx[int(np.argmax(sc_ol[self_idx]))]
+                            win_col = int(rows_ol[b_self])
+                            winner_score = float(sc_ol[b_self])
+                        if opp_idx:
+                            b_opp = opp_idx[int(np.argmax(sc_ol[opp_idx]))]
+                            opp_sc = float(sc_ol[b_opp])
+                            # Compare against best non-olefin rival
+                            other_top = next(((sc, gn, col) for sc, gn, col in ranked if gn != "olefin"), None)
+                            if other_top is None or opp_sc >= other_top[0]:
+                                riv_group = f"olefin/{opp_kw}"
+                                riv_col = int(rows_ol[b_opp])
+                                riv_score = opp_sc
+
+                if riv_group is None:
+                    for sc, gn, col in ranked:
+                        if gn != win_group:
+                            riv_group = gn
+                            riv_col = col
+                            riv_score = sc
+                            break
+
+                win_norm = _norm_pos(BC[:, win_col], valid_q) if win_col is not None else None
+                riv_norm = _norm_pos(BC[:, riv_col], valid_q) if riv_col is not None else None
+
+                evidence_bands = _extract_three_evidence_bands(wn_grid, q_norm, win_norm, valid_q)
+
+                if riv_group is not None and riv_score is not None:
+                    margin = (winner_score - riv_score) if winner_score is not None else None
+                    closest_rival = {
+                        "name": riv_group,
+                        "score": round(float(riv_score), 4),
+                        "margin": round(float(margin), 4) if margin is not None else None,
+                    }
+                    separating_band = _extract_separating_band(
+                        wn_grid,
+                        q_norm,
+                        win_norm,
+                        riv_norm,
+                        valid_q,
+                        winner_name=pred or (win_group or "unknown"),
+                        rival_name=riv_group,
+                    )
+        except Exception:
+            pass
+
+    return V5BridgeResult(
+        name=pred,
+        confidence=conf,
+        family_id=fam,
+        species_id=sp,
+        evidence_bands=evidence_bands,
+        closest_rival=closest_rival,
+        separating_band=separating_band,
+        mixture_components=mix_parts,
+        winner_score=round(float(winner_score), 4) if winner_score is not None else None,
+        engine_used="v5_identify",
+    )
+
+
+def extract_physics_fallback_summary(spec: Any, ep: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None]:
+    """Derive 3 evidence_bands, closest_rival, and separating_band from v4.2.0 physics when no library is loaded."""
+    wn = np.asarray(spec.wavenumbers, dtype=np.float64)
+    y = np.asarray(spec.corrected, dtype=np.float64)
+    valid = np.asarray(spec.valid_mask, dtype=bool)
+    q_norm = _norm_pos(y, valid)
+    evidence_bands = _extract_three_evidence_bands(wn, q_norm, None, valid)
+
+    closest_rival: dict[str, Any] | None = None
+    separating_band: dict[str, Any] | None = None
+    top_cands = list(getattr(ep, "top_candidates", None) or [])
+    elim_cands = list(getattr(ep, "eliminated_competitors", None) or [])
+
+    winner_name = (
+        f"{ep.family_id}/{ep.species_id}"
+        if (getattr(ep, "family_id", None) and getattr(ep, "species_id", None))
+        else (getattr(ep, "family_id", None) or "unknown")
+    )
+    winner_score = float(top_cands[0].get("support_score", 0.0)) if top_cands else 0.0
+
+    rival_entry: dict[str, Any] | None = None
+    for c in top_cands[1:]:
+        if c.get("family_id") != getattr(ep, "family_id", None):
+            rival_entry = c
+            break
+    if rival_entry is None and len(top_cands) > 1:
+        rival_entry = top_cands[1]
+    if rival_entry is None and elim_cands:
+        rival_entry = elim_cands[0]
+
+    if rival_entry is not None:
+        r_name = str(rival_entry.get("species_id") or rival_entry.get("family_id") or rival_entry.get("name_en") or "unknown")
+        r_score = float(rival_entry.get("support_score", 0.0))
+        closest_rival = {
+            "name": r_name,
+            "score": round(r_score, 4),
+            "margin": round(winner_score - r_score, 4),
+        }
+        if evidence_bands:
+            b0 = evidence_bands[0]
+            w0 = float(b0["wavenumber_cm1"])
+            separating_band = {
+                "wavenumber_cm1": round(w0, 1),
+                "window_cm1": [round(max(float(wn.min()), w0 - 18.0), 1), round(min(float(wn.max()), w0 + 18.0), 1)],
+                "query_intensity": b0["query_intensity"],
+                "winner_intensity": b0["query_intensity"],
+                "rival_intensity": None,
+                "delta_intensity": b0["query_intensity"],
+                "direction": "present_in_winner_absent_in_rival",
+                "assignment": b0["assignment"],
+                "description": f"{w0:.0f} cm^-1 ({b0['assignment']}): primary diagnostic band distinguishing {winner_name} from {r_name} (physics-only mode; reference library unavailable)",
+            }
+
+    return evidence_bands, closest_rival, separating_band

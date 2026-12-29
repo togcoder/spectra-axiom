@@ -214,6 +214,14 @@ class ExpertProtocolReport:
     microstructure_confidence: float | None = None
     microstructure_evidence_vi: str | None = None
     uncertainty_decomposition: dict[str, Any] = field(default_factory=dict)
+    # Round 2 v5 library identification & mixture bridge fields
+    identified_name: str | None = None
+    evidence_bands: list[dict[str, Any]] = field(default_factory=list)
+    closest_rival: dict[str, Any] | None = None
+    separating_band: dict[str, Any] | None = None
+    mixture_components: list[str] = field(default_factory=list)
+    engine_source: str = "v4_physics"
+    library_status: dict[str, Any] = field(default_factory=dict)
 
 
 # Physical IR equivalence classes: archetypes whose members share identical mid-IR functional-group

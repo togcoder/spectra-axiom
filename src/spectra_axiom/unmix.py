@@ -658,6 +658,7 @@ def analyze_spectrum_full(
                 enable_perturbation_audit=enable_perturbation_audit,
                 precision_profile=precision_profile,
             )
+            _apply_v5_engines(spec, decision, has_custom_basis=(basis is not None))
         return l1_report, decision
 
     # Optical desaturation weights: downweight Beer-Lambert clipped peaks (raw A > 1.80) during NNLS fitting
@@ -884,12 +885,13 @@ def analyze_spectrum_full(
     )
     if enable_expert_protocol:
         from spectra_axiom.epistemic_engine import evaluate_expert_protocol
+        from spectra_axiom.library import is_explicit_override as _is_exp_ov
 
         ep = evaluate_expert_protocol(
             spec,
             l1_report,
             decision,
-            enable_perturbation_audit=enable_perturbation_audit,
+            enable_perturbation_audit=(enable_perturbation_audit and not _is_exp_ov()),
             precision_profile=precision_profile,
         )
         decision.expert_protocol = ep
@@ -949,8 +951,15 @@ def analyze_spectrum_full(
             "T3_COMPOSITE_BLEND": 3,
             "T4_EXACT_SPECIES": 4,
         }
+        from spectra_axiom.library import is_explicit_override as _is_explicit_lib_override
+
         is_atr_mod = str(getattr(spec, "modality", "")).lower() in ("diamond_atr", "ge_atr", "znse_atr")
-        if _allow_piecewise_kk_rescue and (not is_atr_mod) and _tier_rank.get(str(ep.verdict_tier), 0) < 3:
+        if (
+            _allow_piecewise_kk_rescue
+            and (not _is_explicit_lib_override())
+            and (not is_atr_mod)
+            and _tier_rank.get(str(ep.verdict_tier), 0) < 3
+        ):
             from spectra_axiom.frontier_physics import recover_piecewise_kk_km_non_atr
 
             sp_kk, kk_applied, kk_info = recover_piecewise_kk_km_non_atr(spec)
@@ -990,5 +999,236 @@ def analyze_spectrum_full(
                             "",
                         )
                         if r_kk > r_base or (top1_kk > top1_base + 0.06 and f1_kk == "PASS"):
+                            _apply_v5_engines(spec, dec_kk, has_custom_basis=(basis is not None))
                             return l1_kk, dec_kk
+        if _allow_piecewise_kk_rescue:
+            _apply_v5_engines(spec, decision, has_custom_basis=(basis is not None))
     return l1_report, decision
+
+
+def _apply_v5_engines(
+    spec: Spectrum,
+    decision: HierarchicalDecision,
+    *,
+    has_custom_basis: bool = False,
+    promote_mix_to_verdict: bool = False,
+) -> None:
+    """Wire `v5_identify` and `v5_mix` via `spectra_axiom.library` into `decision.expert_protocol`."""
+    import os
+    from spectra_axiom.epistemic_engine import CompositeHypothesis
+    from spectra_axiom.library import (
+        get_active_library,
+        is_explicit_override,
+        is_feature_off,
+        library_status,
+    )
+    from spectra_axiom.v5_bridge import (
+        GROUP_DISPLAY_NAMES,
+        canonicalize_family,
+        families_agree,
+        extract_physics_fallback_summary,
+        run_v5_engines,
+    )
+
+    ep = decision.expert_protocol
+    if ep is None:
+        return
+
+    lib_stat = library_status()
+    ep.library_status = lib_stat
+
+    def _ep_current_name() -> str | None:
+        if ep.verdict_tier[:2] not in ("T3", "T4"):
+            return None
+        if ep.verdict_tier.startswith("T4") and ep.family_id and ep.species_id:
+            return f"{ep.family_id}/{ep.species_id}"
+        return ep.family_id
+
+    explicit_lib = is_explicit_override()
+    lib = get_active_library()
+
+    if lib is None or is_feature_off("v5_identify") or (not explicit_lib and str(getattr(ep, "species_id", "") or "").startswith("custom_")):
+        ev, rival, sep = extract_physics_fallback_summary(spec, ep)
+        ep.identified_name = _ep_current_name()
+        ep.evidence_bands = ev
+        ep.closest_rival = rival
+        ep.separating_band = sep
+        ep.engine_source = "v4_physics_no_library" if lib is None else "v4_physics"
+        if lib is None and lib_stat.get("missing"):
+            msg = str(lib_stat.get("message", "Reference library is missing."))
+            if ep.abstention_explanation_en:
+                if msg not in ep.abstention_explanation_en:
+                    ep.abstention_explanation_en = f"{ep.abstention_explanation_en} | {msg}"
+            else:
+                ep.abstention_explanation_en = msg
+        return
+
+    # Use raw unconditioned wavenumbers/absorbance when available so native range (--cut) and baselines match v5_identify/v5_mix
+    if (
+        spec.raw_wavenumbers is not None
+        and spec.raw_absorbance is not None
+        and spec.raw_wavenumbers.size >= 20
+        and spec.raw_wavenumbers.size == spec.raw_absorbance.size
+    ):
+        raw_wn = spec.raw_wavenumbers
+        raw_y = spec.raw_absorbance
+    else:
+        raw_wn = spec.wavenumbers
+        raw_y = spec.absorbance
+
+    v5_res = run_v5_engines(
+        raw_wn,
+        raw_y,
+        lib,
+        run_mix=not is_feature_off("v5_mix"),
+        extract_evidence=True,
+    )
+
+    ep.evidence_bands = v5_res.evidence_bands
+    ep.closest_rival = v5_res.closest_rival
+    ep.separating_band = v5_res.separating_band
+    ep.mixture_components = list(v5_res.mixture_components)
+
+    # Populate composite hypothesis from v5_mix whenever a 2+ component blend is detected
+    if len(v5_res.mixture_components) >= 2 and v5_res.name is not None:
+        m_parts = v5_res.mixture_components
+        p1, p2 = m_parts[0], m_parts[1]
+        n1_en, n1_vi = GROUP_DISPLAY_NAMES.get(p1, (p1, p1))
+        n2_en, n2_vi = GROUP_DISPLAY_NAMES.get(p2, (p2, p2))
+        if ep.composite_hypothesis is None:
+            comps_list = [
+                {"family_id": p, "species_id": p, "name_en": GROUP_DISPLAY_NAMES.get(p, (p, p))[0], "name_vi": GROUP_DISPLAY_NAMES.get(p, (p, p))[1], "source": "v5_mix"}
+                for p in m_parts
+            ]
+            ep.composite_hypothesis = CompositeHypothesis(
+                primary_species_id=p1,
+                primary_family_id=p1,
+                primary_name_vi=n1_vi,
+                primary_name_en=n1_en,
+                secondary_species_id=p2,
+                secondary_family_id=p2,
+                secondary_name_vi=n2_vi,
+                secondary_name_en=n2_en,
+                resolved_peaks_cm1=[float(b["wavenumber_cm1"]) for b in v5_res.evidence_bands],
+                secondary_mandatory_frac=1.0,
+                residual_max_unexp_h=0.0,
+                joint_peak_coverage=1.0,
+                composite_score=round(float(v5_res.confidence), 4),
+                explanation_vi=f"Động cơ giải trộn v5_mix phát hiện hỗn hợp {len(m_parts)} thành phần: {' + '.join(m_parts)}.",
+                explanation_en=f"v5_mix detected a {len(m_parts)}-component blend: {' + '.join(m_parts)}.",
+                tertiary_species_id=m_parts[2] if len(m_parts) >= 3 else None,
+                tertiary_family_id=m_parts[2] if len(m_parts) >= 3 else None,
+                tertiary_name_vi=GROUP_DISPLAY_NAMES.get(m_parts[2], (m_parts[2], m_parts[2]))[1] if len(m_parts) >= 3 else None,
+                tertiary_name_en=GROUP_DISPLAY_NAMES.get(m_parts[2], (m_parts[2], m_parts[2]))[0] if len(m_parts) >= 3 else None,
+                n_components=len(m_parts),
+                components=comps_list,
+            )
+
+    def _apply_v5_verdict(res_name: str | None, res_fam: str | None, res_sp: str | None, res_conf: float) -> None:
+        promote_mix = promote_mix_to_verdict or (os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() == "1")
+        if promote_mix and len(v5_res.mixture_components) >= 2 and res_name is not None:
+            blend_id = "+".join(v5_res.mixture_components)
+            ep.family_id = blend_id
+            ep.species_id = None
+            ep.verdict_tier = "T3_COMPOSITE_BLEND"
+            ep.verdict_tier_vi = "T3 — Hỗn hợp đa thành phần (v5_mix)"
+            ep.verdict_label_en = " + ".join(GROUP_DISPLAY_NAMES.get(p, (p, p))[0] for p in v5_res.mixture_components)
+            ep.verdict_label_vi = " + ".join(GROUP_DISPLAY_NAMES.get(p, (p, p))[1] for p in v5_res.mixture_components)
+            ep.should_abstain = False
+            ep.self_error_detected = False
+            ep.calibrated_reliability = round(float(res_conf), 4)
+            ep.reliability_band = "HIGH" if res_conf >= 0.85 else ("MODERATE" if res_conf >= 0.65 else "LOW")
+            ep.identified_name = blend_id
+            ep.engine_source = "v5_identify+v5_mix"
+            return
+
+        if res_name is not None and res_fam is not None:
+            disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(res_name, GROUP_DISPLAY_NAMES.get(res_fam, (res_name, res_name)))
+            ep.family_id = res_fam
+            ep.species_id = res_sp
+            if res_sp is not None:
+                ep.verdict_tier = "T4_EXACT_SPECIES"
+                ep.verdict_tier_vi = "T4 — Xác định loài vật liệu (v5)"
+            else:
+                ep.verdict_tier = "T3_POLYMER_FAMILY"
+                ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v5)"
+            ep.verdict_label_en = disp_en
+            ep.verdict_label_vi = disp_vi
+            ep.should_abstain = False
+            ep.self_error_detected = False
+            ep.abstention_explanation_en = None
+            ep.abstention_explanation_vi = None
+            ep.calibrated_reliability = round(float(res_conf), 4)
+            ep.reliability_band = "HIGH" if res_conf >= 0.85 else ("MODERATE" if res_conf >= 0.65 else "LOW")
+            ep.identified_name = res_name
+            ep.engine_source = "v5_identify"
+            decision.level3_material = disp_en
+            decision.level3_material_vi = disp_vi
+            decision.confidence = round(float(res_conf), 4)
+            decision.decision_level = "LEVEL_3_SPECIFIC" if res_sp else "LEVEL_2_FAMILY"
+            decision.abstention_reason = None
+        else:
+            ep.family_id = None
+            ep.species_id = None
+            if ep.verdict_tier[:2] in ("T3", "T4"):
+                ep.verdict_tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+                ep.verdict_tier_vi = "T0 — Dừng phán đoán (v5 Abstain)"
+                ep.verdict_label_en = "Abstained — outside reference library or insufficient spectral evidence"
+                ep.verdict_label_vi = "Tạm dừng kết luận — phổ ngoài thư viện chuẩn hoặc thiếu bằng chứng"
+            ep.should_abstain = True
+            ep.calibrated_reliability = round(float(res_conf), 4)
+            ep.reliability_band = "ABSTAIN"
+            ep.identified_name = None
+            ep.engine_source = "v5_identify"
+
+    if explicit_lib:
+        # Arena or explicit library.use(lib) swap: v5_identify is 100% authoritative
+        _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+        return
+
+    # Default shipped-library mode: combine v5_identify with v4.2.0 backwards-compatible ontology & custom classes
+    ep_named = ep.verdict_tier[:2] in ("T3", "T4") and not ep.should_abstain
+    v4_canon = canonicalize_family(ep.family_id) if ep.family_id else None
+    v4_top_fam = (
+        canonicalize_family(ep.top_candidates[0].get("family_id"))
+        if ep.top_candidates and ep.top_candidates[0].get("family_id")
+        else v4_canon
+    )
+    lib_groups = set(str(g) for g in np.unique(lib.group)) - {"", "OOD"}
+
+    if v5_res.name is not None:
+        if ep.verdict_tier == "T3_COMPOSITE_BLEND":
+            # Preserve verified Stage-5.2 composite blends
+            ep.identified_name = _ep_current_name() or v5_res.name
+            ep.engine_source = "v5_identify+v4_composite"
+        elif ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and families_agree(v4_top_fam, v5_res.family_id):
+            # Preserve Vibrational-DOF T2_CHEMICAL_SUBCLASS cap (e.g., broad amorphous Si-O glass) while surfacing v5 evidence
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v5_identify+v4_t2_cap"
+        elif ep_named and families_agree(v4_canon, v5_res.family_id):
+            # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs while surfacing v5 evidence
+            ep.identified_name = v5_res.name
+            ep.engine_source = "v5_identify+v4_physics"
+        elif ep_named and v4_canon not in lib_groups:
+            # v4.2.0 matched a class not present in the shipped commercial library (e.g. ATH, TiO2, PU, PC, PTFE)
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v4_physics_extended"
+        elif not ep.self_error_detected and not (
+            decision.forensics is not None
+            and (decision.forensics.ir_inactive_suspect or decision.forensics.low_snr_unreliable)
+        ):
+            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+        else:
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v4_physics_guarded"
+    else:
+        # v5_identify abstained on the compact shipped library; keep v4.2.0 physics verdict if valid
+        ep.identified_name = _ep_current_name()
+        ep.engine_source = "v4_physics_fallback"
+        if not ep.evidence_bands:
+            ev, rival, sep = extract_physics_fallback_summary(spec, ep)
+            ep.evidence_bands = ev
+            if ep.closest_rival is None:
+                ep.closest_rival = rival
+            if ep.separating_band is None:
+                ep.separating_band = sep

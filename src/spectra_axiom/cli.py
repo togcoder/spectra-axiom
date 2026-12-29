@@ -21,31 +21,9 @@ def _configure_utf8_stdio() -> None:
             except Exception:
                 pass
 
-from spectra_axiom.agent_protocol import (
-    batch_analyze_directory,
-    build_agent_envelope,
-    run_mcp_stdio_server,
-)
-from spectra_axiom.corpus_audit import (
-    audit_corpus_directory,
-    corpus_audit_to_dict,
-    format_corpus_audit_report,
-)
-from spectra_axiom.frontier_physics import (
-    KKRecoveryReport,
-    MCRUnmixReport,
-    blind_mcr_als_unmix,
-    recover_kramers_kronig_dispersion,
-)
+from typing import TYPE_CHECKING
+
 from spectra_axiom.i18n import SUPPORTED_LANGUAGES, normalize_lang, t
-from spectra_axiom.lab_tools import (
-    ComparisonReport,
-    FolderMatchHit,
-    SubtractionReport,
-    compare_spectra,
-    search_local_folder,
-    subtract_reference_spectrum,
-)
 from spectra_axiom.local_adaptation import analyze_with_lab_pack, load_lab_pack
 from spectra_axiom.nomenclature import resolve_disposition, resolve_localized_label
 from spectra_axiom.opus_io import (
@@ -55,23 +33,17 @@ from spectra_axiom.opus_io import (
     get_modality_label,
     load_opus_file,
 )
-from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
 from spectra_axiom.rules_l1 import Level1Report
-from spectra_axiom.denovo_physics import infer_denovo_structure
-from spectra_axiom.maxwell_tomography import (
-    analyze_hyperspectral_fpa,
-    generate_synthetic_fpa_cube,
-    invert_atr_optical_constants,
-    make_lorentz_optical_constants,
-    run_virtual_microtome_dual_crystal,
-)
-from spectra_axiom.native_bridge import c_fresnel_2layer_forward, native_backend_info
 from spectra_axiom.unmix import (
     HierarchicalDecision,
     analyze_spectrum_full,
     build_default_physics_basis,
     load_basis_json,
 )
+
+if TYPE_CHECKING:
+    from spectra_axiom.frontier_physics import KKRecoveryReport, MCRUnmixReport
+    from spectra_axiom.lab_tools import ComparisonReport, FolderMatchHit, SubtractionReport
 
 MODALITY_CHOICES = ("auto", "diamond_atr", "ge_atr", "znse_atr", "micro_mct", "transmission")
 
@@ -194,6 +166,20 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
             + (f" | AUTO-KK SHADOW (phi={ep.kk_phase_deg:+.1f} deg, neg_red={ep.kk_neg_reduction_pct:.1f}%)" if getattr(ep, "kk_shadow_recovered", False) else "")
         )
         lines.append(f"    Expert Conclusion: {ep.verdict_label_vi}")
+        lib_st = getattr(ep, "library_status", None) or {}
+        if lib_st.get("missing"):
+            lines.append(f"    [LIBRARY MISSING]  {lib_st.get('message', 'Reference library is missing.')}")
+        if getattr(ep, "evidence_bands", None):
+            ev_s = ", ".join(f"{b['wavenumber_cm1']:.0f} cm^-1 ({b['assignment']})" for b in ep.evidence_bands[:3])
+            lines.append(f"    Evidence Bands:    {ev_s}")
+        if getattr(ep, "closest_rival", None):
+            rv = ep.closest_rival
+            lines.append(f"    Closest Rival:     {rv.get('name')} (score={rv.get('score')}, margin={rv.get('margin')})")
+        if getattr(ep, "separating_band", None):
+            sb = ep.separating_band
+            lines.append(f"    Separating Band:   {sb.get('description')}")
+        if getattr(ep, "mixture_components", None) and len(ep.mixture_components) >= 2:
+            lines.append(f"    Mixture Engine:    {' + '.join(ep.mixture_components)}")
         ch = getattr(ep, "composite_hypothesis", None)
         if ch is not None:
             if getattr(ch, "components", None):
@@ -317,6 +303,7 @@ def _write_8d_if_requested(
 ) -> None:
     if not args.report_8d:
         return
+    from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
     lang = normalize_lang(getattr(args, "lang", "vi"))
     sha = ""
     fname = ""
@@ -507,12 +494,54 @@ def main(argv: list[str] | None = None) -> int:
         default=normalize_lang(os.environ.get("SPECTRA_AXIOM_LANG"), "vi"),
         help="Display/report language (vi, en, ja, zh).",
     )
+    parser.add_argument("--library-status", action="store_true", help="Print active reference library status (works offline even if library is missing).")
+    parser.add_argument("--list-optional-libraries", action="store_true", help="List optional non-bundled external libraries and their licences.")
+    parser.add_argument("--download-library", type=str, default=None, help="Explicitly download an optional non-bundled library by ID (requires --confirm).")
+    parser.add_argument("--confirm", action="store_true", help="Confirm explicit user-triggered download of a non-bundled library.")
+    parser.add_argument("--dest", type=str, default=None, help="Destination directory for --download-library.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args(argv)
+
+    from spectra_axiom.library import (
+        download_optional_library,
+        library_status,
+        list_optional_libraries,
+    )
+
+    if args.library_status:
+        st = library_status()
+        if args.json or args.agent_json:
+            print(json.dumps(st, indent=2, ensure_ascii=False))
+        else:
+            state = "AVAILABLE" if st["available"] else "MISSING"
+            print(f"[Reference Library: {state}] mode={st['mode']} | spectra={st['n_spectra']} | groups={st['n_groups']}")
+            print(f"  Path:    {st['path']}")
+            print(f"  Licence: {st['licence']}")
+            print(f"  Detail:  {st['message']}")
+        return 0
+
+    if args.list_optional_libraries:
+        opts = list_optional_libraries()
+        if args.json or args.agent_json:
+            print(json.dumps({"optional_libraries": opts}, indent=2, ensure_ascii=False))
+        else:
+            print("Optional non-shippable libraries (user-triggered download only; see docs/LIBRARY.md):")
+            for item in opts:
+                print(f"  - {item['id']}: {item['name']} | Licence: {item['licence']} | URL: {item['url']}")
+        return 0
+
+    if args.download_library:
+        res = download_optional_library(args.download_library, dest_dir=args.dest, confirm=args.confirm)
+        if args.json or args.agent_json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(res.get("message") or f"Downloaded {res['id']} -> {res.get('path')}")
+        return 0
 
     lab_pack = load_lab_pack(args.lab_pack) if args.lab_pack else None
 
     if args.mcp_stdio:
+        from spectra_axiom.agent_protocol import run_mcp_stdio_server
         return run_mcp_stdio_server(default_lab_pack=lab_pack)
 
     if args.serve_api:
@@ -576,6 +605,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.microtome_demo:
+        from spectra_axiom.maxwell_tomography import make_lorentz_optical_constants, run_virtual_microtome_dual_crystal
+        from spectra_axiom.native_bridge import c_fresnel_2layer_forward, native_backend_info
         wn_m = np.linspace(400.0, 4000.0, 512)
         na, ka = make_lorentz_optical_constants(wn_m, 1.41, [(1260.0, 18.0, 0.03), (1022.0, 46.0, 0.12), (798.0, 26.0, 0.08)])
         nb, kb = make_lorentz_optical_constants(wn_m, 1.58, [(1774.0, 24.0, 0.06), (1505.0, 20.0, 0.04), (1226.0, 38.0, 0.11)])
@@ -590,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.fpa_demo:
+        from spectra_axiom.maxwell_tomography import analyze_hyperspectral_fpa, generate_synthetic_fpa_cube
         cube, wn_f, bas_f, sp_f = generate_synthetic_fpa_cube(side=64, n_wn=512)
         fpa = analyze_hyperspectral_fpa(cube, wn_f, bas_f, sp_f)
         if args.json:
@@ -617,6 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.batch_dir:
+        from spectra_axiom.agent_protocol import batch_analyze_directory
         basis_obj = load_basis_json(args.basis) if args.basis else None
         batch_payload = batch_analyze_directory(
             Path(args.batch_dir),
@@ -642,6 +675,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.audit_dir:
+        from spectra_axiom.corpus_audit import audit_corpus_directory, corpus_audit_to_dict, format_corpus_audit_report
         audit_rep = audit_corpus_directory(
             Path(args.audit_dir),
             enable_perturbation_audit=not args.no_perturbation_audit,
@@ -699,6 +733,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"ExplVar={mcr_v4['explained_variance_pct']:.2f}% | iters={mcr_v4['iterations']}"
                 )
             return 0
+        from spectra_axiom.frontier_physics import blind_mcr_als_unmix
         _, mcr_rep = blind_mcr_als_unmix(
             spots,
             labels=[p.name for p in spot_paths],
@@ -724,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.kk_recover:
+        from spectra_axiom.frontier_physics import recover_kramers_kronig_dispersion
         rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=args.phase_deg)
         rec_l1, rec_dec = analyze_with_lab_pack(
             rec_spec,
@@ -749,6 +785,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.subtract:
+        from spectra_axiom.lab_tools import subtract_reference_spectrum
         ref_spec = load_opus_file(
             Path(args.subtract),
             modality=args.ref_modality,
@@ -791,6 +828,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.compare:
+        from spectra_axiom.lab_tools import compare_spectra
         ref_spec = load_opus_file(
             Path(args.compare),
             modality=args.ref_modality,
@@ -808,6 +846,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.search_dir:
+        from spectra_axiom.lab_tools import search_local_folder
         hits = search_local_folder(spec, Path(args.search_dir), top_k=args.top_k)
         if args.json:
             print(json.dumps([asdict(h) for h in hits], indent=2, ensure_ascii=False))
@@ -816,6 +855,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.optical_invert:
+        from spectra_axiom.maxwell_tomography import invert_atr_optical_constants
         raw_y = (
             spec.raw_absorbance
             if (spec.raw_absorbance is not None and spec.raw_absorbance.shape == spec.wavenumbers.shape)
@@ -891,6 +931,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.denovo:
+        from spectra_axiom.denovo_physics import infer_denovo_structure
         dn = infer_denovo_structure(spec.wavenumbers, spec.absorbance)
         if args.json or args.agent_json:
             print(json.dumps({"sample": src_path.name, "denovo_physics": dn.to_dict()}, indent=2, ensure_ascii=False))
@@ -925,6 +966,7 @@ def main(argv: list[str] | None = None) -> int:
         prov_dict = prov_rep.to_dict()
 
     if args.agent_json:
+        from spectra_axiom.agent_protocol import build_agent_envelope
         env = build_agent_envelope(
             spec,
             report,
@@ -942,7 +984,18 @@ def main(argv: list[str] | None = None) -> int:
             out_p.write_text(json.dumps(env, indent=2, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(env, indent=2, ensure_ascii=False))
     elif args.json:
-        out_obj = {"level1": asdict(report), "decision": asdict(decision)}
+        ep = decision.expert_protocol
+        out_obj = {
+            "name": ep.identified_name if ep is not None else None,
+            "confidence": round(float(ep.calibrated_reliability), 4) if ep is not None else round(float(decision.confidence), 4),
+            "evidence_bands": list(ep.evidence_bands) if ep is not None else [],
+            "closest_rival": ep.closest_rival if ep is not None else None,
+            "separating_band": ep.separating_band if ep is not None else None,
+            "mixture_components": list(ep.mixture_components) if ep is not None else [],
+            "library_status": ep.library_status if (ep is not None and ep.library_status) else library_status(),
+            "level1": asdict(report),
+            "decision": asdict(decision),
+        }
         if prov_dict is not None:
             out_obj["plant_provenance_advisory"] = prov_dict
         print(json.dumps(out_obj, indent=2, ensure_ascii=False))
