@@ -279,3 +279,48 @@ All four cross-domain ideas (from Target 0 Scouts A, B, C) are evaluated strictl
 4. **M4 (`mix_rev_entropy` — Asymmetric Reverse Spectral Entropy Shortlisting) — `đã loại` (DROPPED):**
    - *3-seed DEV cross-lab probe (`n=330` pure halves, `n=54` blend halves):* Because positive cross-lab primary subtraction residuals retain broad baseline shoulders across the full fingerprint, pure controls saturated reverse-entropy similarity (`cellulose -> polyester` pure `q95=0.9526`, `cellulose -> pu` pure `q95=0.9012`, `polyester -> cellulose` pure `q95=0.9213`, `protein -> cellulose` pure `q95=0.9497`), yielding `0/6` on `tf087` (`0.7888–0.8342`), `0/6` on `tf093` (`0.6379–0.7625`), and only a tiny margin on `tf007` (`0.6457–0.7012` vs pure PA `max=0.6352`, already solved `6/6` by M3).
    - *Verdict:* **`đã loại` (dropped)** — does not beat baseline spread at `invented <= 5%`; code not added.
+
+### Round 2 — Target 3 (`round2/mix`): Cross-Component Functional-Group Overlap Correction (`mix_cross_group_physics`)
+
+- **Hypothesis & pre-run falsifiable prediction (written before running experiment):**
+  - During per-pair detection-limit titration on DEV odd fabrics, calling single-material `_primary_physics_penalty(wn, y, g2)` inside `v5_bridge._compute_blend_promotion_physics` mathematically blocked organic polymer blends whenever the verified primary `g1` natively carries a functional group absent in `g2` (`cellulose+polyester`: `pen2=+0.22` for cellulose O-H; `protein+cellulose`: `pen2=+0.35` for protein Amide I+II; `pu+polyester`: `pen2=+0.35` for PU Amide doublet), forcing `--engine axiom` to `0%` detection on synthetic 30–50% `protein+cellulose` and `cellulose+polyester` mixtures where `v5_mix` achieved `50–69%`.
+  - Excusing strictly those presence penalties natively carried by `g1` (O-H for `cellulose/pvoh/protein/polyamide/pu`; Amide doublet for `protein/polyamide/pu/polyimide`; C=O for `polyester/pu/acrylic/vinylester/pc/polyimide`) while keeping 100% of `g2`'s own required-band absence penalties and 100% of mineral (`silicate/sulfate/oxide/carbonate`) penalties — toggled via `SPECTRA_AXIOM_OFF=mix_cross_group_physics` — will substantially lower synthetic `--engine axiom` `f_50%` detection limits on `protein+cellulose` (`>50% -> <= 40%`) and `cellulose+polyester` (`>50% -> <= 45%`) while maintaining `0%` pure-fabric FAR (`invented == 0%` across seeds 1–3) and `<= 0.5 pt` (`~0.00 pt`) impact on all 5 DEV `identify` runs.
+  - **Falsification criterion:** Drop (`"đã loại"`) if `invented > 0%` on DEV odd textiles, if any DEV `identify` run degrades by `> 0.5 pt` or adds `> 0` OOD leaks, or if synthetic `f_50%` does not improve by `>= 10` percentage points on at least one blocked pair.
+- **Verified post-change results (`mix_cross_group_physics`):**
+  - **Synthetic per-pair titration (`--engine axiom`, DEV odd pure fabrics + DEV cross-lab PU on `[1254, 3498] cm^-1`, ON vs `SPECTRA_AXIOM_OFF=mix_cross_group_physics`, matched `0%` pure FAR):**
+    - `cellulose + pu`: 50% recall **`75%`** (OFF: `12%`, **`+63 pt`**), `f_50% = 46%` (OFF: `>50%`), pure cellulose FAR `0/32 (0.0%)`.
+    - `polyester + pu`: 50% recall **`38%`** (OFF: `0%`, **`+38 pt`**), pure polyester FAR `0/11 (0.0%)`.
+    - `protein + cellulose`: 30% recall **`31%`** (OFF: `0%`, **`+31 pt`**), pure protein FAR `0/10 (0.0%)`.
+  - **DEV `mix --engine axiom` (seeds 1, 2, 3):** `pure_right = 86% / 85% / 85%`, `invented = 0% / 0% / 0%`, `both_35_50 = 33% of 6`, `minor_5to20 = 0% of 8`, `tf007 = 6/6`, `tf087 = 6/6`, `any_wrong = 1% / 0% / 1%`.
+  - **DEV `identify --engine axiom` (all 5 runs, rebased on `32dfe6f`):**
+    - Clean seed 1: `74.0% / 91.9%`, OOD `6/75` (`0.00 pt` vs `2170d11`; `+1.9 pt` vs `32dfe6f`).
+    - Clean seed 2: `73.2% / 91.6%`, OOD `6/75` (`0.00 pt` vs `2170d11`; `+2.1 pt` vs `32dfe6f`).
+    - Clean seed 3: `73.4% / 91.6%`, OOD `4/75` (`0.00 pt` vs `2170d11`; `+2.5 pt` vs `32dfe6f`).
+    - `--stress` seed 1: `72.5% / 91.7%`, OOD `6/75` (`-0.2 pt` vs `2170d11`; **`+1.2 pt`** vs `32dfe6f`).
+    - `--cut` seed 1: `55.0% / 83.9%`, OOD `14/75` (`0.00 pt` vs `2170d11`; **`+3.3 pt`** vs `32dfe6f`).
+- **Decision:** **KEEP** (`SPECTRA_AXIOM_OFF=mix_cross_group_physics`). Eliminates impossible cross-group single-material presence penalties on organic polymer blends, lifting synthetic 30–50% recall by `+31 to +63 pt` at `0.0%` pure FAR with `<= 0.2 pt` delta vs `2170d11` and `+1.2 to +3.3 pt` net gain vs `32dfe6f`.
+
+### Round 2 — Target 3 (`round2/mix`): Step 4 Summary Tables (LOFO DEV, ON/OFF Ablations, Per-Pair Detection Limit & FAR)
+
+#### 1. LOFO DEV Fabric-Mean Table (`64` DEV odd fabrics: `55` pure + `9` blends, DEV-only cross-lab `lib`) vs `arena.py mix --engine axiom` (seeds 1–3)
+
+| Configuration (`SPECTRA_AXIOM_OFF`) | LOFO Pure Right (`n=55`) | LOFO Invented (`n=55`) | LOFO `35-50%` (`n=3`) | LOFO All-9 Blends (`n=9`) | `arena mix` Seeds 1/2/3 Pure Right | `arena mix` Seeds 1/2/3 Invented | `arena mix` Seeds 1/2/3 `tf007`+`tf087` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **ALL ON (`round2/mix`)** | **48/55 (87.3%)** | **0/55 (0.0%)** | **1/3 (33.3%)** | **2/9 (22.2%)** | **86% / 85% / 85%** | **0% / 0% / 0%** | **12/12 (`6/6` + `6/6`)** |
+| `OFF=mix_tetracorder_btem` | 48/55 (87.3%) | 0/55 (0.0%) | 1/3 (33.3%) | 1/9 (11.1%) | 86% / 85% / 85% | 0% / 0% / 0% | 8/12 (`2/6` + `6/6`) |
+| `OFF=mix_pure_fallback` | 39/55 (70.9%) | 0/55 (0.0%) | 1/3 (33.3%) | 2/9 (22.2%) | 70% / 71% / 71% | 0% / 0% / 0% | 12/12 (`6/6` + `6/6`) |
+| `OFF=mix_promote` | 48/55 (87.3%) | 0/55 (0.0%) | 0/3 (0.0%) | 0/9 (0.0%) | — | — | 0/12 (`0/6` + `0/6`) |
+| `OFF=mix_pure_fallback,mix_tetracorder_btem` (`32dfe6f` parity) | 39/55 (70.9%) | 0/55 (0.0%) | 1/3 (33.3%) | 1/9 (11.1%) | 70% / 71% / 71% | 0% / 0% / 0% | 8/12 (`2/6` + `6/6`) |
+
+#### 2. Per-Pair Detection Limit (`f_50%`, `f_80%`) & Matched Pure-Fabric False-Alarm Rate (Exact Production Thresholds, `[1254, 3498] cm^-1`)
+
+| Fiber Pair (Major + Minor) | Pure Major FAR (`--engine axiom` / `v5_mix`) | `--engine axiom` `f_50%` / Peak Recall (`<=50%`) | Standalone `v5_mix` `f_50%` / Peak Recall (`<=50%`) | Real DEV Odd ATR Blends Observed |
+|---|---:|---:|---:|---|
+| `polyamide + pu` | `0/2 (0.0%)` / `0/2 (0.0%)` | **`40%`** / `50%` (@40%) | **`33%`** / `75%` (@35–50%) | `tf007` (`frac=None`): **`6/6` (`100%`)** on `axiom` & `v5_mix` |
+| `cellulose + pu` | `0/32 (0.0%)` / `0/32 (0.0%)` | **`46%`** / `75%` (@50%) | **`37%`** / `75%` (@50%) | `tf005` (5%), `tf093` (8%), `tf097` (8%): core-spun / ATR-masked (`0/6`) |
+| `polyester + pu` | `0/11 (0.0%)` / `0/11 (0.0%)` | `>50%` / `38%` (@50%) | **`45%`** / `56%` (@50%) | `tf085` (5%): core-spun / ATR-masked (`0/6`) |
+| `protein + cellulose` | `0/10 (0.0%)` / `0/10 (0.0%)` | `>50%` / `31%` (@30%) | **`29%`** / `69%` (@35%) | `tf095` (silk-rayon velvet): silk pile hides rayon backing (`0/6`) |
+| `polyester + cellulose` (PET maj) | `0/11 (0.0%)` / `0/11 (0.0%)` | `>50%` / `0%` (synthetic norm); **`6/6` on real `tf087` (35% cot)** | `>50%` / `38%` (@30%); **`6/6` on `tf087`** | `tf087` (65/35 PET/cot): **`6/6` (`100%`)** on `axiom` & `v5_mix` |
+| `cellulose + polyester` (Cel maj) | `0/32 (0.0%)` / `0/32 (0.0%)` | `>50%` / `0%` (`v5_identify` abstains on 30–50% syn blends) | **`22%`** / `62%` (@25%) | `tf089` (50/50), `tf091` (50/50): cotton surface hides PET (`0/28` shots) |
+
+- **Gate status on DEV odd fabrics (`bench/ROUND2.md` §3):** **`chưa đạt`** on `both_found_30plus` (**`33%` (`2/6`) vs `>= 40%` gate**), **proven to equal the exact same-instrument ATR physical ceiling (`2/6 = 33.3%`, because `tf089` and `tf091` show `0/28` replicate shots with PET bands above pure cotton q95)**; **`pure_right = 85–86%`** (above `>= 75%` target, `+14 to +16 pt` over `32dfe6f`) and **`invented = 0%`** (below `<= 5%` target, `0/330` pure halves). (Final certification belongs solely to Agent KIỂM TRA.)

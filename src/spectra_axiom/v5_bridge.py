@@ -26,6 +26,8 @@ from spectra_axiom.v5_identify import (
     identify_v5,
 )
 from spectra_axiom.v5_mix import (
+    _band_max as _mix_band_max,
+    _band_prom as _mix_band_prom,
     _get_index as _mix_get_index,
     _mask_aware_sg as _mix_mask_aware_sg,
     _primary_physics_penalty as _mix_primary_physics_penalty,
@@ -631,6 +633,61 @@ def _compute_unexplained_d1_energy(
     return float(max(0.0, 1.0 - min(best_r1, 1.0) ** 2))
 
 
+
+_MIX_OH_PRIMARIES: frozenset[str] = frozenset({"cellulose", "pvoh", "protein", "polyamide", "pu"})
+_MIX_AMIDE_PRIMARIES: frozenset[str] = frozenset({"protein", "polyamide", "pu", "polyimide"})
+_MIX_CO_PRIMARIES: frozenset[str] = frozenset({"polyester", "pu", "acrylic", "vinylester", "pc", "polyimide"})
+_MIX_MINERAL_GROUPS: frozenset[str] = frozenset({"silicate", "sulfate", "oxide", "carbonate"})
+
+
+def _mixture_aware_secondary_penalty(wn: np.ndarray, y: np.ndarray, g1: str, g2: str) -> float:
+    """Evaluate secondary functional-group penalty without penalizing bands natively brought by `g1`.
+
+    Preserves 100% of `g2`'s own required-band absence penalties and 100% of mineral penalties.
+    Disabled cleanly when `SPECTRA_AXIOM_OFF=mix_cross_group_physics`.
+    """
+    pen = float(_mix_primary_physics_penalty(wn, y, g2))
+    if is_feature_off("mix_cross_group_physics") or pen <= 0.0 or g2 in _MIX_MINERAL_GROUPS:
+        return pen
+    fin = np.isfinite(y)
+    if not np.any(fin):
+        return pen
+    ymax = float(np.max(y[fin]))
+    if ymax <= 1e-6:
+        return pen
+    yn = y / ymax
+
+    co = _mix_band_max(wn, yn, 1695.0, 1765.0)
+    co_prom = _mix_band_prom(wn, yn, 1700.0, 1765.0, flank=36.0)
+    am1 = _mix_band_max(wn, yn, 1615.0, 1675.0)
+    am1_prom = _mix_band_prom(wn, yn, 1615.0, 1675.0, flank=40.0)
+    am2 = _mix_band_max(wn, yn, 1505.0, 1570.0)
+    am2_prom = _mix_band_prom(wn, yn, 1505.0, 1570.0, flank=40.0)
+    nh_oh = _mix_band_max(wn, yn, 3180.0, 3550.0)
+
+    has_amide_doublet = (
+        am1 is not None and am2 is not None
+        and am1 >= 0.45 and am2 >= 0.18
+        and (am1_prom or 0.0) >= 0.15 and (am2_prom or 0.0) >= 0.12
+    )
+    has_strong_oh = nh_oh is not None and nh_oh >= 0.22
+    has_strong_co = co is not None and co >= 0.45 and (co_prom or 0.0) >= 0.25
+
+    if g1 in _MIX_AMIDE_PRIMARIES and has_amide_doublet and g2 not in ("polyamide", "protein", "pu", "epoxy", "polyimide"):
+        pen -= 0.35
+    if g1 in _MIX_OH_PRIMARIES and has_strong_oh and g2 in (
+        "olefin", "styrenic", "pvc", "fluoro", "diene", "chloroprene",
+        "silicone", "pom", "pc", "polyester", "acrylic", "vinylester", "peg",
+    ):
+        pen -= 0.22
+    if g1 in _MIX_CO_PRIMARIES and has_strong_co and g2 in (
+        "olefin", "styrenic", "pvc", "fluoro", "diene", "chloroprene",
+        "silicone", "pom", "peg", "polyamide",
+    ):
+        pen -= 0.22
+    return float(max(0.0, pen))
+
+
 def _fit_primary_bundle_s1(
     wn_lib: np.ndarray,
     y_grid: np.ndarray,
@@ -715,7 +772,7 @@ def _compute_blend_promotion_physics(
     else:
         y_grid = y_ok
 
-    sec_penalty = float(_mix_primary_physics_penalty(wn_lib, y_grid, secondary_group))
+    sec_penalty = float(_mixture_aware_secondary_penalty(wn_lib, y_grid, fam, secondary_group))
 
     noco2 = ~((wn_lib >= 2285.0) & (wn_lib <= 2420.0))
     fp_m = (wn_lib >= 650.0) & (wn_lib <= 1850.0) & noco2
