@@ -20,7 +20,7 @@ import math
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks, peak_widths, savgol_filter
+from spectra_axiom._fast_dsp import find_peaks, nnls, peak_widths, savgol_filter
 
 from spectra_axiom.axioms import AxiomDiagnostics
 from spectra_axiom.forensics import MeasurementForensics
@@ -2199,7 +2199,6 @@ def compute_dual_space_metrics(
     except Exception:
         pass
 
-    from scipy.optimize import nnls
 
     y_v = y_g[v_g]
     y_norm = float(np.linalg.norm(y_v))

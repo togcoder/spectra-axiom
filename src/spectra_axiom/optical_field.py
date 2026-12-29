@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks, hilbert
+from spectra_axiom._fast_dsp import find_peaks, hilbert
 
 from spectra_axiom.native_bridge import (
     c_fabry_perot_defringe,

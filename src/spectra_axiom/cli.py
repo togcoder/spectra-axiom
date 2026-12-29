@@ -24,7 +24,12 @@ def _configure_utf8_stdio() -> None:
 from typing import TYPE_CHECKING
 
 from spectra_axiom.i18n import SUPPORTED_LANGUAGES, normalize_lang, t
-from spectra_axiom.local_adaptation import analyze_with_lab_pack, load_lab_pack
+def _analyze_maybe_pack(spec, lab_pack, **kwargs):
+    if lab_pack is None:
+        return analyze_spectrum_full(spec, **kwargs)
+    from spectra_axiom.local_adaptation import analyze_with_lab_pack
+    return analyze_with_lab_pack(spec, lab_pack, **kwargs)
+
 from spectra_axiom.nomenclature import resolve_disposition, resolve_localized_label
 from spectra_axiom.opus_io import (
     OPTICAL_MODALITIES,
@@ -538,7 +543,11 @@ def main(argv: list[str] | None = None) -> int:
             print(res.get("message") or f"Downloaded {res['id']} -> {res.get('path')}")
         return 0
 
-    lab_pack = load_lab_pack(args.lab_pack) if args.lab_pack else None
+    if args.lab_pack:
+        from spectra_axiom.local_adaptation import load_lab_pack
+        lab_pack = load_lab_pack(args.lab_pack)
+    else:
+        lab_pack = None
 
     if args.mcp_stdio:
         from spectra_axiom.agent_protocol import run_mcp_stdio_server
@@ -761,7 +770,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.kk_recover:
         from spectra_axiom.frontier_physics import recover_kramers_kronig_dispersion
         rec_spec, kk_rep = recover_kramers_kronig_dispersion(spec, manual_phase_deg=args.phase_deg)
-        rec_l1, rec_dec = analyze_with_lab_pack(
+        rec_l1, rec_dec = _analyze_maybe_pack(
             rec_spec,
             lab_pack,
             basis=basis,
@@ -794,7 +803,7 @@ def main(argv: list[str] | None = None) -> int:
             auto_strip_nc_filter=not args.no_strip_nc_filter,
         )
         res_spec, sub_rep = subtract_reference_spectrum(spec, ref_spec, alpha=args.alpha)
-        res_l1, res_dec = analyze_with_lab_pack(
+        res_l1, res_dec = _analyze_maybe_pack(
             res_spec,
             lab_pack,
             basis=basis,
@@ -913,7 +922,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.process_gauges:
         from spectra_axiom.quant_assay import compute_industrial_process_gauges
 
-        _, dec_tmp = analyze_with_lab_pack(
+        _, dec_tmp = _analyze_maybe_pack(
             spec,
             lab_pack,
             basis=basis,
@@ -943,7 +952,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  #{h.rank} {h.chemical_class} | score={h.synthesis_score:.3f} (cos={h.forward_cosine:.3f}, recall={h.peak_recall:.2f}) | SMILES={h.repeat_unit_smiles}")
         return 0
 
-    report, decision = analyze_with_lab_pack(
+    report, decision = _analyze_maybe_pack(
         spec,
         lab_pack,
         basis=basis,
@@ -1006,20 +1015,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Disclaimer: {prov_dict['section_b_advisory_disclaimer']}")
             for h in prov_dict["section_b_hypotheses"]:
                 print(f"  - {h['title']} | {h['likely_sources']}")
-    payload_8d = _single_8d_payload(spec, src_path.name, report, decision, basis)
-    payload_8d["precision_profile"] = args.precision_profile
-    payload_8d["sample_meta"] = {
-        "nc_filter_stripped": bool(spec.metadata.get("nc_filter_stripped", False)),
-        "nc_filter_fraction": round(float(spec.metadata.get("nc_filter_fraction", 0.0)), 4),
-    }
-    if prov_dict is not None:
-        payload_8d["plant_provenance"] = prov_dict
-    _write_8d_if_requested(
-        args,
-        mode="single",
-        payload=payload_8d,
-        source_path=src_path,
-    )
+    if getattr(args, "report_8d", None):
+        payload_8d = _single_8d_payload(spec, src_path.name, report, decision, basis)
+        payload_8d["precision_profile"] = args.precision_profile
+        payload_8d["sample_meta"] = {
+            "nc_filter_stripped": bool(spec.metadata.get("nc_filter_stripped", False)),
+            "nc_filter_fraction": round(float(spec.metadata.get("nc_filter_fraction", 0.0)), 4),
+        }
+        if prov_dict is not None:
+            payload_8d["plant_provenance"] = prov_dict
+        _write_8d_if_requested(
+            args,
+            mode="single",
+            payload=payload_8d,
+            source_path=src_path,
+        )
     return 0
 
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks, peak_widths, savgol_filter
+from spectra_axiom._fast_dsp import find_peaks, median_filter_1d, peak_widths, savgol_filter
 
 from spectra_axiom.axioms import AxiomDiagnostics
 from spectra_axiom.opus_io import Spectrum
@@ -209,8 +209,7 @@ def evaluate_measurement_forensics(spec: Spectrum) -> MeasurementForensics:
 
     # Noise-scaled sustained negative dip artifact (5-pt rolling median prevents single Gaussian noise spikes at SNR~20 from tripping SATURATED)
     if raw_y.size >= 5:
-        from scipy.ndimage import median_filter
-        raw_med5 = median_filter(raw_y, size=5, mode="nearest")
+        raw_med5 = median_filter_1d(raw_y, size=5, mode="nearest")
         min_a_sustained = float(np.min(raw_med5))
     else:
         min_a_sustained = min_a

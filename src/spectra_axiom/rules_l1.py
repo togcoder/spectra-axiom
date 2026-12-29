@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.signal import find_peaks, peak_widths
+from spectra_axiom._fast_dsp import find_peaks, peak_widths
 
 from spectra_axiom.opus_io import Spectrum
 

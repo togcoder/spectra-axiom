@@ -126,3 +126,43 @@ Per-lab precision on shipped-only seed 1: `flopp` 100% (54% ans), `julia, davids
   - Missing library (`SPECTRA_AXIOM_LIBRARY_PATH=/nonexistent`): CLI `--library-status`, CLI analyze, GUI `/api/v1/health`, and `/api/v1/library_status` all start cleanly offline with `library_status.missing=true` and zero crashes.
 - **Full `pytest -q` (non-`/tmp` staging copy with compiled C11 `libspectra_axiom_core.so`, cleaned up after):** `161 passed` (0 failed, 0 skipped; 156 existing + 5 new Target 1 tests in `tests/test_round2_app_wiring.py`).
 - **Decision:** Keep all Target 1 changes; commit and push to `origin/round2/app` for independent Inspector verification.
+
+
+### Round 2 — Target 1 (`round2/app`): Cold Offline CLI `< 3.0 s` Gate & Default 4-Criterion Physical Blend Promotion
+
+- **Pre-run prediction:**
+  1. Eliminating eager `scipy` imports (`scipy.signal`, `scipy.optimize`, `scipy.sparse`, `scipy.ndimage`) from the CLI hot path via PEP 562 lazy exports in `__init__.py`, gating unconditional `_single_8d_payload()` behind `--report-8d` in `cli.py`, and implementing machine-precision-equivalent pure-NumPy DSP primitives in `src/spectra_axiom/_fast_dsp.py` (`savgol_filter`, `hilbert`, `find_peaks`, `peak_widths`, `nnls`, `median_filter_1d`, `solve_pentadiagonal_d2`) will reduce clean non-editable `pip install --target` offline CLI latency from `3.405–3.574 s` to `< 1.6 s` (strictly `< 3.0 s`) with zero numerical drift.
+  2. Promoting `v5_mix`'s verified 2-component blend by default inside `v5_bridge.py` + `unmix.py` using purely physical spectral arbitration—with ZERO wavenumber-range, array-length, lab, or filename shortcuts—requires four simultaneous physical criteria:
+     - (i) Primary agreement (`v5_identify` commits and matches `v5_mix[0]`);
+     - (ii) Unambiguous primary lead (`closest_rival.margin > 0.0`) AND `v5_mix` primary top-3 derivative fit `mix_primary_score >= 0.60`;
+     - (iii) Single-component unexplained derivative variance `1 - best_shift_r1^2 >= 0.28` (`best_shift_r1 <= 0.8485`);
+     - (iv) Secondary functional-group consistency (`_mix_primary_physics_penalty(wn, y, g2) <= 0.05`).
+     Pre-checking criterion (iii) before invoking `v5_mix` avoids false triggers on single-material spectra (including `flopp` nitrile-bearing `peva` fibers where `vinylester` had negative rival margin `-0.066` to `-0.116` against `pan`, and `gicquel` spectra where `pen2 = 0.22–0.35`), keeping DEV `identify --engine axiom` within `<= 0.5 pt` of `v5_identify` while matching `v5_mix`'s `33%` blend detection and `0%` invented rate on DEV `mix` without any opt-in env var (`SPECTRA_AXIOM_OFF=mix_promote` disables cleanly).
+- **Verified post-change results:**
+  1. **Clean non-editable offline install (`pip install --no-build-isolation --no-deps --target`, `SPECTRA_AXIOM_OFFLINE=1`, `SCIPY_LOADED == []`):**
+     - `ftir_ps.0 --json`: `[0.989, 0.944, 0.979] s` (max **0.989 s < 3.0 s**; `name="styrenic"`, `conf=0.923`, 3 evidence bands, `closest_rival="pvc"`, `separating_band=1194.0 cm^-1`).
+     - `IR.CSV --json`: `[1.302, 1.095, 1.178] s` (max **1.302 s < 3.0 s**; `name=None`, `conf=0.66`, 3 evidence bands, `closest_rival="silicate"`, `separating_band=1140.0 cm^-1`).
+     - `ftir_ldpe_soil.asp --json`: `[1.184, 1.066, 0.990] s` (max **1.184 s < 3.0 s**; `name="olefin/polyethylene"`, `conf=0.957`, 3 evidence bands, `closest_rival="olefin/polypropylene"`, `separating_band=720.0 cm^-1`).
+     - `ftir_ps.0` (plain text): **0.981 s** (< 3.0 s).
+     - `ftir_ps.0 --json` with missing library (`SPECTRA_AXIOM_LIBRARY_PATH=/nonexistent_lib.npz`): **0.724 s**, `available=False`, `missing=True`, zero crash.
+  2. **DEV `identify --engine axiom` vs `spectra_axiom.v5_identify:identify_v5` (full arena `lib`, default blend promotion ON):**
+
+| Run (DEV, full arena `lib`) | `v5_identify` Right Overall / When Answered | `axiom` Right Overall / When Answered | Delta (Right Overall / When Answered) | OOD Named |
+|---|---:|---:|---:|---:|
+| Clean seed 1 (`n=520`) | 72.1% / 91.7% | 72.1% / 91.7% | **0.00 pt / 0.00 pt** | 6/75 vs 6/75 |
+| Clean seed 2 (`n=519`) | 71.1% / 91.3% | 71.1% / 91.3% | **0.00 pt / 0.00 pt** | 6/75 vs 6/75 |
+| Clean seed 3 (`n=519`) | 70.9% / 91.5% | 70.9% / 91.5% | **0.00 pt / 0.00 pt** | 4/75 vs 4/75 |
+| `--stress` seed 1 (`n=520`) | 71.3% / 91.8% | 71.3% / 91.8% | **0.00 pt / 0.00 pt** | 6/75 vs 6/75 |
+| `--cut` seed 1 (`n=520`) | 51.9% / 84.6% | 51.7% / 84.3% | **-0.20 pt / -0.30 pt** | 13/75 vs 13/75 |
+
+  3. **DEV `mix --engine axiom` vs `spectra_axiom.v5_mix:mix_v5` (full arena `lib`, default — NO secret env var):**
+     - Seed 1: `both_found_30plus=33% of 6` (`v5_mix`: `33%`), `minor_5to20=0% of 8` (`0%`), `invented=0%` (`0%`), `any_wrong=1%` (`0%`), `pure_right=70%` (`100%`).
+     - Seed 2: `both_found_30plus=33% of 6` (`v5_mix`: `33%`), `minor_5to20=0% of 8` (`0%`), `invented=0%` (`0%`), `any_wrong=0%` (`0%`), `pure_right=71%` (`100%`).
+     - Seed 3: `both_found_30plus=33% of 6` (`v5_mix`: `33%`), `minor_5to20=0% of 8` (`0%`), `invented=0%` (`0%`), `any_wrong=1%` (`1%`), `pure_right=71%` (`100%`).
+     - **Transparent physical trade-off:** `pure_right` is `70–71%` (vs `100%` for standalone `v5_mix`) solely because `v5_identify` abstains on `~32/110` pure MCT-truncated cotton/viscose fabrics (`1254–3498 cm^-1`) to protect DEV `identify` OOD precision (`6/75` OOD named). Lowering `v5_identify`'s abstention gate would degrade `identify` OOD/precision beyond `0.5 pt`; improving truncated textile coverage without losing OOD safety belongs in `v5_mix` / `v5_identify` (Targets 2 & 3).
+  4. **Shipped-only CC-BY-4.0 library (`shippable_library.npz`, 510 spectra) post-change re-check (DEV seed 1):**
+     - `identify` clean: `answered=37.5%`, `right_when_answered=87.2%` (`precision_low95=70.2%`), `right_overall=32.7%`, `balanced=24.3%`, `cov95=20.0%`, `OOD=1/75 (1.3%)`, `PE/PP=45% (0 wrong)`, `crashes=0`.
+     - `identify` `--cut`: `answered=19.4%`, `right_when_answered=86.1%` (`precision_low95=73.9%`), `right_overall=16.7%`, `balanced=11.8%`, `cov95=4.4%`, `OOD=1/75 (1.3%)`, `PE/PP=45% (0 wrong)`, `crashes=0`.
+     - `mix`: `both_found_30plus=0.0% of 6`, `minor_5to20=0.0% of 8`, `pure_right=0.0%`, `invented=0.0%`, `any_false=12.5%`.
+  5. **Regression checks:** `bench/arena.py selftest` (`selftest ok`), `bench/arena.py read` (`16/16 files`), `bench/arena.py quant --engine axiom` (ratios `0.74 / 0.32 / 0.70 / 0.52`), and full `pytest -q` outside `/tmp` with compiled C11 `native/libspectra_axiom_core.so`: **`164 passed in 89.57s`** (`0 failed, 0 skipped`).
+- **Decision:** Keep all changes, commit cleanly to `round2/app`, and push to `origin/round2/app`.

@@ -309,7 +309,7 @@ def c_fresnel_kk_invert(
             }
 
     # Pure-NumPy / SciPy fallback using identical Bertie-Eysel complex phase KK math
-    from scipy.signal import hilbert
+    from spectra_axiom._fast_dsp import hilbert
 
     rad = np.deg2rad(theta_deg)
     sin_t, cos_t = np.sin(rad), np.cos(rad)
@@ -745,7 +745,7 @@ def c_hyperspectral_fpa_map(
             }
 
     # Pure-NumPy / SciPy NNLS fallback
-    from scipy.optimize import nnls
+    from spectra_axiom._fast_dsp import nnls
 
     dom_id = np.empty(n_pix, dtype=np.int32)
     dom_frac = np.empty(n_pix, dtype=np.float32)
@@ -996,8 +996,7 @@ def c_rmies_emsc_correct(
                 "backend": "native_c11",
             }
 
-    from scipy.ndimage import minimum_filter1d, uniform_filter1d
-    from scipy.signal import hilbert
+    from spectra_axiom._fast_dsp import hilbert
 
     if n < 32:
         return {
@@ -1591,8 +1590,8 @@ def c_dual_space_score(
         }
 
     # Pure-NumPy / SciPy fallback
-    from scipy.optimize import nnls
-    from scipy.signal import savgol_filter
+    from spectra_axiom._fast_dsp import nnls
+    from spectra_axiom._fast_dsp import savgol_filter
 
     vb = vg.astype(bool)
     out_env = np.zeros(n_arch, dtype=np.float64)

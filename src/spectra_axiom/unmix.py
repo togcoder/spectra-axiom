@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.optimize import nnls
-from scipy.signal import find_peaks
+from spectra_axiom._fast_dsp import find_peaks, nnls
 
 from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import (
@@ -1125,7 +1124,13 @@ def _apply_v5_engines(
             )
 
     def _apply_v5_verdict(res_name: str | None, res_fam: str | None, res_sp: str | None, res_conf: float) -> None:
-        promote_mix = promote_mix_to_verdict or (os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() == "1")
+        env_promote = os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip()
+        if env_promote == "0" or is_feature_off("mix_promote"):
+            promote_mix = False
+        elif promote_mix_to_verdict or env_promote == "1":
+            promote_mix = True
+        else:
+            promote_mix = bool(v5_res.blend_promoted)
         if promote_mix and len(v5_res.mixture_components) >= 2 and res_name is not None:
             blend_id = "+".join(v5_res.mixture_components)
             ep.family_id = blend_id
@@ -1205,6 +1210,8 @@ def _apply_v5_engines(
             # Preserve Vibrational-DOF T2_CHEMICAL_SUBCLASS cap (e.g., broad amorphous Si-O glass) while surfacing v5 evidence
             ep.identified_name = _ep_current_name()
             ep.engine_source = "v5_identify+v4_t2_cap"
+        elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
+            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
         elif ep_named and families_agree(v4_canon, v5_res.family_id):
             # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs while surfacing v5 evidence
             ep.identified_name = v5_res.name

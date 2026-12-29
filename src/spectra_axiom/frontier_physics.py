@@ -6,8 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.optimize import nnls
-from scipy.signal import find_peaks, hilbert
+from spectra_axiom._fast_dsp import find_peaks, hilbert, nnls
 
 from spectra_axiom.opus_io import (
     OPTICAL_MODALITIES,

@@ -210,3 +210,148 @@ def test_spectra_axiom_off_flags_and_optional_library_confirmation(monkeypatch: 
     res = libmod.download_optional_library("openspecy_nobaseline", confirm=False)
     assert res["downloaded"] is False
     assert res["requires_confirmation"] is True
+
+
+def test_fast_dsp_numerical_parity_against_scipy() -> None:
+    """Verify pure-NumPy _fast_dsp primitives match SciPy to machine/solver precision."""
+    from scipy.ndimage import median_filter as sp_median_filter
+    from scipy.optimize import nnls as sp_nnls
+    from scipy.signal import find_peaks as sp_find_peaks
+    from scipy.signal import hilbert as sp_hilbert
+    from scipy.signal import peak_widths as sp_peak_widths
+    from scipy.signal import savgol_filter as sp_savgol_filter
+    from scipy.sparse import diags as sp_diags
+    from scipy.sparse.linalg import spsolve as sp_spsolve
+
+    from spectra_axiom._fast_dsp import (
+        find_peaks,
+        hilbert,
+        median_filter_1d,
+        nnls,
+        peak_widths,
+        savgol_filter,
+        solve_pentadiagonal_d2,
+    )
+
+    rng = np.random.default_rng(42)
+    x = np.linspace(400.0, 4000.0, 600)
+    y = (
+        0.9 * np.exp(-0.5 * ((x - 1730.0) / 22.0) ** 2)
+        + 0.65 * np.exp(-0.5 * ((x - 1245.0) / 30.0) ** 2)
+        + 0.45 * np.exp(-0.5 * ((x - 2920.0) / 35.0) ** 2)
+        + 0.015 * rng.normal(size=x.size)
+    )
+
+    # Savitzky-Golay (deriv 0, 1, 2)
+    for deriv in (0, 1, 2):
+        a = savgol_filter(y, 11, 3, deriv=deriv)
+        b = sp_savgol_filter(y, 11, 3, deriv=deriv)
+        assert np.max(np.abs(a - b)) < 1e-11
+
+    # Hilbert transform
+    assert np.max(np.abs(hilbert(y) - sp_hilbert(y))) < 1e-12
+
+    # find_peaks (height, prominence, distance, width) + peak_widths
+    p1, pr1 = find_peaks(y, height=0.1, prominence=0.05, distance=5, width=2.0)
+    p2, pr2 = sp_find_peaks(y, height=0.1, prominence=0.05, distance=5, width=2.0)
+    assert np.array_equal(p1, p2)
+    assert np.max(np.abs(pr1["prominences"] - pr2["prominences"])) < 1e-12
+    w1 = peak_widths(y, p1, rel_height=0.5)
+    w2 = sp_peak_widths(y, p2, rel_height=0.5)
+    assert np.max(np.abs(w1[0] - w2[0])) < 1e-12
+
+    # NNLS
+    A = rng.uniform(0.0, 1.0, size=(120, 8))
+    b_vec = A @ np.array([0.5, 0.0, 1.2, 0.0, 0.3, 0.0, 0.8, 0.1]) + 0.02 * rng.normal(size=120)
+    c1, r1 = nnls(A, b_vec)
+    c2, r2 = sp_nnls(A, b_vec)
+    assert np.max(np.abs(c1 - c2)) < 1e-10
+    assert abs(r1 - r2) < 1e-10
+
+    # 1D median filter
+    assert np.max(np.abs(median_filter_1d(y, size=7) - sp_median_filter(y, size=7, mode="nearest"))) < 1e-15
+
+    # Pentadiagonal arPLS linear solver (W + lam * D2^T D2) z = W y
+    w = rng.uniform(0.1, 1.0, size=200)
+    rhs = w * y[:200]
+    lam = 1e5
+    z1 = solve_pentadiagonal_d2(w, y[:200], lam)
+    D2 = sp_diags([1.0, -2.0, 1.0], [0, 1, 2], shape=(198, 200), format="csc")
+    z2 = sp_spsolve(sp_diags(w, 0, format="csc") + lam * (D2.T @ D2), rhs)
+    assert np.max(np.abs(z1 - z2)) < 1e-8
+
+
+def test_lazy_init_preserves_all_exports_without_eager_scipy() -> None:
+    """Importing top-level `spectra_axiom` must not load SciPy, while every __all__ symbol resolves."""
+    import subprocess
+    import sys
+
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, spectra_axiom; "
+            "sc = [k for k in sys.modules if k.startswith('scipy')]; "
+            "assert sc == [], f'SciPy loaded eagerly: {sc[:5]}'; "
+            "assert spectra_axiom.__version__ == '4.2.0'; "
+            "assert len(spectra_axiom.__all__) >= 150; "
+            "print('OK')",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "OK" in probe.stdout
+
+    import spectra_axiom
+
+    for sym in spectra_axiom.__all__:
+        assert hasattr(spectra_axiom, sym), f"Missing lazy export: {sym}"
+
+
+def test_physical_blend_promotion_gate_and_toggle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 4-criterion physical blend gate blocks false promotions and honors SPECTRA_AXIOM_OFF=mix_promote."""
+    from spectra_axiom import v5_bridge
+
+    lib = libmod.get_active_library()
+    assert lib is not None
+    # Pure polystyrene from library has low unexplained_d1_energy -> must NOT promote a blend
+    ps_idx = int(np.flatnonzero(lib.group == "styrenic")[0])
+    res_pure = v5_bridge.run_v5_engines(lib.wn.astype(np.float64), lib.spectra[:, ps_idx].astype(np.float64), lib)
+    assert res_pure.name == "styrenic"
+    assert res_pure.blend_promoted is False
+    assert res_pure.unexplained_d1_energy is not None and res_pure.unexplained_d1_energy < 0.28
+
+    # Negative rival margin must block blend promotion even when unexplained_d1_energy is high
+    cache = v5_bridge._id_get_cache(lib)
+    q = v5_bridge._id_prepare_query(lib.wn.astype(np.float64), lib.spectra[:, ps_idx].astype(np.float64), cache)
+    promo_neg, _, _ = v5_bridge._compute_blend_promotion_physics(
+        lib.wn.astype(np.float64),
+        lib.spectra[:, ps_idx].astype(np.float64),
+        lib,
+        "styrenic",
+        "polyester",
+        cache,
+        q,
+        unexplained_energy=0.35,
+        rival_margin=-0.05,
+    )
+    assert promo_neg is False
+
+    # Secondary functional-group violation (e.g., pan without C≡N on pure PS) must block blend promotion
+    promo_pen, _, _ = v5_bridge._compute_blend_promotion_physics(
+        lib.wn.astype(np.float64),
+        lib.spectra[:, ps_idx].astype(np.float64),
+        lib,
+        "styrenic",
+        "pan",
+        cache,
+        q,
+        unexplained_energy=0.35,
+        rival_margin=0.10,
+    )
+    assert promo_pen is False
+
+    # SPECTRA_AXIOM_OFF=mix_promote disables blend promotion cleanly
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "mix_promote")
+    assert v5_bridge.is_feature_off("mix_promote") is True

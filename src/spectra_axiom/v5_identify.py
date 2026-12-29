@@ -10,8 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from scipy.optimize import nnls
-from scipy.signal import find_peaks, hilbert, savgol_filter
+from spectra_axiom._fast_dsp import find_peaks, hilbert, nnls, savgol_filter
 
 from spectra_axiom.opus_io import arpls_baseline
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks
+from spectra_axiom._fast_dsp import find_peaks
 
 from spectra_axiom.library import is_feature_off
 from spectra_axiom.v5_identify import (
@@ -24,7 +24,12 @@ from spectra_axiom.v5_identify import (
     _prepare_query as _id_prepare_query,
     identify_v5,
 )
-from spectra_axiom.v5_mix import mix_v5
+from spectra_axiom.v5_mix import (
+    _get_index as _mix_get_index,
+    _mask_aware_sg as _mix_mask_aware_sg,
+    _primary_physics_penalty as _mix_primary_physics_penalty,
+    mix_v5,
+)
 
 # Canonical mapping from v4.2.0 ontology family_ids to arena/v5 group names
 V4_FAMILY_TO_CANONICAL: dict[str, str] = {
@@ -208,6 +213,9 @@ class V5BridgeResult:
     mixture_components: list[str] = field(default_factory=list)
     winner_score: float | None = None
     engine_used: str = "v5_identify"
+    blend_promoted: bool = False
+    unexplained_d1_energy: float | None = None
+    mix_primary_score: float | None = None
 
 
 def _local_env_max(wn: np.ndarray, arr: np.ndarray, half_win_cm1: float = 18.0) -> np.ndarray:
@@ -420,6 +428,138 @@ def _norm_pos(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return a / mx if mx > 1e-9 else a
 
 
+# Purely physical blend-promotion thresholds (no wavenumber-range, array-length, lab, or filename checks):
+#   1) Primary agreement & unambiguous lead: v5_identify and v5_mix agree on primary material class AND
+#      primary leads its closest library rival in derivative+baseline score (margin > 0.0).
+#   2) Primary spectral fit: v5_mix primary top-3 derivative score >= 0.60 (rules out noisy/mismatched primaries).
+#   3) Unexplained single-component derivative variance: 1 - r1_best_shift^2 >= 0.28 (r1 <= 0.8485),
+#      meaning no single pure library spectrum of the winning primary explains >= 72% of derivative energy.
+#   4) Secondary functional-group physics consistency: _mix_primary_physics_penalty(wn, y, g2) <= 0.05
+#      (zero diagnostic functional-group contradiction for the proposed minor component).
+_BLEND_PROMOTE_MIN_PRIMARY_SCORE: float = 0.60
+_BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY: float = 0.28
+_BLEND_PROMOTE_MAX_SECONDARY_PENALTY: float = 0.05
+
+
+def _compute_unexplained_d1_energy(
+    fam: str,
+    cache: dict[str, Any],
+    q: dict[str, Any],
+) -> float | None:
+    """Compute 1 - best_shift_r1^2 against all library spectra of `fam` (< 1 ms)."""
+    rows = cache["group_rows"].get(fam)
+    if rows is None or rows.size == 0:
+        return None
+    D1 = cache["D1"][:, rows]
+    M1 = cache["M1"][:, rows]
+    D1_sq = cache["D1_sq"][:, rows]
+    best_r1 = -1.0
+    for si in range(len(_FINE_SHIFTS)):
+        qds = q["Q_d1"][si]
+        qm1s = q["Q_m1"][si]
+        r1s = (qds @ D1) / np.sqrt(np.maximum(((qds * qds) @ M1) * (qm1s @ D1_sq), 1e-12))
+        mx = float(np.max(r1s))
+        if mx > best_r1:
+            best_r1 = mx
+    if not np.isfinite(best_r1) or best_r1 < 0.0:
+        return None
+    return float(max(0.0, 1.0 - min(best_r1, 1.0) ** 2))
+
+
+def _compute_blend_promotion_physics(
+    wn_ok: np.ndarray,
+    y_ok: np.ndarray,
+    lib: Any,
+    fam: str,
+    secondary_group: str,
+    cache: dict[str, Any],
+    q: dict[str, Any],
+    *,
+    unexplained_energy: float | None = None,
+    rival_margin: float | None = None,
+) -> tuple[bool, float | None, float | None]:
+    """Evaluate purely physical residual-energy and functional-group arbitration for 2-component blend promotion."""
+    if unexplained_energy is None:
+        unexplained_energy = _compute_unexplained_d1_energy(fam, cache, q)
+    if unexplained_energy is None or unexplained_energy < _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY:
+        return False, unexplained_energy, None
+    if rival_margin is not None and rival_margin <= 0.0:
+        return False, unexplained_energy, None
+
+    # Evaluate primary top-3 derivative fit and secondary functional-group physics on v5_mix index
+    idx = _mix_get_index(lib)
+    wn_lib = idx["wn"]
+    if len(wn_ok) != len(wn_lib) or np.max(np.abs(wn_ok - wn_lib)) > 1e-3:
+        order = np.argsort(wn_ok)
+        wqs, yqs = wn_ok[order], y_ok[order]
+        y_grid = np.interp(wn_lib, wqs, yqs, left=np.nan, right=np.nan)
+        step = float(np.median(np.diff(wn_lib)))
+        for g_i in np.where(np.diff(wqs) > 4.0 * step)[0]:
+            y_grid[(wn_lib > wqs[g_i]) & (wn_lib < wqs[g_i + 1])] = np.nan
+    else:
+        y_grid = y_ok
+
+    sec_penalty = float(_mix_primary_physics_penalty(wn_lib, y_grid, secondary_group))
+    if sec_penalty > _BLEND_PROMOTE_MAX_SECONDARY_PENALTY:
+        return False, unexplained_energy, None
+
+    noco2 = ~((wn_lib >= 2285.0) & (wn_lib <= 2420.0))
+    fp_m = (wn_lib >= 650.0) & (wn_lib <= 1850.0) & noco2
+    yd1 = _mix_mask_aware_sg(y_grid, deriv=1, win=idx["win"], poly=idx["poly"], trim=idx["trim"])
+    y_inv = y_grid / (wn_lib / 1500.0)
+    yd1_inv = _mix_mask_aware_sg(y_inv, deriv=1, win=idx["win"], poly=idx["poly"], trim=idx["trim"])
+    valid_q = np.isfinite(yd1) & noco2
+    valid_fp = valid_q & fp_m
+    if int(np.sum(valid_q)) < 25:
+        return False, unexplained_energy, None
+
+    with np.errstate(all="ignore"):
+        ex_max_in = np.nanmax(idx["X"][valid_q, :], axis=0)
+        ex_max_fp = np.nanmax(idx["X"][valid_fp, :], axis=0) if int(np.sum(valid_fp)) >= 15 else ex_max_in
+    low_sig_full = ~np.isfinite(ex_max_in) | (ex_max_in < 0.25)
+    low_sig_fp = ~np.isfinite(ex_max_fp) | (ex_max_fp < 0.18)
+
+    def _cos_mat(q_vec: np.ndarray, D_mat: np.ndarray, mask: np.ndarray, low_sig: np.ndarray) -> np.ndarray:
+        if int(np.sum(mask)) < 15:
+            return np.zeros(D_mat.shape[1], dtype=np.float64)
+        qv = q_vec[mask]
+        qn = float(np.linalg.norm(qv))
+        if qn < 1e-12:
+            return np.zeros(D_mat.shape[1], dtype=np.float64)
+        qv = qv / qn
+        M = D_mat[mask, :]
+        fin_m = np.isfinite(M)
+        ov = fin_m.mean(axis=0)
+        M0 = np.where(fin_m, M, 0.0)
+        norms = np.linalg.norm(M0, axis=0)
+        sims = (M0.T @ qv) / (norms + 1e-12)
+        sims[(ov < 0.70) | low_sig | (norms < 0.08)] = -1.0
+        return sims
+
+    s_full = np.maximum.reduce([
+        _cos_mat(yd1, idx["D1"], valid_q, low_sig_full),
+        _cos_mat(yd1, idx["D1_har"], valid_q, low_sig_full),
+        _cos_mat(yd1_inv, idx["D1"], valid_q, low_sig_full),
+    ])
+    s_fp = np.maximum(
+        _cos_mat(yd1, idx["D1"], valid_fp, low_sig_fp),
+        _cos_mat(yd1, idx["D1_har"], valid_fp, low_sig_fp),
+    )
+    comb = 0.60 * s_full + 0.40 * s_fp
+    gi = np.where(idx["G"] == fam)[0]
+    if gi.size == 0:
+        return False, unexplained_energy, None
+    sc = np.sort(comb[gi])[::-1]
+    mix_primary_score = float(np.mean(sc[: min(3, sc.size)])) - _mix_primary_physics_penalty(wn_lib, y_grid, fam)
+
+    promote = (
+        mix_primary_score >= _BLEND_PROMOTE_MIN_PRIMARY_SCORE
+        and unexplained_energy >= _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+        and sec_penalty <= _BLEND_PROMOTE_MAX_SECONDARY_PENALTY
+    )
+    return promote, unexplained_energy, mix_primary_score
+
+
 def run_v5_engines(
     wn: np.ndarray,
     y: np.ndarray,
@@ -428,7 +568,7 @@ def run_v5_engines(
     run_mix: bool = True,
     extract_evidence: bool = True,
 ) -> V5BridgeResult:
-    """Run `v5_identify` (exact) and optionally `v5_mix` plus evidence/rival/separating band extraction."""
+    """Run `v5_identify` (exact) and physical residual-gated `v5_mix` plus evidence/rival/separating band extraction."""
     ok = np.isfinite(wn) & np.isfinite(y)
     if int(np.sum(ok)) < 10:
         return V5BridgeResult(name=None, confidence=0.0, family_id=None, species_id=None)
@@ -448,109 +588,158 @@ def run_v5_engines(
             fam = pred
             sp = None
 
-    mix_parts: list[str] = []
-    if run_mix and not is_feature_off("v5_mix"):
-        try:
-            raw_mix = mix_v5(wn_ok, y_ok, lib)
-            if isinstance(raw_mix, list):
-                mix_parts = [str(p) for p in raw_mix if p]
-        except Exception:
-            mix_parts = []
-
     evidence_bands: list[dict[str, Any]] = []
     closest_rival: dict[str, Any] | None = None
     separating_band: dict[str, Any] | None = None
     winner_score: float | None = None
-
-    if extract_evidence and not is_feature_off("evidence_bands"):
+    rival_margin: float | None = None
+    blend_promoted = False
+    unexplained_d1_energy: float | None = None
+    mix_primary_score: float | None = None
+    want_evidence = extract_evidence and not is_feature_off("evidence_bands")
+    want_mix = run_mix and not is_feature_off("v5_mix")
+    mix_parts: list[str] = [fam] if (want_mix and fam is not None) else []
+    cache: dict[str, Any] | None = None
+    q: dict[str, Any] | None = None
+    if want_evidence or (want_mix and pred is not None and fam is not None):
         try:
             cache = _id_get_cache(lib)
             q = _id_prepare_query(wn_ok, y_ok, cache)
-            if q is not None:
-                ranked = _compute_group_ranking(q, cache)
-                wn_grid = cache["wn"]
-                valid_q = q["valid_good"].astype(bool)
-                q_norm = _norm_pos(q["bc_clean"], valid_q)
-                BC = cache["BC"]
-                mcls = cache["mcls"]
+        except Exception:
+            cache = None
+            q = None
 
-                win_group = fam
-                win_col: int | None = None
-                riv_group: str | None = None
-                riv_col: int | None = None
-                riv_score: float | None = None
+    if want_evidence and cache is not None and q is not None:
+        try:
+            ranked = _compute_group_ranking(q, cache)
+            wn_grid = cache["wn"]
+            valid_q = q["valid_good"].astype(bool)
+            q_norm = _norm_pos(q["bc_clean"], valid_q)
+            BC = cache["BC"]
+            mcls = cache["mcls"]
 
-                # Locate winner column
-                if win_group is not None:
-                    for sc, gn, col in ranked:
-                        if gn == win_group:
-                            winner_score = sc
-                            win_col = col
-                            break
-                elif ranked:
-                    winner_score, win_group, win_col = ranked[0]
+            win_group = fam
+            win_col: int | None = None
+            riv_group: str | None = None
+            riv_col: int | None = None
+            riv_score: float | None = None
 
-                # Handle PE vs PP intra-family rival when winner is olefin/polyethylene or olefin/polypropylene
-                if sp in ("polyethylene", "polypropylene") and win_group == "olefin":
-                    rows_ol = cache["group_rows"].get("olefin", np.array([], dtype=np.int64))
-                    if rows_ol.size:
-                        c0 = _FINE_SHIFTS.index(0.0)
-                        qd, qm1 = q["Q_d1"][c0], q["Q_m1"][c0]
-                        qb, qmb = q["Q_bc"][c0], q["Q_mbc"][c0]
-                        D1, M1, D1_sq = cache["D1"][:, rows_ol], cache["M1"][:, rows_ol], cache["D1_sq"][:, rows_ol]
-                        BC_o, MBC_o, BC_sq_o = BC[:, rows_ol], cache["MBC"][:, rows_ol], cache["BC_sq"][:, rows_ol]
-                        r1 = (qd @ D1) / np.sqrt(np.maximum(((qd * qd) @ M1) * (qm1 @ D1_sq), 1e-12))
-                        rb = (qb @ BC_o) / np.sqrt(np.maximum(((qb * qb) @ MBC_o) * (qmb @ BC_sq_o), 1e-12))
-                        sc_ol = 0.55 * r1 + 0.45 * rb
-                        opp_kw = "polypropylene" if sp == "polyethylene" else "polyethylene"
-                        self_kw = sp
-                        self_idx = [k for k, r in enumerate(rows_ol) if self_kw in str(mcls[r]).lower()]
-                        opp_idx = [k for k, r in enumerate(rows_ol) if opp_kw in str(mcls[r]).lower()]
-                        if self_idx:
-                            b_self = self_idx[int(np.argmax(sc_ol[self_idx]))]
-                            win_col = int(rows_ol[b_self])
-                            winner_score = float(sc_ol[b_self])
-                        if opp_idx:
-                            b_opp = opp_idx[int(np.argmax(sc_ol[opp_idx]))]
-                            opp_sc = float(sc_ol[b_opp])
-                            # Compare against best non-olefin rival
-                            other_top = next(((sc, gn, col) for sc, gn, col in ranked if gn != "olefin"), None)
-                            if other_top is None or opp_sc >= other_top[0]:
-                                riv_group = f"olefin/{opp_kw}"
-                                riv_col = int(rows_ol[b_opp])
-                                riv_score = opp_sc
+            # Locate winner column
+            if win_group is not None:
+                for sc, gn, col in ranked:
+                    if gn == win_group:
+                        winner_score = sc
+                        win_col = col
+                        break
+            elif ranked:
+                winner_score, win_group, win_col = ranked[0]
 
-                if riv_group is None:
-                    for sc, gn, col in ranked:
-                        if gn != win_group:
-                            riv_group = gn
-                            riv_col = col
-                            riv_score = sc
-                            break
+            # Handle PE vs PP intra-family rival when winner is olefin/polyethylene or olefin/polypropylene
+            if sp in ("polyethylene", "polypropylene") and win_group == "olefin":
+                rows_ol = cache["group_rows"].get("olefin", np.array([], dtype=np.int64))
+                if rows_ol.size:
+                    c0 = _FINE_SHIFTS.index(0.0)
+                    qd, qm1 = q["Q_d1"][c0], q["Q_m1"][c0]
+                    qb, qmb = q["Q_bc"][c0], q["Q_mbc"][c0]
+                    D1, M1, D1_sq = cache["D1"][:, rows_ol], cache["M1"][:, rows_ol], cache["D1_sq"][:, rows_ol]
+                    BC_o, MBC_o, BC_sq_o = BC[:, rows_ol], cache["MBC"][:, rows_ol], cache["BC_sq"][:, rows_ol]
+                    r1 = (qd @ D1) / np.sqrt(np.maximum(((qd * qd) @ M1) * (qm1 @ D1_sq), 1e-12))
+                    rb = (qb @ BC_o) / np.sqrt(np.maximum(((qb * qb) @ MBC_o) * (qmb @ BC_sq_o), 1e-12))
+                    sc_ol = 0.55 * r1 + 0.45 * rb
+                    opp_kw = "polypropylene" if sp == "polyethylene" else "polyethylene"
+                    self_kw = sp
+                    self_idx = [k for k, r in enumerate(rows_ol) if self_kw in str(mcls[r]).lower()]
+                    opp_idx = [k for k, r in enumerate(rows_ol) if opp_kw in str(mcls[r]).lower()]
+                    if self_idx:
+                        b_self = self_idx[int(np.argmax(sc_ol[self_idx]))]
+                        win_col = int(rows_ol[b_self])
+                        winner_score = float(sc_ol[b_self])
+                    if opp_idx:
+                        b_opp = opp_idx[int(np.argmax(sc_ol[opp_idx]))]
+                        opp_sc = float(sc_ol[b_opp])
+                        other_top = next(((sc, gn, col) for sc, gn, col in ranked if gn != "olefin"), None)
+                        if other_top is None or opp_sc >= other_top[0]:
+                            riv_group = f"olefin/{opp_kw}"
+                            riv_col = int(rows_ol[b_opp])
+                            riv_score = opp_sc
 
-                win_norm = _norm_pos(BC[:, win_col], valid_q) if win_col is not None else None
-                riv_norm = _norm_pos(BC[:, riv_col], valid_q) if riv_col is not None else None
+            if riv_group is None:
+                for sc, gn, col in ranked:
+                    if gn != win_group:
+                        riv_group = gn
+                        riv_col = col
+                        riv_score = sc
+                        break
 
-                evidence_bands = _extract_three_evidence_bands(wn_grid, q_norm, win_norm, valid_q)
+            win_norm = _norm_pos(BC[:, win_col], valid_q) if win_col is not None else None
+            riv_norm = _norm_pos(BC[:, riv_col], valid_q) if riv_col is not None else None
 
-                if riv_group is not None and riv_score is not None:
-                    margin = (winner_score - riv_score) if winner_score is not None else None
-                    closest_rival = {
-                        "name": riv_group,
-                        "score": round(float(riv_score), 4),
-                        "margin": round(float(margin), 4) if margin is not None else None,
-                    }
-                    separating_band = _extract_separating_band(
-                        wn_grid,
-                        q_norm,
-                        win_norm,
-                        riv_norm,
-                        valid_q,
-                        winner_name=pred or (win_group or "unknown"),
-                        rival_name=riv_group,
-                    )
+            evidence_bands = _extract_three_evidence_bands(wn_grid, q_norm, win_norm, valid_q)
+
+            if riv_group is not None and riv_score is not None:
+                margin = (winner_score - riv_score) if winner_score is not None else None
+                rival_margin = margin
+                closest_rival = {
+                    "name": riv_group,
+                    "score": round(float(riv_score), 4),
+                    "margin": round(float(margin), 4) if margin is not None else None,
+                }
+                separating_band = _extract_separating_band(
+                    wn_grid,
+                    q_norm,
+                    win_norm,
+                    riv_norm,
+                    valid_q,
+                    winner_name=pred or (win_group or "unknown"),
+                    rival_name=riv_group,
+                )
         except Exception:
             pass
+
+    # Pre-check single-component unexplained derivative variance (< 1 ms) before invoking v5_mix.
+    # Only run v5_mix when single-component fit leaves >= 28% unexplained derivative energy
+    # (or when evidence wasn't computed and mix is explicitly requested).
+    if want_mix and cache is not None and q is not None and pred is not None and fam is not None:
+        try:
+            unexplained_d1_energy = _compute_unexplained_d1_energy(fam, cache, q)
+        except Exception:
+            unexplained_d1_energy = None
+
+    should_run_mix = want_mix and (
+        unexplained_d1_energy is None
+        or unexplained_d1_energy >= _BLEND_PROMOTE_MIN_UNEXPLAINED_D1_ENERGY
+    )
+    if should_run_mix and pred is not None:
+        try:
+            raw_mix = mix_v5(wn_ok, y_ok, lib)
+            if isinstance(raw_mix, list) and raw_mix:
+                mix_parts = [str(p) for p in raw_mix if p]
+        except Exception:
+            pass
+
+    if (
+        cache is not None
+        and q is not None
+        and pred is not None
+        and fam is not None
+        and len(mix_parts) >= 2
+        and fam == mix_parts[0]
+        and not is_feature_off("mix_promote")
+    ):
+        try:
+            blend_promoted, unexplained_d1_energy, mix_primary_score = _compute_blend_promotion_physics(
+                wn_ok,
+                y_ok,
+                lib,
+                fam,
+                mix_parts[1],
+                cache,
+                q,
+                unexplained_energy=unexplained_d1_energy,
+                rival_margin=rival_margin,
+            )
+        except Exception:
+            blend_promoted = False
 
     return V5BridgeResult(
         name=pred,
@@ -562,9 +751,11 @@ def run_v5_engines(
         separating_band=separating_band,
         mixture_components=mix_parts,
         winner_score=round(float(winner_score), 4) if winner_score is not None else None,
-        engine_used="v5_identify",
+        engine_used="v5_identify+v5_mix" if blend_promoted else "v5_identify",
+        blend_promoted=blend_promoted,
+        unexplained_d1_energy=round(float(unexplained_d1_energy), 4) if unexplained_d1_energy is not None else None,
+        mix_primary_score=round(float(mix_primary_score), 4) if mix_primary_score is not None else None,
     )
-
 
 def extract_physics_fallback_summary(spec: Any, ep: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None]:
     """Derive 3 evidence_bands, closest_rival, and separating_band from v4.2.0 physics when no library is loaded."""

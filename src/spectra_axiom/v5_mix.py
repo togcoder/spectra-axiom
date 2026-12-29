@@ -19,8 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 import numpy as np
-from scipy.optimize import nnls
-from scipy.signal import savgol_filter
+from spectra_axiom._fast_dsp import nnls, savgol_filter
 
 _LIB_CACHE: dict[int, dict[str, Any]] = {}
 
