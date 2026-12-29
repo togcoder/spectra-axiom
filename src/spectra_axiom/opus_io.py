@@ -552,12 +552,16 @@ def condition_spectrum(
             absorbance = absorbance[m_mid]
             midir_isolated = True
 
+    # Pure NIR / short-wave IR scan (entirely above Mid-IR fundamentals, e.g. 4000-10000 cm^-1):
+    # preserve native wavenumber grid and broad overtone/combination absorbance without Mid-IR arPLS distortion.
+    is_nir_only = (not midir_isolated) and float(wn[0]) >= 3500.0 and float(wn[-1]) > 4200.0
+
     raw_wn = wn.copy()
     raw_abs = absorbance.copy()
 
     # v3.0 Thick-film transmission saturation compression (A_span >= 2.2 AU)
     eff_mod_pre = modality.strip().lower() if modality else "auto"
-    if auto_relief_thick_transmission and eff_mod_pre == "transmission" and float(np.nanmax(absorbance) - np.nanmin(absorbance)) >= 2.2:
+    if (not is_nir_only) and auto_relief_thick_transmission and eff_mod_pre == "transmission" and float(np.nanmax(absorbance) - np.nanmin(absorbance)) >= 2.2:
         y_base = absorbance - float(np.nanmin(absorbance))
         absorbance = 2.0 * np.log1p(np.clip(y_base, 0.0, None) / 2.0)
 
@@ -566,7 +570,7 @@ def condition_spectrum(
     nc_filter_drowned = False
     nc_filter_fraction = 0.0
     nc_mask_wins: list[tuple[float, float]] = []
-    if auto_strip_nc_filter:
+    if auto_strip_nc_filter and not is_nir_only:
         y_nc_clean, nc_det, nc_frac, nc_wins = detect_and_strip_nc_filter(wn, absorbance)
         if nc_det:
             nc_filter_fraction = round(float(nc_frac), 4)
@@ -577,7 +581,7 @@ def condition_spectrum(
                 nc_mask_wins = nc_wins
                 absorbance = y_nc_clean
 
-    if grid_step_cm1 is not None and grid_step_cm1 > 0:
+    if (not is_nir_only) and grid_step_cm1 is not None and grid_step_cm1 > 0:
         start = np.ceil(wn[0] / grid_step_cm1) * grid_step_cm1
         stop = np.floor(wn[-1] / grid_step_cm1) * grid_step_cm1
         if stop > start + 5.0 * grid_step_cm1:
@@ -656,6 +660,10 @@ def condition_spectrum(
             modality_provenance = "filename_heuristic"
             modality_verified = False
         # 3. Spectral range fallback (unverified)
+        elif is_nir_only:
+            effective_modality = "transmission"
+            modality_provenance = "nir_range_fallback"
+            modality_verified = False
         elif float(wn[0]) >= 580.0:
             effective_modality = "micro_mct"
             modality_provenance = "range_fallback"
@@ -679,7 +687,7 @@ def condition_spectrum(
     meta["modality_verified"] = modality_verified
     meta["grid_step_cm1"] = float(np.median(np.diff(wn)))
 
-    if mask_co2:
+    if mask_co2 and not is_nir_only:
         lo, hi = CO2_MASK_RANGE
         valid_mask &= ~((wn >= lo) & (wn <= hi))
         mask_ranges["co2_narrow"] = [(lo, hi)]
@@ -722,27 +730,35 @@ def condition_spectrum(
     if not np.all(valid_mask) and np.sum(valid_mask) >= 5:
         y_for_baseline[~valid_mask] = np.interp(wn[~valid_mask], wn[valid_mask], absorbance[valid_mask])
 
-    # Adaptive Mie / Carbon-Black curved baseline stiffness
-    eff_lam = float(arpls_lam)
-    m_hi_b = wn >= 3600.0
-    m_lo_b = (wn >= max(float(wn[0]), 650.0)) & (wn <= max(float(wn[0]) + 150.0, 800.0))
-    if np.any(m_hi_b) and np.any(m_lo_b):
-        raw_tilt = abs(float(np.median(y_for_baseline[m_hi_b]) - np.median(y_for_baseline[m_lo_b])))
-        if micro_mode or raw_tilt > 0.25:
-            eff_lam = min(eff_lam, 2e4)
+    if is_nir_only:
+        baseline = np.zeros_like(absorbance)
+        corrected = absorbance.copy()
+        sigma_noise = estimate_noise_sigma(wn, corrected, valid_mask)
+        p_scale = float(max(np.ptp(corrected[valid_mask]), 1e-4)) if np.any(valid_mask) else 1e-4
+        raw_snr, _raw_sig = estimate_raw_snr(raw_wn, raw_abs, p_scale)
+        wv_detected, wv_spikes, wv_suppressed = False, 0, False
+    else:
+        # Adaptive Mie / Carbon-Black curved baseline stiffness
+        eff_lam = float(arpls_lam)
+        m_hi_b = wn >= 3600.0
+        m_lo_b = (wn >= max(float(wn[0]), 650.0)) & (wn <= max(float(wn[0]) + 150.0, 800.0))
+        if np.any(m_hi_b) and np.any(m_lo_b):
+            raw_tilt = abs(float(np.median(y_for_baseline[m_hi_b]) - np.median(y_for_baseline[m_lo_b])))
+            if micro_mode or raw_tilt > 0.25:
+                eff_lam = min(eff_lam, 2e4)
 
-    baseline = arpls_baseline(y_for_baseline, lam=eff_lam)
-    corrected = absorbance - baseline
-    sigma_noise = estimate_noise_sigma(wn, corrected, valid_mask)
-    p_scale = float(max(np.max(corrected[valid_mask]), 1e-4)) if np.any(valid_mask) else 1e-4
-    raw_snr, _raw_sig = estimate_raw_snr(raw_wn, raw_abs, p_scale)
+        baseline = arpls_baseline(y_for_baseline, lam=eff_lam)
+        corrected = absorbance - baseline
+        sigma_noise = estimate_noise_sigma(wn, corrected, valid_mask)
+        p_scale = float(max(np.max(corrected[valid_mask]), 1e-4)) if np.any(valid_mask) else 1e-4
+        raw_snr, _raw_sig = estimate_raw_snr(raw_wn, raw_abs, p_scale)
 
-    # Proactive Interceptor 1: Rovibrational Atmospheric Water-Vapor Comb Detection & Suppression
-    wv_detected, wv_spikes = detect_water_vapor_comb(wn, corrected, valid_mask, sigma_noise, p_scale)
-    wv_suppressed = False
-    if (wv_detected or micro_mode) and suppress_water_vapor and wv_spikes >= 6:
-        corrected = suppress_water_vapor_comb(wn, corrected)
-        wv_suppressed = True
+        # Proactive Interceptor 1: Rovibrational Atmospheric Water-Vapor Comb Detection & Suppression
+        wv_detected, wv_spikes = detect_water_vapor_comb(wn, corrected, valid_mask, sigma_noise, p_scale)
+        wv_suppressed = False
+        if (wv_detected or micro_mode) and suppress_water_vapor and wv_spikes >= 6:
+            corrected = suppress_water_vapor_comb(wn, corrected)
+            wv_suppressed = True
 
     # Proactive Interceptor 2: SNR-Adaptive Peak-Preserving Denoising (10 <= SNR < 28, or micro_mode with SNR < 40)
     denoised_applied = False
@@ -764,6 +780,7 @@ def condition_spectrum(
     meta["nc_filter_drowned"] = nc_filter_drowned
     meta["nc_filter_fraction"] = nc_filter_fraction
     meta["midir_window_isolated"] = midir_isolated
+    meta["spectral_domain"] = "nir" if is_nir_only else "mid_ir"
     if raw_full_range is not None:
         meta["raw_range_cm1"] = raw_full_range
 
