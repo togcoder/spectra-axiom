@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -47,9 +48,36 @@ CACHE = Path(os.environ.get("ARENA_CACHE", ROOT / "bench" / ".cache"))
 LIB_URL = "https://d2jrxerjcsjhs7.cloudfront.net/nobaseline.rds"
 LIB_SHA = "f7eedc12528e2cf4cfe688c49f74377618370c89f855aaf5c46b92c9c8b0c6f0"
 
+VERSION = 2   # scores of different versions are not comparable; the changes are listed in bench/README.md
 # Labs already used to tune v2.0-v4.2 can only ever be DEV. Every other lab is EXAM.
 # Moore and Kimmel are DEV too, so that minerals and out-of-scope materials can be worked on.
-DEV_LABS = ("primpke", "julia, davidson", "rachel kozloski", "flopp", "moore institute for plastic pollution research", "kimmel_center")
+# Gicquel was EXAM in version 1. Its results have been discussed in the open, so it can only be DEV now.
+DEV_LABS = ("primpke", "julia, davidson", "rachel kozloski", "flopp", "moore institute for plastic pollution research", "kimmel_center", "gicquel et al. 2024")
+KIT_LAB = "elise granek and kellie teague"   # also the textile lab of `mix`
+# Commercial reference polymers (scipoly) and everyday lab goods (plc): the material is in the name, one question per object,
+# all its replicates averaged. A split of its own, because these spectra stop at 1254 cm-1: half the fingerprint is missing,
+# so the right answer is often silence and the score says nothing about a normal full-range ATR spectrum. Left out: copolymers that span two groups, paints, and goods with no stated material.
+KIT_RANGE = (1254, 3498)
+# plc038 is sold as polycarbonate but shows only its polyethylene protective film.
+KIT = {}
+for _g, _ids in {
+    "styrenic": "s68 s69 s86 s87 s93 s94 p19 p26", "diene": "s1 s2 s3 s89 s92 p2 p11", "acrylic": "s4 s38 s39 s44 s57 s58 s59 s60 s62 s63",
+    "cellulose": "s5 s6 s7 s8 s9 s10 s11 s12 s23 s24 s25 s26 p1 p7 p16 p18 p25 p35 p39 p43 p47 p48",
+    "olefin": "s42 s50 s52 s53 s64 s67 p4 p13 p14 p17 p24 p27 p28 p29 p36 p44 p49 p61", "vinylester": "s16 s17 s18 s19 s20 s21 s74 s75",
+    "polyamide": "s29 s30 s31 s32 s33 s41 p23 p33", "epoxy": "s34", "pom": "s35", "pan": "s40", "polyester": "s43 s45 p5 p41 p45 p62", "pc": "s46 s47 p15",
+    "ppe": "s48", "peg": "s54 s55 s56", "sulfone": "s65 s71", "pps": "s66", "fluoro": "s72 s82 p37", "pvoh": "s76 s77 s78", "pvc": "s80 s81",
+    "silicone": "p30", "protein": "s100 p46 p58 p59", "OOD": "s27 s28 s36 s37 s73 s83 s85",
+}.items():
+    KIT.update({("scipoly" if t[0] == "s" else "plc") + f"{int(t[1:]):03d}": _g for t in _ids.split()})
+# Label audit: every item was checked for the bands its label requires. Dropped only when the spectrum shows ANOTHER
+# material or a broken axis; saturated, noisy and contaminated spectra of the right material stay in.
+UNSOUND = {
+    ("gicquel et al. 2024", "epoxide_ref"): "no 1510, but 1716 + 1242 + 1098 + 726: PET",
+    ("gicquel et al. 2024", "polychloroprene_ref"): "1002 + 666 + 3672: talc",
+    ("primpke", "tpcldpe"): "696 + 756 + 1494 + 1602 + 966: styrene-butadiene",
+    ("chabuka et al. 2020", None): "axis stretched: CH2 bands at 738, 1482 and 2982",
+}
+UNSOUND_ROWS = {42929: "filed as hematite, shows cellulose"}
 MAX_REPEATS = 8   # one lab measured one object up to 100 times; repeats are not new evidence
 # What a plastics/electronics plant meets every week. Reported separately so rare easy classes cannot hide a gap here.
 COMMON = ("olefin", "polyester", "polyamide", "styrenic", "vinylester", "pvc", "acrylic", "pu", "epoxy", "silicone", "fluoro", "pc", "pom", "cellulose", "carbonate", "silicate")
@@ -137,6 +165,15 @@ def label(m: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     grp[np.asarray(cls.isin(OOD_CLASSES) | (m.organization == "swgdrug"))] = "OOD"   # drugs: upstream files them as 'mineral'
     ep = np.asarray(name == "ep")                                                    # upstream bug: 'ep' = ethylene-propylene, filed as epoxy
     grp[ep] = "olefin"
+    kit = np.asarray(m.organization == KIT_LAB) & np.asarray(name.str.match(r"(scipoly|plc)\d{3}_"))
+    for i in np.flatnonzero(kit):                                                    # upstream classes of this lab are partly wrong
+        grp[i] = KIT.get(name.iloc[i].split("_")[0], "")
+    bad = np.zeros(len(m), bool)
+    lab = m.organization.astype(str).map(_lab)
+    for (l, item), _why in UNSOUND.items():
+        bad |= np.asarray((lab == l) & ((name == item) if item else True))
+    bad[[i for i in UNSOUND_ROWS if i < len(m)]] = True
+    grp[bad] = ""
     vague = m.material.astype(str).str.lower().isin(["other", "other plastic"]) | name.str.contains(BAD_NAME, regex=True)
     vague |= m.material_form.astype(str).eq("paint") | ep
     return grp.astype(str), np.asarray((grp != "") & ~vague)
@@ -171,13 +208,27 @@ def load() -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
     return np.load(CACHE / "lib_wn.npy"), np.load(CACHE / "lib.npy", mmap_mode="r"), m
 
 
-def pick(wn, x, m, split: str, per_group: int, seed: int) -> np.ndarray:
-    """Round-robin over labs inside each group, so one big lab cannot carry the score."""
+def pick(wn, x, m, split: str, per_group: int, seed: int) -> list[tuple[int, ...]]:
+    """Questions, each a tuple of library rows to average. Round-robin over labs inside each group, so one big lab
+    cannot carry the score. Copies of a spectrum inside a lab count once. `kit`: one question per object."""
+    if split == "kit":
+        k = m[(m.lab == KIT_LAB) & m.spectrum_identity.astype(str).str.match(r"(scipoly|plc)\d{3}_") & (m.group != "")]
+        return [tuple(map(int, d.index)) for _, d in k.groupby("spectrum_identity")]
     core = (wn >= 800) & (wn <= 3050)
     covered = np.isfinite(np.asarray(x[core])).mean(0) > 0.93
     sn = pd.to_numeric(m.sn, errors="coerce").fillna(0)
-    ok = m.query_ok & covered & (sn >= 10) & (m.lab.isin(DEV_LABS) == (split == "dev"))
-    rng, out = np.random.default_rng(seed), []
+    ok = m.query_ok & covered & (sn >= 10) & (m.lab.isin(DEV_LABS) == (split == "dev")) & (m.lab != KIT_LAB)
+    rng, out, seen = np.random.default_rng(seed), [], {}
+
+    def fresh(i):
+        y = np.nan_to_num(np.asarray(x[:, i], float))
+        y = (y - y.mean()) / (np.linalg.norm(y - y.mean()) or 1)
+        old = seen.setdefault(m.lab[i], [])
+        if any(y @ o > .99999 for o in old):
+            return False
+        old.append(y)
+        return True
+
     for g, d in m[ok].groupby("group"):
         d = d.loc[rng.permutation(d.index)]
         d = d[d.groupby(["lab", "spectrum_identity"], dropna=False).cumcount() < MAX_REPEATS]
@@ -186,14 +237,21 @@ def pick(wn, x, m, split: str, per_group: int, seed: int) -> np.ndarray:
         n = 0
         while n < cap and any(piles):
             for p in piles:
-                if p and n < cap:
-                    out.append(int(p.pop()))
-                    n += 1
-    return np.array(out)
+                while p and n < cap:
+                    i = int(p.pop())
+                    if fresh(i):
+                        out.append((i,))
+                        n += 1
+                        break
+    return out
 
 
 # ---------------------------------------------------------------- engines
 def engine_axiom(wn, y, lib):
+    """The function the app and the command line call. A gate counts only when it is passed through here.
+    If the app searches a reference library, `spectra_axiom.library.use(lib)` must swap in the lab-free one."""
+    if importlib.util.find_spec("spectra_axiom.library"):
+        importlib.import_module("spectra_axiom.library").use(lib)
     from spectra_axiom.opus_io import condition_spectrum
     from spectra_axiom.unmix import analyze_spectrum_full
     ok = np.isfinite(y)
@@ -237,25 +295,29 @@ def engine_openspecy(wn, y, lib):
 _w: dict = {}
 
 
-def _init(engine):
+def _init(engine, cut=False):
     wn, x, m = load()
     fn = {"axiom": engine_axiom, "openspecy": engine_openspecy}.get(engine)
     if fn is None:
         mod, name = engine.split(":")
         fn = getattr(importlib.import_module(mod), name)
-    _w.update(wn=wn, x=x, fn=fn, lab=m.lab.to_numpy(str), group=m.group.to_numpy(str), cls=m.material_class.to_numpy(str))
+    _w.update(cut=cut, wn=wn, x=x, fn=fn, lab=m.lab.to_numpy(str), group=m.group.to_numpy(str), cls=m.material_class.to_numpy(str))
 
 
 def _chunk(job):
     """Queries of one lab: build that lab-free library once, then answer."""
     k, ids, stress = job
-    keep = _w["lab"] != _w["lab"][ids[0]]
+    keep = _w["lab"] != _w["lab"][ids[0][0]]
     lib = Library(_w["wn"], np.asarray(_w["x"][:, keep]), _w["group"][keep], _w["cls"][keep], k)
     return [_one(i, stress, lib) for i in ids]
 
 
-def _one(i, stress, lib):
-    y = np.array(_w["x"][:, i], dtype=float)
+def _one(rows, stress, lib):
+    i = rows[0]
+    y = np.asarray(_w["x"][:, list(rows)], dtype=float)
+    y = np.where(np.isfinite(y).any(1), np.nansum(y, 1) / np.maximum(np.isfinite(y).sum(1), 1), np.nan)
+    if _w["cut"]:
+        y[(_w["wn"] < KIT_RANGE[0]) | (_w["wn"] > KIT_RANGE[1])] = np.nan
     if stress:   # sloping + curved background, 1 % noise, +-3 cm-1 calibration error
         rng = np.random.default_rng(i)
         t = np.linspace(-1, 1, y.size)
@@ -329,28 +391,38 @@ def stage(s: dict) -> int:
     return best
 
 
+def kit_gate(s: dict) -> bool:
+    """Half a fingerprint: be silent rather than wrong."""
+    return s["precision"] >= .92 and s["coverage"] >= .45 and s["ood_rate"] <= .02 and not s["crashes"]
+
+
 def identify(a) -> None:
     from multiprocessing import Pool
     wn, x, m = load()
     ids = pick(wn, x, m, a.split, a.per_group, a.seed)
-    jobs, labs = [], m.lab[ids].to_numpy(str)
+    jobs, labs = [], m.lab[[q[0] for q in ids]].to_numpy(str)
     for k, l in enumerate(sorted(set(labs))):
-        v = [int(i) for i in ids[labs == l]]
+        v = [q for q, b in zip(ids, labs) if b == l]
         jobs += [(k, v[j:j + 25], a.stress) for j in range(0, len(v), 25)]
-    with Pool(a.jobs, _init, (a.engine,)) as p:
+    with Pool(a.jobs, _init, (a.engine, a.cut)) as p:
         d = pd.DataFrame([r for c in p.imap_unordered(_chunk, jobs) for r in c]).set_index("i", drop=False).sort_index()
     d["true"], d["lab"], d["pred"], d["said"] = m.group[d.i], m.lab[d.i], d["name"].map(to_group), d["name"].map(species)
     d["fine"] = m.material_class[d.i].map({"polyethylene": "pe", "polypropylene": "pp"})
     d["cls"] = m.material_class[d.i].where(d.lab != "swgdrug", "drug")
     s = score(d)
-    s.update(engine=a.engine, split=a.split, stress=a.stress, seed="hidden" if a.split == "exam" else a.seed, stage=stage(s))
-    print(f"\n{a.engine} | {a.split}{' + stress' if a.stress else ''} | {s['n']} spectra, {s['labs']} labs, {s['n_ood']} out-of-scope")
+    s.update(version=VERSION, engine=a.engine, split=a.split, stress=a.stress, cut=a.cut, seed="hidden" if a.split != "dev" else a.seed, stage=stage(s))
+    print(f"\narena v{VERSION} | {a.engine} | {a.split}{' + stress' if a.stress else ''}{' + cut' if a.cut else ''} | {s['n']} spectra, {s['labs']} labs, {s['n_ood']} out-of-scope")
     print(f"  answered {s['coverage']:.1%} | right when answered {s['precision']:.1%} (lab bootstrap low {s['precision_low95']:.1%})"
           f" | right overall {s['right_overall']:.1%} | balanced {s['balanced_right']:.1%}")
-    print(f"  coverage holding 95% right: {s['coverage_at_95pct']:.1%} | out-of-scope named {s['ood_named']}/{s['n_ood']} | class-only answers {s['coarse']} | crashes {s['crashes']} | {s['median_ms']:.0f} ms | STAGE {s['stage']}/3")
+    print(f"  coverage holding 95% right: {s['coverage_at_95pct']:.1%} | out-of-scope named {s['ood_named']}/{s['n_ood']} | class-only answers {s['coarse']} | crashes {s['crashes']} | {s['median_ms']:.0f} ms | " + (f"STAGE {s['stage']}/3" if a.split != "kit" and not a.cut else f"KIT GATE {'passed' if kit_gate(s) else 'NOT passed'}"))
     print(f"  common plant materials right {s['common_right']:.1%}, below half: {', '.join(s['common_gaps']) or 'none'} | PE/PP told apart {s['pe_pp_named']:.0%}, {s['pe_pp_wrong']} wrong")
     for g, v in s["per_group"].items():
         print(f"    {g:12s} n={v['n']:3d} answered {v['answered']:4.0%} right {v['right']:4.0%}")
+    print("  by lab, right when answered / answered / questions (one weak lab must not hide in the average):")
+    for l, v in d[d.true != "OOD"].groupby("lab"):
+        n = v.pred.notna()
+        ok = n & ((v.pred == v.true) | (v.pred == v.cls))
+        print(f"    {l[:44]:44s} {ok.sum() / max(n.sum(), 1):4.0%} {n.mean():5.0%} {len(v):4d}")
     if d.err.any():
         print("  first crash:", d.err[d.err != ""].iloc[0])
     if a.show_errors and a.split == "dev":
@@ -445,7 +517,7 @@ def own(a) -> None:
 
 
 # ---------------------------------------------------------------- real blends
-TEXTILE_LAB = "elise granek and kellie teague"
+TEXTILE_LAB = KIT_LAB
 # fabric number: (main, minor, minor weight fraction on the fabric's label or None)
 BLENDS = {5: ("cellulose", "pu", .05), 6: ("polyamide", "pu", .20), 7: ("polyamide", "pu", None), 12: ("polyamide", "pu", .19),
           85: ("polyester", "pu", .05), 116: ("polyester", "pu", .12), 86: ("polyester", "cellulose", None), 87: ("polyester", "cellulose", .35),
@@ -579,10 +651,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("task", choices=["prepare", "identify", "own", "mix", "quant", "read", "selftest"])
     ap.add_argument("--engine", default="axiom")
-    ap.add_argument("--split", choices=["dev", "exam"], default="dev", help="exam: repository owner only")
+    ap.add_argument("--split", choices=["dev", "exam", "kit"], default="dev", help="exam and kit: repository owner only")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--per-group", type=int, default=40)
     ap.add_argument("--stress", action="store_true", help="add background, noise and calibration error")
+    ap.add_argument("--cut", action="store_true", help="hide everything outside 1254-3498 cm-1, as in the kit")
     ap.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) - 2)))
     ap.add_argument("--show-errors", action="store_true", help="dev only")
     ap.add_argument("--out")
