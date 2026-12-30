@@ -584,3 +584,36 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
     - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: identical)
     - `unknown`: `hidden 7/171 (4.1% <= 5.0%!) | outside 5/92 (5.4%)` (OFF: `12/171 = 7.0% | 7/92 = 7.6%`; **-2.9 pp hidden, -2.2 pp outside**)
 - **Verdict:** **KEPT** (ALL 3 DEV seeds now pass `hidden <= 5.0%` (`4.7% / 4.7% / 4.1%`), outside drops `-2.2 pp` to `5/92 = 5.4%` — 1 spectrum from gate — while holding `STAGE 3/3` clean & stress and `KIT GATE passed` cut on all 3 seeds; `chưa đạt, hiện 4.1%–4.7% hidden / 5.4% outside, cần <= 5.0% / <= 5.0%`).
+
+---
+
+### Experiment R3-5 — `r3_unexplained_peak_veto` (PXRD/Raman Bidirectional Prominent-Peak Accountability & DEV-Calibrated Band Exclusions)
+- **Method & Provenance:** Clean-room pure-NumPy implementation of PXRD/Raman unexplained-peak accountability (Fei et al. 2026, *Chem. Mater.* 38(3):1364–1376; Mayo, Marczenko & Johnson 2023, *Chem. Sci.* 14:4777–4785) paired with three DEV-calibrated universal functional-group exclusions:
+  1. `bidir_peak_accountability`: detects prominent peaks (`min_prom = 0.14` of spectrum max) in both query and the winning class's top-5 matched exemplars across the 3 Harrick RIC views (`q_wn_min <= 950.0`, non-mineral, `top1 < 0.90`), computing query-to-ref unexplained prominence fraction `q2r`, ref-to-query missing prominence fraction `r2q`, and maximum unexplained single-peak prominences `max_uq` / `max_ur` within `±5 bins (~±20 cm^-1)`.
+  2. DEV-calibrated universal band exclusions inside `_check_group_physics` (which also governs `_score_fresnel_kk`):
+     - `protein` (DEV `n=410`, `coc_over_am1 p99 = 1.005`, only `3/410 = 0.7% > 1.20`): veto glycosidic-dominated polysaccharides (`coc1050 >= 0.45 and coc1050 > 1.25 * max(amide1, 0.05)`).
+     - `vinylester` (DEV `n=479`, only `4/479 = 0.8%` fail): veto non-acetate saturated fatty-ester `1140–1200 cm^-1` dominance (`es1170 >= 0.40`, `ac1235 < 0.30 * es1170`, `ac1235_p < 0.12`).
+     - `peg` (DEV `n=103`, `0/103 = 0.0%` fail): require prominent aliphatic CH2 (`ch_p >= 0.06`, DEV `p01=0.191`), strong ether C-O-C (`>= 0.50`, DEV `p01=1.000`), and absence of strong carbonyl (`co_p <= 0.25`, DEV `p99=0.001`).
+- **Hypothesis & Prediction (logged before running):** On DEV LOLO (`n=897` clean+stress common-group TPs across seeds 1–3), empirical maxima are `q2r max=0.172`, `r2q max=0.186`, `max_uq max=0.268`, `max_ur max=0.275`; gating above those maxima (`q2r > 0.18 or r2q > 0.20 or max_uq > 0.28 or max_ur > 0.30`) has `0/897` TP loss on DEV clean/stress/cut while rejecting non-polymer outside-catalogue spectra with unexplained sharp peaks or incompatible functional groups. Predicted outcome: `outside` drops from `5/92 (5.4%)` to `<= 3/92 (3.3% <= 5.0%)`, `hidden` remains `<= 4.7%` on all 3 seeds (`UNKNOWN GATE passed` on ALL 3 SEEDS!), while all 3 seeds hold `STAGE 3/3` clean & stress and `KIT GATE passed` cut.
+- **Switch:** `SPECTRA_AXIOM_OFF=r3_unexplained_peak_veto`
+- **Refinements after Seed-1 diagnostics:**
+  1. Upgraded `bidir_peak_accountability` from independent per-metric minima across exemplar-view pairs to **joint per-exemplar-view peak F1** (`f1_pk < 0.89 or q2r_pk > 0.175 or r2q_pk > 0.19`, evaluated with local peak-to-peak matching `match_prom=0.04` on the SAME matched exemplar & Harrick RIC view; on `n=897` clean+stress DEV common-group TPs: `min(f1)=0.900`, `max(q2r)=0.169`, `max(r2q)=0.182` -> `0/897` TP loss; raised cap from `top1 < 0.90` to `top1 < 0.94`).
+  2. Added DEV-calibrated aliphatic-ester check on `cellulose` (`co_p >= 0.25 and (ar16_p >= 0.15 or ar75_p >= 0.10)` -> `0/370` DEV cellulose spectra affected).
+  3. Tightened the speculative Fresnel-KK fallback floor ONLY when no explicit OOD bank is present (`not has_ood_kk`: require `s1 >= 0.82 and r1_top >= 0.72`; zero effect on libraries with explicit OOD banks). Reverted an attempted absorbance-template peak check inside `_score_fresnel_kk` after Seed-1 showed it over-rejected genuine Reststrahlen reflectance TPs (`com` dropped to `73.9%`).
+- **3-Seed DEV Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - **Seed 1 (ON vs OFF [`0c2e234`]):**
+    - `identify` clean: `ans 76.9% | rgt 97.0% | boot 94.1% | com 76.0% | OOD 0/75 | wlab 91.9% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 75.8% | rgt 96.7% | boot 93.4% | com 75.2% | OOD 0/75 | wlab 90.9% | drop +1.2pp | STAGE 3/3` (OFF: identical)
+    - `identify --cut`: `ans 46.5% | rgt 96.3% | boot 93.6% | OOD 0/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 8/171 (4.7%) | outside 4/92 (4.3%) | UNKNOWN GATE passed` (OFF: `8/171 = 4.7% | 5/92 = 5.4%`; **-1.1 pp outside**)
+  - **Seed 2 (ON vs OFF [`0c2e234`]):**
+    - `identify` clean: `ans 76.5% | rgt 97.0% | boot 93.6% | com 75.5% | OOD 0/75 | wlab 91.3% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 75.3% | rgt 97.2% | boot 94.1% | com 75.1% | OOD 0/75 | wlab 91.9% | drop +1.2pp | STAGE 3/3` (OFF: identical)
+    - `identify --cut`: `ans 45.3% | rgt 94.5% | boot 91.5% | OOD 1/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 8/171 (4.7%) | outside 4/92 (4.3%) | UNKNOWN GATE passed` (OFF: `8/171 = 4.7% | 5/92 = 5.4%`; **-1.1 pp outside**)
+  - **Seed 3 (ON vs OFF [`0c2e234`]):**
+    - `identify` clean: `ans 75.9% | rgt 97.5% | boot 95.3% | com 75.8% | OOD 0/75 | wlab 93.6% | STAGE 3/3` (OFF: `ans 76.1% / com 75.8%`)
+    - `identify --stress`: `ans 75.3% | rgt 97.2% | boot 94.7% | com 75.4% | OOD 0/75 | wlab 92.8% | drop +0.6pp | STAGE 3/3` (OFF: `ans 75.5% / com 75.4%`)
+    - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 7/171 (4.1%) | outside 4/92 (4.3%) | UNKNOWN GATE passed` (OFF: `7/171 = 4.1% | 5/92 = 5.4%`; **-1.1 pp outside**)
+- **Verdict:** **KEPT — ALL DEV GATES PASS ON ALL 3 SEEDS (`sẵn sàng kiểm tra` pending full unmodified `bench/arena.py` verification, 3-seed ON/OFF ablations, unit tests, and invariants).**
