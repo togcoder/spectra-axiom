@@ -748,6 +748,71 @@ def shift_tolerant_pos_residual_fp(
     return best_full, best_fp
 
 
+
+
+def local_subspace_svd_residuals(
+    Q_d1: np.ndarray,
+    Q_m1: np.ndarray,
+    Q_bc: np.ndarray,
+    Q_mbc: np.ndarray,
+    c_d1: np.ndarray,
+    c_m1: np.ndarray,
+    c_bc: np.ndarray,
+    c_mbc: np.ndarray,
+    best_shift: np.ndarray,
+    pos_list: list[int],
+    w_atr_to_tr: np.ndarray,
+    w_tr_to_atr: np.ndarray,
+    use_ric: bool = True,
+    k_max: int = 5,
+) -> tuple[float, float]:
+    """Dual-view local class-subspace SVD reconstruction residuals (Kim & Yoon 2026).
+
+    Projects the query onto the orthonormal SVD subspace spanned by the winning class's
+    top-k matched exemplars in both absorbance (BC -> sub0) and 1st-derivative (D1 -> sub1)
+    spaces, taking the minimum norm-normalized residual ||q_u - U U^T q_u||_2 across the
+    Harrick RIC optical views.
+    """
+    cols = pos_list[:k_max]
+    if not cols:
+        return 1.0, 1.0
+    ric_weights = (None, w_atr_to_tr, w_tr_to_atr) if use_ric else (None,)
+    si0 = int(best_shift[cols[0]])
+
+    def _view_res(Q_arr: np.ndarray, Q_msk: np.ndarray, C_arr: np.ndarray, C_msk: np.ndarray) -> float:
+        m_comm = Q_msk[si0] > 0.5
+        for c in cols:
+            m_comm = m_comm & (C_msk[:, c] > 0.5)
+        idx = np.flatnonzero(m_comm)
+        if idx.size < 40:
+            return 1.0
+        R = C_arr[idx][:, cols].astype(np.float64)
+        Rn = np.linalg.norm(R, axis=0, keepdims=True)
+        valid_c = Rn[0] > 1e-9
+        if not np.any(valid_c):
+            return 1.0
+        R = R[:, valid_c] / Rn[:, valid_c]
+        U, S, _ = np.linalg.svd(R, full_matrices=False)
+        k_rank = int(np.sum(S > 1e-3))
+        if k_rank == 0:
+            return 1.0
+        Uk = U[:, :k_rank]
+        q_raw = Q_arr[si0, idx]
+        best_r = 1.0
+        for wr in ric_weights:
+            qv = q_raw.astype(np.float64) if wr is None else (q_raw * wr[idx]).astype(np.float64)
+            nq = float(np.linalg.norm(qv))
+            if nq < 1e-9:
+                continue
+            qu = qv / nq
+            res = float(np.linalg.norm(qu - Uk @ (Uk.T @ qu)))
+            if res < best_r:
+                best_r = res
+        return best_r
+
+    return _view_res(Q_bc, Q_mbc, c_bc, c_mbc), _view_res(Q_d1, Q_m1, c_d1, c_m1)
+
+
 def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_physics_fn=None) -> tuple[str | None, float]:
     """Score a Reststrahlen / specular-reflectance query against the causal Fresnel-KK bank."""
     if q["q_wn_min"] > 750.0:

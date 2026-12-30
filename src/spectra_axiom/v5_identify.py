@@ -37,6 +37,7 @@ from spectra_axiom._cross_domain_scoring import (
     cohort_znorm_score,
     compute_class_tnorm_stats,
     ligo_best_top_k_consistency,
+    local_subspace_svd_residuals,
     peak_constellation_sim,
     shift_tolerant_pos_residual_fp,
 )
@@ -1560,6 +1561,32 @@ def _identify_from_query(
                         )
                     if pos_fp_val > 0.15 or s_as < 0.80:
                         return None, 0.0
+
+    if not is_feature_off("r3_mahavar_subspace_ood") and (out_g not in _MINERAL_ALL) and top1 < 0.90 and q["q_wn_min"] <= 950.0:
+        rival_scores_sub = [
+            float(item[1]) for item in ranked_groups
+            if item[2] != out_g and item[2] not in _MINERAL_ALL
+        ]
+        z_q_sub = cohort_znorm_score(top1, rival_scores_sub, top_k=10, min_std=0.025)
+        if z_q_sub < 4.5:
+            sub0, sub1 = local_subspace_svd_residuals(
+                Q_d1, Q_m1, Q_bc, Q_mbc,
+                c_d1, c_m1, c_bc, c_mbc,
+                best_shift, pos_list,
+                w_atr_to_tr, w_tr_to_atr,
+                use_ric=use_ric_emsc, k_max=5,
+            )
+            if sub0 > 0.37:
+                _, pos_fp_sub = shift_tolerant_pos_residual_fp(
+                    cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                    w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+                )
+                if (
+                    (sub0 > 0.410 and pos_fp_sub > 0.20)
+                    or (sub0 > 0.400 and pos_fp_sub > 0.25)
+                    or (sub1 > 0.64 and pos_fp_sub > 0.085 and z_q_sub < 2.5 and top1 < 0.85)
+                ):
+                    return None, 0.0
 
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False

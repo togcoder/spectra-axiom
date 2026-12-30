@@ -556,3 +556,31 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
     - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: `rgt 94.2% | boot 90.4%`; **+0.8 pp rgt, +1.3 pp boot**)
     - `unknown`: `hidden 12/171 (7.0%) | outside 7/92 (7.6%)` (OFF: `14/171 = 8.2% | 8/92 = 8.7%`; **-1.2 pp hidden, -1.1 pp outside**)
 - **Verdict:** **KEPT** (zero common-group TP regression on clean/stress across all 3 seeds, +0.4–0.8 pp right on `--cut`, consistent reduction on both hidden `-0.6 to -1.2 pp` and outside `-1.1 pp` on all 3 seeds; Seed 1 hidden already `<= 5.0%`; `chưa đạt, hiện 4.7%–7.6% hidden / 7.6% outside, cần <= 5.0% / <= 5.0%`).
+
+---
+
+### Experiment R3-4 — `r3_mahavar_subspace_ood` (Dual-View Local Class-Subspace SVD Residual in Absorbance & 1st-Derivative Space)
+- **Method & Provenance:** Clean-room pure-NumPy implementation of class-centered norm-normalized subspace reconstruction residual (Kim & Yoon 2026; Liu, Lochman & Zach 2023). For any non-mineral winning class with `top1 < 0.90`, constructs the orthonormal SVD basis $U_k$ (`S > 1e-3`) from the winning class's top-$k$ (`k=5`) matched exemplars on their shared valid wavenumber mask, in both baseline-corrected absorbance (`BC`, yielding `sub0`) and 1st-derivative (`D1`, yielding `sub1`) spaces, and takes the minimum norm-normalized orthogonal residual $\|q_u - U_k U_k^\top q_u\|_2$ across the 3 Harrick RIC optical views.
+- **Hypothesis & Prediction (logged before running):** On DEV LOLO (`n=899` unique clean+stress common-group TPs across seeds 1–3) vs DEV LOGO calibration (zero `unknowns.npz` leakage):
+  - High absorbance subspace residual paired with unexplained fingerprint positive residual (`(sub0 > 0.410 and pos_fp > 0.20)` or `(sub0 > 0.400 and pos_fp > 0.25)`, with `z_q < 4.5` and `top1 < 0.90`) hits only `2/899` (`21991 C/S styrenic`) while rejecting all 5 Seed-3 and 2 Seed-2 `styrenic -> diene/acrylic` hidden-group FPs.
+  - High 1st-derivative + absorbance joint subspace residual (`sub1 > 0.64 and sub0 > 0.37 and pos_fp > 0.085 and z_q < 2.5 and top1 < 0.85`) hits `0/899` DEV common-group TPs while rejecting 3 additional Seed-2 hidden-group FPs (`24516 olefin->styrenic`, `13778 polyester->pvc`, `23562 polyester->vinylester`).
+  - **Predicted outcome:** `hidden` drops to `<= 4.7%` on ALL 3 DEV seeds (`8/171 = 4.7%` Seed 1, `8/171 = 4.7%` Seed 2, `7/171 = 4.1%` Seed 3), `outside` drops further from `7/92 (7.6%)` toward `<= 5/92 (5.4%)`, and all 3 seeds hold `STAGE 3/3` clean & stress and `KIT GATE passed` cut with `<= 0.1 pp` impact on `common`.
+- **Switch:** `SPECTRA_AXIOM_OFF=r3_mahavar_subspace_ood`
+- **Refinement:** Scoped `r3_mahavar_subspace_ood` to full-fingerprint spectra (`q["q_wn_min"] <= 950.0`) because truncated KIT-range spectra (`1200–3500 cm^-1`, already gated by `_cut_climb_rlap_gate`) lack the lower fingerprint region (`400–1200 cm^-1`), which inflated `sub0` and lowered `--cut` answered rate from `45.3%–46.5%` to `43.4%–44.6%`. Zero DEV clean, stressed, or unknown spectra have `q_wn_min > 950.0`.
+- **3-Seed DEV Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - **Seed 1 (ON vs OFF [`0730ff0`]):**
+    - `identify` clean: `ans 76.9% | rgt 97.0% | boot 94.1% | com 76.0% | OOD 0/75 | wlab 91.9% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 75.8% | rgt 96.7% | boot 93.4% | com 75.2% | OOD 0/75 | wlab 90.9% | drop +1.2pp | STAGE 3/3` (OFF: `com 75.2%`)
+    - `identify --cut`: `ans 46.5% | rgt 96.3% | boot 93.6% | OOD 0/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 8/171 (4.7% <= 5.0%!) | outside 5/92 (5.4%)` (OFF: `8/171 = 4.7% | 7/92 = 7.6%`; **-2.2 pp outside**)
+  - **Seed 2 (ON vs OFF [`0730ff0`]):**
+    - `identify` clean: `ans 76.5% | rgt 97.0% | boot 93.6% | com 75.5% | OOD 0/75 | wlab 91.3% | STAGE 3/3` (OFF: `com 75.7%`)
+    - `identify --stress`: `ans 75.3% | rgt 97.2% | boot 94.1% | com 75.1% | OOD 0/75 | wlab 91.9% | drop +1.2pp | STAGE 3/3` (OFF: `com 75.3%`)
+    - `identify --cut`: `ans 45.3% | rgt 94.5% | boot 91.5% | OOD 1/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 8/171 (4.7% <= 5.0%!) | outside 5/92 (5.4%)` (OFF: `13/171 = 7.6% | 7/92 = 7.6%`; **-2.9 pp hidden, -2.2 pp outside**)
+  - **Seed 3 (ON vs OFF [`0730ff0`]):**
+    - `identify` clean: `ans 76.1% | rgt 97.5% | boot 95.3% | com 75.8% | OOD 0/75 | wlab 93.7% | STAGE 3/3` (OFF: `com 75.8%`)
+    - `identify --stress`: `ans 75.5% | rgt 97.2% | boot 94.7% | com 75.4% | OOD 0/75 | wlab 92.9% | drop +0.6pp | STAGE 3/3` (OFF: `com 75.4%`)
+    - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 7/171 (4.1% <= 5.0%!) | outside 5/92 (5.4%)` (OFF: `12/171 = 7.0% | 7/92 = 7.6%`; **-2.9 pp hidden, -2.2 pp outside**)
+- **Verdict:** **KEPT** (ALL 3 DEV seeds now pass `hidden <= 5.0%` (`4.7% / 4.7% / 4.1%`), outside drops `-2.2 pp` to `5/92 = 5.4%` — 1 spectrum from gate — while holding `STAGE 3/3` clean & stress and `KIT GATE passed` cut on all 3 seeds; `chưa đạt, hiện 4.1%–4.7% hidden / 5.4% outside, cần <= 5.0% / <= 5.0%`).
