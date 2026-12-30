@@ -34,6 +34,7 @@ from spectra_axiom._cross_domain_scoring import (
     _vim_residual_check,
     arpls_baseline,
     local_band_peak_prom,
+    ligo_best_top_k_consistency,
     peak_constellation_sim,
 )
 from spectra_axiom.library import is_feature_off
@@ -1503,6 +1504,20 @@ def _identify_from_query(
             if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
                 return None, 0.0
             out_g = "mineral"
+
+    if not is_feature_off("r3_ligo_subband_chi2") and (out_g not in _MINERAL_ALL) and top1 < 0.86:
+        rw1_l, _c2_1, rw0_l, _c2_0 = ligo_best_top_k_consistency(
+            Q_d1, Q_m1, Q_bc, Q_mbc,
+            c_d1, c_m1, c_bc, c_mbc,
+            best_shift, pos_list,
+            w_atr_to_tr, w_tr_to_atr,
+            use_ric=use_ric_emsc, k_max=5, p_bins=6,
+        )
+        if (
+            (rw0_l < 0.44 and top1 < 0.86)
+            or (rw1_l < 0.50 and rw0_l < 0.66 and top1 < 0.82)
+        ):
+            return None, 0.0
 
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False

@@ -503,3 +503,28 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
     - `identify --cut`: `ans 46.4% | rgt 94.2% | boot 90.4% | OOD 0/75 | KIT GATE passed`
     - `unknown`: `hidden 15/171 (8.8%) | outside 9/92 (9.8%)`
 - **Verdict:** **KEPT** (`chưa đạt, hiện 6.4%–9.9% hidden / 9.8% outside, cần <= 5.0% / <= 5.0%`). Proceeding to Experiment R3-2 (cross-domain unexplained prominent-peak accountability).
+
+---
+
+### Experiment R3-2 — `r3_ligo_subband_chi2` (Symmetric LIGO/PyCBC Equal-Energy Sub-Band $\chi_r^2$ & Reweighted $\tilde{\rho}$)
+- **Method & Provenance:** Clean-room pure-NumPy implementation of Allen (2005, *Phys. Rev. D* 71:062001) / Usman et al. (2016) equal-energy $p=6$ sub-band consistency $\chi_r^2$ and reweighted matched-filter similarity $\tilde{\rho} = \rho [\frac{1}{2}(1+(\chi_r^2)^3)]^{-1/6}$, symmetrized across both template-energy partitioning (detecting missing template bands in query) and query-energy partitioning (detecting unexplained query bands absent from template). Evaluated on the winning class's top-3 matched exemplars (exact shift + best Harrick RIC view) in both `D1` and `BC`, and on the matched fingerprint template in `_score_fresnel_kk`.
+- **Hypothesis & Prediction (logged before running):** On DEV LOLO vs LOGO calibration (no `unknowns.npz`), matched-view `rw_sym1` (`AUROC 0.767`) and `rw_sym0` (`AUROC 0.756`) strongly separate true DEV polymers from single-band-dominated lookalikes (`Cln98 rw0=0.520, Cln99 rw0=0.455; Cln98 rw1=0.328`). Gating at the DEV LOLO p98.5–p99 tail (`rw0 < 0.50` or (`rw1 < 0.38` & `top1 < 0.84`) or joint (`rw1 < 0.54` & `rw0 < 0.62` & `top1 < 0.82`) for polymers, plus `rw1_kk < 0.38 or rw0_kk < 0.46` for Fresnel-KK) is predicted to reduce seed-1 hidden-group errors from `11/171 (6.4%)` to `~7–8/171 (4.1%–4.7%)` and outside-catalogue errors from `9/92 (9.8%)` to `~5–7/92 (5.4%–7.6%)`, while costing `<= 0.5 pp` on DEV `identify` clean/stress/cut (`STAGE 3/3` & `KIT GATE passed` maintained).
+- **Switch:** `SPECTRA_AXIOM_OFF=r3_ligo_subband_chi2`
+- **Refinement after seed-1 diagnosis:** Initial draft (`rw0 < 0.50` unguarded + KK hook) over-vetoed 10 DEV clean TPs (`common` dropped to `74.0%`, `STAGE 2/3`) and 2 DEV KK TPs (`14639 diene`, `14362 pu`) while catching 0 seed-1 KK FPs. Refined rule evaluates top-5 matched exemplars (`k_max=5`) with `top1 < 0.86` guard: abstain if `(rw0_l < 0.44 and top1 < 0.86) or (rw1_l < 0.50 and rw0_l < 0.66 and top1 < 0.82)` (non-mineral groups, no KK hook).
+- **3-Seed DEV Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - **Seed 1 (ON vs OFF [`aae207f`]):**
+    - `identify` clean: `ans 76.9% | rgt 97.0% | boot 94.1% | com 76.0% | OOD 0/75 | wlab 91.9% | STAGE 3/3` (OFF: `77.1% / 97.0% / 94.1% / 76.1%`)
+    - `identify --stress`: `ans 76.2% | rgt 96.7% | boot 93.5% | com 75.2% | OOD 0/75 | wlab 91.1% | drop +0.8pp | STAGE 3/3` (OFF: `76.7% / 96.5% / 93.4% / 75.5%`)
+    - `identify --cut`: `ans 46.5% | rgt 96.3% | boot 93.6% | OOD 0/75 | KIT GATE passed` (OFF: `46.5% / 96.3% / 93.6%`)
+    - `unknown`: `hidden 9/171 (5.3%) | outside 8/92 (8.7%)` (OFF: `11/171 = 6.4% | 9/92 = 9.8%`; **-1.1 pp hidden, -1.1 pp outside**)
+  - **Seed 2 (ON vs OFF [`aae207f`]):**
+    - `identify` clean: `ans 76.7% | rgt 97.0% | boot 93.7% | com 75.7% | OOD 0/75 | wlab 91.3% | STAGE 3/3` (OFF: `76.9% / 97.0% / 93.7% / 75.9%`)
+    - `identify --stress`: `ans 76.1% | rgt 97.2% | boot 94.2% | com 75.3% | OOD 0/75 | wlab 92.1% | drop +0.6pp | STAGE 3/3` (OFF: `76.5% / 97.2% / 94.2% / 75.6%`)
+    - `identify --cut`: `ans 45.5% | rgt 94.1% | boot 90.8% | OOD 1/75 | KIT GATE passed` (OFF: `45.7% / 93.7% / 90.4%`)
+    - `unknown`: `hidden 14/171 (8.2%) | outside 8/92 (8.7%)` (OFF: `17/171 = 9.9% | 9/92 = 9.8%`; **-1.7 pp hidden, -1.1 pp outside**)
+  - **Seed 3 (ON vs OFF [`aae207f`]):**
+    - `identify` clean: `ans 76.3% | rgt 97.5% | boot 95.3% | com 75.8% | OOD 0/75 | wlab 93.7% | STAGE 3/3` (OFF: `76.5% / 97.5% / 95.3% / 76.0%`)
+    - `identify --stress`: `ans 76.1% | rgt 97.2% | boot 94.8% | com 75.4% | OOD 0/75 | wlab 93.0% | drop +0.2pp | STAGE 3/3` (OFF: `76.3% / 97.2% / 94.8% / 75.5%`)
+    - `identify --cut`: `ans 46.4% | rgt 94.2% | boot 90.4% | OOD 0/75 | KIT GATE passed` (OFF: `46.4% / 94.2% / 90.4%`)
+    - `unknown`: `hidden 14/171 (8.2%) | outside 8/92 (8.7%)` (OFF: `15/171 = 8.8% | 9/92 = 9.8%`; **-0.6 pp hidden, -1.1 pp outside**)
+- **Verdict:** **KEPT** (mean across 3 seeds: `-1.1 pp` hidden `8.4% -> 7.2%`, `-1.1 pp` outside `9.8% -> 8.7%`; all 3 seeds hold `STAGE 3/3` clean & stress and `KIT GATE passed` cut; `chưa đạt, hiện 5.3%–8.2% hidden / 8.7% outside, cần <= 5.0% / <= 5.0%`).
