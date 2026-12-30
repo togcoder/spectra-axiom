@@ -450,3 +450,16 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - All 9 DEV arena checks pass locally (`STAGE 3/3` on Clean seeds 1–3, `STAGE 3/3` on `--stress` seeds 1–3, `KIT GATE passed` on `--cut` seeds 1–3; `0/75` OOD on all Clean & `--stress` runs; `0–1/75` OOD on `--cut`; all DEV labs `>= 20` answers `>= 89.8%` on Clean & `--stress`; `0` crashes).
   - 6 kept feature-switched commits (including 4 cross-domain methods from outside IR spectroscopy: `spectral_entropy`, `vim_residual_ood`, `cut_climb_rlap`, `peak_constellation`) + 1 dropped candidate (`equal_lab_conformal`, marked `đã loại`).
   - `src/spectra_axiom/v5_identify.py` reduced from `1,945` original lines to `1,510` lines (`-435` lines), with pure-NumPy cross-domain scoring kernels cleanly modularized in `src/spectra_axiom/_cross_domain_scoring.py` (`1,125` lines), zero SciPy imports on hot path.
+
+---
+
+## Round 3 — Target 1: `round3/unknown` (Know When It Does Not Know)
+
+### Commit 1 — Cleanup: Remove `spectral_entropy` (`_spectral_entropy_sim`)
+- **Rationale (`bench/ROUND3.md` §4):** Round 2 45-run ablation proved `spectral_entropy` changed nothing beyond seed spread on DEV (`+0.0 pp` right, `+0.0 pp` common on clean and `--stress`). Removed `_spectral_entropy_sim` and all `spectral_entropy` / `ent_winner` / `use_ent` references from `src/spectra_axiom/_cross_domain_scoring.py` and `src/spectra_axiom/v5_identify.py`.
+- **Seed 1 DEV Baseline after removal (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - `identify` clean (seed 1): `answered 77.5% | right 97.3% | lab_boot_low 94.7% | common 76.4% | OOD 0/75 | crashes 0 | STAGE 3/3`
+  - `identify --stress` (seed 1): `answered 77.7% | right 96.5% | lab_boot_low 93.4% | common 76.3% | OOD 0/75 | crashes 0 | STAGE 3/3`
+  - `identify --cut` (seed 1): `answered 46.7% | right 95.9% | lab_boot_low 92.9% | OOD 0/75 | crashes 0 | KIT GATE passed`
+  - `unknown` (seed 1): `hidden group given another name 45/171 = 26.3% | outside the catalogue named 17/92 = 18.5% | UNKNOWN GATE NOT passed`
+- **Status:** Baseline cleaned (`chưa đạt, hiện 26.3% hidden / 18.5% outside, cần <= 5.0% / <= 5.0%`).

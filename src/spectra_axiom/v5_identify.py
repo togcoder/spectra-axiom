@@ -30,7 +30,6 @@ from spectra_axiom._cross_domain_scoring import (
     _detrend_linear_vec,
     _score_fresnel_kk,
     _snid_group_lap,
-    _spectral_entropy_sim,
     _vectorized_lib_physics_mask,
     _vim_residual_check,
     arpls_baseline,
@@ -721,8 +720,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             if obs_loc966 and loc966 >= 0.08 and (not obs_cn or cn_2240 < 0.03):
                 return False, "styrenic_veto_butadiene_966"
         else:
-            t966_thr = 0.24 if (not is_feature_off("spectral_entropy")) else 0.11
-            if obs_966 and trans_966 >= t966_thr and (not obs_cn or cn_2240 < 0.03):
+            if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
                 return False, "styrenic_veto_butadiene_966"
 
     elif group == "cellulose":
@@ -1069,9 +1067,6 @@ def _identify_from_query(
         best_rb = np.where(better, rb, best_rb)
         best_rfp = np.where(better, 0.55 * rf1 + 0.45 * rfb, best_rfp)
 
-    use_ent = not is_feature_off("spectral_entropy")
-    best_ent = np.zeros(cand_idx.size, dtype=np.float64)
-
     c_groups = cache["group"][cand_idx]
     c_mcls = cache["mcls"][cand_idx]
     c_is_ood = cache["is_ood"][cand_idx]
@@ -1146,49 +1141,6 @@ def _identify_from_query(
                 if obs_ch_q and am1_q / max(ch_q, 0.02) >= 4.8 and i_prot > 0:
                     valid_ranked[0], valid_ranked[i_prot] = valid_ranked[i_prot], valid_ranked[0]
 
-    if use_ent:
-        # Lazy Li et al. (2021) active-band spectral entropy on only the top candidate groups + top OOD refs.
-        # Mathematically identical to full-shortlist evaluation for reranking/gating, at <2 ms overhead.
-        ent_cols_set: set[int] = set()
-        for item in valid_ranked[:4]:
-            for p_col in item[3][:5]:
-                ent_cols_set.add(int(p_col))
-        ood_pos = np.flatnonzero(c_is_ood)
-        if ood_pos.size:
-            top_ood_pos = ood_pos[np.argsort(best_score[ood_pos])[-5:]]
-            for p_col in top_ood_pos:
-                ent_cols_set.add(int(p_col))
-        if ent_cols_set:
-            ent_cols = np.array(sorted(ent_cols_set), dtype=np.int32)
-            fp_mask_col = fp_wn[:, None]
-            for si in range(n_sh):
-                sub = ent_cols[(best_shift[ent_cols] == si) & (best_score[ent_cols] > 0.0)]
-                if sub.size == 0:
-                    continue
-                qb_s = Q_bc[si].astype(np.float64)
-                ov_s = (Q_mbc[si][:, None] > 0.5) & (c_mbc_64[:, sub] > 0.5)
-                l_s = c_bc_64[:, sub]
-                se_full = _spectral_entropy_sim(qb_s, l_s, ov_s)
-                ov_fp_s = ov_s & fp_mask_col
-                has_fp = np.sum(ov_fp_s, axis=0) >= 60
-                se_fp = np.where(has_fp, _spectral_entropy_sim(qb_s, l_s, ov_fp_s), se_full)
-                best_ent[sub] = 0.55 * se_full + 0.45 * se_fp
-
-    ood_ent = float(np.max(best_ent[c_is_ood])) if (use_ent and np.any(c_is_ood)) else 0.0
-    if use_ent and len(valid_ranked) >= 2:
-        # Close-rival Li et al. (2021) spectral-entropy reranking (non-inflating: preserves raw scores & OOD margins)
-        ent0 = max((float(best_ent[p]) for p in valid_ranked[0][3][:5]), default=0.0)
-        best_swap = 0
-        best_ent_cand = ent0
-        for k in range(1, min(4, len(valid_ranked))):
-            if valid_ranked[0][0] - valid_ranked[k][0] <= 0.035 and valid_ranked[k][1] >= 0.72:
-                ent_k = max((float(best_ent[p]) for p in valid_ranked[k][3][:5]), default=0.0)
-                if ent_k >= best_ent_cand + 0.025 and ent_k >= 0.82 and (valid_ranked[k][1] - best_ood) >= 0.10:
-                    best_swap = k
-                    best_ent_cand = ent_k
-        if best_swap > 0:
-            valid_ranked[0], valid_ranked[best_swap] = valid_ranked[best_swap], valid_ranked[0]
-
     _pc_cache: dict[int, tuple[float, float, float, float, float]] = {}
 
     def _get_pc(col_pos: int) -> tuple[float, float, float, float, float]:
@@ -1229,29 +1181,7 @@ def _identify_from_query(
             mineral_swapped_by_pc = True
 
     g_score, top1, g, pos_list = valid_ranked[0]
-    ent_winner = max((float(best_ent[p]) for p in pos_list[:5]), default=0.0) if use_ent else 1.0
-    ent_rival = (
-        max((float(best_ent[p]) for p in valid_ranked[1][3][:5]), default=0.0)
-        if (use_ent and len(valid_ranked) > 1)
-        else 0.0
-    )
     p0 = pos_list[0]
-
-    if use_ent and g not in _MINERAL_ALL:
-        if q["q_wn_min"] <= 850.0 and ent_winner < 0.62:
-            pc_ok_floor = False
-            if use_pc and top1 >= 0.72 and (top1 - best_ood) >= 0.18:
-                cf1_fl, _, _, _, ufp_fl = _get_pc(p0)
-                pc_ok_floor = (cf1_fl >= 0.60 and ufp_fl <= 0.05)
-            if not pc_ok_floor:
-                return None, 0.0
-        if ood_ent > ent_winner + 0.05 and best_ood > top1 - 0.12:
-            pc_ok_ent = False
-            if use_pc and top1 >= 0.67 and (top1 - best_ood) >= 0.10:
-                cf1_e, _, _, _, ufp_e = _get_pc(p0)
-                pc_ok_ent = (cf1_e >= 0.55 and ufp_e <= 0.05) or (cf1_e >= 0.35 and ufp_e <= 0.02 and float(best_rfp[p0]) >= 0.70)
-            if not pc_ok_ent:
-                return None, 0.0
     r1_0, rb_0, rfp_0 = float(best_r1[p0]), float(best_rb[p0]), float(best_rfp[p0])
 
     # Gate 1: Library OOD competition veto
@@ -1348,22 +1278,14 @@ def _identify_from_query(
             min_margin = 0.030
         else:
             min_margin = 0.045
-        ent_resolved = (
-            use_ent
-            and ent_winner >= 0.85
-            and (ent_winner - ent_rival) >= 0.020
-            and top1 >= 0.74
-            and ood_margin >= 0.13
-            and margin >= -0.015
-        )
         pc_resolved = False
-        if use_pc and (not is_prot_pa_pair) and (not ent_resolved) and rival_gscore > 0.62 and margin < min_margin:
+        if use_pc and (not is_prot_pa_pair) and rival_gscore > 0.62 and margin < min_margin:
             _riv_entry = (_eff_rivals[0] if (mineral_swapped_by_pc and _eff_rivals) else (valid_ranked[1] if len(valid_ranked) >= 2 else None))
             if top1 >= 0.74 and ood_margin >= 0.09 and _riv_entry is not None:
                 cf1_w, _, _, _, ufp_w = _get_pc(p0)
                 cf1_r, _, _, _, _ = _get_pc(_riv_entry[3][0])
                 pc_resolved = (cf1_w >= 0.40 and (cf1_w - cf1_r) >= 0.20 and ufp_w <= 0.12)
-        if not is_prot_pa_pair and not ent_resolved and not pc_resolved and rival_gscore > 0.62 and margin < min_margin:
+        if not is_prot_pa_pair and not pc_resolved and rival_gscore > 0.62 and margin < min_margin:
             return None, 0.0
         out_g = g
 
@@ -1408,7 +1330,7 @@ def _identify_from_query(
                     elif (
                         n_fg == 1 and n_fp == 0
                         and top1 >= 0.85 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.25
-                        and ent_winner >= 0.85 and q_orth < 0.40 and d_loc < 0.32
+                        and q_orth < 0.40 and d_loc < 0.32
                     ):
                         cf1_v, _, _, _, ufp_v = _get_pc(p0)
                         pc_weather_ok = (cf1_v >= 0.18 and ufp_v <= 0.22)
@@ -1476,7 +1398,7 @@ def _identify_from_query(
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
         climbed = _cut_climb_rlap_gate(
-            q, cache, out_g, top1, r1_0, rfp_0, margin, ood_margin, ent_winner, strict_inorg_cut, valid_ranked
+            q, cache, out_g, top1, r1_0, rfp_0, margin, ood_margin, strict_inorg_cut, valid_ranked
         )
         if climbed is None:
             return None, 0.0

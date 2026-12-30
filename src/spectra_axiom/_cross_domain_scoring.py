@@ -2,7 +2,6 @@
 
 Implements clean-room, open-equation adaptations across spectroscopy and non-IR domains:
   - Causal Fresnel Kramers-Kronig specular-reflectance modeling (ric_emsc)
-  - Mass-spec active-band spectral entropy similarity (Li et al. 2021; spectral_entropy)
   - Vision ViM orthogonal subspace + D-KNN localized band + DD-SIMCA structured residual OOD (vim_residual_ood)
   - Astronomy SNID L1 lap_diag + hierarchical selective conformal climbing (cut_climb_rlap)
   - Audio fingerprinting 1D peak-pair constellation matching (Wang 2003 / audfprint; peak_constellation)
@@ -577,49 +576,6 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     return None, 0.0
 
 
-def _spectral_entropy_sim(
-    q_vec: np.ndarray,
-    l_mat: np.ndarray,
-    ov_mask: np.ndarray,
-) -> np.ndarray:
-    """Mass-spec Spectral Entropy Similarity (Li et al. 2021, Nature Methods) on active bins.
-
-    Uses the exact Li et al. (2021) adaptive entropy exponent:
-      w = 1.0 if H(I) >= 3.0 else 0.25 + 0.25 * H(I)
-    over active mutual-overlap bins (>=2.5% of max, Renner et al. 2017).
-    Avoids L2 quadratic peak dominance without inflating mismatch floors.
-    """
-    q = np.where(ov_mask, np.maximum(q_vec[:, None], 0.0), 0.0)
-    l = np.where(ov_mask, np.maximum(l_mat, 0.0), 0.0)
-    qm = np.maximum(np.max(q, axis=0, keepdims=True), 1e-12)
-    lm = np.maximum(np.max(l, axis=0, keepdims=True), 1e-12)
-    active = ((q >= 0.025 * qm) | (l >= 0.025 * lm)) & ov_mask
-    q_a = np.where(active, q, 0.0)
-    l_a = np.where(active, l, 0.0)
-    qs0 = np.sum(q_a, axis=0, keepdims=True)
-    ls0 = np.sum(l_a, axis=0, keepdims=True)
-    ok = (qs0[0] > 1e-12) & (ls0[0] > 1e-12) & (np.sum(active, axis=0) >= 8)
-
-    p0 = q_a / np.maximum(qs0, 1e-12)
-    r0 = l_a / np.maximum(ls0, 1e-12)
-    hp0 = -np.sum(np.where(p0 > 1e-12, p0 * np.log(np.maximum(p0, 1e-12)), 0.0), axis=0, keepdims=True)
-    hr0 = -np.sum(np.where(r0 > 1e-12, r0 * np.log(np.maximum(r0, 1e-12)), 0.0), axis=0, keepdims=True)
-    wq = np.where(hp0 < 3.0, 0.25 + 0.25 * hp0, 1.0)
-    wl = np.where(hr0 < 3.0, 0.25 + 0.25 * hr0, 1.0)
-
-    qp = np.where(active & (q_a > 0.0), np.power(np.maximum(q_a, 1e-12), wq), 0.0)
-    lp = np.where(active & (l_a > 0.0), np.power(np.maximum(l_a, 1e-12), wl), 0.0)
-    p_dist = qp / np.maximum(np.sum(qp, axis=0, keepdims=True), 1e-12)
-    r_dist = lp / np.maximum(np.sum(lp, axis=0, keepdims=True), 1e-12)
-    m_dist = 0.5 * (p_dist + r_dist)
-
-    hp = -np.sum(np.where(p_dist > 1e-12, p_dist * np.log(np.maximum(p_dist, 1e-12)), 0.0), axis=0)
-    hr = -np.sum(np.where(r_dist > 1e-12, r_dist * np.log(np.maximum(r_dist, 1e-12)), 0.0), axis=0)
-    hm = -np.sum(np.where(m_dist > 1e-12, m_dist * np.log(np.maximum(m_dist, 1e-12)), 0.0), axis=0)
-    jsd = np.maximum(0.0, 2.0 * hm - hp - hr)
-    return np.where(ok, np.clip(1.0 - jsd / np.log(4.0), 0.0, 1.0), 0.0)
-
-
 def _snid_group_lap(cache: dict[str, Any], q_valid_mask: np.ndarray, group: str) -> float:
     """Astronomy SNID diagnostic-band energy overlap lap_diag (Blondin & Tonry 2007, ApJ).
 
@@ -649,7 +605,6 @@ def _cut_climb_rlap_gate(
     rfp_0: float,
     margin: float,
     ood_margin: float,
-    ent_winner: float,
     strict_inorg: bool,
     valid_ranked: list[tuple[float, float, str, list[int]]],
 ) -> str | None:
@@ -707,7 +662,7 @@ def _cut_climb_rlap_gate(
         cc_1650, _ = _band_prom(wn, bc, val, sc, 1625.0, 1675.0)
 
         # General truncated-window floor (blocks IR-inactive OOD & low-SNR artifacts)
-        if top1 < 0.71 or r1_0 < 0.54 or ood_margin < 0.08 or ent_winner < 0.66:
+        if top1 < 0.71 or r1_0 < 0.54 or ood_margin < 0.08:
             return None
 
         if out_g == "styrenic":
@@ -727,7 +682,7 @@ def _cut_climb_rlap_gate(
             # Without 720/966/1240, veto ester carbonyl (EVA) & alkene C=C (diene)
             if co_est >= 0.10 or cc_1650 >= 0.12 or ch_m < 0.40:
                 return None
-            if top1 < 0.73 or r1_0 < 0.58 or ent_winner < 0.70 or margin < 0.03 or ood_margin < 0.09:
+            if top1 < 0.73 or r1_0 < 0.58 or margin < 0.03 or ood_margin < 0.09:
                 return None
 
         elif out_g == "vinylester":
@@ -739,7 +694,7 @@ def _cut_climb_rlap_gate(
 
         elif out_g == "cellulose":
             # Pyranose 1030-1160 unmeasured -> require high score + CH stretch + separation from oxidized olefin
-            if ch_m < 0.20 or top1 < 0.80 or ood_margin < 0.12 or ent_winner < 0.76:
+            if ch_m < 0.20 or top1 < 0.80 or ood_margin < 0.12:
                 return None
             if co_est >= 0.50 and ch_m > 0.65:
                 return None
