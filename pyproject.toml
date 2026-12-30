@@ -23,7 +23,7 @@ dev = [
 ]
 
 [project.scripts]
-spectra-axiom = "spectra_axiom.cli:main"
+spectra-axiom = "spectra_axiom.user_references:cli_entry"
 
 [tool.setuptools.packages.find]
 where = ["src"]

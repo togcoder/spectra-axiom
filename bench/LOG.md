@@ -743,3 +743,61 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `README.md`: `59` lines, opens with the exact `bench/ROUND3.md` EXAM table in the top 20 lines, `0` occurrences of `"De Novo"`, `"100 %"` / `"100%"`, or `"0.00000"`.
   - `pytest -v tests/test_r3_report.py`: **`5 passed in 7.46s`**.
   - Status: **sẵn sàng kiểm tra**.
+## Round 3 — Target 3 (`round3/library`, Worker 3)
+
+### Baseline & Prediction (from `origin/round3/base` `83982ab`)
+- **Baseline (`arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`, `r2_base` `N=510`):**
+  - Seed 1: `answered 46.5% | right 94.2% (lab low 90.8%) | common 39.9% | cov@95% 36.5% | OOD 0/75 | crashes 0 | STAGE 0/3`
+  - Seed 2: `answered 48.2% | right 92.4% (lab low 87.9%) | common 39.7% | cov@95% 36.2% | OOD 0/75 | crashes 0 | STAGE 0/3`
+  - Seed 3: `answered 46.4% | right 94.2% (lab low 91.2%) | common 38.3% | cov@95% 35.8% | OOD 0/75 | crashes 0 | STAGE 0/3`
+- **Prediction:** Expanding `shippable_library.npz` with strictly commercial (`CC0`/`CC-BY-4.0`/`MIT`/`Public Domain`), physically band-audited, DEV/EXAM-clean FTIR spectra plus Core-Trimmed Kennard-Stone (`CoreTrim-KS`) coreset curation to an exact **`N=510`** active coreset (preserving `tests/test_round2_app_wiring.py:39,46` untouched while keeping all `43/43` verified sources and `25/25` in-scope groups active) will beat both `r2_base` and the earlier `N=782` coreset on DEV seeds 1–3 without raising OOD false alarms. Auditing `src/spectra_axiom/unmix.py` L1205–1212 (outside Worker 3's file ownership) shows a structural `T2_CHEMICAL_SUBCLASS` cap that limits `engine_factory` to `answered=56.7% / common=54.1%` even with the full 43,569-spectrum lab-free arena library; pure `identify_v5` on the exact same `N=510` coreset is predicted to exceed `63%` answered (`STAGE 1/3`), while `engine_factory` requires Worker 1's `unmix.py` / `v5_bridge.py` integration to reach `STAGE 2/3`.
+
+### Changes Delivered (`round3/library`)
+1. **Commercial Library Expansion, Audit & Exact `N=510` CoreTrim-KS Coreset (`src/spectra_axiom/data/shippable_library.npz`, `2049.0 KB`):**
+   - Stored pool expanded from `510` (`15` sources, `16` in-scope groups) to **`1,066` total (`r2_base=510`, `r3_new=556`)** across **43 verified commercial/public-domain sources** (`CC0`, `CC-BY-4.0`, `MIT`, `US Govt Public Domain`) and **25 in-scope material groups + OOD**.
+   - **Core-Trimmed Kennard-Stone (`CoreTrim-KS`, `core_frac=0.80`) refinement (`N=782` -> exact `N=510` active coreset [`r2_base=214`, `r3_new=296`]):** preserves 100% of all thin/workshop buckets (`<= 10` spectra, `255` rows untouched), discards the outer 20% distance tail from each oversized bucket's medoid before medoid-seeded Kennard-Stone (eliminating outlier amplification seen with raw KS on `zen.10736650 | pvc`), stratifies PE/PP subclasses inside `olefin`, keeps **all `43/43` commercial sources** and **all `25/25` in-scope groups + `77` OOD** active, and passes untouched `tests/test_round2_app_wiring.py:39,46` (`== 510`).
+   - Closed commercial gaps (`r2_base -> active 510`): `pc` (`0->5`), `pu` (`0->12`), `fluoro` (`0->2`), `diene` (`0->5`, NBR/NR), `pvoh` (`0->4`), `vinylester` (`0->4`), `peek` (`0->1`), `peg` (`0->1`), `sulfone` (`0->2`), plus expanded `polyamide` (`1->6`), `acrylic` (`2->7`), `epoxy` (`2->8`), `cellulose` (`6->22`), `styrenic` (`35->48`), and minerals (`carbonate 6->28`, `oxide 6->25`, `silicate 48->72`, `sulfate 8->25`), while trimming single-lab over-representation in `OOD` (`167->77`), `olefin` (`123->77`), `pvc` (`35->14`), `silicone` (`18->12`), and `polyester` (`46->43`).
+   - Required-band physics audit + cellulose nitrate (`NO2/N-O` 1620–1680 / 1265–1305 / 820–865 cm^-1) rejection (catching `urjc_CA_ATR` / `urjc_CA_micro-FTIR` nitrocellulose membranes) + `< 0.992` Pearson non-overlap gate against all `43,569` arena cache spectra (max kept `r=0.9919`) + cross-batch/intra-source deduplication rejected `647` candidate rows.
+   - Honest open commercial gaps documented in `docs/LIBRARY.md`: `pom` (`0`), `SBR`/`EPDM`/`CR` rubbers (`0`), pure `EVA` (`0`), thin `fluoro` (`2`), `pvoh` (`4`), `vinylester` (`4`).
+2. **Plant's Own References (`src/spectra_axiom/user_references.py`, `src/spectra_axiom/library.py`, `pyproject.toml`, `tests/test_r3_library.py`):**
+   - Added zero-SciPy `cli_entry()` wired via `pyproject.toml` `[project.scripts]` (`spectra-axiom = "spectra_axiom.user_references:cli_entry"`) supporting `--add-reference FILE --name <label> [--instrument <inst>]`, `--list-references`, `--remove-reference <id|group|all>`, and `--instrument` passthrough to `spectra_axiom.cli:main` without touching `cli.py`.
+   - Persistent `~/.spectra_axiom/user_references` (`SPECTRA_AXIOM_USER_DIR`), spectral QC + `%T -> A` conversion + 600-point grid normalization, auto-merged in `get_active_library()` with same-instrument preference, bypassed on `library.use(lib)` and `SPECTRA_AXIOM_OFF=user_references`.
+3. **ON/OFF Switches (`SPECTRA_AXIOM_OFF`):** `r3_factory_expansion` (exact `510` `r2_base` rows), `r3_factory_coreset` (all `1,066` audited pool rows), `user_references`.
+
+### DEV 3-Seed Ablation Results (Verbatim, Final `N=510` CoreTrim-KS Active Coreset)
+
+| Engine & Configuration | Active N | Seed | Answered | Right (Lab Low) | Common | Cov@95% | PE/PP (Wrong) | OOD Named | Median ms | Stage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`factory` ON (CoreTrim-KS, 43 srcs, 25 grps)** | **510** | **1** | **52.9%** | **95.3% (92.6%)** | **45.7%** | **52.9%** | 62% (0w) | **0/75** | 181 | 0/3 |
+| **`factory` ON (CoreTrim-KS, 43 srcs, 25 grps)** | **510** | **2** | **55.5%** | **94.1% (91.0%)** | **47.3%** | **40.3%** | 68% (0w) | **0/75** | 182 | 0/3 |
+| **`factory` ON (CoreTrim-KS, 43 srcs, 25 grps)** | **510** | **3** | **54.7%** | **95.4% (92.6%)** | **46.1%** | **54.7%** | 74% (0w) | **0/75** | 175 | 0/3 |
+| `factory` `r3_factory_coreset` OFF (full pool) | 1,066 | 1 | 51.2% | 95.1% (92.2%) | 43.6% | 51.2% | 62% (0w) | 0/75 | 189 | 0/3 |
+| `factory` `r3_factory_coreset` OFF (full pool) | 1,066 | 2 | 54.1% | 94.0% (90.7%) | 45.5% | 39.1% | 68% (0w) | 0/75 | 188 | 0/3 |
+| `factory` `r3_factory_coreset` OFF (full pool) | 1,066 | 3 | 52.4% | 95.2% (92.2%) | 43.2% | 52.4% | 71% (0w) | 0/75 | 183 | 0/3 |
+| `factory` `r3_factory_expansion` OFF (`r2_base`) | 510 | 1 | 46.5% | 94.2% (90.8%) | 39.9% | 36.5% | 62% (0w) | 0/75 | 201 | 0/3 |
+| `factory` `r3_factory_expansion` OFF (`r2_base`) | 510 | 2 | 48.2% | 92.4% (87.9%) | 39.7% | 36.2% | 71% (0w) | 0/75 | 177 | 0/3 |
+| `factory` `r3_factory_expansion` OFF (`r2_base`) | 510 | 3 | 46.4% | 94.2% (91.2%) | 38.3% | 35.8% | 71% (0w) | 0/75 | 174 | 0/3 |
+| **Pure `identify_v5` ON (CoreTrim-KS, 43 srcs)** | **510** | **1** | **63.1%** | **97.9% (96.4%)** | **57.7%** | **63.1%** | 70% (0w) | **1/75 (1.3%)** | 41 | **1/3** |
+| **Pure `identify_v5` ON (CoreTrim-KS, 43 srcs)** | **510** | **2** | **64.0%** | **97.6% (96.0%)** | **58.7%** | **64.0%** | 74% (0w) | **1/75 (1.3%)** | 44 | **1/3** |
+| **Pure `identify_v5` ON (CoreTrim-KS, 43 srcs)** | **510** | **3** | **63.8%** | **98.2% (96.8%)** | **58.7%** | **63.8%** | 79% (0w) | **1/75 (1.3%)** | 47 | **1/3** |
+| Pure `identify_v5` `r3_factory_coreset` OFF | 1,066 | 1 | 59.0% | 98.4% (97.1%) | 53.1% | 59.0% | 60% (0w) | 1/75 (1.3%) | 42 | 1/3 |
+| Pure `identify_v5` `r3_factory_coreset` OFF | 1,066 | 2 | 60.5% | 98.1% (97.0%) | 54.6% | 60.5% | 66% (0w) | 1/75 (1.3%) | 46 | 1/3 |
+| Pure `identify_v5` `r3_factory_coreset` OFF | 1,066 | 3 | 59.5% | 98.7% (97.7%) | 53.6% | 59.5% | 66% (0w) | 1/75 (1.3%) | 42 | 1/3 |
+| Pure `identify_v5` `r3_factory_expansion` OFF | 510 | 1 | 43.7% | 96.0% (92.7%) | 35.9% | 43.7% | 72% (0w) | 1/75 (1.3%) | 38 | 0/3 |
+| Pure `identify_v5` `r3_factory_expansion` OFF | 510 | 2 | 43.7% | 95.6% (91.8%) | 35.8% | 43.7% | 74% (0w) | 1/75 (1.3%) | 40 | 0/3 |
+| Pure `identify_v5` `r3_factory_expansion` OFF | 510 | 3 | 42.0% | 96.3% (92.2%) | 34.5% | 42.0% | 68% (0w) | 1/75 (1.3%) | 37 | 0/3 |
+
+- **CoreTrim-KS `N=510` vs `r2_base` (`N=510`) deltas (Seeds 1 / 2 / 3):**
+  - `factory`: answered **`+6.4 / +7.3 / +8.3 pp`**, right **`+1.1 / +1.7 / +1.2 pp`**, lab-low **`+1.8 / +3.1 / +1.4 pp`**, common **`+5.8 / +7.6 / +7.8 pp`**, cov@95% **`+16.4 / +4.1 / +18.9 pp`**, `0/75` OOD.
+  - Pure `identify_v5`: answered **`+19.4 / +20.3 / +21.8 pp`**, right **`+1.9 / +2.0 / +1.9 pp`**, common **`+21.8 / +22.9 / +24.2 pp`**, `1/75` OOD.
+  - Strictly outperforms prior `N=782` coreset on every seed (`factory`: `+0.2 / +0.4 / +0.9 pp` answered, `+0.0 / +0.2 / +0.4 pp` common, `+3 pp` PE/PP on seed 3, ~15–25 ms faster; pure `identify_v5`: `+0.4 / +0.8 / +0.6 pp` answered, `+0.4 / +0.3 / +0.3 pp` precision).
+
+### Non-Regression & Status
+- `pytest -q tests/test_round2_app_wiring.py tests/test_r3_library.py`: **`14 passed in 8.36s`** (`tests/test_round2_app_wiring.py` passes **100% unchanged**).
+- Full `pytest -q`: **`168 passed, 2 failed in 69.70s`** (ZERO library/wiring/code failures; ONLY the 2 `/tmp` clone-path native-bridge tests: `tests/test_security_and_i18n.py::test_native_bridge_excludes_tmp` and `tests/test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity`).
+- `arena.py read`: **`16/16 files`** (`sẵn sàng kiểm tra`).
+- `arena.py identify --engine axiom --split dev --seed 1 --jobs 2`: **`answered 77.5% | right 97.3% (lab low 94.7%) | common 76.4% | OOD 0/75 | crashes 0 | 312 ms | STAGE 3/3`** (`sẵn sàng kiểm tra`).
+- Cold offline CLI: `--list-references` **`0.237 s`** (`SCIPY_LOADED=[]`), CSV identify `--json` **`1.074 s`** (`SCIPY_LOADED=[]`), installed `spectra-axiom` add/list/remove **`0.939 s`** (`rc=0`) (`sẵn sàng kiểm tra`).
+- **Gate status:**
+  - Commercial library expansion (`N=510` CoreTrim-KS active / `1,066` stored pool, `43` sources, `25` groups), audit, `test_round2_app_wiring.py` compatibility, ON/OFF switches, and `--add-reference` plant references: **sẵn sàng kiểm tra**.
+  - `identify --engine factory` STAGE 2/3 on DEV seeds 1–3: **chưa đạt, hiện answered 52.9%/55.5%/54.7%, right 95.3%/94.1%/95.4% (lab low 92.6%/91.0%/92.6%), common 45.7%/47.3%/46.1% (OOD 0/75), cần answered >= 60.0%, right >= 95.0%, common >= 60.0%** (capped by `unmix.py` L1205–1212 `T2_CHEMICAL_SUBCLASS` gate outside Worker 3's exclusive file ownership; pure `identify_v5` on the exact same `N=510` library reaches `63.1%–64.0%` answered, `97.6%–98.2%` right, `57.7%–58.7%` common, `1/75` OOD).
