@@ -86,3 +86,7 @@ The full self-criticism and the plan are in [NORTH_STAR.md](NORTH_STAR.md) (Viet
 One C11 file holds the physics and compiles to a Windows DLL, a Linux library, a command-line tool and WebAssembly. Python adds the material models, the reasoning, the interface and the API, and falls back to NumPy when the compiled core is missing. Run the 60 tests with `pip install ".[opus,dev]"` and `pytest`.
 
 Design decisions are recorded in [`adr/`](adr) and the arguments that led to them in [`debates/`](debates), both in Vietnamese.
+
+## License
+
+[Apache 2.0](LICENSE).
