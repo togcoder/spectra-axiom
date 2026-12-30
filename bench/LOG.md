@@ -617,3 +617,58 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
     - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: identical)
     - `unknown`: `hidden 7/171 (4.1%) | outside 4/92 (4.3%) | UNKNOWN GATE passed` (OFF: `7/171 = 4.1% | 5/92 = 5.4%`; **-1.1 pp outside**)
 - **Verdict:** **KEPT — ALL DEV GATES PASS ON ALL 3 SEEDS (`sẵn sàng kiểm tra` pending full unmodified `bench/arena.py` verification, 3-seed ON/OFF ablations, unit tests, and invariants).**
+
+---
+
+### Round 3 Final Verification — Exact Unmodified `bench/arena.py` (Seeds 1, 2, 3), Full 3-Seed ON/OFF Ablation & System Invariants
+
+#### 1. Exact Unmodified `bench/arena.py` Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`, `d20e7d4`)
+
+| Seed | Mode | Answered | Right When Answered | Lab-Boot Low | Common | OOD Named | Hidden Group Error | Outside Catalogue Error | Worst Lab (>=20 ans) | Crashes | Gate |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|
+| 1 | `unknown` | — | — | — | — | — | **8/171 (4.7%)** | **4/92 (4.3%)** | — | 0 | **UNKNOWN GATE passed** |
+| 1 | `identify` clean (`n=520`) | **76.9%** | **97.0%** | **94.1%** | **76.0%** | **0/75** | — | — | `gicquel et al. 2024` 92% | 0 | **STAGE 3/3** |
+| 1 | `identify --stress` (`n=520`) | **75.8%** | **96.7%** | **93.4%** | **75.2%** | **0/75** | — | — | `gicquel et al. 2024` 91% | 0 | **STAGE 3/3** (`drop +1.1 pp`) |
+| 1 | `identify --cut` (`n=520`) | **46.5%** | **95.9%** | **92.4%** | 39.8% | **0/75** | — | — | `primpke` 89% | 0 | **KIT GATE passed** |
+| 2 | `unknown` | — | — | — | — | — | **8/171 (4.7%)** | **4/92 (4.3%)** | — | 0 | **UNKNOWN GATE passed** |
+| 2 | `identify` clean (`n=519`) | **76.5%** | **97.0%** | **93.6%** | **75.5%** | **0/75** | — | — | `gicquel et al. 2024` 91% | 0 | **STAGE 3/3** |
+| 2 | `identify --stress` (`n=519`) | **75.3%** | **97.2%** | **94.1%** | **75.1%** | **0/75** | — | — | `gicquel et al. 2024` 92% | 0 | **STAGE 3/3** (`drop +1.2 pp`) |
+| 2 | `identify --cut` (`n=519`) | **45.3%** | **94.0%** | **90.3%** | 38.2% | **1/75** | — | — | `primpke` 86% | 0 | **KIT GATE passed** |
+| 3 | `unknown` | — | — | — | — | — | **7/171 (4.1%)** | **4/92 (4.3%)** | — | 0 | **UNKNOWN GATE passed** |
+| 3 | `identify` clean (`n=519`) | **75.9%** | **97.5%** | **95.3%** | **75.8%** | **0/75** | — | — | `gicquel et al. 2024` 94% | 0 | **STAGE 3/3** |
+| 3 | `identify --stress` (`n=519`) | **75.3%** | **97.2%** | **94.7%** | **75.4%** | **0/75** | — | — | `gicquel et al. 2024` 93% | 0 | **STAGE 3/3** (`drop +0.6 pp`) |
+| 3 | `identify --cut` (`n=519`) | **46.1%** | **94.1%** | **89.5%** | 38.6% | **0/75** | — | — | `primpke` 86% | 0 | **KIT GATE passed** |
+
+- **BEFORE (`f15fa5a`, Seed 1) vs AFTER (`d20e7d4`, Seeds 1–3):**
+  - `unknown` hidden group: `45/171 (26.3%)` -> **`8/171 (4.7%)` / `8/171 (4.7%)` / `7/171 (4.1%)`** (`-21.6 to -22.2 pp`)
+  - `unknown` outside catalogue: `17/92 (18.5%)` -> **`4/92 (4.3%)` / `4/92 (4.3%)` / `4/92 (4.3%)`** (`-14.2 pp`)
+  - `identify` clean: `STAGE 3/3` preserved across all 3 seeds (`ans 75.9%–76.9%`, `right 97.0%–97.5%`, `boot 93.6%–95.3%`, `common 75.5%–76.0%`, `OOD 0/75`)
+  - `identify --stress`: `STAGE 3/3` preserved across all 3 seeds (`right 96.7%–97.2%`, `drop 0.6–1.2 pp <= 10 pp`, `OOD 0/75`)
+  - `identify --cut`: `KIT GATE passed` preserved across all 3 seeds (`ans 45.3%–46.5%`, `right 94.0%–95.9%`, `OOD 0–1/75`)
+
+#### 2. Full 3-Seed Leave-One-Out ON/OFF Ablation Table at HEAD (`d20e7d4`, Seeds 1 / 2 / 3)
+
+| Configuration (`SPECTRA_AXIOM_OFF`) | Clean Ans (s1/s2/s3) | Clean Right (s1/s2/s3) | Clean Common (s1/s2/s3) | Clean Stage | Hidden Error (s1/s2/s3) | Outside Error (s1/s2/s3) | Unknown Gate | Leave-One-Out Marginal Impact |
+|---|---|---|---|---|---|---|---|---|
+| **`ALL ON` (default)** | **76.9 / 76.5 / 75.9%** | **97.0 / 97.0 / 97.5%** | **76.0 / 75.5 / 75.8%** | **S3/S3/S3** | **4.7 / 4.7 / 4.1%** | **4.3 / 4.3 / 4.3%** | **PASS/PASS/PASS** | **baseline (all 5 switches ON)** |
+| `OFF=r3_required_band_veto` | 76.9 / 76.5 / 75.7% | 97.2 / 97.0 / 97.7% | 76.1 / 75.5 / 76.1% | S3/S3/S3 | 22.8 / 19.9 / 19.3% | 10.9 / 10.9 / 10.9% | FAIL/FAIL/FAIL | **+15.2 to +18.1 pp hidden, +6.6 pp outside** |
+| `OFF=r3_ligo_subband_chi2` | 76.9 / 76.5 / 75.9% | 97.0 / 97.0 / 97.5% | 76.0 / 75.5 / 75.8% | S3/S3/S3 | 4.7 / 4.7 / 4.1% | 4.3 / 4.3 / 4.3% | PASS/PASS/PASS | 0.0 pp full-range at HEAD (overlapped by `subspace`+`peak`; cumulative `-1.1 pp` hidden/`-1.1 pp` outside on `aae207f`; **`-0.4 pp` Seed 2 `--cut` right & boot when OFF**) |
+| `OFF=r3_asnorm_cohort` | 76.9 / 76.5 / 75.9% | 97.0 / 97.0 / 97.5% | 76.0 / 75.5 / 75.8% | S3/S3/S3 | 5.3 / 5.3 / 5.3% | 5.4 / 5.4 / 5.4% | FAIL/FAIL/FAIL | **+0.6 to +1.2 pp hidden, +1.1 pp outside (fails all 3 seeds)** |
+| `OFF=r3_mahavar_subspace_ood` | 76.9 / 76.7 / 76.1% | 97.0 / 97.0 / 97.5% | 76.0 / 75.7 / 75.8% | S3/S3/S3 | 4.7 / 7.6 / 7.0% | 5.4 / 5.4 / 5.4% | FAIL/FAIL/FAIL | **+2.9 pp hidden (s2/s3), +1.1 pp outside (fails all 3 seeds)** |
+| `OFF=r3_unexplained_peak_veto` | 76.9 / 76.5 / 76.1% | 97.0 / 97.0 / 97.5% | 76.0 / 75.5 / 75.8% | S3/S3/S3 | 4.7 / 4.7 / 4.1% | 5.4 / 5.4 / 5.4% | FAIL/FAIL/FAIL | **+1.1 pp outside (crosses 5.0% gate; fails all 3 seeds)** |
+| `OFF=all 5 R3 flags` | 77.5 / 77.3 / 76.5% | 97.3 / 97.0 / 97.7% | 76.4 / 76.0 / 76.3% | S3/S3/S3 | 26.3 / 25.1 / 24.0% | 17.4 / 17.4 / 17.4% | FAIL/FAIL/FAIL | **+19.9 to +21.6 pp hidden, +13.1 pp outside (baseline restored)** |
+
+- **Additional `--stress` / `--cut` check for `OFF=r3_ligo_subband_chi2`:**
+  - Seed 1: STRS `ans 76.0% rgt 96.7% boot 93.4% com 75.4% S3/3` | CUT `ans 46.5% rgt 96.3% boot 93.6% ood 0/75 KIT=PASS`
+  - Seed 2: STRS `ans 75.5% rgt 97.2% boot 94.1% com 75.3% S3/3` | CUT `ans 45.5% rgt 94.1% boot 91.1% ood 1/75 KIT=PASS` (`ALL ON` Seed 2 CUT: `rgt 94.5% boot 91.5%`, **+0.4 pp**)
+  - Seed 3: STRS `ans 75.3% rgt 97.2% boot 94.7% com 75.4% S3/3` | CUT `ans 46.1% rgt 95.0% boot 91.7% ood 0/75 KIT=PASS`
+
+#### 3. System Invariants & Hygiene (`d20e7d4`)
+- **Locked files diff vs `origin/round3/base` (`83982ab`):** `LOCKED_DIFF_BYTES=0` (`bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`, `bench/ROUND2.md`, `bench/ROUND3.md` all untouched).
+- **Exclusive file ownership:** Only `src/spectra_axiom/v5_identify.py`, `src/spectra_axiom/_cross_domain_scoring.py`, `tests/test_r3_unknown.py`, and `bench/LOG.md` modified.
+- **Cold offline import & CLI latency:** import `0.535 s`, `SCIPY_LOADED = []`, cold offline CLI run `1.447 s` (`rc=0`, `< 3.0 s`).
+- **`analyze_spectrum_full(sp_pc)` latency:** median `123.9 ms` (`< 250 ms`, runs `[126.1, 129.0, 123.9, 119.3, 120.6]`).
+- **`bench/arena.py read`:** `16/16 files`.
+- **`bench/arena.py quant`:** corn moisture `0.011` (`ratio 0.74`), oil `0.022` (`ratio 0.32`), protein `0.109` (`ratio 0.70`), starch `0.165` (`ratio 0.52`) — all `<= 1.05`.
+- **Unit & regression suite:** `pytest` `168 passed, 2 deselected` (`tests/test_r3_unknown.py` 100% green).
+- **Status:** **`sẵn sàng kiểm tra`** (awaiting Agent KIỂM TRA verification on held-out EXAM/KIT/unknown).
