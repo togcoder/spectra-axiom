@@ -188,19 +188,48 @@ def generate_8d_report_html(
         fr = d.get("forensics") or {}
         mi = d.get("microstructure") or {}
         plot = payload.get("plot") or {}
-        ep = d.get("expert_protocol") or {}
-        ep_tier = str(ep.get("verdict_tier") or "")
+        from spectra_axiom.unmix import extract_unified_verdict
 
-        if ep and ep_tier in ("T4_EXACT_SPECIES", "T3_COMPOSITE_BLEND", "T3_POLYMER_FAMILY"):
-            main_lbl = _pick_verdict_label(ep, eff_lang)
-            main_headline = f"[{ep_tier}] {main_lbl}"
+        ep = d.get("expert_protocol") or {}
+        uv = extract_unified_verdict(d)
+        ep_tier = str(uv.get("verdict_tier") or ep.get("verdict_tier") or "")
+        uv_named = bool(uv.get("is_named"))
+        uv_level = str(uv.get("decision_level") or d.get("decision_level") or "")
+        uv_conf = float(uv.get("confidence", d.get("confidence", 0.0)) or 0.0)
+
+        if eff_lang == "vi":
+            main_headline = str(uv.get("display_name_vi") or "chưa đủ căn cứ")
+        elif eff_lang == "en":
+            main_headline = str(uv.get("display_name_en") or "insufficient evidence")
         else:
-            if eff_lang == "vi":
-                main_headline = d.get("level3_material_vi") or ax.get("de_novo_family_vi") or ax.get("de_novo_family", "-")
-            else:
-                raw_mat = d.get("level3_material") or ax.get("de_novo_family", "-")
-                nom = resolve_localized_label(str(raw_mat), lang=eff_lang)
-                main_headline = nom["name"] if eff_lang in ("ja", "zh") else (d.get("level3_material") or ax.get("de_novo_family", "-"))
+            raw_mat = str(uv.get("display_name_en") or d.get("level3_material") or "insufficient evidence")
+            main_headline = resolve_localized_label(raw_mat, lang=eff_lang)["name"] if uv_named else raw_mat
+
+        uv_ev_bands = list(uv.get("evidence_bands") or [])[:3]
+        uv_rival = uv.get("closest_rival")
+        uv_sep = uv.get("separating_band")
+        uv_next = str(uv.get("next_step_vi") if eff_lang == "vi" else uv.get("next_step_en") or "")
+
+        ev_summary_html = ""
+        if uv_ev_bands:
+            b_items = ", ".join(
+                f"{float(b['wavenumber_cm1']):.0f} cm⁻¹ ({_esc(b.get('assignment_vi') if eff_lang == 'vi' else b.get('assignment', ''))})"
+                for b in uv_ev_bands
+                if b.get("wavenumber_cm1") is not None
+            )
+            if b_items:
+                ev_lbl = "Bằng chứng (3 dải)" if eff_lang == "vi" else "Evidence bands"
+                ev_summary_html += f'<p class="note"><strong>{_esc(ev_lbl)}:</strong> {b_items}</p>'
+        if isinstance(uv_rival, dict) and uv_rival.get("name"):
+            riv_disp = str(uv_rival.get("display_name_vi") if eff_lang == "vi" else uv_rival.get("display_name_en") or uv_rival.get("name"))
+            sep_disp = ""
+            if isinstance(uv_sep, dict) and uv_sep.get("wavenumber_cm1") is not None:
+                sep_disp = str(uv_sep.get("description_vi") if eff_lang == "vi" else uv_sep.get("description") or f"{float(uv_sep['wavenumber_cm1']):.0f} cm⁻¹")
+            riv_lbl = "Dễ nhầm nhất / Dải phân tách" if eff_lang == "vi" else "Closest rival / Separating band"
+            ev_summary_html += f'<p class="note"><strong>{_esc(riv_lbl)}:</strong> {_esc(riv_disp)}' + (f" — {_esc(sep_disp)}" if sep_disp else "") + "</p>"
+        if uv_next:
+            nxt_lbl = "Bước đo tiếp theo" if eff_lang == "vi" else "Next step"
+            ev_summary_html += f'<p class="info-line"><strong>{_esc(nxt_lbl)}:</strong> {_esc(uv_next)}</p>'
 
         mod_str = get_modality_label(str(l1.get("modality", "-")), eff_lang)
         ax_fam = ax.get("de_novo_family_vi") if eff_lang == "vi" else resolve_localized_label(str(ax.get("de_novo_family", "")), lang=eff_lang)["name"]
@@ -211,13 +240,14 @@ def generate_8d_report_html(
             <div class="verdict">
               <div class="v-main">{_esc(main_headline)}</div>
               <div class="v-sub">
-                {_esc(t('r8d.single.level', eff_lang))} <strong>{_esc(d.get('decision_level'))}</strong> ({int(round(d.get('confidence',0)*100))}%) &nbsp;|&nbsp;
+                {_esc(t('r8d.single.level', eff_lang))} <strong>{_esc(uv_level)}</strong> ({int(round(uv_conf*100))}%) &nbsp;|&nbsp;
                 {_esc(t('r8d.single.r2', eff_lang))} <strong>{d.get('residual',{}).get('explained_r2',0):.3f}</strong> &nbsp;|&nbsp;
                 {_esc(t('r8d.single.quality', eff_lang))} <strong>{_esc(fr.get('quality_grade','PASS'))}</strong> &nbsp;|&nbsp;
                 Raw SNR: <strong>{_esc(fr.get('raw_snr','-'))}</strong> &nbsp;|&nbsp;
                 {_esc(t('r8d.single.modality', eff_lang))} <strong>{_esc(mod_str)}</strong>
               </div>
             </div>
+            {ev_summary_html}
             <p class="note"><strong>{_esc(t('r8d.single.axioms', eff_lang))}</strong> {_esc(ax_fam)} ({_esc(ax.get('de_novo_family'))}) — {_esc(ax.get('de_novo_explanation'))}</p>
             {f'<p class="alert-line"><strong>{_esc(t("r8d.single.abstention", eff_lang))}</strong> {_esc(d.get("abstention_reason"))}</p>' if d.get("abstention_reason") else ''}
             {f'<p class="info-line"><strong>{_esc(t("r8d.single.guidance", eff_lang))}</strong> {_esc(fr.get("recommended_crystal"))}</p>' if fr.get("recommended_crystal") else ''}
@@ -335,9 +365,10 @@ def generate_8d_report_html(
                 f"""<section class="sec">
                 <h2>{_esc(t('r8d.single.sec4', eff_lang))}</h2>
                 <div class="verdict">
-                  <div class="v-main">[{_esc(ep.get('verdict_tier'))}] {_esc(_pick_verdict_label(ep, eff_lang))}</div>
+                  <div class="v-main">{_esc(main_headline)}</div>
                   <div class="v-sub">
-                    {_esc(t('r8d.single.rel_oof', eff_lang))} <strong>{ep.get('calibrated_reliability', 0)*100:.1f}% ({_esc(ep.get('reliability_band'))})</strong> &nbsp;|&nbsp;
+                    Tier: <strong>{_esc(ep_tier)}</strong> &nbsp;|&nbsp;
+                    {_esc(t('r8d.single.rel_oof', eff_lang))} <strong>{uv_conf*100:.1f}% ({_esc(ep.get('reliability_band'))})</strong> &nbsp;|&nbsp;
                     {_esc(t('r8d.single.frag', eff_lang))} <strong>{ep.get('fragility_score', 0):.2f}</strong> &nbsp;|&nbsp;
                     {_esc(t('r8d.single.abstain', eff_lang))} <strong>{_esc(abstain_flag)}</strong>
                   </div>

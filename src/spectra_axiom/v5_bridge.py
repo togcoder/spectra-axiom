@@ -200,6 +200,38 @@ def canonicalize_family(family_id: str | None) -> str | None:
     return low
 
 
+
+def resolve_group_display_names(raw_id: str | None) -> tuple[str, str]:
+    """Resolve a canonical group or family/species ID to (plain_en, plain_vi) with usual abbreviation."""
+    if not raw_id:
+        return ("insufficient evidence", "chưa đủ căn cứ")
+    s = str(raw_id).strip()
+    low = s.lower()
+    if low in GROUP_DISPLAY_NAMES:
+        return GROUP_DISPLAY_NAMES[low]
+    if "+" in low:
+        parts = [p.strip() for p in low.split("+") if p.strip()]
+        if len(parts) >= 2:
+            en_p = [resolve_group_display_names(p)[0] for p in parts]
+            vi_p = [resolve_group_display_names(p)[1] for p in parts]
+            return (" + ".join(en_p), " + ".join(vi_p))
+    if "/" in low:
+        fam_part, sp_part = low.split("/", 1)
+        if low in GROUP_DISPLAY_NAMES:
+            return GROUP_DISPLAY_NAMES[low]
+        if sp_part in GROUP_DISPLAY_NAMES:
+            return GROUP_DISPLAY_NAMES[sp_part]
+        c_fam = canonicalize_family(fam_part)
+        if c_fam and f"{c_fam}/{sp_part}" in GROUP_DISPLAY_NAMES:
+            return GROUP_DISPLAY_NAMES[f"{c_fam}/{sp_part}"]
+        if c_fam and c_fam in GROUP_DISPLAY_NAMES:
+            return GROUP_DISPLAY_NAMES[c_fam]
+    c = canonicalize_family(low)
+    if c and c in GROUP_DISPLAY_NAMES:
+        return GROUP_DISPLAY_NAMES[c]
+    return (s, s)
+
+
 @dataclass
 class V5BridgeResult:
     """Structured result from the v5 identification & mixture bridge."""

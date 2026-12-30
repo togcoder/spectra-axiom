@@ -522,3 +522,249 @@ def resolve_disposition(disposition: str, lang: str = "vi") -> str:
 def resolve_disposition_vi(disposition: str) -> str:
     """Return plain Vietnamese description of a Stage 4 residual triage disposition."""
     return resolve_disposition(disposition, lang="vi")
+
+
+# Canonical plain-language material names with usual abbreviations (never raw internal IDs).
+# Strictly avoids "Nhựa" for cellulose, protein, and inorganic minerals.
+_CANONICAL_PLAIN_MATERIAL_NAMES: dict[str, tuple[str, str]] = {
+    "olefin": ("Nhựa Polyolefin (PE/PP)", "Polyolefin (PE/PP)"),
+    "polyolefin": ("Nhựa Polyolefin (PE/PP)", "Polyolefin (PE/PP)"),
+    "olefin/polypropylene": ("Polypropylene (PP)", "Polypropylene (PP)"),
+    "polypropylene": ("Polypropylene (PP)", "Polypropylene (PP)"),
+    "polypropylene_pp": ("Polypropylene (PP)", "Polypropylene (PP)"),
+    "polyolefin/polypropylene_pp": ("Polypropylene (PP)", "Polypropylene (PP)"),
+    "olefin/polyethylene": ("Polyethylene (PE)", "Polyethylene (PE)"),
+    "polyethylene": ("Polyethylene (PE)", "Polyethylene (PE)"),
+    "polyethylene_hdpe": ("Polyethylene tỷ trọng cao (HDPE)", "High-Density Polyethylene (HDPE)"),
+    "polyethylene_ldpe": ("Polyethylene tỷ trọng thấp (LDPE)", "Low-Density Polyethylene (LDPE)"),
+    "polyethylene_wax": ("Polyethylene / Sáp PE (PE)", "Polyethylene / PE Wax (PE)"),
+    "polyolefin/polyethylene_hdpe": ("Polyethylene tỷ trọng cao (HDPE)", "High-Density Polyethylene (HDPE)"),
+    "polyolefin/polyethylene_ldpe": ("Polyethylene tỷ trọng thấp (LDPE)", "Low-Density Polyethylene (LDPE)"),
+    "polyolefin/polyethylene_wax": ("Polyethylene / Sáp PE (PE)", "Polyethylene / PE Wax (PE)"),
+    "polyester": ("Polyethylene terephthalate / Polyester (PET/PBT)", "Polyester (PET/PBT)"),
+    "pet": ("Polyethylene terephthalate (PET)", "Polyethylene Terephthalate (PET)"),
+    "polyester_pet": ("Polyethylene terephthalate (PET)", "Polyethylene Terephthalate (PET)"),
+    "polyester/polyester_pet": ("Polyethylene terephthalate (PET)", "Polyethylene Terephthalate (PET)"),
+    "polyester_pbt": ("Polybutylene terephthalate (PBT)", "Polybutylene Terephthalate (PBT)"),
+    "polyester/polyester_pbt": ("Polybutylene terephthalate (PBT)", "Polybutylene Terephthalate (PBT)"),
+    "polyester_pla": ("Polylactic acid (PLA)", "Polylactic Acid (PLA)"),
+    "polyester/polyester_pla": ("Polylactic acid (PLA)", "Polylactic Acid (PLA)"),
+    "pc": ("Nhựa Polycarbonate (PC)", "Polycarbonate (PC)"),
+    "polycarbonate": ("Nhựa Polycarbonate (PC)", "Polycarbonate (PC)"),
+    "polycarbonate_bpa": ("Nhựa Polycarbonate (PC)", "Polycarbonate (PC)"),
+    "polycarbonate/polycarbonate_bpa": ("Nhựa Polycarbonate (PC)", "Polycarbonate (PC)"),
+    "styrenic": ("Polystyrene / Nhựa Styrenic (PS/ABS)", "Polystyrene / Styrenic (PS/ABS)"),
+    "polystyrene": ("Polystyrene (PS)", "Polystyrene (PS)"),
+    "polystyrene_ps": ("Polystyrene (PS)", "Polystyrene (PS)"),
+    "styrenic/polystyrene_ps": ("Polystyrene (PS)", "Polystyrene (PS)"),
+    "abs": ("Nhựa Acrylonitrile butadiene styrene (ABS)", "Acrylonitrile Butadiene Styrene (ABS)"),
+    "abs_terpolymer": ("Nhựa Acrylonitrile butadiene styrene (ABS)", "Acrylonitrile Butadiene Styrene (ABS)"),
+    "styrenic/abs_terpolymer": ("Nhựa Acrylonitrile butadiene styrene (ABS)", "Acrylonitrile Butadiene Styrene (ABS)"),
+    "polyamide": ("Polyamide / Nylon (PA)", "Polyamide / Nylon (PA)"),
+    "polyamide_pa6": ("Polyamide 6 / Nylon 6 (PA6)", "Polyamide 6 / Nylon 6 (PA6)"),
+    "polyamide_pa66": ("Polyamide 66 / Nylon 66 (PA66)", "Polyamide 66 / Nylon 66 (PA66)"),
+    "polyamide_pa12": ("Polyamide 12 / Nylon 12 (PA12)", "Polyamide 12 / Nylon 12 (PA12)"),
+    "pvc": ("Nhựa Polyvinyl chloride (PVC)", "Polyvinyl Chloride (PVC)"),
+    "pvc_vinyl": ("Nhựa Polyvinyl chloride (PVC)", "Polyvinyl Chloride (PVC)"),
+    "pvc_rigid": ("Nhựa Polyvinyl chloride cứng (PVC)", "Rigid Polyvinyl Chloride (PVC)"),
+    "pvc_plasticized": ("Nhựa Polyvinyl chloride dẻo (PVC)", "Plasticized Polyvinyl Chloride (PVC)"),
+    "acrylic": ("Polymethyl methacrylate / Acrylic (PMMA)", "Polymethyl Methacrylate / Acrylic (PMMA)"),
+    "pmma": ("Polymethyl methacrylate (PMMA)", "Polymethyl Methacrylate (PMMA)"),
+    "pmma_acrylic": ("Polymethyl methacrylate / Acrylic (PMMA)", "Polymethyl Methacrylate / Acrylic (PMMA)"),
+    "pu": ("Polyurethane (PU)", "Polyurethane (PU)"),
+    "polyurethane": ("Polyurethane (PU)", "Polyurethane (PU)"),
+    "polyurethane_tpu": ("Polyurethane nhiệt dẻo (TPU/PU)", "Thermoplastic Polyurethane (TPU/PU)"),
+    "epoxy": ("Nhựa Epoxy (EP)", "Epoxy Resin (EP)"),
+    "epoxy_bpa": ("Nhựa Epoxy (EP)", "Epoxy Resin (EP)"),
+    "epoxy_phenolic": ("Nhựa Epoxy / Phenolic (EP/PF)", "Epoxy / Phenolic Resin (EP/PF)"),
+    "silicone": ("Silicone / Polydimethylsiloxane (PDMS)", "Silicone / Polydimethylsiloxane (PDMS)"),
+    "silicone_pdms": ("Silicone / Polydimethylsiloxane (PDMS)", "Silicone / Polydimethylsiloxane (PDMS)"),
+    "fluoro": ("Polytetrafluoroethylene / Polymer Flo (PTFE)", "Fluoropolymer (PTFE/FEP/PVDF)"),
+    "fluoropolymer": ("Polytetrafluoroethylene / Polymer Flo (PTFE)", "Fluoropolymer (PTFE/FEP/PVDF)"),
+    "ptfe_fep": ("Polytetrafluoroethylene (PTFE/FEP)", "Polytetrafluoroethylene (PTFE/FEP)"),
+    "fluoropolymer/ptfe_fep": ("Polytetrafluoroethylene (PTFE/FEP)", "Polytetrafluoroethylene (PTFE/FEP)"),
+    "pom": ("Polyoxymethylene / Acetal (POM)", "Polyoxymethylene / Acetal (POM)"),
+    "polyacetal_pom": ("Polyoxymethylene / Acetal (POM)", "Polyoxymethylene / Acetal (POM)"),
+    "cellulose": ("Cellulose / Sợi tự nhiên", "Cellulose / Natural Fibre"),
+    "cellulose_fiber": ("Cellulose / Sợi tự nhiên", "Cellulose / Natural Fibre"),
+    "cellulose_natural": ("Cellulose / Sợi tự nhiên", "Cellulose / Natural Fibre"),
+    "protein": ("Protein / Sợi tự nhiên (len/tơ)", "Protein / Keratin Fibre"),
+    "protein_keratin": ("Protein / Sợi tự nhiên (len/tơ)", "Protein / Keratin Fibre"),
+    "pan": ("Polyacrylonitrile (PAN)", "Polyacrylonitrile (PAN)"),
+    "polyacrylonitrile": ("Polyacrylonitrile (PAN)", "Polyacrylonitrile (PAN)"),
+    "polyimide": ("Polyimide / Màng Kapton (PI)", "Polyimide / Kapton (PI)"),
+    "polyimide_kapton": ("Polyimide / Màng Kapton (PI)", "Polyimide / Kapton (PI)"),
+    "vinylester": ("Ethylene-vinyl acetate / Vinyl ester (EVA/PVAc)", "Vinyl Ester / EVA / PVAc"),
+    "eva_pvac": ("Ethylene-vinyl acetate / Vinyl ester (EVA/PVAc)", "Vinyl Ester / EVA / PVAc"),
+    "pvoh": ("Polyvinyl alcohol (PVOH)", "Polyvinyl Alcohol (PVOH)"),
+    "diene": ("Cao su Diene (SBR/NBR/BR)", "Diene Elastomer (SBR/NBR/BR)"),
+    "elastomer_diene": ("Cao su Diene (SBR/NBR/BR)", "Diene Elastomer (SBR/NBR/BR)"),
+    "carbonate": ("Khoáng Canxi cacbonat (CaCO₃)", "Calcium Carbonate Mineral (CaCO3)"),
+    "carbonate_caco3": ("Khoáng Canxi cacbonat (CaCO₃)", "Calcium Carbonate Mineral (CaCO3)"),
+    "inorganic_carbonate": ("Khoáng Cacbonat vô cơ (CaCO₃)", "Inorganic Carbonate Mineral (CaCO3)"),
+    "basic_magnesium_carbonate_aragonite": ("Khoáng Cacbonat (Aragonite / MgCO₃)", "Basic Magnesium Carbonate / Aragonite"),
+    "silicate": ("Khoáng Silicat (Talc/Mica/Thạch anh)", "Silicate Mineral (Talc/Mica/Quartz)"),
+    "silicate_mineral": ("Khoáng Silicat (Talc/Mica/Thạch anh)", "Silicate Mineral (Talc/Mica/Quartz)"),
+    "inorganic_silicate": ("Khoáng Silicat vô cơ (Talc/Mica/Thạch anh)", "Inorganic Silicate Mineral"),
+    "sulfate": ("Khoáng Sunfat vô cơ (CaSO₄/BaSO₄)", "Inorganic Sulfate Mineral (CaSO4/BaSO4)"),
+    "inorganic_sulfate": ("Khoáng Sunfat vô cơ (CaSO₄/BaSO₄)", "Inorganic Sulfate Mineral (CaSO4/BaSO4)"),
+    "barium_sulfate_barite": ("Khoáng Bari sunfat (BaSO₄ / Barite)", "Barium Sulfate / Barite (BaSO4)"),
+    "calcium_sulfate_gypsum": ("Khoáng Thạch cao (CaSO₄·2H₂O)", "Gypsum / Calcium Sulfate (CaSO4)"),
+    "oxide": ("Oxit kim loại vô cơ", "Inorganic Metal Oxide"),
+    "inorganic_oxide": ("Oxit kim loại vô cơ", "Inorganic Metal Oxide"),
+    "mineral": ("Khoáng chất vô cơ", "Inorganic Mineral"),
+    "alumina_hydroxide": ("Nhôm hydroxit chống cháy (ATH / Al(OH)₃)", "Aluminum Hydroxide Flame Retardant (ATH)"),
+    "phthalate_plasticizer": ("Chất hóa dẻo Phthalate (DOP/DEHP)", "Phthalate Plasticizer (DOP/DEHP)"),
+    "melamine_resin": ("Nhựa Melamine-formaldehyde (MF)", "Melamine-Formaldehyde Resin (MF)"),
+    "peek": ("Polyether ether ketone (PEEK)", "Polyether Ether Ketone (PEEK)"),
+    "pps": ("Polyphenylene sulfide (PPS)", "Polyphenylene Sulfide (PPS)"),
+}
+
+_VIBRATIONAL_ASSIGNMENTS_VI: tuple[tuple[float, float, str], ...] = (
+    (3600.0, 3720.0, "Dao động kéo giãn O-H tự do/khoáng"),
+    (3200.0, 3599.0, "Dao động kéo giãn O-H / N-H liên kết hydro"),
+    (3000.0, 3130.0, "Dao động kéo giãn =C-H vòng thơm / vinyl"),
+    (2945.0, 2999.0, "Dao động kéo giãn bất đối xứng CH₃"),
+    (2905.0, 2945.0, "Dao động kéo giãn bất đối xứng CH₂"),
+    (2865.0, 2904.0, "Dao động kéo giãn đối xứng CH₃"),
+    (2825.0, 2864.0, "Dao động kéo giãn đối xứng CH₂"),
+    (2215.0, 2275.0, "Dao động kéo giãn nhóm nitril C≡N"),
+    (2276.0, 2292.0, "Dao động kéo giãn nhóm isocyanate N=C=O"),
+    (1760.0, 1815.0, "Dao động kéo giãn C=O cacbonat / este căng"),
+    (1705.0, 1759.0, "Dao động kéo giãn C=O este / xeton / urethane"),
+    (1625.0, 1690.0, "Dao động Amide I (C=O) / nối đôi C=C liên hợp"),
+    (1575.0, 1624.0, "Dao động vòng thơm C=C"),
+    (1505.0, 1574.0, "Dao động Amide II (N-H + C-N) / vòng thơm"),
+    (1480.0, 1504.0, "Dao động vòng thơm C=C đặc trưng"),
+    (1435.0, 1479.0, "Dao động biến dạng CH₂ / CH₃"),
+    (1395.0, 1434.0, "Dao động ion cacbonat CO₃²⁻ / biến dạng CH₂"),
+    (1355.0, 1394.0, "Dao động biến dạng đối xứng CH₃ (đặc trưng PP)"),
+    (1310.0, 1354.0, "Dao động lắc CH₂ / kéo giãn C-N"),
+    (1245.0, 1285.0, "Dao động Si-CH₃ / kéo giãn C-O este thơm"),
+    (1200.0, 1244.0, "Dao động kéo giãn C-O-C / C-F"),
+    (1135.0, 1199.0, "Dao động kéo giãn C-O / C-F / uốn CH hoặc nhóm sunfat SO₄²⁻"),
+    (1065.0, 1134.0, "Dao động kéo giãn C-O / khung Si-O-Si"),
+    (985.0, 1064.0, "Dao động Si-O-Si / C-O-C đường / khoáng silicat"),
+    (935.0, 984.0, "Dao động uốn =C-H ngoài mặt phẳng / khung C-C"),
+    (855.0, 934.0, "Dao động uốn CO₃²⁻ / vòng epoxit / khung C-C"),
+    (780.0, 854.0, "Dao động Si-C / vòng thơm thế para / liên kết C-Cl"),
+    (736.0, 779.0, "Dao động uốn C-H vòng thơm ngoài mặt phẳng"),
+    (712.0, 735.0, "Dao động lắc mạch dài (CH₂)n / vòng thơm"),
+    (675.0, 711.0, "Dao động uốn vòng phenyl đơn thế / liên kết C-Cl"),
+    (590.0, 674.0, "Dao động kéo giãn C-Cl / uốn SO₄²⁻ / silicat"),
+    (400.0, 589.0, "Dao động biến dạng khung vòng / mạng tinh thể vùng hồng ngoại xa"),
+)
+
+_INTERNAL_ID_RE = re.compile(r"^(?:T[0-4]_[A-Z0-9_]+|LEVEL_[0-9]_[A-Z0-9_]+|OPEN_SET_ALERT|[a-z0-9_]+/[a-z0-9_]+)$")
+
+
+def assign_vibrational_band_vi(wn_cm1: float, fallback_en: str = "") -> str:
+    """Return concise plain Vietnamese FTIR vibrational assignment for a wavenumber (cm^-1)."""
+    v = float(wn_cm1)
+    for lo, hi, label in _VIBRATIONAL_ASSIGNMENTS_VI:
+        if lo <= v <= hi:
+            return label
+    if fallback_en:
+        return fallback_en
+    return f"Dải hấp thụ đặc trưng vùng {v:.0f} cm⁻¹"
+
+
+def _clean_plain_name(raw: str, lang: str) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return "chưa đủ căn cứ" if lang == "vi" else "insufficient evidence"
+    # Strip leading [T4_EXACT_SPECIES] / [T3_...] tags if present
+    s = re.sub(r"^\[[^\]]+\]\s*", "", s).strip()
+    low = s.lower()
+    if low in _CANONICAL_PLAIN_MATERIAL_NAMES:
+        vi_n, en_n = _CANONICAL_PLAIN_MATERIAL_NAMES[low]
+        return vi_n if lang == "vi" else en_n
+    if "+" in s:
+        parts = [p.strip() for p in s.split("+") if p.strip()]
+        if len(parts) >= 2:
+            return " + ".join(_clean_plain_name(p, lang) for p in parts)
+    if "/" in low and not any(ch in s for ch in ("(", ")")):
+        fam_p, sp_p = low.split("/", 1)
+        for cand in (low, sp_p, fam_p):
+            if cand in _CANONICAL_PLAIN_MATERIAL_NAMES:
+                vi_n, en_n = _CANONICAL_PLAIN_MATERIAL_NAMES[cand]
+                return vi_n if lang == "vi" else en_n
+    # If string looks like a snake_case internal ID, look up via keyword nomenclature or humanize safely
+    if _INTERNAL_ID_RE.match(s) or ("_" in s and " " not in s):
+        token = low.split("/")[-1]
+        if token in _CANONICAL_PLAIN_MATERIAL_NAMES:
+            vi_n, en_n = _CANONICAL_PLAIN_MATERIAL_NAMES[token]
+            return vi_n if lang == "vi" else en_n
+        human = token.replace("_", " ").strip()
+        nom = resolve_localized_label(human, slot_id=low.split("/")[0], lang=lang)
+        if nom.get("name") and not _INTERNAL_ID_RE.match(nom["name"]):
+            return nom["name"]
+        return human.title()
+    return s
+
+
+def resolve_plain_material_name(
+    canonical_name: str | None = None,
+    *,
+    ep: object | None = None,
+    lang: str = "vi",
+) -> str:
+    """Resolve any material verdict into a plain Vietnamese/English name with usual abbreviation (or 'chưa đủ căn cứ')."""
+    l = normalize_lang(lang)
+    eff_lang = "vi" if l == "vi" else "en"
+
+    # Composite blend handling
+    if ep is not None and getattr(ep, "verdict_tier", "") == "T3_COMPOSITE_BLEND":
+        ch = getattr(ep, "composite_hypothesis", None)
+        if ch is not None and getattr(ch, "components", None):
+            parts = []
+            for c in ch.components:
+                cid = c.get("species_id") or c.get("family_id") or c.get("name_vi") or c.get("name_en")
+                parts.append(_clean_plain_name(str(cid or ""), eff_lang))
+            if parts:
+                return " + ".join(parts)
+
+    # Check direct canonical_name lookup first (covers v5 groups like "olefin/polypropylene", "pc", "styrenic", etc.)
+    if canonical_name:
+        low = str(canonical_name).strip().lower()
+        if low in _CANONICAL_PLAIN_MATERIAL_NAMES:
+            vi_n, en_n = _CANONICAL_PLAIN_MATERIAL_NAMES[low]
+            return vi_n if eff_lang == "vi" else en_n
+        if "+" in low:
+            parts = [p.strip() for p in low.split("+") if p.strip()]
+            if len(parts) >= 2:
+                return " + ".join(_clean_plain_name(p, eff_lang) for p in parts)
+
+    # Check ep.species_id / ep.family_id in canonical table
+    if ep is not None:
+        sp_id = str(getattr(ep, "species_id", "") or "").strip().lower()
+        fam_id = str(getattr(ep, "family_id", "") or "").strip().lower()
+        for key in (f"{fam_id}/{sp_id}" if (fam_id and sp_id) else "", sp_id, fam_id):
+            if key and key in _CANONICAL_PLAIN_MATERIAL_NAMES:
+                vi_n, en_n = _CANONICAL_PLAIN_MATERIAL_NAMES[key]
+                return vi_n if eff_lang == "vi" else en_n
+        # Fall back to curated ep.verdict_label_vi / _en (cleaned of internal tags)
+        lbl = str(getattr(ep, "verdict_label_vi" if eff_lang == "vi" else "verdict_label_en", "") or "").strip()
+        if lbl and not lbl.lower().startswith(("tạm dừng", "abstain")):
+            return _clean_plain_name(lbl, eff_lang)
+
+    if canonical_name:
+        return _clean_plain_name(str(canonical_name), eff_lang)
+
+    return "chưa đủ căn cứ" if eff_lang == "vi" else "insufficient evidence"
+
+
+def format_separating_band_vi(
+    sep_band: dict | None,
+    winner_vi: str,
+    rival_vi: str,
+) -> str:
+    """Format the separating diagnostic wavenumber band in clear plain Vietnamese."""
+    if not isinstance(sep_band, dict) or sep_band.get("wavenumber_cm1") is None:
+        return "chưa có dải phân tách rõ rệt"
+    wn = float(sep_band["wavenumber_cm1"])
+    assign_vi = assign_vibrational_band_vi(wn, str(sep_band.get("assignment") or ""))
+    direction = str(sep_band.get("direction") or "")
+    if direction == "absent_in_winner_present_in_rival":
+        return f"{wn:.0f} cm⁻¹ ({assign_vi}): đặc trưng của {rival_vi} nhưng vắng/rất yếu ở mẫu đo"
+    return f"{wn:.0f} cm⁻¹ ({assign_vi}): rõ ở {winner_vi} nhưng yếu/vắng ở {rival_vi}"

@@ -42,6 +42,7 @@ from spectra_axiom.rules_l1 import Level1Report
 from spectra_axiom.unmix import (
     HierarchicalDecision,
     analyze_spectrum_full,
+    extract_unified_verdict,
     build_default_physics_basis,
     load_basis_json,
 )
@@ -76,7 +77,106 @@ def make_synthetic_spectrum(
     return wn, y
 
 
-def _format_report(title: str, report: Level1Report, decision: HierarchicalDecision, *, lang: str = "vi") -> str:
+def _format_concise_report(
+    title: str,
+    report: Level1Report,
+    decision: HierarchicalDecision,
+    *,
+    lang: str = "vi",
+) -> str:
+    """Default concise report (<= 12 lines) reading strictly from the single unified verdict."""
+    from spectra_axiom.nomenclature import (
+        assign_vibrational_band_vi,
+        format_separating_band_vi,
+        resolve_plain_material_name,
+    )
+
+    l = normalize_lang(lang)
+    uv = extract_unified_verdict(decision)
+    is_named = bool(uv.get("is_named"))
+    conf_pct = int(round(float(uv.get("confidence", 0.0)) * 100.0))
+    ev_bands = list(uv.get("evidence_bands") or [])[:3]
+    rival = uv.get("closest_rival")
+    sep = uv.get("separating_band")
+    ep = getattr(decision, "expert_protocol", None)
+    lib_st = (getattr(ep, "library_status", None) or {}) if ep is not None else {}
+
+    if l != "vi":
+        verdict_name = str(uv.get("display_name_en") or ("insufficient evidence" if not is_named else "-"))
+        conf_band = "High" if (is_named and conf_pct >= 85) else ("Moderate" if (is_named and conf_pct >= 65) else ("Low" if is_named else "Insufficient evidence"))
+        lines = [
+            f"Sample         : {title} | {t('cli.modality', l)}: {get_modality_label(report.modality, l)}",
+            f"Verdict        : {verdict_name}",
+            f"Confidence     : {conf_pct}% ({conf_band})",
+            "Evidence (3)   :",
+        ]
+        if ev_bands:
+            for idx, b in enumerate(ev_bands[:3], 1):
+                wn_v = float(b.get("wavenumber_cm1", 0.0))
+                asgn = str(b.get("assignment") or f"band near {wn_v:.0f} cm^-1")
+                lines.append(f"  {idx}. {wn_v:.0f} cm⁻¹ — {asgn}")
+        else:
+            lines.append("  (no prominent mid-IR bands above noise threshold)")
+        if isinstance(rival, dict) and rival.get("name"):
+            riv_en = str(rival.get("display_name_en") or resolve_plain_material_name(str(rival["name"]), lang="en"))
+            lines.append(f"Closest rival  : {riv_en}")
+        else:
+            lines.append("Closest rival  : none within library scope")
+        if isinstance(sep, dict) and sep.get("wavenumber_cm1") is not None:
+            s_wn = float(sep["wavenumber_cm1"])
+            s_asgn = str(sep.get("assignment") or "")
+            lines.append(f"Separating band: {s_wn:.0f} cm⁻¹ ({s_asgn})")
+        else:
+            lines.append("Separating band: none resolved")
+        next_en = str(uv.get("next_step_en") or "Re-measure with clean ATR contact or verify against an in-house standard.")
+        lines.append(f"Next step      : {next_en}")
+        if lib_st.get("missing"):
+            lines.append("Notice         : Reference library missing; running in physics-only mode.")
+        return "\n".join(lines[:12])
+
+    # Default plain Vietnamese output (<= 12 lines, zero internal identifiers)
+    verdict_vi = str(uv.get("display_name_vi") or "chưa đủ căn cứ")
+    if not is_named:
+        verdict_vi = "chưa đủ căn cứ"
+    conf_band_vi = str(uv.get("confidence_band_vi") or ("Chưa đủ căn cứ" if not is_named else "Trung bình"))
+    lines = [
+        f"Mẫu           : {title} | {t('cli.modality', l)}: {get_modality_label(report.modality, l)}",
+        f"Kết luận      : {verdict_vi}",
+        f"Độ tin cậy    : {conf_pct}% ({conf_band_vi})",
+        "Bằng chứng    :",
+    ]
+    if ev_bands:
+        for idx, b in enumerate(ev_bands[:3], 1):
+            wn_v = float(b.get("wavenumber_cm1", 0.0))
+            asgn_vi = str(b.get("assignment_vi") or assign_vibrational_band_vi(wn_v, str(b.get("assignment") or "")))
+            lines.append(f"  {idx}. {wn_v:.0f} cm⁻¹ — {asgn_vi}")
+    else:
+        lines.append("  Chưa ghi nhận đủ 3 dải hấp thụ rõ trên nền nhiễu.")
+
+    if isinstance(rival, dict) and rival.get("name"):
+        riv_vi = str(rival.get("display_name_vi") or resolve_plain_material_name(str(rival["name"]), lang="vi"))
+        lines.append(f"Dễ nhầm nhất  : {riv_vi}")
+    else:
+        riv_vi = "chất đối chứng"
+        lines.append("Dễ nhầm nhất  : Chưa có chất đối chứng gần trong thư viện")
+
+    if isinstance(sep, dict) and sep.get("wavenumber_cm1") is not None:
+        sep_vi = str(sep.get("description_vi") or format_separating_band_vi(sep, verdict_vi if is_named else "mẫu đo", riv_vi))
+        lines.append(f"Dải phân tách : {sep_vi}")
+    else:
+        lines.append("Dải phân tách : Chưa xác định dải phân tách rõ")
+
+    next_vi = str(
+        uv.get("next_step_vi")
+        or "Lau sạch bề mặt/tinh thể ATR, đo lại dải 400-4000 cm⁻¹ và đối chiếu mẫu chuẩn nội bộ."
+    )
+    lines.append(f"Bước tiếp theo: {next_vi}")
+    if lib_st.get("missing"):
+        lines.append("Lưu ý thư viện: Chưa có tệp thư viện chuẩn; đang chạy chế độ vật lý ngoại tuyến.")
+    return "\n".join(lines[:12])
+
+
+def _format_detailed_report(title: str, report: Level1Report, decision: HierarchicalDecision, *, lang: str = "vi") -> str:
     l = normalize_lang(lang)
     ax = decision.axioms
     fr = decision.forensics
@@ -84,7 +184,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     mod_lbl = get_modality_label(report.modality, l)
     disp_str = resolve_disposition(decision.residual.disposition, l) if l != "vi" else decision.residual.disposition
     lines = [
-        f"=== {title} ===",
+        f"--- Chi tiết kỹ thuật (--details): {title} ---",
         f"{t('cli.modality', l)}: {report.modality} ({mod_lbl}) | {t('cli.range', l)}: {report.wavenumber_range_cm1[0]}-{report.wavenumber_range_cm1[1]} cm^-1 | sigma_noise: {report.sigma_noise:.5f}",
         f"{t('cli.decision', l)}: [{decision.decision_level}] conf={decision.confidence:.2f} | R^2={decision.residual.explained_r2:.3f} | Nonconformity s={decision.nonconformity_score:.3f} | {t('cli.residual', l)}: {disp_str}",
     ]
@@ -94,7 +194,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
         plain_mat = (
             decision.level3_material_vi
             if l == "vi"
-            else resolve_localized_label(decision.level3_material or decision.level3_material_vi, lang=l)
+            else resolve_localized_label(decision.level3_material or decision.level3_material_vi, lang=l)["name"]
         )
         lines.append(f"  {t('cli.plain_label', l)}: {plain_mat}")
     if decision.level2_families:
@@ -102,7 +202,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
     if decision.components:
         comp_strs = []
         for c in decision.components:
-            c_plain = c.plain_label_vi if l == "vi" else resolve_localized_label(c.material_label, slot_id=c.slot_id, lang=l)
+            c_plain = c.plain_label_vi if l == "vi" else resolve_localized_label(c.material_label, slot_id=c.slot_id, lang=l)["name"]
             comp_strs.append(
                 f"{c.material_label} [{c_plain}] {c.weight_fraction*100:.0f}% (d={c.shift_cm1:+.0f} cm^-1"
                 + (f"; {c.peak_pursuit_reason}" if "residual" in c.peak_pursuit_reason else "")
@@ -129,7 +229,6 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
             lines.append(f"    ! {w}")
 
     lines.append(f"  Stage 2.5 First-Principles {t('cli.axioms_lbl', l)}:")
-    lines.append(f"    De Novo Deduction: {ax.de_novo_family}  -->  [{ax.de_novo_family_vi}]")
     lines.append(f"    Physical Basis:    {ax.de_novo_explanation}")
     lines.append(
         f"    Invariants:        C=O={ax.carbonyl_class} ({ax.carbonyl_peak_cm1 or '-'} cm^-1) | "
@@ -163,7 +262,7 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
 
     ep = getattr(decision, "expert_protocol", None)
     if ep is not None:
-        lines.append("  Stage 5 Expert Epistemic Protocol (v0.10 50-Archetype Organic/Inorganic, Unified Authority & Auto-KK):")
+        lines.append("  Stage 5 Expert Epistemic Protocol:")
         lines.append(
             f"    Verdict Tier:      [{ep.verdict_tier}] P(calibrated)={ep.calibrated_reliability*100:.1f}% ({ep.reliability_band}) | Fragility={ep.fragility_score:.2f}"
             + (" | SELF-ERROR INTERCEPTED!" if ep.self_error_detected else "")
@@ -208,8 +307,6 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
         if ep.blind_spots:
             bs_txt = "; ".join(f"{b['band_cm1']} cm^-1 ({b['assignment_vi']})" for b in ep.blind_spots[:3])
             lines.append(f"    Optical Blind Spots:    {bs_txt}")
-        if ep.verdict_tier in ("T1_DE_NOVO_STRUCTURAL_SKETCH", "T2_CHEMICAL_SUBCLASS"):
-            lines.append(f"    De Novo Sketch:         {ep.novel_sketch.sketch_summary_vi}")
         if ep.next_experiments:
             lines.append(f"    Next Lab Experiment:    {ep.next_experiments[0].action_vi}")
 
@@ -226,6 +323,20 @@ def _format_report(title: str, report: Level1Report, decision: HierarchicalDecis
         if f.unobservable_bands:
             lines.append(f"        unobservable: {', '.join(f.unobservable_bands)}")
     return "\n".join(lines)
+
+
+def _format_report(
+    title: str,
+    report: Level1Report,
+    decision: HierarchicalDecision,
+    *,
+    lang: str = "vi",
+    details: bool = False,
+) -> str:
+    concise = _format_concise_report(title, report, decision, lang=lang)
+    if not details:
+        return concise
+    return concise + "\n\n" + _format_detailed_report(title, report, decision, lang=lang)
 
 
 def _format_subtraction(sub: SubtractionReport) -> str:
@@ -346,7 +457,7 @@ def _single_8d_payload(spec: Spectrum, fname: str, report: Level1Report, decisio
     }
 
 
-def run_demo(as_json: bool = False, lang: str = "vi") -> None:
+def run_demo(as_json: bool = False, lang: str = "vi", details: bool = False) -> None:
     """Run three loudspeaker-QC synthetic scenarios illustrating Stage 1 -> Stage 2.5 Axioms -> Stage 4 + Ge ATR."""
     scenarios = [
         (
@@ -414,7 +525,7 @@ def run_demo(as_json: bool = False, lang: str = "vi") -> None:
         if as_json:
             payload.append({"scenario": title, "level1": asdict(report), "decision": asdict(decision)})
         else:
-            print(_format_report(title, report, decision, lang=lang))
+            print(_format_report(title, report, decision, lang=lang, details=details))
             print()
 
     if as_json:
@@ -504,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--download-library", type=str, default=None, help="Explicitly download an optional non-bundled library by ID (requires --confirm).")
     parser.add_argument("--confirm", action="store_true", help="Confirm explicit user-triggered download of a non-bundled library.")
     parser.add_argument("--dest", type=str, default=None, help="Destination directory for --download-library.")
+    parser.add_argument("--details", action="store_true", help="Show full multi-stage diagnostic breakdown behind the concise summary.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args(argv)
 
@@ -654,7 +766,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.demo:
-        run_demo(as_json=args.json, lang=args.lang)
+        run_demo(as_json=args.json, lang=args.lang, details=args.details)
         return 0
 
     if args.batch_dir:
@@ -789,7 +901,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_kk_recovery(kk_rep))
             print()
-            print(_format_report(f"KK-Recovered Analysis ({args.opus_file})", rec_l1, rec_dec, lang=args.lang))
+            print(_format_report(f"KK-Recovered Analysis ({args.opus_file})", rec_l1, rec_dec, lang=args.lang, details=args.details))
         _write_8d_if_requested(args, mode="kk", payload=kk_payload, source_path=src_path)
         return 0
 
@@ -832,7 +944,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_subtraction(sub_rep))
             print()
-            print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec, lang=args.lang))
+            print(_format_report(f"Extracted Residual Contaminant R ({args.opus_file} - alpha*{args.subtract})", res_l1, res_dec, lang=args.lang, details=args.details))
         _write_8d_if_requested(args, mode="subtract", payload=sub_payload, source_path=src_path)
         return 0
 
@@ -985,6 +1097,14 @@ def main(argv: list[str] | None = None) -> int:
             lab_pack_name=lab_pack.lab_name if lab_pack is not None else None,
             precision_profile=args.precision_profile,
         )
+        uv_env = extract_unified_verdict(decision)
+        env["name"] = uv_env["canonical_name"]
+        env["display_name_vi"] = uv_env["display_name_vi"]
+        env["display_name_en"] = uv_env["display_name_en"]
+        env["next_step_vi"] = uv_env["next_step_vi"]
+        env["unified_verdict"] = uv_env
+        if isinstance(env.get("summary"), dict):
+            env["summary"]["decision_level"] = uv_env["decision_level"]
         if prov_dict is not None:
             env["plant_provenance_advisory"] = prov_dict
         if args.output_json:
@@ -994,12 +1114,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(env, indent=2, ensure_ascii=False))
     elif args.json:
         ep = decision.expert_protocol
+        uv = extract_unified_verdict(decision)
         out_obj = {
-            "name": ep.identified_name if ep is not None else None,
-            "confidence": round(float(ep.calibrated_reliability), 4) if ep is not None else round(float(decision.confidence), 4),
-            "evidence_bands": list(ep.evidence_bands) if ep is not None else [],
-            "closest_rival": ep.closest_rival if ep is not None else None,
-            "separating_band": ep.separating_band if ep is not None else None,
+            "name": uv["canonical_name"],
+            "display_name_vi": uv["display_name_vi"],
+            "display_name_en": uv["display_name_en"],
+            "verdict_status": uv["status"],
+            "decision_level": uv["decision_level"],
+            "confidence": uv["confidence"],
+            "confidence_band_vi": uv["confidence_band_vi"],
+            "evidence_bands": list(uv["evidence_bands"]),
+            "closest_rival": uv["closest_rival"],
+            "separating_band": uv["separating_band"],
+            "next_step_vi": uv["next_step_vi"],
+            "next_step_en": uv["next_step_en"],
+            "unified_verdict": uv,
             "mixture_components": list(ep.mixture_components) if ep is not None else [],
             "library_status": ep.library_status if (ep is not None and ep.library_status) else library_status(),
             "level1": asdict(report),
@@ -1009,7 +1138,7 @@ def main(argv: list[str] | None = None) -> int:
             out_obj["plant_provenance_advisory"] = prov_dict
         print(json.dumps(out_obj, indent=2, ensure_ascii=False))
     else:
-        print(_format_report(args.opus_file, report, decision, lang=args.lang))
+        print(_format_report(src_path.name, report, decision, lang=args.lang, details=args.details))
         if prov_dict is not None:
             print(f"\n[SECTION B — ADVISORY PLANT PROVENANCE ({args.lang})]")
             print(f"  Disclaimer: {prov_dict['section_b_advisory_disclaimer']}")
