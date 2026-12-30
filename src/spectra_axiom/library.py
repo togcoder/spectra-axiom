@@ -3,10 +3,12 @@
 Holds the active reference library for the identification (`v5_identify`) and
 mixture (`v5_mix`) engines, supports swapping via `use(lib)` (used by
 `bench/arena.py` to inject the lab-removed reference library), loads the
-bundled commercially redistributable library (`CC-BY-4.0`, documented in
-`docs/LIBRARY.md`) by default, degrades gracefully offline when the library
-file is absent, and provides an explicit user-triggered downloader for
-non-shippable optional libraries.
+bundled commercially redistributable library (`CC0`/`CC-BY-4.0`/`MIT`/Public
+Domain, documented in `docs/LIBRARY.md`) by default, merges persistent plant
+user references (`spectra_axiom.user_references`, preferring same-instrument
+references when an active instrument is set), degrades gracefully offline when
+the library file is absent, and provides an explicit user-triggered downloader
+for non-shippable optional libraries.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ import numpy as np
 DEFAULT_LIBRARY_FILENAME = "shippable_library.npz"
 ENV_LIBRARY_PATH = "SPECTRA_AXIOM_LIBRARY_PATH"
 ENV_FEATURE_OFF = "SPECTRA_AXIOM_OFF"
+ENV_INSTRUMENT = "SPECTRA_AXIOM_INSTRUMENT"
 
 
 @dataclass
@@ -39,6 +42,7 @@ class ReferenceLibrary:
     spectrum_name: np.ndarray | None = None
     origin: str = "shipped_commercial"
     path: str | None = None
+    instrument: np.ndarray | None = None
 
 
 OPTIONAL_CATALOG_FILENAME = "optional_libraries.json"
@@ -59,7 +63,8 @@ def _load_optional_catalog() -> dict[str, dict[str, Any]]:
 
 _ACTIVE_OVERRIDE: Any = None
 _EXPLICIT_OVERRIDE: bool = False
-_DEFAULT_CACHE_SIG: tuple[str, int, int] | None = None
+_ACTIVE_INSTRUMENT: str | None = None
+_DEFAULT_CACHE_SIG: tuple[Any, ...] | None = None
 _DEFAULT_CACHE_LIB: ReferenceLibrary | None = None
 _LAST_MISSING_REASON: str | None = None
 _LAST_CHECKED_PATH: str | None = None
@@ -98,6 +103,33 @@ def default_library_path() -> Path:
     if env_p:
         return Path(env_p)
     return Path(__file__).resolve().parent / "data" / DEFAULT_LIBRARY_FILENAME
+
+
+def set_active_instrument(instrument: str | None) -> None:
+    """Set (or clear with `None`) the active instrument name for user-reference preference."""
+    global _ACTIVE_INSTRUMENT, _DEFAULT_CACHE_SIG, _DEFAULT_CACHE_LIB
+    cleaned = " ".join(instrument.strip().split()) if instrument and instrument.strip() else None
+    if cleaned != _ACTIVE_INSTRUMENT:
+        _ACTIVE_INSTRUMENT = cleaned
+        _DEFAULT_CACHE_SIG = None
+        _DEFAULT_CACHE_LIB = None
+
+
+def get_active_instrument(instrument: str | None = None) -> str:
+    """Resolve active instrument from explicit argument, `set_active_instrument`, or env."""
+    if instrument is not None and instrument.strip():
+        return " ".join(instrument.strip().split())
+    if _ACTIVE_INSTRUMENT:
+        return _ACTIVE_INSTRUMENT
+    env_i = os.environ.get(ENV_INSTRUMENT, "").strip()
+    return " ".join(env_i.split()) if env_i else ""
+
+
+def _invalidate_user_cache() -> None:
+    """Invalidate cached merged default library after user references are modified."""
+    global _DEFAULT_CACHE_SIG, _DEFAULT_CACHE_LIB
+    _DEFAULT_CACHE_SIG = None
+    _DEFAULT_CACHE_LIB = None
 
 
 def _guard_v5_caches(lib: Any) -> None:
@@ -152,10 +184,11 @@ def is_explicit_override() -> bool:
 
 
 def reset() -> None:
-    """Clear any explicit override, reload cache, and flush v5 per-library caches."""
-    global _ACTIVE_OVERRIDE, _EXPLICIT_OVERRIDE, _DEFAULT_CACHE_SIG, _DEFAULT_CACHE_LIB, _LAST_MISSING_REASON, _LAST_CHECKED_PATH
+    """Clear any explicit override, active instrument, reload cache, and flush v5 per-library caches."""
+    global _ACTIVE_OVERRIDE, _EXPLICIT_OVERRIDE, _ACTIVE_INSTRUMENT, _DEFAULT_CACHE_SIG, _DEFAULT_CACHE_LIB, _LAST_MISSING_REASON, _LAST_CHECKED_PATH
     _ACTIVE_OVERRIDE = None
     _EXPLICIT_OVERRIDE = False
+    _ACTIVE_INSTRUMENT = None
     _DEFAULT_CACHE_SIG = None
     _DEFAULT_CACHE_LIB = None
     _LAST_MISSING_REASON = None
@@ -180,12 +213,33 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
         material_class = np.asarray(d["material_class"], dtype=str)
         source_id = np.asarray(d["source_id"], dtype=str) if "source_id" in d else None
         spectrum_name = np.asarray(d["spectrum_name"], dtype=str) if "spectrum_name" in d else None
+        batch_tag = np.asarray(d["batch_tag"], dtype=str) if "batch_tag" in d else None
+        coreset_keep = np.asarray(d["coreset_keep"], dtype=bool) if "coreset_keep" in d else None
 
     if spectra.ndim != 2 or spectra.shape[0] != wn.size or spectra.shape[1] != group.size:
         raise ValueError(
             f"Reference library {p} shape mismatch: wn={wn.shape}, spectra={spectra.shape}, group={group.shape}"
         )
-    key = int(zlib.crc32(f"{p.resolve()}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8")) & 0x7FFFFFFF)
+
+    keep = np.ones(group.size, dtype=bool)
+    off_exp = is_feature_off("r3_factory_expansion")
+    off_cs = is_feature_off("r3_factory_coreset")
+    if batch_tag is not None and off_exp:
+        keep &= batch_tag == "r2_base"
+    elif coreset_keep is not None and not off_cs:
+        keep &= coreset_keep
+
+    if not np.all(keep):
+        spectra = np.ascontiguousarray(spectra[:, keep])
+        group = group[keep]
+        material_class = material_class[keep]
+        if source_id is not None:
+            source_id = source_id[keep]
+        if spectrum_name is not None:
+            spectrum_name = spectrum_name[keep]
+
+    flag_tag = f"exp={int(not off_exp)}:cs={int(not off_cs)}"
+    key = int(zlib.crc32(f"{p.resolve()}:{st.st_size}:{st.st_mtime_ns}:{flag_tag}".encode("utf-8")) & 0x7FFFFFFF)
     if key == 0:
         key = 1
     lib = ReferenceLibrary(
@@ -198,60 +252,179 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
         spectrum_name=spectrum_name,
         origin=origin,
         path=str(p),
+        instrument=np.full(group.size, "", dtype=str),
     )
     _guard_v5_caches(lib)
     return lib
 
 
-def get_active_library() -> Any:
-    """Return the active reference library, or `None` if missing/disabled (never crashes offline)."""
+def _merge_with_user_references(
+    base_lib: ReferenceLibrary | None,
+    user_data: dict[str, Any] | None,
+    *,
+    active_instrument: str = "",
+) -> ReferenceLibrary | None:
+    """Merge plant user references with the bundled library, preferring same-instrument refs."""
+    if user_data is None:
+        return base_lib
+
+    u_wn = user_data["wn"]
+    u_spec = user_data["spectra"]
+    u_grp = user_data["group"]
+    u_mc = user_data["material_class"]
+    u_src = user_data["source_id"]
+    u_nam = user_data["spectrum_name"]
+    u_inst = user_data["instrument"]
+
+    if base_lib is None:
+        key_seed = f"user_only:{user_data['path']}:{u_spec.shape}:{active_instrument.lower()}:{u_src.tolist()}"
+        key = int(zlib.crc32(key_seed.encode("utf-8")) & 0x7FFFFFFF) or 1
+        lib = ReferenceLibrary(
+            wn=u_wn,
+            spectra=u_spec,
+            group=u_grp,
+            material_class=u_mc,
+            key=key,
+            source_id=u_src,
+            spectrum_name=u_nam,
+            origin="user_references",
+            path=user_data["path"],
+            instrument=u_inst,
+        )
+        _guard_v5_caches(lib)
+        return lib
+
+    # Align user spectra onto base_lib.wn if grid differs (normally both are 600-pt 402..3996)
+    if u_wn.size == base_lib.wn.size and np.allclose(u_wn, base_lib.wn, atol=1e-3):
+        u_spec_aligned = u_spec
+    else:
+        cols = []
+        for j in range(u_spec.shape[1]):
+            v = u_spec[:, j]
+            ok = np.isfinite(v)
+            col = np.full(base_lib.wn.size, np.nan, dtype=np.float32)
+            if int(np.sum(ok)) >= 2:
+                w_ok = u_wn[ok]
+                in_b = (base_lib.wn >= float(w_ok[0])) & (base_lib.wn <= float(w_ok[-1]))
+                col[in_b] = np.interp(base_lib.wn[in_b], w_ok, v[ok]).astype(np.float32)
+            cols.append(col)
+        u_spec_aligned = np.column_stack(cols).astype(np.float32)
+
+    b_n = base_lib.group.size
+    b_src = base_lib.source_id if base_lib.source_id is not None else np.full(b_n, base_lib.origin, dtype=str)
+    b_nam = base_lib.spectrum_name if base_lib.spectrum_name is not None else np.array([f"ref_{i}" for i in range(b_n)], dtype=str)
+    b_inst = base_lib.instrument if base_lib.instrument is not None else np.full(b_n, "", dtype=str)
+
+    # Place user references FIRST so same-instrument user references take priority on ties/matches
+    spectra = np.ascontiguousarray(np.concatenate([u_spec_aligned, base_lib.spectra], axis=1))
+    group = np.concatenate([u_grp, base_lib.group])
+    material_class = np.concatenate([u_mc, base_lib.material_class])
+    source_id = np.concatenate([u_src, b_src])
+    spectrum_name = np.concatenate([u_nam, b_nam])
+    instrument = np.concatenate([u_inst, b_inst])
+
+    key_seed = f"merged:{base_lib.key}:{user_data['path']}:{u_spec.shape}:{active_instrument.lower()}:{u_src.tolist()}"
+    key = int(zlib.crc32(key_seed.encode("utf-8")) & 0x7FFFFFFF) or 1
+    lib = ReferenceLibrary(
+        wn=base_lib.wn,
+        spectra=spectra,
+        group=group,
+        material_class=material_class,
+        key=key,
+        source_id=source_id,
+        spectrum_name=spectrum_name,
+        origin=f"{base_lib.origin}+user_references",
+        path=base_lib.path,
+        instrument=instrument,
+    )
+    _guard_v5_caches(lib)
+    return lib
+
+
+def get_active_library(instrument: str | None = None) -> Any:
+    """Return the active reference library, or `None` if missing/disabled (never crashes offline).
+
+    Explicit `library.use(lib)` overrides (such as `bench/arena.py`) are always
+    returned untouched without merging plant user references.
+    """
     global _DEFAULT_CACHE_SIG, _DEFAULT_CACHE_LIB, _LAST_MISSING_REASON, _LAST_CHECKED_PATH
 
     if _EXPLICIT_OVERRIDE and _ACTIVE_OVERRIDE is not None:
         _guard_v5_caches(_ACTIVE_OVERRIDE)
         return _ACTIVE_OVERRIDE
 
-    if is_feature_off("shipped_library"):
-        _LAST_MISSING_REASON = "Shipped reference library disabled via SPECTRA_AXIOM_OFF=shipped_library."
-        _LAST_CHECKED_PATH = str(default_library_path())
-        return None
+    off_shipped = is_feature_off("shipped_library")
+    off_exp = is_feature_off("r3_factory_expansion")
+    off_cs = is_feature_off("r3_factory_coreset")
+    off_user = is_feature_off("user_references")
+    active_inst = get_active_instrument(instrument)
+
+    from spectra_axiom import user_references as _uref
+
+    u_sig = ("off",) if off_user else _uref.store_signature()
 
     p = default_library_path()
     _LAST_CHECKED_PATH = str(p)
-    if not p.is_file():
-        _DEFAULT_CACHE_SIG = None
-        _DEFAULT_CACHE_LIB = None
-        _LAST_MISSING_REASON = (
-            f"Reference library file is missing at '{p}'. "
-            "Spectra-Axiom started cleanly offline in first-principles physics mode; "
-            "restore the bundled library or point SPECTRA_AXIOM_LIBRARY_PATH to a valid .npz library."
-        )
-        return None
+    if off_shipped:
+        p_sig: tuple[Any, ...] = ("disabled",)
+    elif not p.is_file():
+        p_sig = ("missing", str(p))
+    else:
+        st = p.stat()
+        p_sig = (str(p.resolve()), int(st.st_size), int(st.st_mtime_ns))
 
-    st = p.stat()
-    sig = (str(p.resolve()), int(st.st_size), int(st.st_mtime_ns))
+    sig = (p_sig, int(off_exp), int(off_cs), int(off_user), u_sig, active_inst.lower())
     if _DEFAULT_CACHE_SIG == sig and _DEFAULT_CACHE_LIB is not None:
         _guard_v5_caches(_DEFAULT_CACHE_LIB)
         _LAST_MISSING_REASON = None
         return _DEFAULT_CACHE_LIB
 
-    try:
-        origin = "custom_path" if os.environ.get(ENV_LIBRARY_PATH, "").strip() else "shipped_commercial"
-        lib = load_library_npz(p, origin=origin)
-        _DEFAULT_CACHE_SIG = sig
-        _DEFAULT_CACHE_LIB = lib
-        _LAST_MISSING_REASON = None
-        return lib
-    except Exception as exc:
+    base_lib: ReferenceLibrary | None = None
+    if off_shipped:
+        _LAST_MISSING_REASON = "Shipped reference library disabled via SPECTRA_AXIOM_OFF=shipped_library."
+    elif not p.is_file():
+        _LAST_MISSING_REASON = (
+            f"Reference library file is missing at '{p}'. "
+            "Spectra-Axiom started cleanly offline in first-principles physics mode; "
+            "restore the bundled library or point SPECTRA_AXIOM_LIBRARY_PATH to a valid .npz library."
+        )
+    else:
+        try:
+            origin = "custom_path" if os.environ.get(ENV_LIBRARY_PATH, "").strip() else "shipped_commercial"
+            base_lib = load_library_npz(p, origin=origin)
+            _LAST_MISSING_REASON = None
+        except Exception as exc:
+            _LAST_MISSING_REASON = f"Reference library at '{p}' could not be loaded ({type(exc).__name__}: {exc})."
+            base_lib = None
+
+    user_data = None
+    if not off_user:
+        try:
+            user_data = _uref.load_user_reference_arrays(active_instrument=active_inst)
+        except Exception:
+            user_data = None
+
+    merged = _merge_with_user_references(base_lib, user_data, active_instrument=active_inst)
+    if merged is None:
         _DEFAULT_CACHE_SIG = None
         _DEFAULT_CACHE_LIB = None
-        _LAST_MISSING_REASON = f"Reference library at '{p}' could not be loaded ({type(exc).__name__}: {exc})."
         return None
+
+    _DEFAULT_CACHE_SIG = sig
+    _DEFAULT_CACHE_LIB = merged
+    if base_lib is not None or user_data is not None:
+        _LAST_MISSING_REASON = None
+    return merged
 
 
 def library_status() -> dict[str, Any]:
     """Return structured status metadata about the active reference library (safe when missing)."""
+    from spectra_axiom import user_references as _uref
+
     lib = get_active_library()
+    active_inst = get_active_instrument()
+    user_dir = str(_uref.get_user_references_dir())
+
     if lib is None:
         disabled = is_feature_off("shipped_library")
         return {
@@ -263,6 +436,9 @@ def library_status() -> dict[str, Any]:
             "n_groups": 0,
             "groups": {},
             "sources": {},
+            "n_user_references": 0,
+            "user_references_dir": user_dir,
+            "active_instrument": active_inst,
             "licence": "none",
             "message": _LAST_MISSING_REASON
             or "Reference library is missing. Running offline without reference library search.",
@@ -275,10 +451,13 @@ def library_status() -> dict[str, Any]:
     non_ood_groups = [g for g in groups if g not in ("", "OOD")]
 
     sources: dict[str, int] = {}
+    n_user_refs = 0
     src_arr = getattr(lib, "source_id", None)
     if src_arr is not None:
-        u_s, c_s = np.unique(np.asarray(src_arr, dtype=str), return_counts=True)
+        s_str = np.asarray(src_arr, dtype=str)
+        u_s, c_s = np.unique(s_str, return_counts=True)
         sources = {str(s): int(c) for s, c in zip(u_s, c_s)}
+        n_user_refs = int(np.sum(np.char.startswith(s_str, "user_ref:")))
 
     if _EXPLICIT_OVERRIDE:
         mode = "explicit_override"
@@ -288,9 +467,13 @@ def library_status() -> dict[str, Any]:
     else:
         mode = str(getattr(lib, "origin", "shipped_commercial"))
         path = getattr(lib, "path", str(default_library_path()))
-        if mode == "shipped_commercial":
-            licence = "CC-BY-4.0 (commercial redistribution permitted; see docs/LIBRARY.md)"
-            msg = f"Loaded bundled commercially redistributable reference library ({grp_arr.size} spectra across {len(non_ood_groups)} material groups + OOD)."
+        if mode.startswith("shipped_commercial"):
+            licence = "CC0 / CC-BY-4.0 / MIT / US Govt Public Domain (commercial redistribution permitted; see docs/LIBRARY.md)"
+            extra = f" + {n_user_refs} plant user reference(s)" if n_user_refs else ""
+            msg = f"Loaded bundled commercially redistributable reference library ({grp_arr.size} spectra across {len(non_ood_groups)} material groups + OOD{extra})."
+        elif mode == "user_references":
+            licence = "plant-local user references"
+            msg = f"Loaded {n_user_refs} plant user reference(s) from {path}."
         else:
             licence = "user-supplied"
             msg = f"Loaded custom reference library from {path} ({grp_arr.size} spectra, {len(non_ood_groups)} material groups)."
@@ -304,6 +487,9 @@ def library_status() -> dict[str, Any]:
         "n_groups": int(len(non_ood_groups)),
         "groups": groups,
         "sources": sources,
+        "n_user_references": n_user_refs,
+        "user_references_dir": user_dir,
+        "active_instrument": active_inst,
         "licence": licence,
         "message": msg,
         "docs_reference": "docs/LIBRARY.md",
