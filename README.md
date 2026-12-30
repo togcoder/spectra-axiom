@@ -2,7 +2,7 @@
   <img src="docs/images/hero.png" alt="Spectra-Axiom. Drop in an FTIR spectrum; get the material, the evidence, and what is still unexplained. The curve is a synthetic polypropylene and talc sample with one band left unexplained." width="100%">
 </p>
 
-[![build](https://github.com/togcoder/spectra-axiom/actions/workflows/build-win11-portable.yml/badge.svg)](https://github.com/togcoder/spectra-axiom/actions/workflows/build-win11-portable.yml)
+[![build](https://img.shields.io/github/actions/workflow/status/togcoder/spectra-axiom/build-win11-portable.yml?branch=main&label=build)](https://github.com/togcoder/spectra-axiom/actions/workflows/build-win11-portable.yml)
 [![release](https://img.shields.io/github/v/release/togcoder/spectra-axiom)](https://github.com/togcoder/spectra-axiom/releases/latest)
 
 **English** | [Tiếng Việt](README.vi.md)
