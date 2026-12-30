@@ -878,7 +878,7 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     ) or (
         use_vim and (ranked[0][0] - s1) <= 0.06 and (
             (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and eff_ood_gap >= 0.06)
-            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.11 and eff_ood_gap >= 0.25)
+            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
         )
     )
     if kk_pass and not is_feature_off("r3_asnorm_cohort"):
@@ -886,7 +886,7 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
             return None, 0.0
         kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
         zq_kk = cohort_znorm_score(s1, kk_rivals, top_k=8)
-        if zq_kk < 2.10 or (s1 < 0.78 and r1_top < 0.72 and zq_kk < 5.0):
+        if zq_kk < 2.10 or ((s1 - s2) < 0.12 and zq_kk < 5.0 and (s1 < 0.78 or r1_top < 0.72)):
             return None, 0.0
     if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)

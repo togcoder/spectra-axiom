@@ -511,6 +511,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     pruned = not is_feature_off("prune_single_lab_rules")
     use_r3_req = not is_feature_off("r3_required_band_veto")
     use_r3_unexp = not is_feature_off("r3_unexplained_peak_veto")
+    use_r4_unk = not is_feature_off("r4_unknown_margin")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -619,6 +620,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "polyester_veto_cellulose"
         if obs_moh and min_oh >= 0.30 and obs_sio and sio >= 0.75 and (not obs_ch or ch_str < 0.12):
             return False, "polyester_veto_clay_mineral"
+        if use_r4_unk and obs_ch and obs_chb:
+            ch2855_pet, _ = bprom(2840.0, 2875.0)
+            ch2920_pet, _ = bprom(2900.0, 2945.0)
+            if ch2855_pet >= 0.38 and ch2920_pet >= 0.48 and ch_bend < 0.10:
+                return False, "polyester_veto_polymethylene_no_chb"
 
     elif group == "polyamide":
         if amide1 < 0.18:
@@ -722,6 +728,10 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             co_peak_wn = float(wn[co_sub_m][np.argmax(bc[co_sub_m])])
             if co_peak_wn <= 1708.0 and ((obs_ch and ch_str < 0.12) or (use_r3_req and bprom(1120.0, 1205.0)[0] < 0.35)):
                 return False, "acrylic_veto_acid_no_ch"
+        if use_r4_unk and obs_chb and obs_co:
+            c1235_ac_p, _ = bprom(1212.0, 1260.0)
+            if ch_bend < 0.12 and co_est >= 0.70 and c1235_ac_p >= 0.25:
+                return False, "acrylic_veto_no_ch_bend_ester"
 
     elif group == "vinylester":
         if obs_co and co_est < 0.18:
@@ -752,6 +762,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                 and amide2 < 0.15
             ):
                 return False, "vinylester_veto_oxidized_pp"
+        if use_r4_unk and q["q_wn_min"] <= 1120.0:
+            c1290_ve, obs_1290_ve = bmax(1272.0, 1315.0)
+            c1235_ve_p, obs_1235_ve = bprom(1212.0, 1260.0)
+            if obs_1290_ve and obs_1235_ve and c1290_ve >= 0.55 and c1290_ve > 1.15 * max(c1235_ve_p, 0.05):
+                return False, "vinylester_veto_terephthalate_1290"
 
     elif group == "styrenic":
         ar700, obs700 = bmax(688.0, 712.0)
@@ -773,6 +788,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         else:
             if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
                 return False, "styrenic_veto_butadiene_966"
+        if use_r4_unk and obs_co and obs_ch and co_est >= 0.55 and ch_str < 0.05:
+            return False, "styrenic_veto_ester_no_ch"
 
     elif group == "cellulose":
         coc_cel, obs_cel = bmax(985.0, 1175.0)
@@ -810,6 +827,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                     return False, "cellulose_no_organic_ch_or_oh"
             if obs_moh and min_oh > nh_oh * 1.15 and ch_str < 0.10:
                 return False, "cellulose_veto_mineral_oh"
+        if use_r4_unk and obs_oh and nh_oh < 0.15 and obs_ch:
+            ch2855_cel, _ = bprom(2840.0, 2875.0)
+            ch2920_cel, _ = bprom(2900.0, 2945.0)
+            if ch2855_cel >= 0.22 and ch2920_cel >= 0.35:
+                return False, "cellulose_veto_oxidized_polymethylene"
 
     elif group == "pvc":
         ch2_1428, _ = bmax(1412.0, 1455.0)
@@ -817,6 +839,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         ccl_low, obs_low = bmax(595.0, 715.0)
         if ch2_1428 < 0.10 and ccl_1255 < 0.10 and (not obs_low or ccl_low < 0.18):
             return False, "pvc_no_characteristic_bands"
+        if use_r4_unk and obs_co and obs_ch and co_est >= 0.75 and ch_str < 0.18:
+            return False, "pvc_veto_ester_no_ch"
 
     elif group == "pu":
         if amide1 < 0.10 and co_all < 0.15:
@@ -835,6 +859,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             )
             if not has_urethane:
                 return False, "pu_no_urethane_amide2_or_nh"
+        if use_r4_unk and obs_ch and obs_oh and ((ch_str < 0.04 and nh_oh < 0.04 and amide2 < 0.08) or (ch_str < 0.01 and nh_oh < 0.01)):
+            return False, "pu_no_ch_nh_or_amide2"
 
     elif group == "epoxy":
         if obs_ch and ch_str < 0.10:
@@ -1602,6 +1628,48 @@ def _identify_from_query(
         )
         if f1_pk < 0.89 or q2r_pk > 0.175 or r2q_pk > 0.19:
             return None, 0.0
+
+    if not is_feature_off("r4_unknown_margin") and (out_g not in _MINERAL_ALL) and q["q_wn_min"] <= 950.0:
+        rival_scores_r4 = [
+            float(item[1]) for item in ranked_groups
+            if item[2] != out_g and item[2] not in _MINERAL_ALL
+        ]
+        z_q_r4 = cohort_znorm_score(top1, rival_scores_r4, top_k=10, min_std=0.025)
+        tnorm_r4 = compute_class_tnorm_stats(cache)
+        z_t_r4 = (top1 - tnorm_r4[out_g][0]) / tnorm_r4[out_g][1] if out_g in tnorm_r4 else 9.9
+        s_as_r4 = 0.5 * (z_q_r4 + z_t_r4)
+        vgap_r4 = top1_overall - top1
+        if top1_overall_vetoed and vgap_r4 >= 0.045 and z_q_r4 < 1.50:
+            _, sub1_vc = local_subspace_svd_residuals(
+                Q_d1, Q_m1, Q_bc, Q_mbc,
+                c_d1, c_m1, c_bc, c_mbc,
+                best_shift, pos_list,
+                w_atr_to_tr, w_tr_to_atr,
+                use_ric=use_ric_emsc, k_max=5,
+            )
+            if sub1_vc >= 0.55:
+                return None, 0.0
+        need_pfp_r4 = (
+            (z_t_r4 < 1.25 and s_as_r4 < 1.85)
+            or (top1_overall_vetoed and vgap_r4 > 0.008 and z_q_r4 < 3.5)
+        )
+        if need_pfp_r4:
+            _, pfp_r4 = shift_tolerant_pos_residual_fp(
+                cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+            )
+            if z_t_r4 < 1.25 and s_as_r4 < 1.85 and pfp_r4 > 0.26:
+                return None, 0.0
+            if top1_overall_vetoed and vgap_r4 > 0.008 and z_q_r4 < 3.5 and pfp_r4 >= 0.17:
+                sub0_r4, sub1_r4 = local_subspace_svd_residuals(
+                    Q_d1, Q_m1, Q_bc, Q_mbc,
+                    c_d1, c_m1, c_bc, c_mbc,
+                    best_shift, pos_list,
+                    w_atr_to_tr, w_tr_to_atr,
+                    use_ric=use_ric_emsc, k_max=5,
+                )
+                if sub0_r4 >= 0.38 and sub1_r4 >= 0.55:
+                    return None, 0.0
 
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
