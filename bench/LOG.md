@@ -450,3 +450,26 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - All 9 DEV arena checks pass locally (`STAGE 3/3` on Clean seeds 1–3, `STAGE 3/3` on `--stress` seeds 1–3, `KIT GATE passed` on `--cut` seeds 1–3; `0/75` OOD on all Clean & `--stress` runs; `0–1/75` OOD on `--cut`; all DEV labs `>= 20` answers `>= 89.8%` on Clean & `--stress`; `0` crashes).
   - 6 kept feature-switched commits (including 4 cross-domain methods from outside IR spectroscopy: `spectral_entropy`, `vim_residual_ood`, `cut_climb_rlap`, `peak_constellation`) + 1 dropped candidate (`equal_lab_conformal`, marked `đã loại`).
   - `src/spectra_axiom/v5_identify.py` reduced from `1,945` original lines to `1,510` lines (`-435` lines), with pure-NumPy cross-domain scoring kernels cleanly modularized in `src/spectra_axiom/_cross_domain_scoring.py` (`1,125` lines), zero SciPy imports on hot path.
+
+---
+
+## Round 3 — Target 2 (`round3/report`): One Clear Answer on the Screen
+
+### Baseline & Root-Cause Audit (`83982ab`, `ARENA_CACHE=/tmp/arena_cache`)
+- Baseline `bench/arena.py report --seed {1,2,3} --jobs 2`:
+  - Seed 1: `report | 195 spectra, 72 with a named verdict | headline raises an alarm over a named verdict 42 | headline names a material the verdict withholds 7 | REPORT GATE NOT passed`
+  - Seed 2: `report | 195 spectra, 74 with a named verdict | headline raises an alarm over a named verdict 42 | headline names a material the verdict withholds 7 | REPORT GATE NOT passed`
+  - Seed 3: `report | 195 spectra, 67 with a named verdict | headline raises an alarm over a named verdict 42 | headline names a material the verdict withholds 6 | REPORT GATE NOT passed`
+- **Root cause in `src/spectra_axiom/unmix.py`:** Stage 3 NNLS sets `decision.decision_level` (`OPEN_SET_ALERT`, `LEVEL_3_SPECIFIC`, `LEVEL_2_FAMILY`, `LEVEL_1_GROUPS_ONLY`), then Stage 5 (`evaluate_expert_protocol`) and `_apply_v5_engines` update `decision.expert_protocol.verdict_tier` without reconciling `decision.decision_level` on most code paths:
+  - **42 alarm-over-named cases (seed 1):** `T4_EXACT_SPECIES` (21 `v5_identify+v4_physics` + 15 `v4_physics_fallback`), `T3_POLYMER_FAMILY` (3 `v5_identify+v4_physics` + 1 `v4_physics_fallback`), `T3_COMPOSITE_BLEND` (2 `v4_physics_fallback`) all retained stale Stage 3 `decision_level == "OPEN_SET_ALERT"`.
+  - **7 headline-over-withheld cases (seed 1):** `T2_CHEMICAL_SUBCLASS` (5 `v4_physics_fallback` + 2 `v5_identify+v4_t2_cap`) all retained stale Stage 3 `decision_level == "LEVEL_3_SPECIFIC"` while `expert_protocol` withheld a named verdict.
+
+### Commit 1 — `unified_verdict` Single Source of Truth (`src/spectra_axiom/unmix.py`, `src/spectra_axiom/v5_bridge.py`)
+- **Prediction (logged before running):** Introducing one canonical `resolve_unified_verdict(decision, spec)` function (toggleable via `SPECTRA_AXIOM_OFF=unified_verdict`) executed at the final choke point of `analyze_spectrum_full` will drop `headline raises an alarm over a named verdict` from `42 -> 0` and `headline names a material the verdict withholds` from `6–7 -> 0` (`REPORT GATE passed`) across seeds 1, 2, and 3, while leaving `arena.py identify --engine axiom --split dev --seed 1` bit-identical at `STAGE 3/3` and `SPECTRA_AXIOM_OFF=unified_verdict` reproducing the exact `42 / 7` contradiction baseline.
+- **Observed results (`unified_verdict` ON vs `SPECTRA_AXIOM_OFF=unified_verdict`):**
+  - Seed 1 (ON): `report | 195 spectra, 72 with a named verdict | headline raises an alarm over a named verdict 0 | headline names a material the verdict withholds 0 | REPORT GATE passed`
+  - Seed 2 (ON): `report | 195 spectra, 74 with a named verdict | headline raises an alarm over a named verdict 0 | headline names a material the verdict withholds 0 | REPORT GATE passed`
+  - Seed 3 (ON): `report | 195 spectra, 67 with a named verdict | headline raises an alarm over a named verdict 0 | headline names a material the verdict withholds 0 | REPORT GATE passed`
+  - Seed 1 (`SPECTRA_AXIOM_OFF=unified_verdict`): `report | 195 spectra, 72 with a named verdict | headline raises an alarm over a named verdict 42 | headline names a material the verdict withholds 7 | REPORT GATE NOT passed`
+  - Status: **sẵn sàng kiểm tra** (zero contradictions across all 3 DEV seeds; ON/OFF ablation directly verified).
+

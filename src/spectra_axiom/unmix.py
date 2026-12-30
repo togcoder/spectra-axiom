@@ -95,6 +95,27 @@ class ConformalCalibrator:
 
 
 @dataclass
+class UnifiedVerdict:
+    """Single canonical verdict read by decision_level, expert_protocol, CLI, JSON, GUI, and 8D reports."""
+
+    is_named: bool
+    status: str  # "IDENTIFIED" | "ABSTAIN"
+    decision_level: str  # LEVEL_3_SPECIFIC | LEVEL_2_FAMILY | LEVEL_1_GROUPS_ONLY | OPEN_SET_ALERT
+    verdict_tier: str
+    canonical_name: str | None
+    display_name_vi: str
+    display_name_en: str
+    confidence: float
+    confidence_band_vi: str
+    evidence_bands: list[dict[str, Any]] = field(default_factory=list)
+    closest_rival: dict[str, Any] | None = None
+    separating_band: dict[str, Any] | None = None
+    next_step_vi: str = ""
+    next_step_en: str = ""
+    engine_source: str = ""
+
+
+@dataclass
 class HierarchicalDecision:
     """Complete Stage 1 -> Stage 4 hierarchical identification, axioms, forensics, microstructure, conformal score, and post-hoc BOM."""
 
@@ -118,6 +139,7 @@ class HierarchicalDecision:
     forensics: MeasurementForensics | None = None
     microstructure: MaterialMicrostructure | None = None
     expert_protocol: Any = None
+    unified_verdict: UnifiedVerdict | None = None
 
 
 def _standard_grid() -> np.ndarray:
@@ -658,6 +680,8 @@ def analyze_spectrum_full(
                 precision_profile=precision_profile,
             )
             _apply_v5_engines(spec, decision, has_custom_basis=(basis is not None))
+        if _allow_piecewise_kk_rescue:
+            resolve_unified_verdict(decision, spec=spec)
         return l1_report, decision
 
     # Optical desaturation weights: downweight Beer-Lambert clipped peaks (raw A > 1.80) during NNLS fitting
@@ -999,9 +1023,12 @@ def analyze_spectrum_full(
                         )
                         if r_kk > r_base or (top1_kk > top1_base + 0.06 and f1_kk == "PASS"):
                             _apply_v5_engines(spec, dec_kk, has_custom_basis=(basis is not None))
+                            resolve_unified_verdict(dec_kk, spec=spec)
                             return l1_kk, dec_kk
         if _allow_piecewise_kk_rescue:
             _apply_v5_engines(spec, decision, has_custom_basis=(basis is not None))
+    if _allow_piecewise_kk_rescue:
+        resolve_unified_verdict(decision, spec=spec)
     return l1_report, decision
 
 
@@ -1239,3 +1266,296 @@ def _apply_v5_engines(
                 ep.closest_rival = rival
             if ep.separating_band is None:
                 ep.separating_band = sep
+
+
+def _confidence_band_vi(conf: float, is_named: bool) -> str:
+    if not is_named:
+        return "Chưa đủ căn cứ"
+    if conf >= 0.85:
+        return "Cao"
+    if conf >= 0.65:
+        return "Trung bình"
+    return "Thấp"
+
+
+def _default_next_step(is_named: bool, ep: Any, decision: HierarchicalDecision) -> tuple[str, str]:
+    if ep is not None and getattr(ep, "next_experiments", None):
+        first = ep.next_experiments[0]
+        vi = str(getattr(first, "action_vi", "") or "").strip()
+        en = str(getattr(first, "action_en", "") or "").strip()
+        if vi or en:
+            return (vi or en, en or vi)
+    fr = getattr(decision, "forensics", None)
+    if fr is not None and getattr(fr, "recommended_crystal", None):
+        rec = str(fr.recommended_crystal).strip()
+        if rec:
+            return (rec, rec)
+    if is_named:
+        return (
+            "Đối chiếu nhanh với mẫu chuẩn nội bộ của lô cùng chế độ đo để xác nhận.",
+            "Cross-check against the lot's in-house reference standard under the same measurement mode.",
+        )
+    return (
+        "Lau sạch bề mặt/tinh thể ATR, tăng lực ép và đo lại dải 400-4000 cm⁻¹; nếu là vật liệu mới hãy đo mẫu chuẩn đối chứng.",
+        "Clean the ATR crystal/sample, increase contact pressure, and re-measure across 400-4000 cm^-1; measure a reference standard if new.",
+    )
+
+
+def _resolve_plain_names_for_verdict(
+    canonical_name: str | None,
+    ep: Any,
+    decision: HierarchicalDecision,
+) -> tuple[str, str]:
+    from spectra_axiom.v5_bridge import resolve_group_display_names
+
+    # Prefer nomenclature.resolve_plain_material_name if available (added/enriched in Commit 2)
+    try:
+        from spectra_axiom.nomenclature import resolve_plain_material_name
+
+        vi_name = resolve_plain_material_name(
+            canonical_name=canonical_name,
+            ep=ep,
+            lang="vi",
+        )
+        en_name = resolve_plain_material_name(
+            canonical_name=canonical_name,
+            ep=ep,
+            lang="en",
+        )
+        if vi_name and en_name:
+            return vi_name, en_name
+    except ImportError:
+        pass
+
+    if ep is not None and getattr(ep, "verdict_tier", "") == "T3_COMPOSITE_BLEND":
+        ch = getattr(ep, "composite_hypothesis", None)
+        if ch is not None and getattr(ch, "components", None):
+            vi_parts = [str(c.get("name_vi") or resolve_group_display_names(c.get("family_id"))[1]) for c in ch.components]
+            en_parts = [str(c.get("name_en") or resolve_group_display_names(c.get("family_id"))[0]) for c in ch.components]
+            return (" + ".join(vi_parts), " + ".join(en_parts))
+
+    if ep is not None:
+        v_vi = str(getattr(ep, "verdict_label_vi", "") or "").strip()
+        v_en = str(getattr(ep, "verdict_label_en", "") or "").strip()
+        if v_vi and "/" not in v_vi and "_" not in v_vi:
+            return (v_vi, v_en or v_vi)
+
+    en_n, vi_n = resolve_group_display_names(canonical_name)
+    return (vi_n, en_n)
+
+
+def resolve_unified_verdict(
+    decision: HierarchicalDecision,
+    spec: Spectrum | None = None,
+) -> UnifiedVerdict | None:
+    """Single source of truth deciding the final verdict and reconciling `decision_level` with `expert_protocol`.
+
+    Toggleable via `SPECTRA_AXIOM_OFF=unified_verdict` for direct ON/OFF ablation on `bench/arena.py report`.
+    """
+    from spectra_axiom.library import is_feature_off
+    from spectra_axiom.v5_bridge import extract_physics_fallback_summary, resolve_group_display_names
+
+    if is_feature_off("unified_verdict"):
+        return None
+
+    ep = getattr(decision, "expert_protocol", None)
+
+    if ep is not None:
+        raw_tier = str(getattr(ep, "verdict_tier", "") or "T0_ABSTAIN_INSUFFICIENT_EVIDENCE")
+        should_abstain = bool(getattr(ep, "should_abstain", False))
+        self_err = bool(getattr(ep, "self_error_detected", False))
+        tier_is_named = raw_tier[:2] in ("T3", "T4")
+
+        # Enforce zero internal contradiction inside expert_protocol itself
+        if tier_is_named and (should_abstain or self_err):
+            ep.verdict_tier = "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+            raw_tier = ep.verdict_tier
+            tier_is_named = False
+
+        is_named = tier_is_named
+        conf = round(float(getattr(ep, "calibrated_reliability", decision.confidence) or 0.0), 4)
+        engine_source = str(getattr(ep, "engine_source", "") or "v4_physics")
+
+        if is_named:
+            canonical_level = "LEVEL_3_SPECIFIC" if raw_tier == "T4_EXACT_SPECIES" else "LEVEL_2_FAMILY"
+            canon_name = getattr(ep, "identified_name", None)
+            if not canon_name:
+                if raw_tier.startswith("T4") and ep.family_id and ep.species_id:
+                    canon_name = f"{ep.family_id}/{ep.species_id}"
+                else:
+                    canon_name = ep.family_id or ep.species_id
+            disp_vi, disp_en = _resolve_plain_names_for_verdict(canon_name, ep, decision)
+
+            decision.decision_level = canonical_level
+            decision.confidence = conf
+            decision.abstention_reason = None
+            decision.level3_material = disp_en
+            decision.level3_material_vi = disp_vi
+            ep.identified_name = canon_name
+            if not decision.level2_families:
+                decision.level2_families = [disp_vi]
+        else:
+            is_open_set = bool(
+                decision.residual.open_set_flag
+                or self_err
+                or raw_tier in ("T0_ABSTAIN_INSUFFICIENT_EVIDENCE", "T1_DE_NOVO_STRUCTURAL_SKETCH")
+            )
+            canonical_level = "OPEN_SET_ALERT" if is_open_set else "LEVEL_1_GROUPS_ONLY"
+            canon_name = None
+            disp_vi = "chưa đủ căn cứ"
+            disp_en = "insufficient evidence"
+
+            decision.decision_level = canonical_level
+            decision.confidence = conf
+            decision.level3_material = None
+            decision.level3_material_vi = None
+            ep.identified_name = None
+            if not decision.abstention_reason:
+                decision.abstention_reason = str(
+                    getattr(ep, "abstention_explanation_vi", None)
+                    or "Chưa đủ căn cứ quang phổ để kết luận vật liệu cụ thể."
+                )
+
+        # Ensure evidence bands, closest rival, and separating band are populated
+        ev_bands = list(getattr(ep, "evidence_bands", None) or [])
+        rival = getattr(ep, "closest_rival", None)
+        sep_band = getattr(ep, "separating_band", None)
+        if spec is not None and (not ev_bands or rival is None or sep_band is None):
+            fb_ev, fb_riv, fb_sep = extract_physics_fallback_summary(spec, ep)
+            if not ev_bands:
+                ev_bands = fb_ev
+                ep.evidence_bands = ev_bands
+            if rival is None:
+                rival = fb_riv
+                ep.closest_rival = rival
+            if sep_band is None:
+                sep_band = fb_sep
+                ep.separating_band = sep_band
+
+        if isinstance(rival, dict):
+            riv_copy = dict(rival)
+            r_en, r_vi = resolve_group_display_names(riv_copy.get("name"))
+            riv_copy.setdefault("display_name_vi", r_vi)
+            riv_copy.setdefault("display_name_en", r_en)
+        else:
+            riv_copy = None
+
+        sep_copy = dict(sep_band) if isinstance(sep_band, dict) else None
+        next_vi, next_en = _default_next_step(is_named, ep, decision)
+
+        uv = UnifiedVerdict(
+            is_named=is_named,
+            status="IDENTIFIED" if is_named else "ABSTAIN",
+            decision_level=canonical_level,
+            verdict_tier=raw_tier,
+            canonical_name=canon_name,
+            display_name_vi=disp_vi,
+            display_name_en=disp_en,
+            confidence=conf,
+            confidence_band_vi=_confidence_band_vi(conf, is_named),
+            evidence_bands=ev_bands[:3],
+            closest_rival=riv_copy,
+            separating_band=sep_copy,
+            next_step_vi=next_vi,
+            next_step_en=next_en,
+            engine_source=engine_source,
+        )
+        decision.unified_verdict = uv
+        return uv
+
+    # Fallback when enable_expert_protocol=False
+    is_named = decision.decision_level in ("LEVEL_3_SPECIFIC", "LEVEL_2_FAMILY")
+    conf = round(float(decision.confidence or 0.0), 4)
+    disp_vi = (decision.level3_material_vi or decision.level3_material or "chưa đủ căn cứ") if is_named else "chưa đủ căn cứ"
+    disp_en = (decision.level3_material or decision.level3_material_vi or "insufficient evidence") if is_named else "insufficient evidence"
+    next_vi, next_en = _default_next_step(is_named, None, decision)
+    uv = UnifiedVerdict(
+        is_named=is_named,
+        status="IDENTIFIED" if is_named else "ABSTAIN",
+        decision_level=decision.decision_level,
+        verdict_tier="T4_EXACT_SPECIES" if decision.decision_level == "LEVEL_3_SPECIFIC" else (
+            "T3_POLYMER_FAMILY" if decision.decision_level == "LEVEL_2_FAMILY" else "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"
+        ),
+        canonical_name=decision.level3_material if is_named else None,
+        display_name_vi=disp_vi,
+        display_name_en=disp_en,
+        confidence=conf,
+        confidence_band_vi=_confidence_band_vi(conf, is_named),
+        evidence_bands=[],
+        closest_rival=None,
+        separating_band=None,
+        next_step_vi=next_vi,
+        next_step_en=next_en,
+        engine_source="stage3_only",
+    )
+    decision.unified_verdict = uv
+    return uv
+
+
+def extract_unified_verdict(decision_or_dict: HierarchicalDecision | dict[str, Any]) -> dict[str, Any]:
+    """Read the canonical unified verdict dict from either a `HierarchicalDecision` or a serialized decision dict."""
+    if isinstance(decision_or_dict, HierarchicalDecision):
+        uv = decision_or_dict.unified_verdict or resolve_unified_verdict(decision_or_dict)
+        if uv is not None:
+            return asdict(uv)
+        ep = decision_or_dict.expert_protocol
+        is_named = bool(ep is not None and str(ep.verdict_tier)[:2] in ("T3", "T4") and not ep.should_abstain)
+        return {
+            "is_named": is_named,
+            "status": "IDENTIFIED" if is_named else "ABSTAIN",
+            "decision_level": decision_or_dict.decision_level,
+            "verdict_tier": str(ep.verdict_tier) if ep is not None else "T0_ABSTAIN_INSUFFICIENT_EVIDENCE",
+            "canonical_name": ep.identified_name if (ep is not None and is_named) else None,
+            "display_name_vi": (ep.verdict_label_vi if (ep is not None and is_named) else "chưa đủ căn cứ"),
+            "display_name_en": (ep.verdict_label_en if (ep is not None and is_named) else "insufficient evidence"),
+            "confidence": round(float(ep.calibrated_reliability if ep is not None else decision_or_dict.confidence), 4),
+            "confidence_band_vi": _confidence_band_vi(float(ep.calibrated_reliability if ep is not None else decision_or_dict.confidence), is_named),
+            "evidence_bands": list(ep.evidence_bands[:3]) if (ep is not None and getattr(ep, "evidence_bands", None)) else [],
+            "closest_rival": getattr(ep, "closest_rival", None) if ep is not None else None,
+            "separating_band": getattr(ep, "separating_band", None) if ep is not None else None,
+            "next_step_vi": "",
+            "next_step_en": "",
+            "engine_source": str(getattr(ep, "engine_source", "") or "") if ep is not None else "",
+        }
+
+    # Serialized dict path (used by report_8d.py, GUI, JSON consumers)
+    existing = decision_or_dict.get("unified_verdict")
+    if isinstance(existing, dict) and "is_named" in existing:
+        return dict(existing)
+
+    ep = decision_or_dict.get("expert_protocol") or {}
+    ep_tier = str(ep.get("verdict_tier") or "")
+    dec_level = str(decision_or_dict.get("decision_level") or "")
+    if ep and ep_tier:
+        is_named = (ep_tier[:2] in ("T3", "T4")) and (not bool(ep.get("should_abstain", False))) and (not bool(ep.get("self_error_detected", False)))
+        conf = round(float(ep.get("calibrated_reliability", decision_or_dict.get("confidence", 0.0)) or 0.0), 4)
+        disp_vi = str(ep.get("verdict_label_vi") or decision_or_dict.get("level3_material_vi") or ep.get("verdict_label_en") or "chưa đủ căn cứ") if is_named else "chưa đủ căn cứ"
+        disp_en = str(ep.get("verdict_label_en") or decision_or_dict.get("level3_material") or ep.get("verdict_label_vi") or "insufficient evidence") if is_named else "insufficient evidence"
+        canon = ep.get("identified_name") or ep.get("family_id") if is_named else None
+        out_level = ("LEVEL_3_SPECIFIC" if ep_tier == "T4_EXACT_SPECIES" else "LEVEL_2_FAMILY") if is_named else (
+            "OPEN_SET_ALERT" if (ep_tier in ("T0_ABSTAIN_INSUFFICIENT_EVIDENCE", "T1_DE_NOVO_STRUCTURAL_SKETCH") or dec_level == "OPEN_SET_ALERT") else "LEVEL_1_GROUPS_ONLY"
+        )
+    else:
+        is_named = dec_level.startswith("LEVEL_3") or dec_level.startswith("LEVEL_2")
+        conf = round(float(decision_or_dict.get("confidence", 0.0) or 0.0), 4)
+        disp_vi = str(decision_or_dict.get("level3_material_vi") or decision_or_dict.get("level3_material") or "chưa đủ căn cứ") if is_named else "chưa đủ căn cứ"
+        disp_en = str(decision_or_dict.get("level3_material") or decision_or_dict.get("level3_material_vi") or "insufficient evidence") if is_named else "insufficient evidence"
+        canon = decision_or_dict.get("level3_material") if is_named else None
+        out_level = dec_level or ("LEVEL_3_SPECIFIC" if is_named else "OPEN_SET_ALERT")
+    return {
+        "is_named": is_named,
+        "status": "IDENTIFIED" if is_named else "ABSTAIN",
+        "decision_level": out_level,
+        "verdict_tier": ep_tier or ("T4_EXACT_SPECIES" if is_named else "T0_ABSTAIN_INSUFFICIENT_EVIDENCE"),
+        "canonical_name": canon,
+        "display_name_vi": disp_vi,
+        "display_name_en": disp_en,
+        "confidence": conf,
+        "confidence_band_vi": _confidence_band_vi(conf, is_named),
+        "evidence_bands": list((ep.get("evidence_bands") or [])[:3]),
+        "closest_rival": ep.get("closest_rival"),
+        "separating_band": ep.get("separating_band"),
+        "next_step_vi": "",
+        "next_step_en": "",
+        "engine_source": str(ep.get("engine_source") or ""),
+    }
