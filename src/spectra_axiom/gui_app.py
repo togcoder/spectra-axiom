@@ -69,6 +69,7 @@ from spectra_axiom.unmix import (
     _shift_column,
     _standard_grid,
     analyze_spectrum_full,
+    extract_unified_verdict,
     build_default_physics_basis,
     load_basis_json,
 )
@@ -516,9 +517,14 @@ def create_server(
                     wn, y = make_synthetic_spectrum(pks, wn_min=wmin, seed=7)
                     spec = condition_spectrum(wn, y, modality=mod)
                     l1, dec = analyze_with_lab_pack(spec, lp, basis=cur_basis)
+                    uv = extract_unified_verdict(dec)
                     out.append(
                         {
                             "filename": name,
+                            "name": uv["canonical_name"],
+                            "display_name_vi": uv["display_name_vi"],
+                            "display_name_en": uv["display_name_en"],
+                            "unified_verdict": uv,
                             "level1": asdict(l1),
                             "decision": asdict(dec),
                             "plot": _build_plot_payload(spec, dec.components, cur_basis),
@@ -582,6 +588,14 @@ def create_server(
                         lab_pack_name=lp.lab_name if lp is not None else None,
                         precision_profile=precision_profile,
                     )
+                    uv = extract_unified_verdict(dec)
+                    env["name"] = uv["canonical_name"]
+                    env["display_name_vi"] = uv["display_name_vi"]
+                    env["display_name_en"] = uv["display_name_en"]
+                    env["next_step_vi"] = uv["next_step_vi"]
+                    env["unified_verdict"] = uv
+                    if isinstance(env.get("summary"), dict):
+                        env["summary"]["decision_level"] = uv["decision_level"]
                     self._send_json(200, env)
                 except PermissionError as exc:
                     self._send_json(403, {"schema_version": SCHEMA_VERSION, "error": f"{type(exc).__name__}: {exc}"})
@@ -1292,11 +1306,17 @@ def create_server(
                         bom_expected_slots=bom_slots,
                         precision_profile=precision_profile,
                     )
+                    uv = extract_unified_verdict(dec)
                     self._send_json(
                         200,
                         {
                             "filename": fname,
                             "source_sha256": spec.metadata.get("source_sha256", ""),
+                            "name": uv["canonical_name"],
+                            "display_name_vi": uv["display_name_vi"],
+                            "display_name_en": uv["display_name_en"],
+                            "next_step_vi": uv["next_step_vi"],
+                            "unified_verdict": uv,
                             "level1": asdict(l1),
                             "decision": asdict(dec),
                             "plot": _build_plot_payload(spec, dec.components, cur_basis),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 from typing import Any
@@ -1432,15 +1432,43 @@ def resolve_unified_verdict(
                 sep_band = fb_sep
                 ep.separating_band = sep_band
 
+        from spectra_axiom.nomenclature import (
+            assign_vibrational_band_vi,
+            format_separating_band_vi,
+            resolve_plain_material_name,
+        )
+
+        ev_enriched: list[dict[str, Any]] = []
+        for b in ev_bands[:3]:
+            bc = dict(b)
+            if "wavenumber_cm1" in bc:
+                bc["assignment_vi"] = assign_vibrational_band_vi(
+                    float(bc["wavenumber_cm1"]), str(bc.get("assignment") or "")
+                )
+            ev_enriched.append(bc)
+        ev_bands = ev_enriched
+
         if isinstance(rival, dict):
             riv_copy = dict(rival)
-            r_en, r_vi = resolve_group_display_names(riv_copy.get("name"))
-            riv_copy.setdefault("display_name_vi", r_vi)
-            riv_copy.setdefault("display_name_en", r_en)
+            riv_raw = riv_copy.get("name")
+            r_vi = resolve_plain_material_name(str(riv_raw) if riv_raw else None, lang="vi")
+            r_en = resolve_plain_material_name(str(riv_raw) if riv_raw else None, lang="en")
+            riv_copy["display_name_vi"] = r_vi
+            riv_copy["display_name_en"] = r_en
         else:
             riv_copy = None
 
-        sep_copy = dict(sep_band) if isinstance(sep_band, dict) else None
+        if isinstance(sep_band, dict):
+            sep_copy = dict(sep_band)
+            if "wavenumber_cm1" in sep_copy:
+                sep_copy["assignment_vi"] = assign_vibrational_band_vi(
+                    float(sep_copy["wavenumber_cm1"]), str(sep_copy.get("assignment") or "")
+                )
+            riv_vi_lbl = (riv_copy or {}).get("display_name_vi") or "chất đối chứng"
+            win_vi_lbl = disp_vi if is_named else "mẫu đo"
+            sep_copy["description_vi"] = format_separating_band_vi(sep_copy, win_vi_lbl, riv_vi_lbl)
+        else:
+            sep_copy = None
         next_vi, next_en = _default_next_step(is_named, ep, decision)
 
         uv = UnifiedVerdict(
