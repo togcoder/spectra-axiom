@@ -483,3 +483,10 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `analyze_spectrum_full(sp_pc)` median latency across 5 runs: **`141.7 ms`** (`< 250 ms`).
   - Existing test suite: **`162 passed, 2 deselected`** in `67.63 s` (the 2 deselected baseline tests are environment-specific to running inside `/tmp/` without compiled native `.so`).
   - Status: **sẵn sàng kiểm tra**.
+
+### Commit 3 — One-Page `README.md` & Comprehensive Round 3 Report Test Suite (`README.md`, `tests/test_r3_report.py`)
+- **Prediction (logged before running):** Rewriting `README.md` to one concise page (`59` lines) opening immediately with the exact Round 2 EXAM table from `bench/ROUND3.md` and removing all `"De Novo"`, `"100 %"`, and `"0.00000"` claims, paired with `tests/test_r3_report.py` covering unified-verdict reconciliation, `SPECTRA_AXIOM_OFF=unified_verdict` toggle, `<= 12`-line Vietnamese CLI + `--details`, cross-surface consistency (CLI text / `--json` / `--agent-json` / GUI `/api/demo`, `/api/analyze`, `/api/v1/analyze` / 8D HTML), plain Vietnamese nomenclature, and `README.md` guardrails, will pass 100% of new and existing tests with zero regressions.
+- **Observed results:**
+  - `README.md`: `59` lines, opens with the exact `bench/ROUND3.md` EXAM table in the top 20 lines, `0` occurrences of `"De Novo"`, `"100 %"` / `"100%"`, or `"0.00000"`.
+  - `pytest -v tests/test_r3_report.py`: **`5 passed in 7.46s`**.
+  - Status: **sẵn sàng kiểm tra**.
