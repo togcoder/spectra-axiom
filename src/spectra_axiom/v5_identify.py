@@ -34,8 +34,11 @@ from spectra_axiom._cross_domain_scoring import (
     _vim_residual_check,
     arpls_baseline,
     local_band_peak_prom,
+    cohort_znorm_score,
+    compute_class_tnorm_stats,
     ligo_best_top_k_consistency,
     peak_constellation_sim,
+    shift_tolerant_pos_residual_fp,
 )
 from spectra_axiom.library import is_feature_off
 
@@ -1518,6 +1521,45 @@ def _identify_from_query(
             or (rw1_l < 0.50 and rw0_l < 0.66 and top1 < 0.82)
         ):
             return None, 0.0
+
+    if not is_feature_off("r3_asnorm_cohort") and (out_g not in _MINERAL_ALL):
+        rival_scores = [
+            float(item[1]) for item in ranked_groups
+            if item[2] != out_g and item[2] not in _MINERAL_ALL
+        ]
+        z_q = cohort_znorm_score(top1, rival_scores, top_k=10, min_std=0.025)
+        pos_fp_val: float | None = None
+
+        if top1_overall_vetoed and (ranked_groups[0][2] not in _MINERAL_ALL) and top1 < 0.85:
+            veto_gap_raw = top1_overall - top1
+            if veto_gap_raw > 0.020:
+                if veto_gap_raw > 0.12 and z_q < 1.0:
+                    return None, 0.0
+                if z_q < 1.68:
+                    _, pos_fp_val = shift_tolerant_pos_residual_fp(
+                        cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                        w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+                    )
+                    if pos_fp_val > 0.15:
+                        return None, 0.0
+
+        # Symmetric Adaptive S-Norm (query-side Z-norm + class-side impostor T-norm)
+        if top1 < 0.88:
+            if z_q < 0.85:
+                return None, 0.0
+            tnorm = compute_class_tnorm_stats(cache)
+            if out_g in tnorm:
+                mu_t, sd_t = tnorm[out_g]
+                z_t = (top1 - mu_t) / sd_t
+                s_as = 0.5 * (z_q + z_t)
+                if s_as < 1.30 and (z_t < 1.35 or z_q < 1.10):
+                    if pos_fp_val is None:
+                        _, pos_fp_val = shift_tolerant_pos_residual_fp(
+                            cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+                        )
+                    if pos_fp_val > 0.15 or s_as < 0.80:
+                        return None, 0.0
 
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False

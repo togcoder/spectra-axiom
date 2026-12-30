@@ -597,6 +597,157 @@ def ligo_best_top_k_consistency(
     return best_rw1, best_c1, best_rw0, best_c0
 
 
+
+
+def cohort_znorm_score(
+    win_score: float,
+    rival_scores: list[float],
+    top_k: int = 10,
+    min_std: float = 0.025,
+) -> float:
+    """Query-side Adaptive Cohort Z-Norm (Thienpondt et al. 2020/2021; Swart & Brummer 2017).
+
+    Measures how many cohort standard deviations the winning group sits above the top-k
+    non-matching rival groups (including physics-vetoed rivals).
+    """
+    if len(rival_scores) < 3:
+        return 5.0
+    coh = np.asarray(sorted(rival_scores, reverse=True)[:top_k], dtype=np.float64)
+    mu = float(np.mean(coh))
+    sd = max(float(np.std(coh)), min_std)
+    return float((win_score - mu) / sd)
+
+
+
+
+def compute_class_tnorm_stats(cache: dict[str, Any], max_per_grp: int = 12) -> dict[str, tuple[float, float]]:
+    """Precompute class-side T-norm impostor cohort (mu_t, sd_t) per non-OOD group.
+
+    Clean-room pure-NumPy Adaptive S-Norm T-norm (Thienpondt et al. 2020/2021):
+    evaluates pairwise cross-class similarity on the exact dual-view + fingerprint
+    scoring metric (0.35*r1 + 0.25*rb + 0.22*rf1 + 0.18*rfb) across up to max_per_grp
+    full-range exemplars per class, taking the top-30 non-matching impostor cohort.
+    Cached lazily on `cache["asnorm_tnorm"]` (~15 ms once per library).
+    """
+    cached = cache.get("asnorm_tnorm")
+    if cached is not None:
+        return cached
+    D1, BC = cache["D1"], cache["BC"]
+    fp_idx = np.flatnonzero(cache["fp_wn"])
+    wn_min = cache["wn_min"]
+    group_rows = cache["group_rows"]
+    rep_cols: list[int] = []
+    rep_grps: list[str] = []
+    for g, rows in group_rows.items():
+        if rows.size == 0:
+            continue
+        full = rows[wn_min[rows] <= 800.0]
+        use = full if full.size >= 3 else rows
+        if use.size > max_per_grp:
+            use = use[np.linspace(0, use.size - 1, max_per_grp, dtype=int)]
+        rep_cols.extend(int(c) for c in use)
+        rep_grps.extend([g] * int(use.size))
+    if len(rep_cols) < 10:
+        cache["asnorm_tnorm"] = {}
+        return {}
+    rc = np.asarray(rep_cols, dtype=np.int32)
+    rg = np.asarray(rep_grps, dtype=object)
+
+    def _unit(M: np.ndarray) -> np.ndarray:
+        A = M.astype(np.float64)
+        return A / np.maximum(np.linalg.norm(A, axis=0, keepdims=True), 1e-9)
+
+    A1 = _unit(D1[:, rc])
+    AB = _unit(BC[:, rc])
+    S = 0.35 * (A1.T @ A1) + 0.25 * (AB.T @ AB)
+    if fp_idx.size >= 60:
+        AF1 = _unit(D1[fp_idx][:, rc])
+        AFB = _unit(BC[fp_idx][:, rc])
+        S = S + 0.22 * (AF1.T @ AF1) + 0.18 * (AFB.T @ AFB)
+    else:
+        S = S / 0.60
+
+    stats: dict[str, tuple[float, float]] = {}
+    min_list = list(_MINERAL_ALL)
+    for g in group_rows.keys():
+        in_g = np.flatnonzero(rg == g)
+        if in_g.size == 0:
+            continue
+        if g in _MINERAL_ALL:
+            out_g = np.flatnonzero(~np.isin(rg, min_list))
+        else:
+            out_g = np.flatnonzero(rg != g)
+        if out_g.size < 5:
+            continue
+        imp = np.max(S[np.ix_(out_g, in_g)], axis=1)
+        top_imp = np.sort(imp)[-min(30, imp.size):]
+        stats[g] = (float(np.mean(top_imp)), max(float(np.std(top_imp)), 0.03))
+    cache["asnorm_tnorm"] = stats
+    return stats
+
+
+def shift_tolerant_pos_residual_fp(
+    wn: np.ndarray,
+    Q_bc: np.ndarray,
+    Q_mbc: np.ndarray,
+    c_bc: np.ndarray,
+    c_mbc: np.ndarray,
+    best_shift: np.ndarray,
+    pos_list: list[int],
+    w_atr_to_tr: np.ndarray,
+    w_tr_to_atr: np.ndarray,
+    use_ric: bool = True,
+    k_max: int = 5,
+    dil_bins: int = 3,
+) -> tuple[float, float]:
+    """Shift-tolerant unexplained positive residual energy (PXRD/Raman peak accountability).
+
+    Computes the minimum normalized L2 positive residual ||max(q_u - alpha * dilate(r_u), 0)||_2
+    across the winning class's top-k matched exemplars and Harrick RIC views, returning
+    (best_pos_res_full, best_pos_res_fp) where fp restricts to wavenumber <= 1800 cm^-1.
+    """
+    best_full = 1.0
+    best_fp = 1.0
+    ric_weights = (None, w_atr_to_tr, w_tr_to_atr) if use_ric else (None,)
+    shifts = tuple(range(-dil_bins, dil_bins + 1))
+    for p_col in pos_list[:k_max]:
+        si = int(best_shift[p_col])
+        m0 = (Q_mbc[si] > 0.5) & (c_mbc[:, p_col] > 0.5)
+        idx0 = np.flatnonzero(m0)
+        if idx0.size < 40:
+            continue
+        rb = c_bc[idx0, p_col].astype(np.float64)
+        nr = float(np.linalg.norm(rb))
+        if nr < 1e-9:
+            continue
+        ru = rb / nr
+        ru_dil = np.maximum.reduce([np.roll(ru, d) for d in shifts])
+        if dil_bins > 0 and idx0.size > 2 * dil_bins:
+            ru_dil[:dil_bins] = np.maximum(ru[:dil_bins], ru[min(dil_bins, idx0.size - 1)])
+            ru_dil[-dil_bins:] = np.maximum(ru[-dil_bins:], ru[max(0, idx0.size - 1 - dil_bins)])
+        fp_m = wn[idx0] <= 1800.0
+        has_fp = bool(np.any(fp_m))
+        qb_raw = Q_bc[si, idx0]
+        for w_r in ric_weights:
+            qv = qb_raw.astype(np.float64) if w_r is None else (qb_raw * w_r[idx0]).astype(np.float64)
+            nq = float(np.linalg.norm(qv))
+            if nq < 1e-9:
+                continue
+            qu = qv / nq
+            alpha = max(0.0, float(np.dot(qu, ru)))
+            pos_d = np.maximum(qu - alpha * ru_dil, 0.0)
+            pr = float(np.linalg.norm(pos_d))
+            if pr < best_full:
+                best_full = pr
+            if has_fp:
+                nq_fp = float(np.linalg.norm(qu[fp_m]))
+                if nq_fp > 1e-6:
+                    pr_fp = float(np.linalg.norm(pos_d[fp_m]) / nq_fp)
+                    if pr_fp < best_fp:
+                        best_fp = pr_fp
+    return best_full, best_fp
+
+
 def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_physics_fn=None) -> tuple[str | None, float]:
     """Score a Reststrahlen / specular-reflectance query against the causal Fresnel-KK bank."""
     if q["q_wn_min"] > 750.0:
@@ -672,6 +823,13 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
             or (has_ood_kk and s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
         )
     )
+    if kk_pass and not is_feature_off("r3_asnorm_cohort"):
+        if ranked[0][2] != g1 and (ranked[0][0] - s1) > 0.02:
+            return None, 0.0
+        if not has_ood_kk:
+            kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
+            if cohort_znorm_score(s1, kk_rivals, top_k=8) < 2.10 or (s1 < 0.78 and r1_top < 0.68):
+                return None, 0.0
     if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
         # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.

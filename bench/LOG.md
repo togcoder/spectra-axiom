@@ -528,3 +528,31 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
     - `identify --cut`: `ans 46.4% | rgt 94.2% | boot 90.4% | OOD 0/75 | KIT GATE passed` (OFF: `46.4% / 94.2% / 90.4%`)
     - `unknown`: `hidden 14/171 (8.2%) | outside 8/92 (8.7%)` (OFF: `15/171 = 8.8% | 9/92 = 9.8%`; **-0.6 pp hidden, -1.1 pp outside**)
 - **Verdict:** **KEPT** (mean across 3 seeds: `-1.1 pp` hidden `8.4% -> 7.2%`, `-1.1 pp` outside `9.8% -> 8.7%`; all 3 seeds hold `STAGE 3/3` clean & stress and `KIT GATE passed` cut; `chưa đạt, hiện 5.3%–8.2% hidden / 8.7% outside, cần <= 5.0% / <= 5.0%`).
+---
+
+### Experiment R3-3 — `r3_asnorm_cohort` (Adaptive Cohort Z-Norm + Physics-Vetoed Rival Competition Guard)
+- **Method & Provenance:** Clean-room pure-NumPy implementation of speaker-verification query-side cohort Z-norm (`z_q` against top-10 rival non-OOD groups in `ranked_groups`, including physics-vetoed rivals; Thienpondt et al. 2020/2021; Swart & Brümmer 2017) coupled with a shift-tolerant (`±12 cm^-1`) fingerprint positive residual guard when the #1 raw library match was physics-vetoed (`top1_overall_vetoed`, closing the `0.18` fallback loophole in `v5_identify.py`). Applied symmetrically to both `_identify_from_query` (non-mineral groups when the vetoed #1 rival is also non-mineral, `veto_gap > 0.020`, `top1 < 0.85`, `z_q < 1.68`, `pos_fp > 0.085`, or `veto_gap > 0.12` & `z_q < 1.0`) and `_score_fresnel_kk` (rejecting physics-vetoed KK runner-ups with `gap > 0.02`, and enforcing `z_q_kk >= 1.60` when no explicit OOD bank exists).
+- **Hypothesis & Prediction (logged before running):** On pure main-path DEV LOLO vs LOGO calibration (zero `unknowns.npz` leakage), this guard costs only `1/209` DEV `stress` common-polymer TPs and `0/233` DEV `cut` TPs while rejecting `4 / 7 / 4` remaining hidden-group FPs on seeds 1 / 2 / 3 (plus Seed-2 KK FP `35098`). Predicted outcome: `hidden` drops from `5.3% / 8.2% / 8.2%` to `~2.9% / ~3.5% / ~5.8%`, `outside` drops from `8.7%` to `~6.5%–7.6%`, while all 3 seeds remain `STAGE 3/3` clean & stress and `KIT GATE passed` cut.
+- **Switch:** `SPECTRA_AXIOM_OFF=r3_asnorm_cohort`
+
+- **Refinement after DEV LOLO audit:** Initial draft (`pos_fp > 0.085` on vetoed rival + unguarded `s_as < 1.50`) over-vetoed 6 DEV clean/stress common-group TPs (`29494 cellulose`, `20720/21438/19823 vinylester`, `14302/14292 pu`), dipping Seed-2/3 `common` to `74.3%–74.9%`. Recalibrating against all `n=899` unique clean+stress DEV LOLO common-group TPs (`0/899` TP loss) yielded:
+  - Vetoed-rival guard (`top1_overall_vetoed`, non-mineral rival, `top1 < 0.85`, `veto_gap > 0.020`): abstain if `(veto_gap > 0.12 and z_q < 1.0)` or `(z_q < 1.68 and pos_fp > 0.15)`.
+  - Symmetric Adaptive S-Norm (`top1 < 0.88`, exact-scale `0.35*r1 + 0.25*rb + 0.22*rf1 + 0.18*rfb` impostor cohort T-norm `z_t` cached on `cache["asnorm_tnorm"]`, `s_as = 0.5*(z_q + z_t)`): abstain if `z_q < 0.85` or (`s_as < 1.30` and (`z_t < 1.35` or `z_q < 1.10`) and (`pos_fp > 0.15` or `s_as < 0.80`)).
+  - Fresnel-KK cohort guard: abstain if physics-vetoed KK rival leads by `> 0.02`, or (when no explicit OOD bank exists) if `z_q_kk < 2.10` or (`s1 < 0.78` and `r1_top < 0.68`).
+- **3-Seed DEV Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - **Seed 1 (ON vs OFF [`4437be0`]):**
+    - `identify` clean: `ans 76.9% | rgt 97.0% | boot 94.1% | com 76.0% | OOD 0/75 | wlab 91.9% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 76.2% | rgt 96.7% | boot 93.5% | com 75.2% | OOD 0/75 | wlab 91.1% | drop +0.8pp | STAGE 3/3` (OFF: identical)
+    - `identify --cut`: `ans 46.5% | rgt 96.3% | boot 93.6% | OOD 0/75 | KIT GATE passed` (OFF: identical)
+    - `unknown`: `hidden 8/171 (4.7% <= 5.0%!) | outside 7/92 (7.6%)` (OFF: `9/171 = 5.3% | 8/92 = 8.7%`; **-0.6 pp hidden, -1.1 pp outside**)
+  - **Seed 2 (ON vs OFF [`4437be0`]):**
+    - `identify` clean: `ans 76.7% | rgt 97.0% | boot 93.7% | com 75.7% | OOD 0/75 | wlab 91.3% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 75.7% | rgt 97.2% | boot 94.2% | com 75.3% | OOD 0/75 | wlab 92.0% | drop +1.0pp | STAGE 3/3` (OFF: `com 75.3%`)
+    - `identify --cut`: `ans 45.3% | rgt 94.5% | boot 91.5% | OOD 1/75 | KIT GATE passed` (OFF: `rgt 94.1% | boot 90.8%`; **+0.4 pp rgt, +0.7 pp boot**)
+    - `unknown`: `hidden 13/171 (7.6%) | outside 7/92 (7.6%)` (OFF: `14/171 = 8.2% | 8/92 = 8.7%`; **-0.6 pp hidden, -1.1 pp outside**)
+  - **Seed 3 (ON vs OFF [`4437be0`]):**
+    - `identify` clean: `ans 76.3% | rgt 97.5% | boot 95.3% | com 75.8% | OOD 0/75 | wlab 93.7% | STAGE 3/3` (OFF: identical)
+    - `identify --stress`: `ans 75.9% | rgt 97.2% | boot 94.8% | com 75.4% | OOD 0/75 | wlab 93.0% | drop +0.4pp | STAGE 3/3` (OFF: `com 75.4%`)
+    - `identify --cut`: `ans 46.1% | rgt 95.0% | boot 91.7% | OOD 0/75 | KIT GATE passed` (OFF: `rgt 94.2% | boot 90.4%`; **+0.8 pp rgt, +1.3 pp boot**)
+    - `unknown`: `hidden 12/171 (7.0%) | outside 7/92 (7.6%)` (OFF: `14/171 = 8.2% | 8/92 = 8.7%`; **-1.2 pp hidden, -1.1 pp outside**)
+- **Verdict:** **KEPT** (zero common-group TP regression on clean/stress across all 3 seeds, +0.4–0.8 pp right on `--cut`, consistent reduction on both hidden `-0.6 to -1.2 pp` and outside `-1.1 pp` on all 3 seeds; Seed 1 hidden already `<= 5.0%`; `chưa đạt, hiện 4.7%–7.6% hidden / 7.6% outside, cần <= 5.0% / <= 5.0%`).
