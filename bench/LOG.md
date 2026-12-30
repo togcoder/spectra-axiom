@@ -801,3 +801,39 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **Gate status:**
   - Commercial library expansion (`N=510` CoreTrim-KS active / `1,066` stored pool, `43` sources, `25` groups), audit, `test_round2_app_wiring.py` compatibility, ON/OFF switches, and `--add-reference` plant references: **sẵn sàng kiểm tra**.
   - `identify --engine factory` STAGE 2/3 on DEV seeds 1–3: **chưa đạt, hiện answered 52.9%/55.5%/54.7%, right 95.3%/94.1%/95.4% (lab low 92.6%/91.0%/92.6%), common 45.7%/47.3%/46.1% (OOD 0/75), cần answered >= 60.0%, right >= 95.0%, common >= 60.0%** (capped by `unmix.py` L1205–1212 `T2_CHEMICAL_SUBCLASS` gate outside Worker 3's exclusive file ownership; pure `identify_v5` on the exact same `N=510` library reaches `63.1%–64.0%` answered, `97.6%–98.2%` right, `57.7%–58.7%` common, `1/75` OOD).
+
+
+---
+
+## Round 4 — Target 3 (`round4/margin`): Unknown Margin (`<= 3.0% / <= 3.0%`) & Truncated `--cut` Precision (`>= 96.0%`)
+
+### Base & Pre-Registration (Commit `4766e15` = `origin/round4/base`)
+- **Exclusive files:** `src/spectra_axiom/v5_identify.py`, `src/spectra_axiom/_cross_domain_scoring.py`, `tests/test_r4_margin.py`, `bench/LOG.md`.
+- **Target gates (DEV, `--engine axiom`, Seeds 1 / 2 / 3):**
+  1. `arena.py unknown`: `hidden <= 3.0%` (`<= 5/171`) AND `outside <= 3.0%` (`<= 2/92`) on all 3 seeds, with `92/92` exact equivalence between `has_ood=False` and `has_ood=True` (inert full-range OOD).
+  2. `arena.py identify --split dev --cut`: `right >= 96.0%`, `answered >= 45.0%`, `OOD <= 2.0%` (`<= 1/75`, target `0/75`) -> `KIT GATE passed` on all 3 seeds.
+  3. `arena.py identify --split dev` (clean) & `--stress`: `STAGE 3/3` preserved on all 3 seeds (`common >= 75.0%`, `answered >= 70.0%`, `right >= 95.0%`, `lab-low >= 92.0%`, `OOD <= 2.0%`, stress `right >= 93.0%` / drop `<= 10 pp`, `0` crashes).
+  4. Non-regression: `read 16/16`, `quant <= 1.05`, `report 0/0`, cold CLI `< 3.0 s` (`SCIPY=[]`), `analyze_spectrum_full < 250 ms`, full `pytest` green (preserving `tests/test_r3_unknown.py` untouched).
+
+### Baseline Error Root-Cause Breakdown (`4766e15`, Seeds 1 / 2 / 3)
+- **`unknown` baseline:**
+  - Seed 1: hidden `8/171 = 4.7%` (`pu->acrylic` 2, `olefin->cellulose` 1, `cellulose->mineral` 1, `olefin->polyester` 1, `polyamide->protein` 1, `polyester->styrenic` 1, `polyester->vinylester` 1); outside `4/92 = 4.3%` (`cellulose` 2, `vinylester` 2).
+  - Seed 2: hidden `8/171 = 4.7%` (`cellulose->mineral` 2, `pu->acrylic` 2, `olefin->polyester` 1, `polyamide->protein` 1, `polyester->vinylester` 1, `vinylester->pu` 1 via `fresnel_kk`); outside `4/92 = 4.3%`.
+  - Seed 3: hidden `7/171 = 4.1%` (`cellulose->mineral` 1, `olefin->cellulose` 1, `olefin->polyester` 1, `polyamide->protein` 1, `polyester->styrenic` 1, `polyester->vinylester` 1, `pu->acrylic` 1); outside `4/92 = 4.3%`.
+- **`identify --split dev --cut` (`1254–3498 cm^-1`) baseline:**
+  - Seed 1 (`n=520`): `answered 46.5% | right 95.9% (lab low 92.4%) | OOD 0/75 | 10 wrong` (`ve->ol` 1, `pa->prot` 1, `ve->pet` 1, `pom->ol` 1, `cel->ve` 1, `diene->st` 1, `st->blend` 1, `diene->ol` 2, `sil->pa` 1).
+  - Seed 2 (`n=519`): `answered 45.5% | right 93.6% (lab low 90.1%) | OOD 1/75 | 15 wrong` (`pom->ol` 2, `ve->ol` 2, `pa->prot` 2, `st->ve` 1, `ve->pet` 1, `sil->prot` 1, `cel->ve` 1, `diene->st` 1, `st->blend` 1, `diene->ol` 3; + `OOD->pa` 1).
+  - Seed 3 (`n=519`): `answered 46.1% | right 94.1% (lab low 89.5%) | OOD 0/75 | 14 wrong` (`cel->prot` 1, `pa->prot` 1, `ve->ol` 1, `ve->pet` 1, `sil->prot` 1, `pom->ol` 1, `cel->ve` 1, `diene->st` 1, `st->blend` 2, `diene->ol` 2, `st->ol` 1, `sil->pa` 1).
+- **Physical & Mathematical Root Causes Identified:**
+  1. **`has_ood` coupling bug (`_cross_domain_scoring.py:876–893`, `v5_identify.py:1344–1345`):** `if not has_ood_kk:` and `if has_ood_lib else 0.10` apply asymmetric gates when OOD rows are absent vs present, plus nest `r3_unexplained_peak_veto` inside `r3_asnorm_cohort`. Causes `2/92` divergence on `unknowns.npz` when a full-range inert OOD spectrum enters the KK bank.
+  2. **Hidden-group & outside-catalogue leaks (`unknown`):**
+     - Vibrational-physics gaps: (a) `styrenic` ester-carbonyl without C–H stretch (`polyester->styrenic`); (b) `acrylic` missing aliphatic CH2/CH3 bend `1425–1485 cm^-1` (`pu->acrylic`); (c) `vinylester` non-acetate ester (`1090–1185` / `1272–1315`) lacking diagnostic acetate `1212–1260` + `1020` C–O (`polyester->vinylester` and outside `vinylester` mimics); (d) `cellulose` oxidized/carboxylated carbonyl + `1580–1622` (`olefin->cellulose`) or low-wavenumber inorganic-like residual (`outside` `cellulose` mimics).
+     - Cross-domain scoring gaps: (e) `r3_asnorm_cohort` / `r3_mahavar_subspace_ood` / vetoed-top1 fallback (`cellulose->mineral`, `olefin->polyester`, `vinylester->pu` KK leak) pass with weak `z_t` / `s_as` or elevated `sub0`/`sub1`/`pos_fp` while `has_ood`-independent checks remain too loose.
+  3. **Truncated-range (`1254–3498 cm^-1`) fragility (`--cut`):**
+     - Subspace residual (`r3_mahavar_subspace_ood`) and peak accountability (`r3_unexplained_peak_veto`) are completely disabled when `q_wn_min > 950 cm^-1`, letting high-residual truncated mimics (`pom->olefin`, `diene->olefin`, `vinylester->polyester`, `cellulose->vinylester`, `silicate->polyamide/protein`, `OOD->polyamide`) pass.
+     - Simultaneously, overly strict library coverage (`l_cov >= 0.50/0.52`) and rigid `_cut_climb_rlap_gate` cutoffs suppress high-confidence truncated true positives (`styrenic`, `polyamide`, `olefin`, `acrylic`, `pc`, `polyester`, `silicone`), leaving Seed 2 `answered` at `45.5%` (only `+0.5 pp` above the `45.0%` gate).
+
+### Pre-Registered Hypotheses & Predictions
+- **H1 (Commit 1 — Decouple `has_ood` & unnest flags):** Removing all `if not has_ood_kk:` / `if has_ood_lib else 0.10` threshold asymmetries and unnesting `r3_unexplained_peak_veto` in `_score_fresnel_kk` will establish exact `92/92` `has_ood=False` vs inert `has_ood=True` equivalence while keeping `tests/test_r3_unknown.py` 100% green and preserving all 20 DEV clean Fresnel-KK true positives.
+- **H2 (Commit 2 — `r4_unknown_margin`):** Adding strictly uncoupled, `has_ood`-independent vibrational-physics and cross-domain subspace/cohort margin checks calibrated on `_hidden` + DEV LOLO (with `<= 2` DEV clean TP impact) will reduce `unknown` leaks to `<= 3.0%` hidden (`<= 5/171`) and `<= 3.0%` outside (`<= 2/92`) on all 3 seeds while keeping DEV clean `common >= 75.5%` (`STAGE 3/3`).
+- **H3 (Commit 3 — `r4_cut_margin_guard`):** Extending local derivative/absorbance subspace residual, vetoed-top-1 margin, and truncated-window vibrational checks to `q_wn_min > 950 cm^-1`, paired with calibrated truncated-window coverage/TP recovery, will raise `--cut` `right >= 96.0%` with `answered >= 45.0%` (`~47–51%`) and `OOD <= 1/75` (`0/75`) on all 3 seeds without touching full-range (`q_wn_min <= 950`) decisions.

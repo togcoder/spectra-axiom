@@ -1341,8 +1341,7 @@ def _identify_from_query(
     else:
         rival_gscore = valid_ranked[1][0] if len(valid_ranked) > 1 else 0.0
     margin_g = g_score - rival_gscore
-    use_r3_req_gate = not is_feature_off("r3_required_band_veto")
-    ood_margin = (top1 - best_ood) if (has_ood_lib or not use_r3_req_gate) else 0.10
+    ood_margin = top1 - best_ood
 
     # Gate 2: Dual-view similarity floor
     is_min_group = g in _MINERAL_ALL

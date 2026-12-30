@@ -872,25 +872,22 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     if g1 in _MINERAL_ALL:
         return None, 0.0
     use_vim = not is_feature_off("vim_residual_ood")
-    use_r3_req = not is_feature_off("r3_required_band_veto")
-    eff_ood_gap = (s1 - ood_kk) if (has_ood_kk or not use_r3_req) else 0.10
+    eff_ood_gap = s1 - ood_kk
     kk_pass = (
-        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= (0.10 if (use_r3_req and not has_ood_kk) else 0.16) and (ranked[0][0] - s1) <= 0.08
+        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= 0.16 and (ranked[0][0] - s1) <= 0.08
     ) or (
         use_vim and (ranked[0][0] - s1) <= 0.06 and (
             (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and eff_ood_gap >= 0.06)
-            or (has_ood_kk and s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
+            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.11 and eff_ood_gap >= 0.25)
         )
     )
     if kk_pass and not is_feature_off("r3_asnorm_cohort"):
         if ranked[0][2] != g1 and (ranked[0][0] - s1) > 0.02:
             return None, 0.0
-        if not has_ood_kk:
-            kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
-            if cohort_znorm_score(s1, kk_rivals, top_k=8) < 2.10 or (s1 < 0.78 and r1_top < 0.68):
-                return None, 0.0
-            if not is_feature_off("r3_unexplained_peak_veto") and (s1 < 0.82 or r1_top < 0.72):
-                return None, 0.0
+        kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
+        zq_kk = cohort_znorm_score(s1, kk_rivals, top_k=8)
+        if zq_kk < 2.10 or (s1 < 0.78 and r1_top < 0.72 and zq_kk < 5.0):
+            return None, 0.0
     if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
         # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.
