@@ -77,7 +77,9 @@ def test_shipped_library_integrity_and_zero_forbidden_labs(isolated_user_dir: Pa
     assert lib is not None
     assert lib.wn.size == 600
     assert lib.spectra.shape[0] == 600
-    assert lib.spectra.shape[1] > 510  # Expanded beyond Round 2 base
+    assert lib.spectra.shape[1] == 510  # Stratified 510-spectrum CoreTrim-KS active coreset (R2 wiring parity)
+    assert len(set(lib.source_id.tolist())) == 43  # All 43 verified commercial sources active
+    assert len(set(lib.group.tolist()) - {"OOD"}) == 25  # All 25 in-scope material groups active
 
     # Every column must have finite signal
     assert np.all(np.sum(np.isfinite(lib.spectra), axis=0) >= 60)
@@ -118,14 +120,17 @@ def test_override_isolation_and_feature_switches(
     assert "pom" not in set(lib_no_user.group.tolist())
     assert len(user_references.list_references()) == 1
 
-    # 3. SPECTRA_AXIOM_OFF=r3_factory_expansion restores exact 510-spectrum r2_base
+    # 3. SPECTRA_AXIOM_OFF=r3_factory_expansion restores exact 510-spectrum r2_base (15 sources, 16 groups)
     monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_factory_expansion,user_references")
     lib_r2 = library.get_active_library()
     assert lib_r2.spectra.shape[1] == 510
+    assert len(set(lib_r2.source_id.tolist())) == 15
+    assert len(set(lib_r2.group.tolist()) - {"OOD"}) == 16
 
-    # 4. SPECTRA_AXIOM_OFF=r3_factory_coreset exposes full unpruned pool (> active coreset)
+    # 4. SPECTRA_AXIOM_OFF=r3_factory_coreset exposes full unpruned commercial pool (1,066 spectra)
     monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_factory_coreset,user_references")
     lib_full = library.get_active_library()
+    assert lib_full.spectra.shape[1] == 1066
     assert lib_full.spectra.shape[1] > lib_no_user.spectra.shape[1]
 
     # 5. Explicit library.use(override) ignores user references completely
