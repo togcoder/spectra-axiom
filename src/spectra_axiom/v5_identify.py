@@ -37,7 +37,6 @@ from spectra_axiom._cross_domain_scoring import (
     local_band_peak_prom,
     cohort_znorm_score,
     compute_class_tnorm_stats,
-    ligo_best_top_k_consistency,
     local_subspace_svd_residuals,
     peak_constellation_sim,
     shift_tolerant_pos_residual_fp,
@@ -1531,20 +1530,6 @@ def _identify_from_query(
             if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
                 return None, 0.0
             out_g = "mineral"
-
-    if not is_feature_off("r3_ligo_subband_chi2") and (out_g not in _MINERAL_ALL) and top1 < 0.86:
-        rw1_l, _c2_1, rw0_l, _c2_0 = ligo_best_top_k_consistency(
-            Q_d1, Q_m1, Q_bc, Q_mbc,
-            c_d1, c_m1, c_bc, c_mbc,
-            best_shift, pos_list,
-            w_atr_to_tr, w_tr_to_atr,
-            use_ric=use_ric_emsc, k_max=5, p_bins=6,
-        )
-        if (
-            (rw0_l < 0.44 and top1 < 0.86)
-            or (rw1_l < 0.50 and rw0_l < 0.66 and top1 < 0.82)
-        ):
-            return None, 0.0
 
     if not is_feature_off("r3_asnorm_cohort") and (out_g not in _MINERAL_ALL):
         rival_scores = [

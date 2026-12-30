@@ -3,7 +3,6 @@
 Covers:
   - ROUND3 §4 removal of spectral_entropy from v5_identify and _cross_domain_scoring
   - r3_required_band_veto (universal vibrational required-band physics)
-  - r3_ligo_subband_chi2 (Allen 2005 / Usman 2016 equal-energy sub-band chi^2 & reweighted rho)
   - r3_asnorm_cohort (Thienpondt 2020/2021 query Z-norm & class T-norm)
   - r3_mahavar_subspace_ood (Kim & Yoon 2026 dual-view local class-subspace SVD residual)
   - r3_unexplained_peak_veto (Fei 2026 bidirectional prominent-peak accountability & band exclusions)
@@ -52,36 +51,20 @@ def test_spectral_entropy_removed_per_round3_sec4():
     assert "spectral_entropy" not in inspect.getsource(v5)
 
 
-def test_ligo_equal_energy_subband_chi2_separates_single_band_mimic():
-    """Multi-band match achieves rw ~ 1.0, chi2 ~ 0; single-band-only mimic is strongly penalized."""
-    wn = _make_grid()
-    ref = (
-        _gauss(wn, 700, 18, 0.8)
-        + _gauss(wn, 1050, 22, 0.9)
-        + _gauss(wn, 1450, 20, 0.7)
-        + _gauss(wn, 1730, 18, 1.0)
-        + _gauss(wn, 2920, 25, 0.85)
-    )
-    # Query matching only the 1730 cm^-1 carbonyl band, missing the other four
-    mimic = _gauss(wn, 1730, 18, 1.0) + _gauss(wn, 1280, 18, 0.9)
-    n_wn = wn.size
-    c_bc = ref[:, None].astype(np.float32)
-    c_d1 = np.gradient(ref)[:, None].astype(np.float32)
-    c_m = np.ones_like(c_bc, dtype=np.float32)
-    ones_w = np.ones(n_wn, dtype=np.float64)
-    bs = np.zeros(1, dtype=np.int32)
-    rw1_s, c1_s, rw0_s, c0_s = cds.ligo_best_top_k_consistency(
-        np.gradient(ref)[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        ref[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        c_d1, c_m, c_bc, c_m, bs, [0], ones_w, ones_w, use_ric=False, k_max=1, p_bins=6,
-    )
-    rw1_m, c1_m, rw0_m, c0_m = cds.ligo_best_top_k_consistency(
-        np.gradient(mimic)[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        mimic[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        c_d1, c_m, c_bc, c_m, bs, [0], ones_w, ones_w, use_ric=False, k_max=1, p_bins=6,
-    )
-    assert rw0_s > 0.99 and rw1_s > 0.99 and c0_s < 0.05
-    assert c0_m > 1.5 and rw0_m < 0.45
+def test_r3_pruned_and_kept_switches_inventory():
+    """Verify pruned r3_ligo_subband_chi2 is absent and all 4 load-bearing Round 3 switches exist."""
+    cds_src = inspect.getsource(cds)
+    v5_src = inspect.getsource(v5)
+    assert "r3_ligo_subband_chi2" not in v5_src
+    assert not hasattr(cds, "ligo_subband_sym_consistency")
+    assert not hasattr(cds, "ligo_best_top_k_consistency")
+    for flag in (
+        "r3_required_band_veto",
+        "r3_asnorm_cohort",
+        "r3_mahavar_subspace_ood",
+        "r3_unexplained_peak_veto",
+    ):
+        assert flag in v5_src, f"Missing kept switch {flag}"
 
 
 def test_cohort_znorm_and_class_tnorm_invariants():

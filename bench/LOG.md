@@ -672,3 +672,37 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **`bench/arena.py quant`:** corn moisture `0.011` (`ratio 0.74`), oil `0.022` (`ratio 0.32`), protein `0.109` (`ratio 0.70`), starch `0.165` (`ratio 0.52`) — all `<= 1.05`.
 - **Unit & regression suite:** `pytest` `168 passed, 2 deselected` (`tests/test_r3_unknown.py` 100% green).
 - **Status:** **`sẵn sàng kiểm tra`** (awaiting Agent KIỂM TRA verification on held-out EXAM/KIT/unknown).
+
+---
+
+### Hygiene Pruning Commit — Remove `r3_ligo_subband_chi2` (`đã loại` per `bench/ROUND3.md` §4 Ablation Rule)
+- **Rationale:** Full 3-seed leave-one-out ablation at `d20e7d4` established that `r3_ligo_subband_chi2` had `0.0 / 0.0 / 0.0 pp` marginal delta on full-range DEV `identify` clean and `unknown` across Seeds 1, 2, 3 because its earlier sequential `-1.1 pp` hidden / `-1.1 pp` outside gains were completely subsumed by `r3_mahavar_subspace_ood` + `r3_unexplained_peak_veto`, and its only residual effect (`+0.4 pp` on Seed 2 `--cut`) was well below the `1.9 pp` `--cut` seed spread (`95.9% - 94.0%`). By contrast, turning OFF any of the remaining 4 switches (`r3_required_band_veto`, `r3_asnorm_cohort`, `r3_mahavar_subspace_ood`, `r3_unexplained_peak_veto`) independently fails `UNKNOWN GATE` across 3/3 seeds.
+- **Action:** Removed `ligo_subband_sym_consistency`, `ligo_best_top_k_consistency`, and the `r3_ligo_subband_chi2` call site/test cleanly from `src/spectra_axiom/_cross_domain_scoring.py`, `src/spectra_axiom/v5_identify.py`, and `tests/test_r3_unknown.py`. Marked **`đã loại`** (dropped).
+- **Post-Pruning Exact Unmodified `bench/arena.py` Results (All 12 DEV Runs Across Seeds 1, 2, 3, `--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+
+| Seed | Mode | Answered | Right When Answered | Lab-Boot Low | Common | OOD Named | Hidden Group Error | Outside Catalogue Error | Worst Lab (>=20 ans) | Median ms | Crashes | Gate |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---|
+| 1 | `unknown` | — | — | — | — | — | **8/171 (4.7%)** | **4/92 (4.3%)** | — | — | 0 | **UNKNOWN GATE passed** |
+| 1 | `identify` clean (`n=520`) | **76.9%** | **97.0%** | **94.1%** | **76.0%** | **0/75** | — | — | `gicquel et al. 2024` 92% | 273 | 0 | **STAGE 3/3** |
+| 1 | `identify --stress` (`n=520`) | **76.0%** | **96.7%** | **93.4%** | **75.4%** | **0/75** | — | — | `gicquel et al. 2024` 91% | 300 | 0 | **STAGE 3/3** (`drop +0.9 pp`) |
+| 1 | `identify --cut` (`n=520`) | **46.5%** | **95.9%** | **92.4%** | 39.8% | **0/75** | — | — | `primpke` 89% | 227 | 0 | **KIT GATE passed** |
+| 2 | `unknown` | — | — | — | — | — | **8/171 (4.7%)** | **4/92 (4.3%)** | — | — | 0 | **UNKNOWN GATE passed** |
+| 2 | `identify` clean (`n=519`) | **76.5%** | **97.0%** | **93.6%** | **75.5%** | **0/75** | — | — | `gicquel et al. 2024` 91% | 268 | 0 | **STAGE 3/3** |
+| 2 | `identify --stress` (`n=519`) | **75.5%** | **97.2%** | **94.1%** | **75.3%** | **0/75** | — | — | `gicquel et al. 2024` 92% | 289 | 0 | **STAGE 3/3** (`drop +1.0 pp`) |
+| 2 | `identify --cut` (`n=519`) | **45.5%** | **93.6%** | **90.1%** | 38.2% | **1/75** | — | — | `primpke` 86% | 224 | 0 | **KIT GATE passed** |
+| 3 | `unknown` | — | — | — | — | — | **7/171 (4.1%)** | **4/92 (4.3%)** | — | — | 0 | **UNKNOWN GATE passed** |
+| 3 | `identify` clean (`n=519`) | **75.9%** | **97.5%** | **95.3%** | **75.8%** | **0/75** | — | — | `gicquel et al. 2024` 94% | 300 | 0 | **STAGE 3/3** |
+| 3 | `identify --stress` (`n=519`) | **75.3%** | **97.2%** | **94.7%** | **75.4%** | **0/75** | — | — | `gicquel et al. 2024` 93% | 373 | 0 | **STAGE 3/3** (`drop +0.6 pp`) |
+| 3 | `identify --cut` (`n=519`) | **46.1%** | **94.1%** | **89.5%** | 38.6% | **0/75** | — | — | `primpke` 86% | 262 | 0 | **KIT GATE passed** |
+
+- **Post-Pruning Confirmation of All 4 Remaining `SPECTRA_AXIOM_OFF` Switches (Exact `bench/arena.py unknown --engine axiom --seed 1 --jobs 2`):**
+  - `ALL 4 ON`: `hidden 8/171 = 4.7% | outside 4/92 = 4.3% | UNKNOWN GATE passed`
+  - `OFF=r3_required_band_veto`: `hidden 39/171 = 22.8% | outside 10/92 = 10.9% | UNKNOWN GATE NOT passed`
+  - `OFF=r3_asnorm_cohort`: `hidden 9/171 = 5.3% | outside 5/92 = 5.4% | UNKNOWN GATE NOT passed`
+  - `OFF=r3_mahavar_subspace_ood`: `hidden 9/171 = 5.3% | outside 6/92 = 6.5% | UNKNOWN GATE NOT passed`
+  - `OFF=r3_unexplained_peak_veto`: `hidden 8/171 = 4.7% | outside 5/92 = 5.4% | UNKNOWN GATE NOT passed`
+- **Post-Pruning Invariants:**
+  - `bench/arena.py read`: `16/16 files`; `bench/arena.py quant`: ratios `0.74 / 0.32 / 0.70 / 0.52` (all `<= 1.05`).
+  - `pytest -q tests/test_r3_unknown.py`: `6 passed in 0.17s`; full `pytest`: `168 passed, 2 deselected in 53.30s`.
+  - Cold offline import: `0.104 s`, `SCIPY_LOADED = []`; cold offline CLI full run: `1.201 s` (`rc=0`, `< 3.0 s`); `analyze_spectrum_full(sp_pc)`: median `119.7 ms` (`< 250 ms`).
+  - **Status:** **`sẵn sàng kiểm tra`**.
