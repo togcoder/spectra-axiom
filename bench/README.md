@@ -9,6 +9,9 @@ python bench/arena.py prepare                      # 29 MB download, about 90 s,
 python bench/arena.py identify --show-errors       # develop on these labs
 python bench/arena.py identify --stress            # sloping background, noise, +-3 cm-1 calibration error
 python bench/arena.py identify --cut               # only 1254-3498 cm-1 is measured
+python bench/arena.py identify --engine factory    # the app with only its bundled library
+python bench/arena.py unknown --show-errors        # about 3 minutes
+python bench/arena.py report
 python bench/arena.py mix --show-errors
 python bench/arena.py quant
 python bench/arena.py read
@@ -19,6 +22,8 @@ python bench/arena.py read
 | Task | Data | Truth |
 |---|---|---|
 | `identify` | Open Specy library, about 750 spectra. The library an engine may search never contains the query's own lab | upstream label, with known label errors repaired in `label()` |
+| `unknown` | 171 DEV spectra asked with their whole group removed from the library, and 92 spectra of materials outside the catalogue (`unknowns.npz`) | any other material name is an error; silence, the true name and the broad class are not |
+| `report` | 195 DEV spectra, bundled library | the headline and the expert verdict agree |
 | `mix` | 127 fabrics measured on one instrument: 19 blends, 108 pure | fibre content on the fabric's label |
 | `quant` | 80 corn samples, 4 wet-chemistry values, fixed 57/23 split | laboratory values |
 | `read` | 16 instrument files from the SpectroChemPy and Open Specy repositories | count, axis and curve read by SpectroChemPy 1.5.0 (`read_truth.json`) |
@@ -75,11 +80,14 @@ already processed by Open Specy, which may favour it.
 | `identify` | STAGE 3 on EXAM: answered >= 70 %, right >= 95 %, lab-bootstrap low >= 92 %, common materials >= 75 %, out-of-scope named <= 2 %, no crash. STAGE 1 and 2 are steps on the way |
 | `identify --stress` | right >= 93 %, answered at most 10 points below the clean run |
 | `identify --cut`, `--split kit` | right >= 92 %, answered >= 45 %, out-of-scope named <= 2 %, no crash |
+| `unknown` | hidden group given another name <= 5 %, outside the catalogue named <= 5 %, reported together with `identify` |
+| `report` | no contradiction |
+| `identify --engine factory` | STAGE 2 |
 | `mix` | pure right >= 75 %, invented second part <= 5 %, both parts found at 35-50 % in >= 40 % |
 | `quant` | every ratio to PLS <= 1.05 |
 | `read` | 16/16 |
 
-A gate counts only with `--engine axiom`, the path the app uses.
+A gate counts only with `--engine axiom`, the path the app uses, except where the table names another engine.
 
 ## Rules
 
@@ -90,6 +98,15 @@ A gate counts only with `--engine axiom`, the path the app uses.
 4. No simulated spectrum may support a headline figure.
 5. Spectra are downloaded, never committed: several labs are CC BY-NC. An engine that ships library spectra must
    ship only those whose licence allows it, and list them.
+
+## `unknowns.npz`
+
+92 spectra, all CC BY 4.0: Toffolo, archaeological sediments (doi 10.5281/zenodo.14170891); Herrera et al., pharmaceuticals
+(10.5281/zenodo.20517832); Robinson et al., lipids (10.5281/zenodo.6592243); Rebocho et al. (10.5281/zenodo.17195859).
+Resampled to the 6 cm-1 grid. Waxes, paraffin, bone, wood and simple sulfates were left out, because naming a catalogue group for them is defensible.
+
+Baseline, seed 1, hidden group / outside the catalogue: v4.2.0 1.8 / 10.9 %, round 2 engine (df3ecec) 26.3 / 18.5 %, Open Specy recipe 63.2 / 43.5 %.
+With `--engine factory` these materials are in the bundled library, so that combination means nothing.
 
 ## Known limits
 

@@ -262,6 +262,17 @@ def engine_axiom(wn, y, lib):
     return (name if named else None), float(e.calibrated_reliability)
 
 
+def engine_factory(wn, y, lib):
+    """The app as a plant receives it: only the bundled library. No EXAM or DEV lab may be in that library."""
+    import spectra_axiom.library as L
+    use, L.use = L.use, lambda _: None
+    try:
+        use(None)
+        return engine_axiom(wn, y, None)
+    finally:
+        L.use = use
+
+
 _os_cache: dict = {}
 
 
@@ -297,7 +308,7 @@ _w: dict = {}
 
 def _init(engine, cut=False):
     wn, x, m = load()
-    fn = {"axiom": engine_axiom, "openspecy": engine_openspecy}.get(engine)
+    fn = {"axiom": engine_axiom, "factory": engine_factory, "openspecy": engine_openspecy}.get(engine)
     if fn is None:
         mod, name = engine.split(":")
         fn = getattr(importlib.import_module(mod), name)
@@ -429,6 +440,79 @@ def identify(a) -> None:
         print(d[(d.pred.notna()) & (d.pred != d.true)][["true", "pred", "conf", "lab"]].to_string())
     if a.out:
         Path(a.out).write_text(json.dumps(s, indent=1), encoding="utf-8")
+
+
+def _hidden(job):
+    """Questions of one lab and one group, with every spectrum of that group gone from the library."""
+    k, ids, _ = job
+    lab, group = _w["lab"][ids[0][0]], _w["group"][ids[0][0]]
+    keep = (_w["lab"] != lab) & (_w["group"] != group)
+    lib = Library(_w["wn"], np.asarray(_w["x"][:, keep]), _w["group"][keep], _w["cls"][keep], k)
+    return [_one(i, False, lib) for i in ids]
+
+
+def _strange(j):
+    u = np.load(ROOT / "bench" / "unknowns.npz")
+    keep = _w["group"] != "OOD"
+    lib = Library(_w["wn"], np.asarray(_w["x"][:, keep]), _w["group"][keep], _w["cls"][keep], 10**6)
+    out = []
+    for i in j:
+        name, conf = _w["fn"](u["wn"].astype(float), u["spectra"][:, i].astype(float), lib)
+        out.append(dict(i=i, pred=to_group(name), conf=conf))
+    return out
+
+
+def unknown(a) -> None:
+    """Does the engine stay silent on what it cannot know? DEV only."""
+    from multiprocessing import Pool
+    wn, x, m = load()
+    ids = [q for q in pick(wn, x, m, "dev", 8, a.seed) if m.group[q[0]] != "OOD"]
+    by = {}
+    for q in ids:
+        by.setdefault((m.lab[q[0]], m.group[q[0]]), []).append(q)
+    u = np.load(ROOT / "bench" / "unknowns.npz")
+    n = u["name"].size
+    with Pool(a.jobs, _init, (a.engine,), maxtasksperchild=6) as p:      # each task holds its own library
+        one = p.map_async(_hidden, [(k, v, False) for k, v in enumerate(by.values())], chunksize=1)
+        two = p.map_async(_strange, np.array_split(np.arange(n), a.jobs), chunksize=1)
+        h = pd.DataFrame([r for c in one.get() for r in c])
+        s = pd.DataFrame([r for c in two.get() for r in c])
+    h["true"], h["cls"], h["lab"], h["pred"] = m.group[h.i].to_numpy(), m.material_class[h.i].to_numpy(), m.lab[h.i].to_numpy(), h["name"].map(to_group)
+    h["wrong"] = h.pred.notna() & (h.pred != h.true) & (h.pred != h.cls)
+    s["name"], s["wrong"] = u["name"][s.i], s.pred.notna() & (s.pred.to_numpy() != u["cls"][s.i])
+    ok = h.wrong.mean() <= .05 and s.wrong.mean() <= .05
+    print(f"\nunknown | {a.engine} | {len(h)} spectra whose group is hidden from the library, {n} spectra of materials outside the catalogue")
+    print(f"  hidden group given another name {h.wrong.sum()}/{len(h)} = {h.wrong.mean():.1%} | outside the catalogue named {s.wrong.sum()}/{n} = {s.wrong.mean():.1%} | UNKNOWN GATE {'passed' if ok else 'NOT passed'}")
+    if a.show_errors:
+        print(h[h.wrong].groupby(["true", "pred"]).size().sort_values(ascending=False).to_string())
+        print(s[s.wrong][["name", "pred", "conf"]].to_string())
+
+
+def _say(job):
+    import spectra_axiom.library as L
+    from spectra_axiom.opus_io import condition_spectrum
+    from spectra_axiom.unmix import analyze_spectrum_full
+    L.use(None)
+    out = []
+    for i in job:
+        y = np.asarray(_w["x"][:, i], float)
+        ok = np.isfinite(y)
+        _, d = analyze_spectrum_full(condition_spectrum(_w["wn"][ok], y[ok], modality="auto"))
+        out.append((d.decision_level, d.expert_protocol.verdict_tier[:2] in ("T3", "T4")))
+    return out
+
+
+def report(a) -> None:
+    """The headline (`decision_level`) and the expert verdict must tell the reader the same thing."""
+    from multiprocessing import Pool
+    wn, x, m = load()
+    ids = [q[0] for q in pick(wn, x, m, "dev", 8, a.seed)]
+    with Pool(a.jobs, _init, ("factory",)) as p:
+        r = [v for c in p.map(_say, np.array_split(ids, a.jobs), chunksize=1) for v in c]
+    alarm = sum(named and level == "OPEN_SET_ALERT" for level, named in r)
+    over = sum(not named and level in ("LEVEL_3_SPECIFIC", "LEVEL_2_FAMILY") for level, named in r)
+    print(f"\nreport | {len(r)} spectra, {sum(n for _, n in r)} with a named verdict | headline raises an alarm over a named verdict {alarm} | "
+          f"headline names a material the verdict withholds {over} | REPORT GATE {'passed' if not alarm + over else 'NOT passed'}")
 
 
 # ---------------------------------------------------------------- file reading
@@ -649,7 +733,7 @@ def selftest() -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("task", choices=["prepare", "identify", "own", "mix", "quant", "read", "selftest"])
+    ap.add_argument("task", choices=["prepare", "identify", "unknown", "report", "own", "mix", "quant", "read", "selftest"])
     ap.add_argument("--engine", default="axiom")
     ap.add_argument("--split", choices=["dev", "exam", "kit"], default="dev", help="exam and kit: repository owner only")
     ap.add_argument("--seed", type=int, default=1)
@@ -661,4 +745,4 @@ if __name__ == "__main__":
     ap.add_argument("--out")
     ap.add_argument("--folder", help="own: FOLDER/<material>/files")
     a = ap.parse_args()
-    {"prepare": lambda _: prepare(), "identify": identify, "own": own, "mix": mix, "quant": quant, "read": read, "selftest": lambda _: selftest()}[a.task](a)
+    {"prepare": lambda _: prepare(), "identify": identify, "unknown": unknown, "report": report, "own": own, "mix": mix, "quant": quant, "read": read, "selftest": lambda _: selftest()}[a.task](a)
