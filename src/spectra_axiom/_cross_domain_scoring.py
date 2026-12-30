@@ -530,7 +530,8 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
         best_si = np.where(better, si, best_si)
 
     ood_rows = kb["ood_rows"]
-    ood_kk = float(np.max(best_s[ood_rows])) if ood_rows.size else -1.0
+    has_ood_kk = bool(ood_rows.size)
+    ood_kk = float(np.max(best_s[ood_rows])) if has_ood_kk else -1.0
     ranked: list[tuple[float, float, str, int]] = []
     for gn, r in kb["group_rows"].items():
         if r.size:
@@ -547,12 +548,14 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     if g1 in _MINERAL_ALL:
         return None, 0.0
     use_vim = not is_feature_off("vim_residual_ood")
+    use_r3_req = not is_feature_off("r3_required_band_veto")
+    eff_ood_gap = (s1 - ood_kk) if (has_ood_kk or not use_r3_req) else 0.10
     kk_pass = (
-        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and (s1 - ood_kk) >= 0.16 and (ranked[0][0] - s1) <= 0.08
+        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= (0.10 if (use_r3_req and not has_ood_kk) else 0.16) and (ranked[0][0] - s1) <= 0.08
     ) or (
         use_vim and (ranked[0][0] - s1) <= 0.06 and (
-            (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and (s1 - ood_kk) >= 0.06)
-            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and (s1 - ood_kk) >= 0.25)
+            (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and eff_ood_gap >= 0.06)
+            or (has_ood_kk and s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
         )
     )
     if kk_pass:

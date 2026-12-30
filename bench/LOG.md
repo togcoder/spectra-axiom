@@ -463,3 +463,43 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `identify --cut` (seed 1): `answered 46.7% | right 95.9% | lab_boot_low 92.9% | OOD 0/75 | crashes 0 | KIT GATE passed`
   - `unknown` (seed 1): `hidden group given another name 45/171 = 26.3% | outside the catalogue named 17/92 = 18.5% | UNKNOWN GATE NOT passed`
 - **Status:** Baseline cleaned (`chưa đạt, hiện 26.3% hidden / 18.5% outside, cần <= 5.0% / <= 5.0%`).
+
+### Root-Cause Diagnosis of `unknown` Failures (Before New Code, per `bench/ROUND3.md` §1)
+- **Why `v4.2.0` got `1.8%` hidden / `10.9%` outside while `v5_identify` (`f15fa5a`) got `26.3%` hidden / `18.5%` outside (seed 1):**
+  1. **No-OOD-library `ood_margin` inflation bug:** When the reference library contains no `OOD` rows (as in `arena.py unknown` outside-catalogue and any real plant library without an explicit OOD folder), `best_ood = -1.0` made `ood_margin = top1 - (-1.0) >= 1.65`. That silently activated `high_margin` (lowering `min_top1` 0.72→0.68 and `min_rfp` 0.64→0.56), ViM relief hatches (`ood_margin >= 0.14/0.25`), and Fresnel-KK's ultra-loose `s1 >= 0.65` relief branch (`10/62` seed-1 unknown errors had `conf=0.580` from `_score_fresnel_kk`).
+  2. **Missing/weak universal required-band completeness rules across polymer families:**
+     - `sulfone` had zero physics checks (`6` hidden errors: `peg->sulfone` 4, `cellulose->sulfone` 2).
+     - `diene` required no unsaturated/diene characteristic band (`9` hidden errors: `styrenic->diene` 7, `olefin->diene` 1, `cellulose->diene` 1).
+     - `pu` required only carbonyl (`co_all >= 0.15`), allowing PMMA acrylics with zero Amide II/N–H/urethane C–O–C (`5` hidden errors: `acrylic->pu` 5).
+     - `protein` vs `polyamide` lacked polymethylene CH2 (`2855/2920 cm^-1`) / aramid checks (`6` `protein->polyamide` + `3` `polyamide->protein` errors) and `styrenic` allowed Amide II up to `0.50` (`1` `protein->styrenic`).
+     - `acrylic` allowed urethane Amide II and vinyl-acetate `1235 cm^-1` dominance (`3` `pu->acrylic`, `3` `vinylester->acrylic`, `1` outside Copal).
+     - `mineral` did not exclude organic polyacetal (`pom`: `894+1092+1235+2916 cm^-1`, `5` `pom->mineral` + `1` `cellulose->mineral`).
+     - `cellulose` accepted `bmax(2825,2985) >= 0.012` triggered by broad O–H wings on hydrated inorganic phosphates/humics (`8` hydrated mineral/humic outside errors + `2` pharmaceutical tablets).
+     - `vinylester` accepted `bmax(1185,1275) >= 0.12` triggered by the shoulder of fatty-ester `1170 cm^-1` (`4` lipid/ester outside errors).
+  3. **Missing spectral residual & cross-domain OOD vetoes:** No check for strong unexplained query peaks outside candidate support (PXRD/Raman), no equal-energy sub-band consistency $\chi_r^2$ (LIGO/PyCBC), no cohort score normalization (AS-Norm), and no class-centered subspace reconstruction residual (MahaVar/PCA).
+- **Seed-1 Error Breakdown (Baseline `f15fa5a`):**
+  - **Hidden group (`45/171 = 26.3%`):** `styrenic->diene (7)`, `protein->polyamide (6)`, `acrylic->pu (5)`, `pom->mineral (5)`, `peg->sulfone (4)`, `pu->acrylic (3)`, `polyamide->protein (3)`, `vinylester->acrylic (3)`, `cellulose->sulfone (2)`, `olefin->diene (1)`, `cellulose->diene (1)`, `cellulose->mineral (1)`, `olefin->cellulose (1)`, `polyester->vinylester (1)`, `polyester->styrenic (1)`, `protein->styrenic (1)`.
+  - **Outside catalogue (`17/92 = 18.5%`):** `8` hydrated phosphate/humic minerals -> `cellulose`, `2` tablets (`Aspirin.31`, `Ibuprofen.43`) -> `cellulose`, `4` lipids/esters -> `vinylester`, `1` `Copal` -> `acrylic`, `1` `Chitin` -> `protein`, `1` `StearicAcid` -> `olefin`.
+
+---
+
+### Experiment R3-1 — `r3_required_band_veto` (Universal Required-Band Completeness + No-OOD Margin Fix)
+- **Hypothesis & Prediction (written before 3-seed verification):** Fixing the no-OOD `ood_margin` inflation bug (capping default `ood_margin = 0.10` and disabling the `has_ood_kk` `0.65` Fresnel-KK relief when the library has zero OOD rows) and enforcing universal vibrational required-band physics calibrated exclusively on multi-lab DEV band quantiles (`sulfone` SO2/aromatic, `diene` C=C/CH-wag/CN, `pu` Amide II/N–H/polyester-PU C–O–C, `polyamide` polymethylene CH2/aramid including KK, `styrenic` amide+N–H veto, `acrylic` Amide II & acetate veto, `vinylester` `1235` peak prominence, `cellulose` true local C–H peak prominence & low-wavenumber inorganic bend veto, `olefin` carboxylic acid veto, `mineral` polyacetal veto) will cut hidden-group error from ~26% to <10% and outside-catalogue error from ~18.5% to ~10% while holding `identify` clean and `--stress` at `STAGE 3/3` and `--cut` at `KIT GATE passed`.
+- **Switch:** `SPECTRA_AXIOM_OFF=r3_required_band_veto`
+- **3-Seed DEV Results (`--engine axiom`, `ARENA_CACHE=/tmp/arena_cache`):**
+  - **Seed 1 (ON vs OFF):**
+    - `identify` clean: `ans 77.1% | rgt 97.0% | boot 94.1% | com 76.1% | OOD 0/75 | wlab 91.9% | STAGE 3/3` (OFF: `77.5% / 97.3% / 94.7% / 76.4% / 0/75`)
+    - `identify --stress`: `ans 76.7% | rgt 96.5% | boot 93.4% | com 75.5% | OOD 0/75 | wlab 91.1% | drop +0.4pp | STAGE 3/3` (OFF: `77.7% / 96.5% / 93.4% / 76.3% / 0/75`)
+    - `identify --cut`: `ans 46.5% | rgt 96.3% | boot 93.6% | OOD 0/75 | KIT GATE passed` (OFF: `46.7% / 95.9% / 92.9% / 0/75`)
+    - `unknown`: `hidden 11/171 (6.4%) | outside 9/92 (9.8%)` (OFF: `45/171 = 26.3% | 17/92 = 18.5%`; **-19.9 pp hidden, -8.7 pp outside**)
+  - **Seed 2 (ON):**
+    - `identify` clean: `ans 76.9% | rgt 97.0% | boot 93.7% | com 75.9% | OOD 0/75 | wlab 91.3% | STAGE 3/3`
+    - `identify --stress`: `ans 76.5% | rgt 97.2% | boot 94.2% | com 75.6% | OOD 0/75 | wlab 92.1% | drop +0.4pp | STAGE 3/3`
+    - `identify --cut`: `ans 45.7% | rgt 93.7% | boot 90.4% | OOD 1/75 | KIT GATE passed`
+    - `unknown`: `hidden 17/171 (9.9%) | outside 9/92 (9.8%)`
+  - **Seed 3 (ON):**
+    - `identify` clean: `ans 76.5% | rgt 97.5% | boot 95.3% | com 76.0% | OOD 0/75 | wlab 93.7% | STAGE 3/3`
+    - `identify --stress`: `ans 76.3% | rgt 97.2% | boot 94.8% | com 75.5% | OOD 0/75 | wlab 93.0% | drop +0.2pp | STAGE 3/3`
+    - `identify --cut`: `ans 46.4% | rgt 94.2% | boot 90.4% | OOD 0/75 | KIT GATE passed`
+    - `unknown`: `hidden 15/171 (8.8%) | outside 9/92 (9.8%)`
+- **Verdict:** **KEPT** (`chưa đạt, hiện 6.4%–9.9% hidden / 9.8% outside, cần <= 5.0% / <= 5.0%`). Proceeding to Experiment R3-2 (cross-domain unexplained prominent-peak accountability).
