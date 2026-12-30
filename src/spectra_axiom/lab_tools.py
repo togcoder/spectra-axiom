@@ -8,7 +8,7 @@ import threading
 from typing import Any
 
 import numpy as np
-from scipy.signal import find_peaks, savgol_filter
+from spectra_axiom._fast_dsp import find_peaks, savgol_filter
 
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import evaluate_measurement_forensics, evaluate_microstructure
@@ -460,7 +460,7 @@ def subtract_multiple_references(
         return float(np.mean(r_val[ref_active] ** 2) + 16.0 * np.mean(neg**2))
 
     # NNLS warm start
-    from scipy.optimize import nnls as _nnls
+    from spectra_axiom._fast_dsp import nnls as _nnls
     a0, _ = _nnls(B_val, ya_val)
     res_opt = minimize(_obj, a0, method="L-BFGS-B", bounds=[(0.0, None)] * len(ref_specs))
     alphas = np.maximum(res_opt.x, 0.0)
@@ -988,7 +988,7 @@ def unmix_multispot_blind_mcr_als(
     from >= 3 spatial/time-series FTIR spectra with varying component ratios without requiring
     any reference library (Tournament T19 Champion: 97.90% mean correlation, 0% negative overshoot).
     """
-    from scipy.optimize import nnls
+    from spectra_axiom._fast_dsp import nnls
     from spectra_axiom.opus_io import condition_spectrum
 
     k_comp = max(2, min(int(n_components), 4))

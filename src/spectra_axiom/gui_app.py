@@ -448,6 +448,7 @@ def create_server(
                         "platform": sys.platform,
                         "archetype_count": len(merge_ontology_with_pack(lp)),
                         "native_backend": native_backend_info(),
+                        "library_status": __import__("spectra_axiom.library", fromlist=["library_status"]).library_status(),
                         "supported_languages": list(SUPPORTED_LANGUAGES),
                         "lab_pack": lp.lab_name if lp is not None else None,
                         "custom_archetypes": [a.species_id for a in lp.custom_archetypes] if lp is not None else [],
@@ -478,6 +479,11 @@ def create_server(
                 return
             if self.path == "/api/v1/native_info":
                 self._send_json(200, native_backend_info())
+                return
+            if self.path == "/api/v1/library_status":
+                from spectra_axiom.library import library_status as _lib_st
+
+                self._send_json(200, _lib_st())
                 return
             if self.path == "/api/demo":
                 from spectra_axiom.cli import make_synthetic_spectrum

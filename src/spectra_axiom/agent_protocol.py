@@ -141,6 +141,12 @@ def build_agent_envelope(
             "kk_shadow_recovered": ep.kk_shadow_recovered,
             "kk_phase_deg": ep.kk_phase_deg,
             "kk_neg_reduction_pct": ep.kk_neg_reduction_pct,
+            "name": ep.identified_name,
+            "evidence_bands": list(ep.evidence_bands),
+            "closest_rival": ep.closest_rival,
+            "separating_band": ep.separating_band,
+            "mixture_components": list(ep.mixture_components),
+            "engine_source": ep.engine_source,
         }
         falsification_block = [
             {
@@ -193,6 +199,16 @@ def build_agent_envelope(
             "nc_filter_drowned": bool(getattr(spec, "nc_filter_drowned", False)),
             "nc_filter_fraction": round(float(getattr(spec, "nc_filter_fraction", 0.0)), 4),
         },
+        "name": ep.identified_name if ep is not None else None,
+        "evidence_bands": list(ep.evidence_bands) if ep is not None else [],
+        "closest_rival": ep.closest_rival if ep is not None else None,
+        "separating_band": ep.separating_band if ep is not None else None,
+        "mixture_components": list(ep.mixture_components) if ep is not None else [],
+        "library_status": (
+            ep.library_status
+            if (ep is not None and ep.library_status)
+            else __import__("spectra_axiom.library", fromlist=["library_status"]).library_status()
+        ),
         "verdict": verdict_block,
         "composite_hypothesis": comp_block,
         "falsification_checks": falsification_block,

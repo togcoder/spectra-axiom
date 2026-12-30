@@ -9,10 +9,7 @@ import struct
 from typing import Any
 
 import numpy as np
-from scipy import sparse
-from scipy.sparse.linalg import spsolve
-
-from scipy.signal import find_peaks, savgol_filter
+from spectra_axiom._fast_dsp import find_peaks, savgol_filter, solve_pentadiagonal_d2
 
 # Narrow CO2 mask preserving the 2245-2295 cm^-1 isocyanate (-N=C=O) window (ADR-0001).
 CO2_MASK_RANGE: tuple[float, float] = (2295.0, 2395.0)
@@ -193,15 +190,10 @@ def arpls_baseline(
     if n < 5:
         return np.zeros_like(y)
 
-    diags = np.array([1.0, -2.0, 1.0])
-    d_mat = sparse.diags(diags, [0, 1, 2], shape=(n - 2, n), format="csc")
-    h_mat = lam * (d_mat.T @ d_mat)
-
     w = np.ones(n, dtype=float)
     z = y.copy()
     for _ in range(max_iter):
-        w_mat = sparse.diags(w, 0, shape=(n, n), format="csc")
-        z = spsolve(w_mat + h_mat, w * y)
+        z = solve_pentadiagonal_d2(w, y, lam)
         d = y - z
         dn = d[d < 0]
         if dn.size < 3:

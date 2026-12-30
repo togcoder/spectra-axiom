@@ -1,199 +1,178 @@
 """Spectra-Axiom: Library-free, law-driven FTIR spectral forensics, Stage 5.2 Composite Peeling, Smooth OOF Calibration & Stage 5.3 Corpus Hygiene Auditor."""
 
-from spectra_axiom.axioms import AxiomDiagnostics, evaluate_spectroscopic_axioms
-from spectra_axiom.corpus_audit import (
-    CorpusAuditFinding,
-    CorpusAuditReport,
-    audit_corpus_directory,
-    audit_corpus_spectra,
-    corpus_audit_to_dict,
-    format_corpus_audit_report,
-    infer_expected_family_from_folder,
-)
-from spectra_axiom.epistemic_engine import (
-    DEFAULT_CALIBRATION,
-    BandEvidence,
-    CandidateEvaluation,
-    CompositeHypothesis,
-    EpistemicClaim,
-    ExpertProtocolReport,
-    FalsificationCheck,
-    NextExperimentStep,
-    NovelMolecularSketch,
-    ReliabilityCalibrationParams,
-    compute_calibrated_reliability,
-    evaluate_expert_protocol,
-)
-from spectra_axiom.forensics import (
-    BasisPurityAudit,
-    MaterialMicrostructure,
-    MeasurementForensics,
-    audit_basis_candidate,
-    evaluate_measurement_forensics,
-    evaluate_microstructure,
-)
-from spectra_axiom.frontier_physics import (
-    KKRecoveryReport,
-    MCRComponentResult,
-    MCRUnmixReport,
-    blind_mcr_als_unmix,
-    recover_kramers_kronig_dispersion,
-    recover_piecewise_kk_km_non_atr,
-)
-from spectra_axiom.lab_tools import (
-    ComparisonReport,
-    FolderMatchHit,
-    SubtractionReport,
-    compare_spectra,
-    search_local_folder,
-    subtract_reference_spectrum,
-)
-from spectra_axiom.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_lang, t
-from spectra_axiom.nomenclature import (
-    resolve_disposition,
-    resolve_disposition_vi,
-    resolve_localized_label,
-    resolve_plain_label,
-)
-from spectra_axiom.opus_io import (
-    OPTICAL_MODALITIES,
-    Spectrum,
-    condition_spectrum,
-    convert_atr_to_transmission_equiv,
-    get_modality_label,
-    load_opus_file,
-)
-from spectra_axiom.report_8d import Report8DMetadata, compute_sha256, generate_8d_report_html
-from spectra_axiom.rules_l1 import Level1Finding, Level1Report, evaluate_level1_rules
-from spectra_axiom.spectroscopic_ontology import (
-    BandSpec,
-    SiblingDiscriminator,
-    SpeciesArchetype,
-    build_spectroscopic_ontology,
-)
-from spectra_axiom.agent_protocol import (
-    ENGINE_VERSION,
-    MCP_PROTOCOL_VERSION,
-    MCP_TOOLS,
-    SCHEMA_VERSION,
-    analyze_file_to_envelope,
-    batch_analyze_directory,
-    build_agent_envelope,
-    handle_mcp_message,
-    run_mcp_stdio_server,
-)
-from spectra_axiom.local_adaptation import (
-    LAB_PACK_VERSION,
-    LocalLabPack,
-    analyze_with_lab_pack,
-    archetype_from_dict,
-    archetype_to_dict,
-    build_archetype_from_spectra,
-    calibrate_reliability_offline,
-    lab_pack_from_dict,
-    lab_pack_to_dict,
-    load_lab_pack,
-    merge_ontology_with_pack,
-    save_lab_pack,
-)
-from spectra_axiom.unmix import (
-    ArchetypeAtom,
-    ConformalCalibrator,
-    HierarchicalDecision,
-    ResidualTriage,
-    UnmixedComponent,
-    analyze_spectrum_full,
-    build_basis_from_opus_files,
-    build_default_physics_basis,
-    load_basis_json,
-    save_basis_json,
-)
-from spectra_axiom.native_bridge import load_native_library, native_backend_info
-from spectra_axiom.maxwell_tomography import (
-    HyperspectralFPAReport,
-    OpticalConstantsResult,
-    VirtualMicrotomeReport,
-    analyze_hyperspectral_fpa,
-    generate_synthetic_fpa_cube,
-    invert_atr_optical_constants,
-    make_lorentz_optical_constants,
-    run_single_crystal_chromatic_tomography,
-    run_virtual_microtome_dual_crystal,
-)
-from spectra_axiom.denovo_physics import (
-    CompositionalFragmentHit,
-    DeNovoCompositionalAssembly,
-    DeNovoHypothesis,
-    DeNovoPhysicsReport,
-    PeakExplanationEntry,
-    ResolvedOscillator,
-    assemble_compositional_fragments,
-    compute_badger_bauer_hbond_enthalpy_kj,
-    compute_hooke_force_constant_nm,
-    infer_denovo_structure,
-)
-from spectra_axiom.vendor_io import (
-    RawVendorSpectrum,
-    convert_y_to_absorbance,
-    detect_y_scale,
-    load_multi_vendor_bytes,
-    load_multi_vendor_file,
-)
-from spectra_axiom.optical_field import (
-    BerremanBandShift,
-    DRIFTSReport,
-    FabryPerotReport,
-    FieldOpticsAuditReport,
-    IRRASBerremanReport,
-    MultiAngleATRReport,
-    RMieSReport,
-    analyze_drifts_kubelka_munk,
-    analyze_irras_berreman,
-    analyze_multi_angle_atr,
-    auto_condition_field_optics,
-    compute_atr_penetration_depth_um,
-    correct_rmies_emsc,
-    defringe_fabry_perot,
-    simulate_fabry_perot_film,
-    simulate_irras_berreman,
-    simulate_rmies_sphere,
-)
-from spectra_axiom.golden_lot import (
-    GoldenLotEnvelope,
-    LotReleaseDecision,
-    TraceAnomalyPeak,
-    build_golden_lot_envelope,
-)
-from spectra_axiom.quant_assay import (
-    ProcessGaugeReading,
-    ProcessGaugeSuiteReport,
-    QuantitativeAssayModel,
-    QuantitativePrediction,
-    calibrate_quantitative_assay,
-    compute_industrial_process_gauges,
-)
-from spectra_axiom.diagnostic_codes import (
-    StructuredDiagnostic,
-    list_diagnostic_codes,
-    render_diagnostic,
-    verify_4lang_completeness,
-)
-from spectra_axiom.plant_provenance import (
-    FieldVerificationStep,
-    PlantProvenanceAdvisoryReport,
-    PlantProvenanceRule,
-    PlantProvenanceTaxonomy,
-    ProvenanceHypothesis,
-    build_default_plant_provenance_taxonomy,
-    evaluate_plant_provenance,
-)
-from spectra_axiom.local_adaptation import (
-    MaterialTrainingReport,
-    SiblingCollisionHit,
-    detect_sibling_collisions,
-    train_custom_material_60s,
-)
-from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+__version__ = "4.2.0"
+
+# PEP 562 lazy export map: keeps CLI cold-start < 1.5 s while preserving 100% of public API imports.
+_LAZY_EXPORTS: dict[str, str] = {
+    "AxiomDiagnostics": "axioms",
+    "evaluate_spectroscopic_axioms": "axioms",
+    "CorpusAuditFinding": "corpus_audit",
+    "CorpusAuditReport": "corpus_audit",
+    "audit_corpus_directory": "corpus_audit",
+    "audit_corpus_spectra": "corpus_audit",
+    "corpus_audit_to_dict": "corpus_audit",
+    "format_corpus_audit_report": "corpus_audit",
+    "infer_expected_family_from_folder": "corpus_audit",
+    "DEFAULT_CALIBRATION": "epistemic_engine",
+    "BandEvidence": "epistemic_engine",
+    "CandidateEvaluation": "epistemic_engine",
+    "CompositeHypothesis": "epistemic_engine",
+    "EpistemicClaim": "epistemic_engine",
+    "ExpertProtocolReport": "epistemic_engine",
+    "FalsificationCheck": "epistemic_engine",
+    "NextExperimentStep": "epistemic_engine",
+    "NovelMolecularSketch": "epistemic_engine",
+    "ReliabilityCalibrationParams": "epistemic_engine",
+    "compute_calibrated_reliability": "epistemic_engine",
+    "evaluate_expert_protocol": "epistemic_engine",
+    "BasisPurityAudit": "forensics",
+    "MaterialMicrostructure": "forensics",
+    "MeasurementForensics": "forensics",
+    "audit_basis_candidate": "forensics",
+    "evaluate_measurement_forensics": "forensics",
+    "evaluate_microstructure": "forensics",
+    "KKRecoveryReport": "frontier_physics",
+    "MCRComponentResult": "frontier_physics",
+    "MCRUnmixReport": "frontier_physics",
+    "blind_mcr_als_unmix": "frontier_physics",
+    "recover_kramers_kronig_dispersion": "frontier_physics",
+    "recover_piecewise_kk_km_non_atr": "frontier_physics",
+    "ComparisonReport": "lab_tools",
+    "FolderMatchHit": "lab_tools",
+    "SubtractionReport": "lab_tools",
+    "compare_spectra": "lab_tools",
+    "search_local_folder": "lab_tools",
+    "subtract_reference_spectrum": "lab_tools",
+    "LANGUAGE_NAMES": "i18n",
+    "SUPPORTED_LANGUAGES": "i18n",
+    "normalize_lang": "i18n",
+    "t": "i18n",
+    "resolve_disposition": "nomenclature",
+    "resolve_disposition_vi": "nomenclature",
+    "resolve_localized_label": "nomenclature",
+    "resolve_plain_label": "nomenclature",
+    "OPTICAL_MODALITIES": "opus_io",
+    "Spectrum": "opus_io",
+    "condition_spectrum": "opus_io",
+    "convert_atr_to_transmission_equiv": "opus_io",
+    "get_modality_label": "opus_io",
+    "load_opus_file": "opus_io",
+    "Report8DMetadata": "report_8d",
+    "compute_sha256": "report_8d",
+    "generate_8d_report_html": "report_8d",
+    "Level1Finding": "rules_l1",
+    "Level1Report": "rules_l1",
+    "evaluate_level1_rules": "rules_l1",
+    "BandSpec": "spectroscopic_ontology",
+    "SiblingDiscriminator": "spectroscopic_ontology",
+    "SpeciesArchetype": "spectroscopic_ontology",
+    "build_spectroscopic_ontology": "spectroscopic_ontology",
+    "ENGINE_VERSION": "agent_protocol",
+    "MCP_PROTOCOL_VERSION": "agent_protocol",
+    "MCP_TOOLS": "agent_protocol",
+    "SCHEMA_VERSION": "agent_protocol",
+    "analyze_file_to_envelope": "agent_protocol",
+    "batch_analyze_directory": "agent_protocol",
+    "build_agent_envelope": "agent_protocol",
+    "handle_mcp_message": "agent_protocol",
+    "run_mcp_stdio_server": "agent_protocol",
+    "LAB_PACK_VERSION": "local_adaptation",
+    "LocalLabPack": "local_adaptation",
+    "analyze_with_lab_pack": "local_adaptation",
+    "archetype_from_dict": "local_adaptation",
+    "archetype_to_dict": "local_adaptation",
+    "build_archetype_from_spectra": "local_adaptation",
+    "calibrate_reliability_offline": "local_adaptation",
+    "lab_pack_from_dict": "local_adaptation",
+    "lab_pack_to_dict": "local_adaptation",
+    "load_lab_pack": "local_adaptation",
+    "merge_ontology_with_pack": "local_adaptation",
+    "save_lab_pack": "local_adaptation",
+    "ArchetypeAtom": "unmix",
+    "ConformalCalibrator": "unmix",
+    "HierarchicalDecision": "unmix",
+    "ResidualTriage": "unmix",
+    "UnmixedComponent": "unmix",
+    "analyze_spectrum_full": "unmix",
+    "build_basis_from_opus_files": "unmix",
+    "build_default_physics_basis": "unmix",
+    "load_basis_json": "unmix",
+    "save_basis_json": "unmix",
+    "load_native_library": "native_bridge",
+    "native_backend_info": "native_bridge",
+    "HyperspectralFPAReport": "maxwell_tomography",
+    "OpticalConstantsResult": "maxwell_tomography",
+    "VirtualMicrotomeReport": "maxwell_tomography",
+    "analyze_hyperspectral_fpa": "maxwell_tomography",
+    "generate_synthetic_fpa_cube": "maxwell_tomography",
+    "invert_atr_optical_constants": "maxwell_tomography",
+    "make_lorentz_optical_constants": "maxwell_tomography",
+    "run_single_crystal_chromatic_tomography": "maxwell_tomography",
+    "run_virtual_microtome_dual_crystal": "maxwell_tomography",
+    "CompositionalFragmentHit": "denovo_physics",
+    "DeNovoCompositionalAssembly": "denovo_physics",
+    "DeNovoHypothesis": "denovo_physics",
+    "DeNovoPhysicsReport": "denovo_physics",
+    "PeakExplanationEntry": "denovo_physics",
+    "ResolvedOscillator": "denovo_physics",
+    "assemble_compositional_fragments": "denovo_physics",
+    "compute_badger_bauer_hbond_enthalpy_kj": "denovo_physics",
+    "compute_hooke_force_constant_nm": "denovo_physics",
+    "infer_denovo_structure": "denovo_physics",
+    "RawVendorSpectrum": "vendor_io",
+    "convert_y_to_absorbance": "vendor_io",
+    "detect_y_scale": "vendor_io",
+    "load_multi_vendor_bytes": "vendor_io",
+    "load_multi_vendor_file": "vendor_io",
+    "BerremanBandShift": "optical_field",
+    "DRIFTSReport": "optical_field",
+    "FabryPerotReport": "optical_field",
+    "FieldOpticsAuditReport": "optical_field",
+    "IRRASBerremanReport": "optical_field",
+    "MultiAngleATRReport": "optical_field",
+    "RMieSReport": "optical_field",
+    "analyze_drifts_kubelka_munk": "optical_field",
+    "analyze_irras_berreman": "optical_field",
+    "analyze_multi_angle_atr": "optical_field",
+    "auto_condition_field_optics": "optical_field",
+    "compute_atr_penetration_depth_um": "optical_field",
+    "correct_rmies_emsc": "optical_field",
+    "defringe_fabry_perot": "optical_field",
+    "simulate_fabry_perot_film": "optical_field",
+    "simulate_irras_berreman": "optical_field",
+    "simulate_rmies_sphere": "optical_field",
+    "GoldenLotEnvelope": "golden_lot",
+    "LotReleaseDecision": "golden_lot",
+    "TraceAnomalyPeak": "golden_lot",
+    "build_golden_lot_envelope": "golden_lot",
+    "ProcessGaugeReading": "quant_assay",
+    "ProcessGaugeSuiteReport": "quant_assay",
+    "QuantitativeAssayModel": "quant_assay",
+    "QuantitativePrediction": "quant_assay",
+    "calibrate_quantitative_assay": "quant_assay",
+    "compute_industrial_process_gauges": "quant_assay",
+    "StructuredDiagnostic": "diagnostic_codes",
+    "list_diagnostic_codes": "diagnostic_codes",
+    "render_diagnostic": "diagnostic_codes",
+    "verify_4lang_completeness": "diagnostic_codes",
+    "FieldVerificationStep": "plant_provenance",
+    "PlantProvenanceAdvisoryReport": "plant_provenance",
+    "PlantProvenanceRule": "plant_provenance",
+    "PlantProvenanceTaxonomy": "plant_provenance",
+    "ProvenanceHypothesis": "plant_provenance",
+    "build_default_plant_provenance_taxonomy": "plant_provenance",
+    "evaluate_plant_provenance": "plant_provenance",
+    "MaterialTrainingReport": "local_adaptation",
+    "SiblingCollisionHit": "local_adaptation",
+    "detect_sibling_collisions": "local_adaptation",
+    "train_custom_material_60s": "local_adaptation",
+    "evaluate_folder_golden_lot": "lab_tools",
+}
 
 __all__ = [
     "OPTICAL_MODALITIES",
@@ -360,4 +339,17 @@ __all__ = [
     "build_default_plant_provenance_taxonomy",
     "evaluate_plant_provenance",
 ]
-__version__ = "4.2.0"
+
+def __getattr__(name: str) -> Any:
+    """Lazily resolve public symbols on first access (PEP 562)."""
+    submod = _LAZY_EXPORTS.get(name)
+    if submod is not None:
+        mod = importlib.import_module(f"spectra_axiom.{submod}")
+        val = getattr(mod, name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
