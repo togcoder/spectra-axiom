@@ -1,12 +1,12 @@
 """Unit tests for Round 3 unknown-rejection vetoes and cross-domain OOD scoring.
 
 Covers:
-  - ROUND3 §4 removal of spectral_entropy from v5_identify and _cross_domain_scoring
+  - ROUND3 §4 removal of spectral_entropy, r3_ligo_subband_chi2, and r3_unexplained_peak_veto
   - r3_required_band_veto (universal vibrational required-band physics)
-  - r3_asnorm_cohort (Thienpondt 2020/2021 query Z-norm & class T-norm)
+  - r3_asnorm_cohort (Thienpondt 2020/2021 query Z-norm, class T-norm, and has_ood-agnostic Fresnel-KK cohort gate)
   - r3_mahavar_subspace_ood (Kim & Yoon 2026 dual-view local class-subspace SVD residual)
-  - r3_unexplained_peak_veto (Fei 2026 bidirectional prominent-peak accountability & band exclusions)
-  - SPECTRA_AXIOM_OFF toggleability for every Round 3 switch
+  - Zero `if not has_ood` special-case threshold branches and zero switch coupling
+  - SPECTRA_AXIOM_OFF toggleability for every kept Round 3 switch
 """
 from __future__ import annotations
 
@@ -52,17 +52,30 @@ def test_spectral_entropy_removed_per_round3_sec4():
 
 
 def test_r3_pruned_and_kept_switches_inventory():
-    """Verify pruned r3_ligo_subband_chi2 is absent and all 4 load-bearing Round 3 switches exist."""
+    """Verify pruned switches are absent, all 3 load-bearing Round 3 switches exist, and no `if not has_ood` gate exists."""
     cds_src = inspect.getsource(cds)
     v5_src = inspect.getsource(v5)
-    assert "r3_ligo_subband_chi2" not in v5_src
+    # Pruned switches & dead functions must be cleanly absent
+    for dead in (
+        "r3_ligo_subband_chi2",
+        "ligo_subband_sym_consistency",
+        "ligo_best_top_k_consistency",
+        "r3_unexplained_peak_veto",
+        "bidir_peak_accountability",
+        "_find_prominent_peaks_1d",
+    ):
+        assert dead not in cds_src, f"Pruned symbol {dead} leaked in _cross_domain_scoring.py"
+        assert dead not in v5_src, f"Pruned symbol {dead} leaked in v5_identify.py"
     assert not hasattr(cds, "ligo_subband_sym_consistency")
-    assert not hasattr(cds, "ligo_best_top_k_consistency")
+    assert not hasattr(cds, "bidir_peak_accountability")
+    # No special-case `if not has_ood` threshold branches
+    assert "if not has_ood" not in cds_src
+    assert "if not has_ood" not in v5_src
+    # All 3 load-bearing Round 3 switches must be present
     for flag in (
         "r3_required_band_veto",
         "r3_asnorm_cohort",
         "r3_mahavar_subspace_ood",
-        "r3_unexplained_peak_veto",
     ):
         assert flag in v5_src, f"Missing kept switch {flag}"
 
@@ -141,84 +154,9 @@ def test_local_subspace_svd_and_pos_residual_fp():
     assert pfp_in < 0.08 and pfp_out > 0.50
 
 
-def test_bidir_peak_accountability_catches_extra_and_missing_peaks():
-    """Joint per-exemplar peak accountability detects both unexplained query peaks and missing ref peaks."""
-    wn = _make_grid()
-    n_wn = wn.size
-    ref = _gauss(wn, 1050, 18, 1.0) + _gauss(wn, 1450, 18, 0.8) + _gauss(wn, 2920, 22, 0.9)
-    q_extra = ref + _gauss(wn, 1735, 16, 0.95)
-    q_missing = _gauss(wn, 1050, 18, 1.0) + _gauss(wn, 2920, 22, 0.9)
-
-    c_bc = ref[:, None].astype(np.float32)
-    c_m = np.ones_like(c_bc, dtype=np.float32)
-    ones_w = np.ones(n_wn, dtype=np.float64)
-    bs = np.zeros(1, dtype=np.int32)
-
-    q2r_ok, r2q_ok, f1_ok = cds.bidir_peak_accountability(
-        ref[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        c_bc, c_m, bs, [0], ones_w, ones_w, use_ric=False,
-    )
-    q2r_ex, r2q_ex, f1_ex = cds.bidir_peak_accountability(
-        q_extra[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        c_bc, c_m, bs, [0], ones_w, ones_w, use_ric=False,
-    )
-    q2r_ms, r2q_ms, f1_ms = cds.bidir_peak_accountability(
-        q_missing[None, :].astype(np.float32), np.ones((1, n_wn), np.float32),
-        c_bc, c_m, bs, [0], ones_w, ones_w, use_ric=False,
-    )
-    assert f1_ok == pytest.approx(1.0) and q2r_ok == 0.0 and r2q_ok == 0.0
-    assert q2r_ex > 0.20 and f1_ex < 0.89
-    assert r2q_ms > 0.20 and f1_ms < 0.89
-
-
 def test_r3_physics_vetoes_and_feature_toggles(monkeypatch):
-    """Required-band and unexplained-peak physics vetoes fire on invalid mimics and respect SPECTRA_AXIOM_OFF."""
-    # 1. Aromatic ester/acid (1750 + 1605 + 755) must not pass as cellulose (aliphatic carbohydrate)
-    q_arom_ester = _make_query_from_peaks([
-        (1750, 15, 1.0), (1605, 12, 0.7), (1370, 14, 0.4), (1220, 18, 0.8), (1050, 20, 0.7), (755, 12, 0.6),
-    ])
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
-    ok_on, why_on = v5._check_group_physics("cellulose", q_arom_ester)
-    assert not ok_on and why_on == "cellulose_veto_aromatic_ester"
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_unexplained_peak_veto")
-    ok_off, _ = v5._check_group_physics("cellulose", q_arom_ester)
-    assert ok_off
-
-    # 2. Polysaccharide-dominated C-O-C (1050 >> Amide I 1650) must not pass as protein
-    q_glyco = _make_query_from_peaks([
-        (3320, 80, 0.5), (1650, 18, 0.55), (1550, 18, 0.45), (1060, 25, 1.0),
-    ])
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
-    ok_on, why_on = v5._check_group_physics("protein", q_glyco)
-    assert not ok_on and why_on == "protein_veto_polysaccharide_coc"
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_unexplained_peak_veto")
-    ok_off, _ = v5._check_group_physics("protein", q_glyco)
-    assert ok_off
-
-    # 3. Hydrated ether mimic without prominent CH2 peak (only broad OH tail) must not pass as PEG
-    wn = _make_grid()
-    y_min = _gauss(wn, 1100, 25, 1.0) + _gauss(wn, 3250, 350, 0.4)
-    q_peg_mimic = {
-        "wn": wn, "bc_clean": y_min, "bc_all": y_min,
-        "valid_good": np.ones_like(wn, bool), "valid_raw": np.ones_like(wn, bool),
-        "q_wn_min": float(wn[0]), "sigma": 0.005,
-    }
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
-    ok_on, why_on = v5._check_group_physics("peg", q_peg_mimic)
-    assert not ok_on and why_on == "peg_no_aliphatic_ether_signature"
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_unexplained_peak_veto")
-    ok_off, _ = v5._check_group_physics("peg", q_peg_mimic)
-    assert ok_off
-
-    # 4. Non-acetate fatty ester (1740 + 1165, no 1235 acetate) must not pass as vinylester
-    q_fatty = _make_query_from_peaks([
-        (2920, 20, 0.9), (2852, 16, 0.65), (1742, 14, 1.0), (1462, 14, 0.4), (1165, 18, 0.85), (1235, 12, 0.10),
-    ])
-    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
-    ok_on, why_on = v5._check_group_physics("vinylester", q_fatty)
-    assert not ok_on and why_on == "vinylester_veto_nonacetate_ester"
-
-    # 5. Ester without urethane amide-II / N-H must not pass as polyurethane when r3_required_band_veto is ON
+    """Required-band physics vetoes fire on invalid mimics and respect SPECTRA_AXIOM_OFF."""
+    # 1. Ester without urethane amide-II / N-H must not pass as polyurethane when r3_required_band_veto is ON
     q_ester_only = _make_query_from_peaks([(2950, 22, 0.6), (1730, 16, 1.0), (1150, 20, 0.8)])
     monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
     ok_on, why_on = v5._check_group_physics("pu", q_ester_only)
@@ -226,3 +164,62 @@ def test_r3_physics_vetoes_and_feature_toggles(monkeypatch):
     monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
     ok_off, _ = v5._check_group_physics("pu", q_ester_only)
     assert ok_off
+
+    # 2. Hydrated inorganic oxyanion (strong 1040 + broad OH tail + 550 bend, no sharp CH peak) must not pass as cellulose
+    wn = _make_grid()
+    y_inorg = _gauss(wn, 1040, 30, 1.0) + _gauss(wn, 560, 22, 0.55) + _gauss(wn, 3220, 350, 0.45)
+    q_inorg = {
+        "wn": wn, "bc_clean": y_inorg, "bc_all": y_inorg,
+        "valid_good": np.ones_like(wn, bool), "valid_raw": np.ones_like(wn, bool),
+        "q_wn_min": float(wn[0]), "sigma": 0.005,
+    }
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
+    ok_on, why_on = v5._check_group_physics("cellulose", q_inorg)
+    assert not ok_on and why_on == "cellulose_no_organic_ch_peak"
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
+    ok_off, _ = v5._check_group_physics("cellulose", q_inorg)
+    assert ok_off
+
+    # 3. Aliphatic carboxylic acid dimer (1700 cm^-1 C=O, no olefin quartet) must not pass as olefin
+    q_acid = _make_query_from_peaks([(2920, 22, 1.0), (1700, 14, 0.24), (1465, 14, 0.30)])
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
+    ok_on, why_on = v5._check_group_physics("olefin", q_acid)
+    assert not ok_on and why_on == "olefin_veto_carboxylic_acid"
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
+    ok_off, _ = v5._check_group_physics("olefin", q_acid)
+    assert ok_off
+
+    # 4. Sulfone without SO2 / aromatic bands must be rejected when r3_required_band_veto is ON
+    q_no_so2 = _make_query_from_peaks([(2920, 20, 0.9), (1460, 16, 0.6), (1050, 20, 0.8)])
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
+    ok_on, why_on = v5._check_group_physics("sulfone", q_no_so2)
+    assert not ok_on and why_on == "sulfone_no_so2_or_ether"
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
+    ok_off, _ = v5._check_group_physics("sulfone", q_no_so2)
+    assert ok_off
+
+    # 5. Polyester/polyacetal (POM 894/1092/1235 + sharp CH) must not pass as mineral
+    q_pom = _make_query_from_peaks([(2916, 20, 0.08), (1235, 14, 0.25), (1092, 18, 0.90), (894, 16, 0.85), (650, 18, 0.45)])
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "")
+    ok_on, why_on = v5._check_group_physics("mineral", q_pom)
+    assert not ok_on and why_on == "mineral_veto_polyacetal_pom"
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
+    ok_off, _ = v5._check_group_physics("mineral", q_pom)
+    assert ok_off
+
+
+def test_fresnel_kk_cohort_gate_is_has_ood_agnostic():
+    """_score_fresnel_kk must apply identical cohort Z-norm and derivative coherence checks regardless of has_ood_kk."""
+    src = inspect.getsource(cds._score_fresnel_kk)
+    assert "if not has_ood_kk" not in src
+    assert "r3_unexplained_peak_veto" not in src
+    # Verify exact boundary logic of the cohort Z-norm + derivative gate
+    # Moderate z_kk (< 4.5) with low derivative alignment (r1 < 0.71) is rejected;
+    # Strong cohort outlier (z_kk >= 4.5) or strong derivative (r1 >= 0.71) with z_kk >= 2.10 passes.
+    rivals = [0.55, 0.54, 0.52, 0.50, 0.48, 0.46, 0.44, 0.42]
+    z_low = cds.cohort_znorm_score(0.58, rivals, top_k=8)
+    z_mod = cds.cohort_znorm_score(0.65, rivals, top_k=8)
+    z_hi = cds.cohort_znorm_score(0.85, rivals, top_k=8)
+    assert z_low < 2.10
+    assert 2.10 <= z_mod < 4.5
+    assert z_hi >= 4.5

@@ -698,115 +698,6 @@ def local_subspace_svd_residuals(
     return _view_res(Q_bc, Q_mbc, c_bc, c_mbc), _view_res(Q_d1, Q_m1, c_d1, c_m1)
 
 
-
-
-def _find_prominent_peaks_1d(v: np.ndarray, min_prom: float = 0.14, half_win: int = 6) -> tuple[np.ndarray, np.ndarray]:
-    """Detect local maxima in a [0, 1]-normalized spectrum with local prominence >= min_prom."""
-    n = v.size
-    if n < 20:
-        return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float64)
-    cands = np.flatnonzero((v[1:-1] >= v[:-2]) & (v[1:-1] >= v[2:]) & (v[1:-1] >= min_prom)) + 1
-    if cands.size == 0:
-        return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float64)
-    ps: list[int] = []
-    hs: list[float] = []
-    for p in cands:
-        lo = max(0, int(p) - half_win)
-        hi = min(n, int(p) + half_win + 1)
-        vp = float(v[p])
-        if vp < float(np.max(v[lo:hi])) - 1e-12:
-            continue
-        lb = float(np.min(v[max(0, int(p) - 20):int(p) + 1]))
-        rb = float(np.min(v[int(p):min(n, int(p) + 21)]))
-        prom = vp - max(lb, rb)
-        if prom >= min_prom:
-            ps.append(int(p))
-            hs.append(prom)
-    return np.asarray(ps, dtype=np.int32), np.asarray(hs, dtype=np.float64)
-
-
-def bidir_peak_accountability(
-    Q_bc: np.ndarray,
-    Q_mbc: np.ndarray,
-    c_bc: np.ndarray,
-    c_mbc: np.ndarray,
-    best_shift: np.ndarray,
-    pos_list: list[int],
-    w_atr_to_tr: np.ndarray,
-    w_tr_to_atr: np.ndarray,
-    use_ric: bool = True,
-    k_max: int = 5,
-    min_prom: float = 0.12,
-    match_prom: float = 0.04,
-    tol_bins: int = 5,
-) -> tuple[float, float, float]:
-    """Joint per-exemplar bidirectional prominent-peak accountability (Fei et al. 2026; Mayo et al. 2023).
-
-    Evaluates on the SAME matched exemplar and Harrick RIC optical view:
-      - q2r: prominence-weighted fraction of query prominent peaks unexplained by exemplar
-      - r2q: prominence-weighted fraction of exemplar prominent peaks missing in query
-      - f1: harmonic mean of (1 - q2r) and (1 - r2q)
-    A prominent peak is considered explained only if the opposing spectrum exhibits either a
-    local peak (prominence >= match_prom) within +/- tol_bins or local height >= max(0.25 * h, 0.15).
-    Returns (q2r, r2q, f1) of the single best-matching (exemplar, view) pair.
-    """
-    ric_weights = (None, w_atr_to_tr, w_tr_to_atr) if use_ric else (None,)
-    best_f1 = -1.0
-    best_pair = (1.0, 1.0, 0.0)
-    for p_col in pos_list[:k_max]:
-        si = int(best_shift[p_col])
-        m0 = (Q_mbc[si] > 0.5) & (c_mbc[:, p_col] > 0.5)
-        idx0 = np.flatnonzero(m0)
-        if idx0.size < 40:
-            continue
-        rb = c_bc[idx0, p_col].astype(np.float64)
-        rmx = float(np.max(rb))
-        if rmx < 1e-9:
-            continue
-        rn = rb / rmx
-        rp_hi, rh_hi = _find_prominent_peaks_1d(rn, min_prom=min_prom)
-        rp_lo, _ = _find_prominent_peaks_1d(rn, min_prom=match_prom)
-        qb_raw = Q_bc[si, idx0]
-        n0 = idx0.size
-        for wr in ric_weights:
-            qv = qb_raw.astype(np.float64) if wr is None else (qb_raw * wr[idx0]).astype(np.float64)
-            qmx = float(np.max(qv))
-            if qmx < 1e-9:
-                continue
-            qn = qv / qmx
-            qp_hi, qh_hi = _find_prominent_peaks_1d(qn, min_prom=min_prom)
-            qp_lo, _ = _find_prominent_peaks_1d(qn, min_prom=match_prom)
-            if qh_hi.size == 0:
-                q2r = 0.0
-            else:
-                uq = 0.0
-                for p, h in zip(qp_hi, qh_hi):
-                    pi = int(p)
-                    has_pk = bool(rp_lo.size and np.any(np.abs(rp_lo - pi) <= tol_bins))
-                    rm = float(np.max(rn[max(0, pi - tol_bins):min(n0, pi + tol_bins + 1)]))
-                    if not (has_pk or rm >= max(0.25 * float(qn[pi]), 0.15)):
-                        uq += float(h)
-                q2r = uq / float(np.sum(qh_hi))
-            if rh_hi.size == 0:
-                r2q = 0.0
-            else:
-                ur = 0.0
-                for p, h in zip(rp_hi, rh_hi):
-                    pi = int(p)
-                    has_pk = bool(qp_lo.size and np.any(np.abs(qp_lo - pi) <= tol_bins))
-                    qm = float(np.max(qn[max(0, pi - tol_bins):min(n0, pi + tol_bins + 1)]))
-                    if not (has_pk or qm >= max(0.25 * float(rn[pi]), 0.15)):
-                        ur += float(h)
-                r2q = ur / float(np.sum(rh_hi))
-            prec = 1.0 - q2r
-            rec = 1.0 - r2q
-            f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 1e-9 else 0.0
-            if f1 > best_f1:
-                best_f1 = f1
-                best_pair = (q2r, r2q, f1)
-    return best_pair
-
-
 def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_physics_fn=None) -> tuple[str | None, float]:
     """Score a Reststrahlen / specular-reflectance query against the causal Fresnel-KK bank."""
     if q["q_wn_min"] > 750.0:
@@ -873,24 +764,24 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
         return None, 0.0
     use_vim = not is_feature_off("vim_residual_ood")
     use_r3_req = not is_feature_off("r3_required_band_veto")
-    eff_ood_gap = (s1 - ood_kk) if (has_ood_kk or not use_r3_req) else 0.10
+    # OOD-absent baseline normalization: when the library has no OOD rows, prevent (s1 - (-1.0)) from
+    # inflating eff_ood_gap into the >=0.25 OOD-margin relief branch, while keeping every threshold identical.
+    eff_ood_gap = (s1 - ood_kk) if (has_ood_kk or not use_r3_req) else 0.16
     kk_pass = (
-        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= (0.10 if (use_r3_req and not has_ood_kk) else 0.16) and (ranked[0][0] - s1) <= 0.08
+        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= 0.16 and (ranked[0][0] - s1) <= 0.08
     ) or (
         use_vim and (ranked[0][0] - s1) <= 0.06 and (
             (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and eff_ood_gap >= 0.06)
-            or (has_ood_kk and s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
+            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
         )
     )
     if kk_pass and not is_feature_off("r3_asnorm_cohort"):
         if ranked[0][2] != g1 and (ranked[0][0] - s1) > 0.02:
             return None, 0.0
-        if not has_ood_kk:
-            kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
-            if cohort_znorm_score(s1, kk_rivals, top_k=8) < 2.10 or (s1 < 0.78 and r1_top < 0.68):
-                return None, 0.0
-            if not is_feature_off("r3_unexplained_peak_veto") and (s1 < 0.82 or r1_top < 0.72):
-                return None, 0.0
+        kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
+        z_kk = cohort_znorm_score(s1, kk_rivals, top_k=8)
+        if z_kk < 2.10 or (z_kk < 4.5 and r1_top < 0.71):
+            return None, 0.0
     if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
         # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.

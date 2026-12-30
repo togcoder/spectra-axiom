@@ -33,7 +33,6 @@ from spectra_axiom._cross_domain_scoring import (
     _vectorized_lib_physics_mask,
     _vim_residual_check,
     arpls_baseline,
-    bidir_peak_accountability,
     local_band_peak_prom,
     cohort_znorm_score,
     compute_class_tnorm_stats,
@@ -510,7 +509,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
 
     pruned = not is_feature_off("prune_single_lab_rules")
     use_r3_req = not is_feature_off("r3_required_band_veto")
-    use_r3_unexp = not is_feature_off("r3_unexplained_peak_veto")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -733,12 +731,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             co_va_p, obs_covap = bprom(1210.0, 1265.0)
             if obs_covap and co_va_p < 0.09:
                 return False, "vinylester_no_acetate_1235_peak"
-        if use_r3_unexp and q["q_wn_min"] <= 1120.0:
-            es_1170, obs_es1170 = bmax(1140.0, 1200.0)
-            ac_1235, obs_ac1235 = bmax(1210.0, 1270.0)
-            ac_1235_p, _ = bprom(1210.0, 1270.0)
-            if obs_es1170 and obs_ac1235 and es_1170 >= 0.40 and ac_1235 < 0.30 * es_1170 and ac_1235_p < 0.12:
-                return False, "vinylester_veto_nonacetate_ester"
         if not is_feature_off("peak_constellation") and obs_ch and obs_chb and obs_co and co_est >= 0.20:
             c2952_v, _ = bmax(2944.0, 2966.0)
             c2916_v, _ = bmax(2906.0, 2932.0)
@@ -779,12 +771,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         no2_1275, _ = bmax(1255.0, 1295.0)
         ch3_ac, _ = bmax(1355.0, 1392.0)
         co_ac_1225, _ = bmax(1205.0, 1255.0)
-        if use_r3_unexp:
-            co_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 1685.0, 1775.0, 1640.0, 1820.0)
-            ar16_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 1590.0, 1622.0, 1550.0, 1650.0)
-            ar75_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 735.0, 775.0, 700.0, 810.0)
-            if co_c_p >= 0.25 and (ar16_c_p >= 0.15 or ar75_c_p >= 0.10):
-                return False, "cellulose_veto_aromatic_ester"
         is_ca = (co_est >= 0.25 and ch3_ac >= 0.15 and ((not obs_ch or ch_str >= 0.15) or (coc_cel >= 0.60 and co_ac_1225 >= 0.40)))
         is_cn = (amide1 >= 0.22 and no2_1275 >= 0.22)
         if not (is_ca or is_cn):
@@ -903,10 +889,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "protein_no_amide_pair"
         if obs_oh and nh_oh < 0.10:
             return False, "protein_no_nh_oh"
-        if use_r3_unexp:
-            coc_pr, obs_cocpr = bmax(990.0, 1140.0)
-            if obs_cocpr and coc_pr >= 0.45 and coc_pr > 1.25 * max(amide1, 0.05):
-                return False, "protein_veto_polysaccharide_coc"
         if not is_feature_off("ric_emsc") and obs_ch:
             # Aliphatic polymethylene CH2 doublet (2855 sym + 2920 asym) separates
             # synthetic polyamides (nylon) from alpha-peptides/proteins (4 DEV protein labs max 2855=0.02)
@@ -988,11 +970,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         coc_peg, _ = bmax(1065.0, 1140.0)
         if coc_peg < 0.35 or (obs_ch and ch_str < 0.15):
             return False, "peg_no_ether_ch"
-        if use_r3_unexp:
-            ch_peg_p, obs_chpeg = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
-            co_peg_p, obs_copeg = bprom(1690.0, 1775.0)
-            if coc_peg < 0.50 or (obs_chpeg and ch_peg_p < 0.06) or (obs_copeg and co_peg_p > 0.25):
-                return False, "peg_no_aliphatic_ether_signature"
 
     return True, "ok"
 
@@ -1592,17 +1569,10 @@ def _identify_from_query(
                 if (
                     (sub0 > 0.410 and pos_fp_sub > 0.20)
                     or (sub0 > 0.400 and pos_fp_sub > 0.25)
+                    or (sub0 > 0.50 and sub1 > 0.50 and pos_fp_sub > 0.14)
                     or (sub1 > 0.64 and pos_fp_sub > 0.085 and z_q_sub < 2.5 and top1 < 0.85)
                 ):
                     return None, 0.0
-
-    if not is_feature_off("r3_unexplained_peak_veto") and (out_g not in _MINERAL_ALL) and top1 < 0.94 and q["q_wn_min"] <= 950.0:
-        q2r_pk, r2q_pk, f1_pk = bidir_peak_accountability(
-            Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
-        )
-        if f1_pk < 0.89 or q2r_pk > 0.175 or r2q_pk > 0.19:
-            return None, 0.0
 
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
