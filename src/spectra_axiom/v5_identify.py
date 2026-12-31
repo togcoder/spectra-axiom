@@ -516,13 +516,14 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if not (has_mid_min or has_clean_oxide):
         return False, "mineral_no_inorganic_stretch"
 
+    use_vim_inorg = not is_feature_off("vim_residual_ood")
     if not is_feature_off("ric_emsc"):
         # PTFE CF2 triad (1146/1200 stretch + 640 wag + 505 rock): 0/572 DEV mineral false positives
         cf_hi_p, obs_cfh = _band_prom(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_hi_m, _ = _band_max(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_640_p, obs_cf6 = _band_prom(wn, bc, valid, scale, 615.0, 665.0)
         cf_505_m, obs_cf5 = _band_max(wn, bc, valid, scale, 480.0, 540.0)
-        cf_hi_ok = (cf_hi_p >= 0.50) or ((not is_feature_off("vim_residual_ood")) and cf_hi_m >= 0.70 and cf_640_p >= 0.50 and cf_505_m >= 0.60)
+        cf_hi_ok = (cf_hi_p >= 0.50) or (use_vim_inorg and cf_hi_m >= 0.70 and cf_640_p >= 0.50 and cf_505_m >= 0.60)
         if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_ok and cf_640_p >= 0.35 and cf_505_m >= 0.45:
             return False, "mineral_veto_ptfe_cf2"
 
