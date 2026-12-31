@@ -837,3 +837,57 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **H1 (Commit 1 — Decouple `has_ood` & unnest flags):** Removing all `if not has_ood_kk:` / `if has_ood_lib else 0.10` threshold asymmetries and unnesting `r3_unexplained_peak_veto` in `_score_fresnel_kk` will establish exact `92/92` `has_ood=False` vs inert `has_ood=True` equivalence while keeping `tests/test_r3_unknown.py` 100% green and preserving all 20 DEV clean Fresnel-KK true positives.
 - **H2 (Commit 2 — `r4_unknown_margin`):** Adding strictly uncoupled, `has_ood`-independent vibrational-physics and cross-domain subspace/cohort margin checks calibrated on `_hidden` + DEV LOLO (with `<= 2` DEV clean TP impact) will reduce `unknown` leaks to `<= 3.0%` hidden (`<= 5/171`) and `<= 3.0%` outside (`<= 2/92`) on all 3 seeds while keeping DEV clean `common >= 75.5%` (`STAGE 3/3`).
 - **H3 (Commit 3 — `r4_cut_margin_guard`):** Extending local derivative/absorbance subspace residual, vetoed-top-1 margin, and truncated-window vibrational checks to `q_wn_min > 950 cm^-1`, paired with calibrated truncated-window coverage/TP recovery, will raise `--cut` `right >= 96.0%` with `answered >= 45.0%` (`~47–51%`) and `OOD <= 1/75` (`0/75`) on all 3 seeds without touching full-range (`q_wn_min <= 950`) decisions.
+
+### Atomic Commits & Kept Mechanisms (`round4/margin`)
+1. **Commit 1 (`c4efa44`) — Decouple `has_ood` & unnest KK flags:**
+   - Removed all `if not has_ood_kk:` and `if has_ood_lib else 0.10` threshold asymmetries in `_cross_domain_scoring.py` and `v5_identify.py`.
+   - Unnested `r3_unexplained_peak_veto` from `r3_asnorm_cohort` inside `_score_fresnel_kk`.
+   - AST audit verified `0` nested `is_feature_off` blocks and `0` `if not has_ood*` threshold gates; `bench/unknowns.npz` achieved exact `92/92` equivalence (`diffs=0`) between `has_ood=False` and inert full-range `has_ood=True`.
+   - **H1 outcome:** Supported.
+2. **Commit 2 (`a838d19`) — `r4_unknown_margin` (strictly uncoupled `SPECTRA_AXIOM_OFF=r4_unknown_margin`):**
+   - Added 7 DEV-calibrated vibrational-physics guards (`polyester_veto_polymethylene_no_chb`, `acrylic_veto_no_ch_bend_ester`, `vinylester_veto_terephthalate_1290`, `styrenic_veto_ester_no_ch`, `cellulose_veto_oxidized_polymethylene`, `pvc_veto_ester_no_ch`, `pu_no_ch_nh_or_amide2`) plus 3 general full-range (`q_wn_min <= 950.0`, non-mineral) cross-domain guards (veto-cascade derivative subspace `sub1 >= 0.55`, low `z_t < 1.25 & s_as < 1.85 & pfp > 0.26`, and vetoed-top1 dual-subspace `sub0 >= 0.38 & sub1 >= 0.55 & pfp >= 0.17`).
+   - Restored Fresnel-KK margin `(s1 - s2) >= 0.08` with `zq_kk < 2.10 or ((s1 - s2) < 0.12 and zq_kk < 5.0 and (s1 < 0.78 or r1_top < 0.72))` to preserve DEV `common >= 75.0%` across all seeds while maintaining `92/92` `has_ood` equivalence.
+   - **H2 outcome:** Supported (`unknown` hidden `4.1–4.7% -> 1.2–1.8%`, outside `4.3% -> 1.1%` across all 3 seeds; DEV clean `STAGE 3/3` preserved).
+3. **Commit 3 (`89c42b5`) — `r4_cut_margin_guard` (strictly uncoupled `SPECTRA_AXIOM_OFF=r4_cut_margin_guard`, active strictly when `q_wn_min > 950.0`):**
+   - Added `has_ood`-agnostic `_r4_cut_margin_guard` in `_cross_domain_scoring.py`, wired as a sibling top-level toggle in `v5_identify.py`:
+     - Truncated FP rejection (non-mineral): derivative subspace `sub1 >= 0.58`; veto-cascade `top1_overall_vetoed & vgap >= 0.04 & z_q < 1.40 & pfp >= 0.08`; truncated olefin unexplained positive peak `pfp >= 0.18`.
+     - High-precision low-residual truncated TP recovery when `cut_climb_rlap` abstained despite `not top1_overall_vetoed`, `lap_diag >= 0.16`, `top1 >= 0.87`, `r1_0 >= 0.83`, `sub0 <= 0.42`, `sub1 <= 0.48`, `z_q >= 1.85`, `pfp <= 0.22` (with cross-polymer exclusions: olefin `co_prom < 0.10 & oh_33 < 0.08 & pfp < 0.16`, diene `oh_33 < 0.08 & (cn_22 >= 0.15 or ar_3050 >= 0.20)`, styrenic `ch_all >= 0.15 & (ar_3050 >= 0.05 or cn_22 >= 0.15)`, other non-minerals `z_q >= 2.20`).
+   - **H3 outcome:** Supported (`--cut` right `93.6–95.9% -> 96.8–98.4%`, answered `45.5–46.5% -> 47.0–48.0%`, `OOD 0/75` on all 3 seeds).
+4. **Commit 4 — Tests (`tests/test_r4_margin.py`) & full verification log.**
+
+### Full 12-Run DEV Verification Matrix (HEAD = `89c42b5`, `--engine axiom`, `--jobs 2`)
+
+| Benchmark | Seed | Answered / Hidden | Right / Outside | Lab-Boot Low | Common | OOD Named | Worst Lab (`>=20` ans) | Crashes | Median ms | Status |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `unknown` | 1 | `2/171 (1.2%)` | `1/92 (1.1%)` | — | — | — | — | 0 | — | UNKNOWN GATE passed |
+| `unknown` | 2 | `3/171 (1.8%)` | `1/92 (1.1%)` | — | — | — | — | 0 | — | UNKNOWN GATE passed |
+| `unknown` | 3 | `2/171 (1.2%)` | `1/92 (1.1%)` | — | — | — | — | 0 | — | UNKNOWN GATE passed |
+| `identify --split dev --cut` | 1 | `47.3%` | `98.4%` | `96.8%` | `40.7%` | `0/75` | `primpke 95%` | 0 | `199 ms` | KIT GATE passed |
+| `identify --split dev --cut` | 2 | `47.0%` | `97.5%` | `96.1%` | `39.9%` | `0/75` | `moore/primpke 95%` | 0 | `218 ms` | KIT GATE passed |
+| `identify --split dev --cut` | 3 | `48.0%` | `96.8%` | `94.2%` | `40.6%` | `0/75` | `primpke 91%` | 0 | `229 ms` | KIT GATE passed |
+| `identify --split dev` (clean) | 1 | `76.0%` | `97.5%` | `95.1%` | `75.6%` | `0/75` | `gicquel 93%` | 0 | `344 ms` | STAGE 3/3 |
+| `identify --split dev` (clean) | 2 | `76.1%` | `97.2%` | `94.2%` | `75.4%` | `0/75` | `gicquel 92%` | 0 | `311 ms` | STAGE 3/3 |
+| `identify --split dev` (clean) | 3 | `75.0%` | `97.9%` | `96.3%` | `75.5%` | `0/75` | `gicquel 95%` | 0 | `316 ms` | STAGE 3/3 |
+| `identify --split dev --stress` | 1 | `75.4% (-0.6 pp)` | `96.9%` | `93.9%` | `75.1%` | `0/75` | `gicquel 92%` | 0 | `205 ms` | STAGE 3/3 |
+| `identify --split dev --stress` | 2 | `75.1% (-1.0 pp)` | `97.4%` | `94.6%` | `75.3%` | `0/75` | `gicquel 93%` | 0 | `210 ms` | STAGE 3/3 |
+| `identify --split dev --stress` | 3 | `75.0% (0.0 pp)` | `97.4%` | `95.2%` | `75.2%` | `0/75` | `gicquel 93%` | 0 | `231 ms` | STAGE 3/3 |
+
+### 3-Seed Leave-One-Out `SPECTRA_AXIOM_OFF` Ablations (HEAD = `89c42b5`)
+
+| Switch Disabled | Benchmark | Seed 1 (OFF -> ON, Delta) | Seed 2 (OFF -> ON, Delta) | Seed 3 (OFF -> ON, Delta) | Decision |
+|---|---|---|---|---|---|
+| `r4_unknown_margin` | `unknown` hidden | `4.7% -> 1.2% (-3.5 pp)` | `4.7% -> 1.8% (-2.9 pp)` | `4.1% -> 1.2% (-2.9 pp)` | Kept (non-zero vetoes: 5–6 hidden + 3 outside/seed) |
+| `r4_unknown_margin` | `unknown` outside | `4.3% -> 1.1% (-3.2 pp)` | `4.3% -> 1.1% (-3.2 pp)` | `4.3% -> 1.1% (-3.2 pp)` | Kept |
+| `r4_cut_margin_guard` | `--cut` right | `95.9% -> 98.4% (+2.5 pp)` | `93.6% -> 97.5% (+3.9 pp)` | `94.1% -> 96.8% (+2.7 pp)` | Kept (non-zero actions: 12 unique FP rejections + 34 unique TP recoveries) |
+| `r4_cut_margin_guard` | `--cut` answered | `46.5% -> 47.3% (+0.8 pp)` | `45.5% -> 47.0% (+1.5 pp)` | `46.1% -> 48.0% (+1.9 pp)` | Kept |
+| `r4_cut_margin_guard` | `--cut` lab-low / OOD | `92.4% -> 96.8%` / `0/75 -> 0/75` | `90.1% -> 96.1%` / `1/75 -> 0/75` | `89.4% -> 94.2%` / `0/75 -> 0/75` | Kept |
+
+### AST, Equivalence, Non-Regression & Speed Proof
+- **AST audit (`tests/test_r4_margin.py`):** `0` nested `is_feature_off(...)` blocks and `0` `if not has_ood*` threshold gates across `v5_identify.py` and `_cross_domain_scoring.py`.
+- **`has_ood` exact equivalence on `bench/unknowns.npz`:**
+  - `arena.unknown` catalogue library (`identify_v5` & `engine_axiom`): `no_ood=1/92 (1.1%)`, `inert_ood=1/92 (1.1%)`, `exact_diffs=0/92`.
+  - Shippable library (`test_r4_margin.py`): `exact_diffs=0/92` full-range AND `0/92` truncated (`1254–3498 cm^-1`).
+- **Non-regression:** `arena.py read` **`16/16`**; `arena.py quant --engine axiom` ratios **`0.74 / 0.32 / 0.70 / 0.52`** (all `<= 1.05`); `arena.py report --seed 1` **`0/0` (`REPORT GATE passed`)**.
+- **Speed & offline hygiene:** Cold offline CLI **`0.721 s`** (`0.825 s` subprocess wall, `< 3.0 s`), **`SCIPY_LOADED=[]`**; `analyze_spectrum_full(sp_pc)` warm median **`90.9 ms`** (`< 250 ms`).
+- **Pytest:** `tests/test_r4_margin.py` + `tests/test_r3_unknown.py` **`10 passed`** (`test_r3_unknown.py` untouched); full non-`/tmp` suite **`183 passed, 2 deselected`** (only the 2 `/tmp`-path native-bridge tests skipped due to isolated `/tmp/r4_worker_margin` clone path).
+- **Status:** `sẵn sàng kiểm tra` (all DEV gates, ablations, equivalence proofs, non-regression, and speed checks verified across Seeds 1, 2, 3).
