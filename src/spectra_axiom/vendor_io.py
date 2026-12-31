@@ -17,6 +17,7 @@ import struct
 from typing import Any
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 MAX_VENDOR_POINTS = 500_000
 MAX_COLLECTION_SPECTRA = 16384
@@ -51,14 +52,26 @@ class RawVendorSpectrum:
 
     wavenumbers: np.ndarray
     intensity: np.ndarray
-    y_scale: str  # "AB" | "TR_PERCENT" | "TR_FRACTION" | "KM" | "REFLECTANCE" | "LOG_1_R"
+    y_scale: str  # "AB" | "TR_PERCENT" | "TR_FRACTION" | "KM" | "REFLECTANCE" | "LOG_1_R" | "AMBIGUOUS"
     vendor_format: str
     title: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def detect_y_scale(values: np.ndarray, unit_hint: str = "") -> str:
-    """Detect whether raw spectral intensity is Absorbance, %T, fraction T, Kubelka-Munk, or Reflectance."""
+def detect_y_scale(
+    values: np.ndarray,
+    unit_hint: str = "",
+    *,
+    wavenumbers: np.ndarray | None = None,
+) -> str:
+    """Detect whether raw spectral intensity is Absorbance, %T, fraction T, Kubelka-Munk, Reflectance, or AMBIGUOUS.
+
+    When an explicit unit header/code is present, follow the header (splitting %T vs 0-1 fraction T by scale).
+    When the file omits Y-axis units or uses generic labels ("a.u.", "intensity", "arbitrary"), classify by
+    physical FTIR spectral shape (baseline level, upper/lower tail asymmetry, rolling-median peak polarity,
+    and mid-IR quiet-region baseline). If polarity and baseline cannot confidently separate Absorbance from
+    Transmittance, return "AMBIGUOUS" rather than silently assuming Absorbance.
+    """
     hint = (unit_hint or "").strip().upper()
     if hint in ("LOG_1_R", "LOG1R") or "LOG(1/R" in hint or "LOG1R" in hint or "LOG (1/R" in hint:
         return "LOG_1_R"
@@ -72,7 +85,7 @@ def detect_y_scale(values: np.ndarray, unit_hint: str = "") -> str:
             return "TR_FRACTION"
         return "TR_PERCENT"
     # Note: generic "A.U." / "Intensity (a.u.)" / "Arbitrary" labels do NOT guarantee Absorbance;
-    # only explicit Absorbance unit tokens force AB, otherwise fall through to data-driven detection.
+    # only explicit Absorbance unit tokens force AB, otherwise fall through to spectral-shape physics.
     if (
         hint in ("A", "AB", "ABS")
         or "ABSORB" in hint
@@ -80,25 +93,119 @@ def detect_y_scale(values: np.ndarray, unit_hint: str = "") -> str:
     ):
         return "AB"
 
-    # Data-driven fallback when file omits Y-unit header
-    finite = values[np.isfinite(values)]
+    # Physics-based spectral-shape classification when file omits Y-unit header
+    arr = np.asarray(values, dtype=np.float64)
+    fin_mask = np.isfinite(arr)
+    wn_clean: np.ndarray | None = None
+    if wavenumbers is not None:
+        wn_arr = np.asarray(wavenumbers, dtype=np.float64)
+        if wn_arr.size == arr.size:
+            fin_mask = fin_mask & np.isfinite(wn_arr)
+            wn_clean = wn_arr[fin_mask]
+    finite = arr[fin_mask]
     if finite.size < 10:
-        return "AB"
-    p05, p50, p95, vmax = np.percentile(finite, [5, 50, 95, 100])
-    vmin = float(np.min(finite))
-    # Classic %T spectrum: baseline near 80-100%, downward peaks >= 0
-    if vmin >= -5.0 and p50 >= 25.0 and p95 <= 115.0 and vmax <= 125.0:
-        return "TR_PERCENT"
-    # Classic 0-1 transmittance fraction: baseline near 0.75-1.0, peaks dip below baseline
-    if vmin >= -0.05 and p95 <= 1.15 and p50 >= 0.65 and (p95 - p50) < 0.25 * max(p95 - p05, 1e-6):
-        return "TR_FRACTION"
-    return "AB"
+        return "AMBIGUOUS"
+
+    if wn_clean is not None:
+        order = np.argsort(wn_clean)
+        wn_ord = wn_clean[order]
+        y_ord = finite[order]
+    else:
+        wn_ord = None
+        y_ord = finite
+
+    p02, p05, p10, p20, p50, p80, p90, p95, p98 = (
+        float(v) for v in np.percentile(y_ord, [2, 5, 10, 20, 50, 80, 90, 95, 98])
+    )
+    vmin = float(np.min(y_ord))
+    vmax = float(np.max(y_ord))
+    iqr90 = max(p95 - p05, 1e-9)
+    span = p98 - p02
+    upper_frac = (p95 - p50) / iqr90
+    top_flat_ratio = (p95 - p80) / max(p20 - p05, 1e-9)
+
+    # Local high-pass peak polarity relative to a rolling median baseline
+    step = max(1, y_ord.size // 2000)
+    y_sub = y_ord[::step]
+    win = max(15, min(151, (y_sub.size // 12) | 1))
+    if win >= y_sub.size:
+        win = max(3, (y_sub.size // 2) | 1)
+    yp = np.pad(y_sub, win // 2, mode="edge")
+    rmed = np.median(sliding_window_view(yp, win), axis=1)
+    resid = y_sub - rmed
+    up_exc = float(np.percentile(resid, 98))
+    dn_exc = float(-np.percentile(resid, 2))
+    down_up_ratio = dn_exc / max(up_exc, 1e-9)
+
+    # Mid-IR quiet-region baseline check (1850-2260, 2420-2700, 3700-4000 cm^-1, excluding CO2)
+    quiet_rel: float | None = None
+    if wn_ord is not None:
+        qm = (
+            ((wn_ord >= 1850.0) & (wn_ord <= 2260.0))
+            | ((wn_ord >= 2420.0) & (wn_ord <= 2700.0))
+            | ((wn_ord >= 3700.0) & (wn_ord <= 4000.0))
+        )
+        if int(np.sum(qm)) >= 15:
+            quiet_med = float(np.median(y_ord[qm]))
+            quiet_rel = (quiet_med - p05) / iqr90
+
+    downward_strong = (upper_frac <= 0.45) and (top_flat_ratio <= 0.75) and (down_up_ratio >= 1.05)
+    downward_moderate = (upper_frac <= 0.45) and (top_flat_ratio <= 0.65 or down_up_ratio >= 1.10)
+    upward_strong = (upper_frac >= 0.55) and (top_flat_ratio >= 1.30) and (down_up_ratio <= 0.90)
+    upward_moderate = (upper_frac >= 0.52) and (top_flat_ratio >= 1.20 or down_up_ratio <= 0.85)
+    quiet_is_top = (quiet_rel is not None) and (quiet_rel >= 0.65)
+
+    # 1. Percent Transmittance (%T, 0..100 scale): upper baseline high, downward absorption peaks
+    if vmin >= -5.0 and vmax <= 125.0 and 25.0 <= p95 <= 115.0:
+        if span >= 0.5 and (
+            downward_strong
+            or (downward_moderate and (p90 >= 40.0 or quiet_is_top))
+            or (p90 >= 55.0 and p50 >= 25.0 and down_up_ratio >= 0.95 and upper_frac <= 0.48)
+        ):
+            return "TR_PERCENT"
+
+    # 2. Fractional Transmittance (0..1 scale): upper baseline near 0.7..1.0, downward absorption peaks
+    if vmin >= -0.05 and vmax <= 1.25 and p95 >= 0.65 and p90 >= 0.55:
+        if span >= 0.02 and (
+            downward_strong
+            or (downward_moderate and (p95 >= 0.80 or quiet_is_top))
+        ):
+            return "TR_FRACTION"
+
+    # 3. Absorbance (AB): lower baseline near zero and upward absorption peaks (outside %T floating band)
+    in_pct_t_band = vmin >= -5.0 and vmax <= 125.0 and p05 >= 10.0 and p95 >= 25.0
+    if not in_pct_t_band:
+        if p05 <= 0.40 and p10 <= 0.50 and (upward_strong or (upward_moderate and not quiet_is_top)):
+            return "AB"
+        # Thin-film / weak ATR absorbance near zero (well below 0-1 transmittance upper-baseline range)
+        if (
+            vmin >= -0.25
+            and p05 <= 0.15
+            and p95 < 0.55
+            and vmax <= 0.80
+            and down_up_ratio <= 1.15
+            and not downward_strong
+        ):
+            return "AB"
+        # High/scaled absorbance (vmax > 1.25, lower baseline near floor, upward peak asymmetry)
+        if vmax > 1.25 and p05 <= 2.0 and p50 < 15.0 and upper_frac >= 0.55 and top_flat_ratio >= 1.50:
+            return "AB"
+        if vmax > 125.0 and upper_frac >= 0.55 and top_flat_ratio >= 1.30:
+            return "AB"
+
+    # 4. Genuinely ambiguous headerless spectrum: refuse rather than silently assuming Absorbance
+    return "AMBIGUOUS"
 
 
 def convert_y_to_absorbance(values: np.ndarray, y_scale: str) -> tuple[np.ndarray, str]:
     """Convert raw vendor Y values into canonical absorbance-like positive peak scale."""
     arr = np.asarray(values, dtype=np.float64)
     sc = (y_scale or "AB").upper()
+    if sc == "AMBIGUOUS":
+        raise ValueError(
+            "Ambiguous Y-axis unit in headerless spectrum (cannot reliably distinguish Absorbance from "
+            "Transmittance by spectral shape); provide an explicit Y-axis unit header (e.g. Absorbance, %T, T)."
+        )
     if sc == "TR_PERCENT":
         frac = np.clip(arr / 100.0, 1e-6, None)
         return -np.log10(frac), "TR_PERCENT"
@@ -296,7 +403,7 @@ def _parse_thermo_srs_series(
         if data_off_in_rec >= 32:
             rec_title = _clean_cstr(s_blk[rec_base + 16 : rec_base + min(data_off_in_rec, 80)])
         title = rec_title or (f"{file_title} #{idx + 1}" if file_title else f"{filename} #{idx + 1}")
-        y_scale = detect_y_scale(y, y_hint)
+        y_scale = detect_y_scale(y, y_hint, wavenumbers=wn_base)
         meta = dict(global_meta)
         meta["reader"] = "thermo_srs"
         meta["NPT"] = int(y.size)
@@ -428,7 +535,7 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
                 p50_y, p95_y = float(np.percentile(fin_y, 50)), float(np.percentile(fin_y, 95))
                 if float(np.min(fin_y)) >= -0.25 and p50_y < 0.25 and p95_y < 1.5 and float(np.max(fin_y)) < 3.0:
                     spa_y_hint = "AB"
-        y_scale = detect_y_scale(y, spa_y_hint)
+        y_scale = detect_y_scale(y, spa_y_hint, wavenumbers=wn)
         meta = dict(global_meta)
         meta["NPT"] = int(y.size)
         meta["FXV"] = round(float(wn[0]), 4)
@@ -579,6 +686,13 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         pos += x_bytes
 
     y_hint = _SPC_Y_TYPE_MAP.get(int(fytype), "")
+    if y_hint == "INTERFEROGRAM":
+        raise ValueError(f"GRAMS .spc file contains an unprocessed interferogram (fytype=1), not an FTIR spectrum: {filename}")
+    if not y_hint and fversn == 0x4B and bool(ftflgs & 0x20):
+        # TALABS flag: fcatxt (raw[232:262]) stores NUL-separated X, Y, Z custom axis labels
+        axis_parts = [p.decode("latin-1", errors="ignore").strip() for p in raw[232:262].split(b"\x00")]
+        if len(axis_parts) >= 2 and axis_parts[1]:
+            y_hint = axis_parts[1]
     base_meta: dict[str, Any] = {
         "file": filename,
         "reader": "grams_spc",
@@ -641,7 +755,7 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         y, pos = _decode_spc_y(raw, pos, eff_npts, eff_exp, y_is_16, word_swap_32=(fversn == 0x4D))
         if not np.isfinite(wn).all() or not np.isfinite(y).all():
             raise ValueError(f"Non-finite (NaN/Inf) spectral values in GRAMS .spc subfile #{sub_i} of {filename}")
-        y_scale = detect_y_scale(y, y_hint)
+        y_scale = detect_y_scale(y, y_hint, wavenumbers=wn)
         meta = dict(base_meta)
         meta["NPT"] = int(y.size)
         meta["FXV"] = round(float(wn[0]), 4)
@@ -851,7 +965,7 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
                 eff_hint = "%T"
             elif "absorbance" in ml:
                 eff_hint = "A"
-    y_scale = detect_y_scale(y_arr, eff_hint)
+    y_scale = detect_y_scale(y_arr, eff_hint, wavenumbers=wn)
     title = alias or filename
     meta["NPT"] = int(y_arr.size)
     meta["FXV"] = round(float(wn[0]), 4)
@@ -947,7 +1061,7 @@ def _parse_pepe_fsm_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]
         raise ValueError(f"Invalid wavenumber range in PerkinElmer FSM file: {filename}")
 
     wn = np.linspace(float(z_start), float(z_end), n_z, dtype=np.float64)
-    y_scale = detect_y_scale(pixels[0], y_unit_hint)
+    y_scale = detect_y_scale(pixels[0], y_unit_hint, wavenumbers=wn)
 
     out: list[RawVendorSpectrum] = []
     for idx, y_arr in enumerate(pixels):
@@ -1002,15 +1116,16 @@ def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
             in_data = True
             continue
         if not in_data:
-            if "ABS" in s.upper():
-                y_hint = "AB"
-            elif "%T" in s.upper() or "TRANS" in s.upper():
-                y_hint = "TR_PERCENT"
-            elif "KM" in s.upper() or "KUBELKA" in s.upper():
-                y_hint = "KM"
+            up = s.upper()
             if ":" in s:
                 k, v = s.split(":", 1)
-                meta[k.strip().lstrip("#").upper()] = v.strip()
+                k_up = k.strip().lstrip("#").upper()
+                v_clean = v.strip()
+                meta[k_up] = v_clean
+                if any(tok in k_up for tok in ("YUNIT", "ORDINATE", "Y-AXIS", "Y AXIS", "DATA TYPE", "YLABEL")):
+                    y_hint = v_clean
+            elif up in ("A", "AB", "ABS", "ABSORBANCE", "%T", "T%", "T", "TRANSMITTANCE", "%R", "R%", "REFLECTANCE", "KM", "KUBELKA-MUNK", "LOG(1/R)"):
+                y_hint = s
             continue
         parts = re.split(r"[\s,;]+", s)
         if len(parts) >= 2:
@@ -1023,7 +1138,7 @@ def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
         raise ValueError(f"PerkinElmer ASCII .sp file yielded < 10 points: {filename}")
     wn = np.asarray(xs, dtype=np.float64)
     y = np.asarray(ys, dtype=np.float64)
-    y_scale = detect_y_scale(y, y_hint)
+    y_scale = detect_y_scale(y, y_hint, wavenumbers=wn)
     meta["NPT"] = int(y.size)
     meta["SNM_DECODED"] = meta.get("TITLE", filename)
     return [
@@ -1115,17 +1230,7 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         elif "BRUKER" in up:
             vendor_tag = "Bruker"
 
-        if any(k in up for k in ("KUBELKA", "K-M", "K/S")):
-            y_hint = "KM"
-        elif "%T" in up or "TRANSMITTANCE" in up or "T%" in up:
-            y_hint = "TR_PERCENT"
-        elif "REFLECTANCE" in up or "%R" in up:
-            y_hint = "REFLECTANCE"
-        elif "ABSORBANCE" in up or "ABS" in up:
-            if not y_hint:
-                y_hint = "AB"
-
-        # Key-value metadata extraction (resolution, scans, crystal, aperture, angle)
+        # Key-value metadata extraction (resolution, scans, crystal, aperture, angle, explicit Y units)
         kv = re.match(r"^[#;\s]*([A-Za-z0-9 _/\-]{2,32})\s*[:=]\s*(.+)$", s)
         if kv:
             k_norm = kv.group(1).strip().upper()
@@ -1150,14 +1255,19 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
                 meta["INS"] = v_str
             elif "TITLE" in k_norm or "SAMPLE" in k_norm:
                 meta["SNM_DECODED"] = v_str
-            elif "YUNIT" in k_norm or "YUNITS" in k_norm:
+            elif any(tok in k_norm for tok in ("YUNIT", "YUNITS", "YLABEL", "Y-AXIS", "Y AXIS", "ORDINATE", "FILETYPE", "DATA TYPE")):
                 y_hint = v_str
         else:
-            # Candidate column header line (kept as the last non-KV line before numeric rows)
+            # Candidate 2-column metadata pair (e.g. Agilent MicroLab 'YLabel,Absorbance') or column header row
             delim_try = _sniff_delimiter([s])
             cols = [c.strip().strip('"').strip("'") for c in (s.split(delim_try) if delim_try else s.split())]
             if len(cols) >= 2:
-                header_cols = cols
+                c0_up = cols[0].upper()
+                if c0_up in ("YLABEL", "YUNIT", "YUNITS", "FILETYPE", "Y-AXIS", "Y AXIS", "ORDINATE", "DATA TYPE"):
+                    if cols[1]:
+                        y_hint = cols[1]
+                else:
+                    header_cols = cols
 
     if len(numeric_lines) < 10:
         raise ValueError(f"Tabular file {filename} yielded fewer than 10 numeric data rows.")
@@ -1205,9 +1315,10 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
     results: list[RawVendorSpectrum] = []
     for c_idx in range(n_spec):
         y = arr[:, c_idx + 1]
-        col_name = header_cols[c_idx + 1] if (c_idx + 1) < len(header_cols) else f"{filename}_col{c_idx + 1}"
-        col_hint = y_hint or col_name
-        y_scale = detect_y_scale(y, col_hint)
+        has_col_header = (c_idx + 1) < len(header_cols)
+        col_name = header_cols[c_idx + 1] if has_col_header else f"{filename}_col{c_idx + 1}"
+        col_hint = y_hint or (header_cols[c_idx + 1] if has_col_header else "")
+        y_scale = detect_y_scale(y, col_hint, wavenumbers=wn)
         c_meta = dict(meta)
         c_meta["NPT"] = int(y.size)
         c_meta["FXV"] = round(float(wn[0]), 4)
@@ -1288,7 +1399,7 @@ def parse_asp_bytes(raw: bytes, filename: str = "spectrum.asp") -> list[RawVendo
         raise ValueError(f"Malformed or non-finite Y values in .asp file: {filename}")
 
     wn = np.linspace(x_first, x_last, n_pts, dtype=np.float64)
-    y_scale = detect_y_scale(y, "")
+    y_scale = detect_y_scale(y, "", wavenumbers=wn)
     meta: dict[str, Any] = {
         "file": filename,
         "reader": "ascii_asp",
@@ -1487,7 +1598,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                     if not np.isfinite(y_k).all() or not np.isfinite(wn_base).all():
                         raise ValueError(f"Non-finite (NaN/Inf) values in Bruker OPUS 3D spectrum #{k} of {filename}")
                     y_k = _apply_csf(y_k, pdict)
-                    y_scale = detect_y_scale(y_k, scale_hint)
+                    y_scale = detect_y_scale(y_k, scale_hint, wavenumbers=wn_base)
                     meta = {**global_meta, **pdict}
                     meta["file"] = filename
                     meta["reader"] = "opus_pure_python_3d"
@@ -1557,7 +1668,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                 fxv = float(pdict.get("FXV", global_meta.get("FXV", 4000.0)))
                 lxv = float(pdict.get("LXV", global_meta.get("LXV", 400.0)))
                 wn = np.linspace(fxv, lxv, eff_n, dtype=np.float64)
-                y_scale = detect_y_scale(y, scale_hint)
+                y_scale = detect_y_scale(y, scale_hint, wavenumbers=wn)
                 meta = {**global_meta, **pdict}
                 meta["file"] = filename
                 meta["reader"] = "opus_pure_python"
@@ -1967,7 +2078,7 @@ def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[Ra
         if not np.all(np.isfinite(wn)) or not np.all(np.isfinite(y_arr)):
             raise ValueError(f"Non-finite (NaN/Inf) data in JASCO R2.0.0 file: {filename}")
         wn = _jasco_apply_xunit(wn, xunit, filename)
-        y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ymode])
+        y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ymode], wavenumbers=wn)
         meta: dict[str, Any] = {
             "file": filename,
             "reader": "jasco_jws_r2",
@@ -2029,7 +2140,7 @@ def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[Ra
     if not np.all(np.isfinite(wn)) or not np.all(np.isfinite(y_arr)):
         raise ValueError(f"Non-finite (NaN/Inf) values in JASCO OLE2 file: {filename}")
     wn = _jasco_apply_xunit(wn, xdesc & 0xFF, filename)
-    y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ycode])
+    y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ycode], wavenumbers=wn)
     meta = {
         "file": filename,
         "reader": "jasco_jws_ole2",
@@ -2315,7 +2426,7 @@ def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
     if n_pixels > MAX_COLLECTION_SPECTRA:
         raise ValueError(f"Agilent FPA pixel count ({n_pixels}) exceeds limit ({MAX_COLLECTION_SPECTRA}): {file_path.name}")
     flat_y = cube.reshape((n_pixels, nb))
-    y_scale = detect_y_scale(flat_y[0], y_hint or "AB")
+    y_scale = detect_y_scale(flat_y[0], y_hint or "AB", wavenumbers=wn)
     vfmt = "agilent_fpa_seq" if ext == ".seq" else "agilent_fpa_dmt"
 
     out: list[RawVendorSpectrum] = []

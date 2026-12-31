@@ -1129,7 +1129,7 @@ def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
             raise ValueError(f"Non-finite (NaN/Inf) spectral values in JCAMP-DX file {filename}")
 
         yunits_raw = headers.get("YUNITS", "")
-        y_scale = detect_y_scale(y, yunits_raw)
+        y_scale = detect_y_scale(y, yunits_raw, wavenumbers=wn)
         diffs = np.diff(np.sort(wn))
         nonuniform_x = bool(diffs.size >= 2 and (np.max(diffs) - np.min(diffs)) > 0.05 * max(float(np.median(diffs)), 1e-9))
 
@@ -1646,7 +1646,7 @@ def load_opus_file(
                 meta[attr.upper()] = val
         from spectra_axiom.vendor_io import convert_y_to_absorbance, detect_y_scale
 
-        eff_scale = "AB" if smrf_recovered else detect_y_scale(y, y_scale_bo)
+        eff_scale = "AB" if smrf_recovered else detect_y_scale(y, y_scale_bo, wavenumbers=wn)
         y_abs_bo, scale_tag_bo = convert_y_to_absorbance(y, eff_scale)
         meta["raw_y_scale"] = scale_tag_bo
         sp_bo = condition_spectrum(

@@ -511,3 +511,37 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
   - **`bench/arena.py read`:** `16/16`.
   - **`pytest -q`:** `201 passed`.
 - **Quyết định:** **GIỮ** (tách thành commit sửa đáp án DEV độc lập; chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới).
+
+
+---
+
+## 14. Lượt 2 — Bước 2: Phân loại độ hấp thụ vs độ truyền qua theo hình dạng phổ, từ chối vùng mơ hồ & kiểm toán `F041`
+
+- **Giả thuyết & yêu cầu:**
+  1. Khi tệp phổ không ghi rõ đơn vị trục Y (`.dpt`, `.sp`, `.csv` không tiêu đề hoặc nhãn chung `"a.u."` / `"intensity"`), `detect_y_scale` trước đây dùng ngưỡng quá chặt `(p95 - p50) < 0.25 * (p95 - p05)` khiến 2 tệp Bruker `.dpt` thang truyền qua phân số (`F020` có tỉ số `0.266`, `F021` có `0.258`) rơi vào `AB` im lặng, đồng thời mặc định im lặng trả về `AB` cho mọi phổ không rõ chiều đỉnh/đường nền.
+  2. `parse_tabular_spectrum_bytes` trước đây quét chuỗi con `"ABS"` trên mọi dòng header và truyền fallback `f"{filename}_col1"` vào `detect_y_scale` (rủi ro rò rỉ tên file / tên mẫu polymer `ABS` làm sai đơn vị).
+  3. Cần kiểm toán nhị phân tệp PerkinElmer `F041` (`spectra.sp`) và các bảng mã đơn vị của Thermo OMNIC `.SPA`, GRAMS `.SPC`, PerkinElmer `.sp`/`.asc`, JCAMP-DX.
+- **Thay đổi trong `src/spectra_axiom/vendor_io.py` và `src/spectra_axiom/opus_io.py`:**
+  - **Bộ phân loại hình dạng vật lý trong `detect_y_scale(values, unit_hint="", *, wavenumbers=None)`:**
+    - Giữ nguyên ưu tiên mã đơn vị/header rõ ràng (`AB`, `TR_PERCENT`/`TR_FRACTION`, `REFLECTANCE`, `KM`, `LOG_1_R`), bỏ qua nhãn chung chung (`a.u.`, `intensity`, `arbitrary`).
+    - Khi không có đơn vị rõ ràng, đánh giá đồng thời: miền biên độ (`vmin`, `p05`, `p50`, `p90`, `p95`, `vmax`), bất đối xứng đuôi toàn cục (`upper_frac = (p95 - p50)/(p95 - p05)`, `top_flat_ratio = (p95 - p80)/(p20 - p05)`), chiều đỉnh cục bộ so với đường nền trung vị trượt (`down_up_ratio = |p02(y - rmed)| / p98(y - rmed)`), và đường nền vùng yên tĩnh mid-IR (`1850–2260`, `2420–2700`, `3700–4000 cm⁻¹`) khi có trục số sóng.
+    - Trả về `"TR_PERCENT"` (nền trên trong `25..115`, đỉnh chúc xuống), `"TR_FRACTION"` (nền trên `p95 >= 0.65`, `vmax <= 1.25`, đỉnh chúc xuống), `"AB"` (nền dưới gần 0 và đỉnh chĩa lên, hoặc hấp thụ mỏng gần 0 / hấp thụ cao ngoài vùng `%T`), và trả về **`"AMBIGUOUS"`** cho mọi phổ không tiêu đề ở vùng mơ hồ (phẳng ở nền khác 0, đối xứng không rõ chiều đỉnh, hoặc biên độ vùng `%T` nhưng đỉnh chĩa lên).
+  - **`convert_y_to_absorbance`:** Từ chối tường minh bằng `ValueError` khi `y_scale == "AMBIGUOUS"` — không bao giờ mặc định im lặng sang `AB`.
+  - **Truyền `wavenumbers=wn`** tại mọi điểm gọi `detect_y_scale` trong `vendor_io.py` và `opus_io.py`.
+  - **Chặn rò rỉ tên file & tiêu đề tự do:** Sửa `parse_tabular_spectrum_bytes` chỉ lấy `y_hint` từ các khóa/cột đơn vị tường minh (`YUNIT`, `YUNITS`, `YLABEL`, `FILETYPE`, `ORDINATE`, `DATA TYPE` hoặc tiêu đề cột thực sự, tuyệt đối không truyền `f"{filename}_col..."` vào `detect_y_scale`); siết `_parse_pe_ascii` tương tự; bổ sung xử lý GRAMS `.SPC` `TALABS` (`ftflgs & 0x20` đọc nhãn trục Y tùy chỉnh ở `fcatxt` khi `fytype == 0`) và từ chối rõ `fytype == 1` (`INTERFEROGRAM`).
+- **Kiểm toán nguyên văn nhị phân `F041` (`specio/spectra.sp`, 28,004 byte, 3,301 điểm `4000..700 cm⁻¹`):**
+  - `MEMBER 35704` (`DataSetYAxisUnitType`): byte thô `23 75 01 00 41` → chuỗi đơn vị **`'A'`** (Absorbance).
+  - `MEMBER 35711` (`DataSetHistory`, theo thứ tự mới nhất trước):
+    1. `Thu Mar 09 09:19:21 2006` — thao tác **`Absorbance`** (`"strip01", ""`).
+    2. `Thu Mar 09 09:17:56 2006` — `Atmospheric Correction`.
+    3. `Thu Mar 09 09:17:56 2006` — `Created as New Dataset` (`Spectrum One`, `Spotlight Microscope`, chế độ thu ban đầu `Spectrum (%T)`).
+  - Dữ liệu `float64` thực tế (`MEMBER 35708`): phân vị `[min, p05, p50, p95, max] = [-0.04419, -0.02319, 0.02268, 0.15176, 0.35907]`, đường nền sát `0.00`, các đỉnh dương hướng lên đúng phổ protein/da (`1650.0 cm⁻¹ = 0.3591` Amide I, `3286.0 cm⁻¹ = 0.2008` Amide A, `1547.0 cm⁻¹ = 0.1916` Amide II, `3056.0 cm⁻¹ = 0.0870` Amide B).
+  - **Kết luận về `F041`:** Tệp gốc `F041` thực sự là **độ hấp thụ (`AB`)** đã được phần mềm PerkinElmer chuyển từ `%T` sang `Absorbance` lúc `09:19:21`. Đáp án Lượt 1 (`truth_reader = specio_pe(st=Spectrum (%T),b35704=A)`, `unit_class = TR_PERCENT`, `all_spectra_abs_stats = [[2.4448, 3.6443, 6.0, 4.352]]`) là lỗi của bộ sinh đáp án Lượt 1 khi ưu tiên lịch sử thu ban đầu `Spectrum (%T)` thay vì đơn vị hiện hành `b35704 = 'A'` và áp `-log10(y/100)` lên giá trị độ hấp thụ `0..0.36`. **Không sửa `bench/side_files_truth.json` cho `F041`** (giữ đúng phạm vi tệp được phép sửa ở Lượt 2) và **không bẻ cong mã đọc** để trả sai `%T`; giữ mã đọc trung thực vật lý (`AB`) và báo cáo rõ lỗi đáp án `F041` này lên tác nhân chính.
+- **Kết quả kiểm chứng sau Bước 2 (DEV `n = 109`, `--cache /tmp/r1_equiv_cache`):**
+  - **DEV (`n = 109`):** `OK = 99/109 (90.8%)`, `REFUSED = 9`, `SILENT_WRONG = 1` (duy nhất `F041` do lỗi đáp án Lượt 1 chứng minh ở trên; `0` lỗi `SILENT_WRONG` do mã nguồn), `CRASH = 0`.
+  - **Bruker:** `17/17 (100.0%)` (tăng từ `15/17`: cả `F020` và `F021` nhận đúng `TR_FRACTION` theo hình dạng phổ).
+  - **Galactic/GRAMS:** `8/8 (100.0%)`; **JCAMP-DX:** `23/23 (100.0%)`; **Shimadzu:** `6/6 (100.0%)`; **Thermo OMNIC:** `16/16 (100.0%)`.
+  - **`--corrupt` (`seed=20261231, n=59`):** `REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+  - **`bench/arena.py read`:** `16/16`.
+  - **`pytest -q`:** `201 passed`.
+- **Quyết định:** **GIỮ** (chờ hoàn tất Bước 3 và chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới).
