@@ -1309,6 +1309,138 @@ def _apply_v5_engines(
                 ep.engine_source = "v4_physics_guarded"
     else:
         # v5_identify abstained on the compact shipped library; keep v4.2.0 physics verdict if valid
+        if not is_feature_off("r4_factory_fallback_vetting"):
+            from spectra_axiom.v5_bridge import V4_FAMILY_TO_CANONICAL
+
+            tc = ep.top_candidates or []
+            tc0_sup = float(tc[0].get("support_score", 0.0)) if len(tc) >= 1 else 0.0
+            tc1_sup = float(tc[1].get("support_score", 0.0)) if len(tc) >= 2 else 0.0
+            tc_margin = (tc0_sup - tc1_sup) if len(tc) >= 2 else tc0_sup
+            env_cos = ud.get("dual_space_env_cos")
+            d1_cos = ud.get("dual_space_d1_cos")
+            unexp_en = ud.get("dual_space_unexplained_energy")
+            has_falsif_fail = any(
+                getattr(f, "status", "") == "FAIL" for f in (ep.falsification_checks or [])
+            )
+
+            def _abstain_unvetted_fallback_blend(reason_en: str, reason_vi: str) -> None:
+                ep.family_id = None
+                ep.species_id = None
+                ep.verdict_tier = "T2_CHEMICAL_SUBCLASS"
+                ep.verdict_tier_vi = "T2 — Nhóm hóa học (chưa đủ căn cứ định danh hỗn hợp)"
+                ep.verdict_label_en = "Chemical Subclass — unverified composite fallback"
+                ep.verdict_label_vi = "Nhóm hóa học — chưa đủ căn cứ xác nhận hỗn hợp"
+                ep.should_abstain = True
+                ep.composite_hypothesis = None
+                ep.reliability_band = "ABSTAIN"
+                ep.abstention_explanation_en = reason_en
+                ep.abstention_explanation_vi = reason_vi
+                decision.level3_material = None
+                decision.level3_material_vi = None
+                decision.decision_level = "LEVEL_1_FUNCTIONAL_ONLY"
+                decision.abstention_reason = reason_en
+
+            ch = ep.composite_hypothesis
+            if ep.verdict_tier == "T3_COMPOSITE_BLEND" and ch is not None and int(getattr(ch, "n_components", 0) or 0) == 2:
+                sec_mand = float(getattr(ch, "secondary_mandatory_frac", 0.0) or 0.0)
+                weak_secondary = (sec_mand < 0.90) and (tc1_sup < 0.55)
+                poor_blend_fit = (
+                    sec_mand < 0.95
+                    and env_cos is not None
+                    and float(env_cos) < 0.58
+                    and unexp_en is not None
+                    and float(unexp_en) > 0.25
+                )
+                if weak_secondary:
+                    prim_fid = getattr(ch, "primary_family_id", None)
+                    strong_primary = (
+                        bool(prim_fid)
+                        and tc0_sup >= 0.82
+                        and tc_margin >= 0.30
+                        and env_cos is not None
+                        and float(env_cos) >= 0.75
+                        and not has_falsif_fail
+                        and not forensics_blocked
+                    )
+                    if strong_primary:
+                        prim_low = str(prim_fid).strip().lower()
+                        prim_canon = V4_FAMILY_TO_CANONICAL.get(prim_low, canonicalize_family(prim_fid) or prim_low)
+                        disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(
+                            prim_canon,
+                            (getattr(ch, "primary_name_en", None) or prim_fid, getattr(ch, "primary_name_vi", None) or prim_fid),
+                        )
+                        ep.family_id = prim_fid
+                        ep.species_id = None
+                        ep.verdict_tier = "T3_POLYMER_FAMILY"
+                        ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v4 vetted)"
+                        ep.verdict_label_en = disp_en
+                        ep.verdict_label_vi = disp_vi
+                        ep.should_abstain = False
+                        ep.self_error_detected = False
+                        ep.abstention_explanation_en = None
+                        ep.abstention_explanation_vi = None
+                        ep.composite_hypothesis = None
+                        ep.reliability_band = (
+                            "HIGH" if float(ep.calibrated_reliability) >= 0.85
+                            else ("MODERATE" if float(ep.calibrated_reliability) >= 0.65 else "LOW")
+                        )
+                        decision.level3_material = disp_en
+                        decision.level3_material_vi = disp_vi
+                        decision.decision_level = "LEVEL_2_FAMILY"
+                        decision.abstention_reason = None
+                    else:
+                        _abstain_unvetted_fallback_blend(
+                            "Secondary composite component lacked mandatory peak confirmation and primary fit was insufficient.",
+                            "Thành phần phụ của hỗn hợp thiếu đỉnh xác nhận bắt buộc và độ khớp đơn thành phần chưa đủ mạnh.",
+                        )
+                elif poor_blend_fit:
+                    _abstain_unvetted_fallback_blend(
+                        "Composite fallback fit had low dual-space envelope cosine and high unexplained spectral energy.",
+                        "Độ khớp phổ hỗn hợp thấp với năng lượng phổ chưa giải thích cao.",
+                    )
+            elif (
+                ep.verdict_tier == "T2_CHEMICAL_SUBCLASS"
+                and not bool(ud.get("v30_low_dof_inorganic_capped", False))
+                and not bool(ud.get("v30_nc_filter_drowned", False))
+                and not forensics_blocked
+                and not has_falsif_fail
+                and len(tc) >= 1
+                and tc[0].get("family_id")
+            ):
+                top_raw_fid = str(tc[0]["family_id"])
+                top_low = top_raw_fid.strip().lower().split("/", 1)[0]
+                top_canon = V4_FAMILY_TO_CANONICAL.get(top_low, canonicalize_family(top_raw_fid) or top_low)
+                if (
+                    top_canon
+                    and top_canon not in lib_groups
+                    and float(ep.calibrated_reliability) >= 0.60
+                    and tc0_sup >= 0.85
+                    and tc_margin >= 0.30
+                    and env_cos is not None
+                    and float(env_cos) >= 0.78
+                    and d1_cos is not None
+                    and float(d1_cos) >= 0.48
+                ):
+                    disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(top_canon, (top_raw_fid, top_raw_fid))
+                    ep.family_id = top_raw_fid
+                    ep.species_id = None
+                    ep.verdict_tier = "T3_POLYMER_FAMILY"
+                    ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v4 physics)"
+                    ep.verdict_label_en = disp_en
+                    ep.verdict_label_vi = disp_vi
+                    ep.should_abstain = False
+                    ep.self_error_detected = False
+                    ep.abstention_explanation_en = None
+                    ep.abstention_explanation_vi = None
+                    ep.reliability_band = (
+                        "HIGH" if float(ep.calibrated_reliability) >= 0.85
+                        else ("MODERATE" if float(ep.calibrated_reliability) >= 0.65 else "LOW")
+                    )
+                    decision.level3_material = disp_en
+                    decision.level3_material_vi = disp_vi
+                    decision.decision_level = "LEVEL_2_FAMILY"
+                    decision.abstention_reason = None
+
         ep.identified_name = _ep_current_name()
         ep.engine_source = "v4_physics_fallback"
         if not ep.evidence_bands:

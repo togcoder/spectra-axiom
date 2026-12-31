@@ -834,3 +834,46 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **Deltas (ON vs OFF, Seeds 1 / 2 / 3):** answered `+11.0 / +9.8 / +9.7 pp`, right `+2.3 / +2.7 / +2.5 pp`, lab-low `+4.1 / +3.9 / +4.5 pp`, common `+14.1 / +12.9 / +13.0 pp`, PE/PP `+8 / +11 / +5 pp (0w)`, `OOD 0/75` on all 3 seeds.
 - **Safety & Unit Checks:** `bench/arena.py report --seed 1 --jobs 2`: `195 spectra, 104 with a named verdict | 0 | 0 | REPORT GATE passed`; targeted `pytest` (`test_v30_precision_breakthroughs.py`, `test_first_principles_breakthroughs.py`, `test_stage1_and_l1.py`, `test_r3_report.py`, `test_round2_app_wiring.py`): `59 passed`.
 - **Verdict:** **KEPT** (lifts Seeds 1 & 2 to `STAGE 2/3`; Seed 3 `common = 59.1%`, `0.9 pp` shy of `60.0%` due to unvetted `v4_physics_fallback` weak-secondary composite blends and library blind-spot `T2` abstentions, addressed by Hypothesis 2).
+
+### Hypothesis 2 (`r4_factory_fallback_vetting`) — Written BEFORE Run
+- **Hypothesis:** When `v5_identify` abstains on the compact shipped library (`v4_physics_fallback`), vetting two failure modes of the v4 fallback path (gated independently behind `SPECTRA_AXIOM_OFF=r4_factory_fallback_vetting`) will eliminate remaining fallback blend false positives and recover blind-spot families absent from the compact library without introducing any OOD hits or harming genuine multi-component blends:
+  1. **Weak-secondary 2-component blend vetting:** On 2-component `T3_COMPOSITE_BLEND` fallback verdicts where the secondary component lacks mandatory peak confirmation (`secondary_mandatory_frac < 0.90` and `tc[1].support_score < 0.55`), demote to single primary `T3_POLYMER_FAMILY` when the primary is strongly supported (`tc[0].support_score >= 0.82`, `margin >= 0.30`, `dual_space_env_cos >= 0.75`, zero falsification FAILs), otherwise abstain to `T2_CHEMICAL_SUBCLASS`. Also abstain 2-component fallback blends with incomplete secondary confirmation and poor overall fit (`secondary_mandatory_frac < 0.95`, `dual_space_env_cos < 0.58`, and `dual_space_unexplained_energy > 0.25`, preserving 100%-confirmed filled blends such as `PP+BaSO4`).
+  2. **Library blind-spot high-confidence T2 promotion:** When v4 caps a clean spectrum (not `v30_low_dof_inorganic_capped`, not `v30_nc_filter_drowned`, forensics clean, zero falsification FAILs) at `T2_CHEMICAL_SUBCLASS` for a canonical family absent from the active compact library (`v4_top_canon not in lib_groups`), promote to `T3_POLYMER_FAMILY` when all quantitative fit gates pass (`calibrated_reliability >= 0.60`, `tc[0].support_score >= 0.85`, `margin >= 0.30`, `dual_space_env_cos >= 0.78`, `dual_space_d1_cos >= 0.48`).
+- **Prediction (DEV Seeds 1 / 2 / 3):** `answered ~63.5–65.5%`, `right >= 97.5%` (`lab low >= 96.0%`), `common >= 61.0%` across ALL 3 seeds (lifting Seed 3 from `59.1%` to `>= 61.0%`, clearing `STAGE 2/3` on all 3 seeds), **`OOD 0/75`** on all 3 seeds, `report 0/0` on all 3 seeds, and all genuine synthetic blend unit tests (`PC+Silicone`, `PC+PET`, `PP+CaCO3+Kaolin`, `PE+CaCO3`) preserved.
+- **Observed (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2` — 2×2 Factorial Decoupled Ablation):**
+
+| `decision_fix` / `fallback_vetting` | Seed | Answered | Right (lab low) | Balanced | Cov@95% | Common | PE/PP | OOD | Coarse | Stage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| OFF / OFF (base `4766e15`) | 1 | 52.7% | 95.6% (92.5%) | 40.0% | 52.7% | 45.9% | 62% (0w) | 0/75 | 5 | 0/3 |
+| OFF / ON | 1 | 52.7% | 96.4% (93.8%) | 40.7% | 52.7% | 46.9% | 62% (0w) | 0/75 | 5 | 0/3 |
+| ON / OFF | 1 | 63.7% | 97.9% (96.6%) | 54.3% | 63.7% | 60.0% | 70% (0w) | 0/75 | 16 | 2/3 |
+| **ON / ON (FINAL)** | **1** | **63.7%** | **98.5% (97.3%)** | **55.0%** | **63.7%** | **61.1%** | **70% (0w)** | **0/75** | **16** | **2/3** |
+| OFF / OFF (base `4766e15`) | 2 | 55.5% | 94.4% (91.1%) | 40.8% | 40.5% | 47.6% | 68% (0w) | 0/75 | 6 | 0/3 |
+| OFF / ON | 2 | 55.5% | 95.5% (92.5%) | 41.9% | 55.5% | 49.1% | 68% (0w) | 0/75 | 6 | 0/3 |
+| ON / OFF | 2 | 65.3% | 97.1% (95.0%) | 54.3% | 65.3% | 60.5% | 79% (0w) | 0/75 | 16 | 2/3 |
+| **ON / ON (FINAL)** | **2** | **65.3%** | **97.9% (96.3%)** | **55.3%** | **65.3%** | **62.1%** | **79% (0w)** | **0/75** | **16** | **2/3** |
+| OFF / OFF (base `4766e15`) | 3 | 54.3% | 95.7% (92.5%) | 40.3% | 54.3% | 46.1% | 74% (0w) | 0/75 | 6 | 0/3 |
+| OFF / ON | 3 | 54.5% | 96.8% (94.0%) | 41.6% | 54.5% | 48.1% | 74% (0w) | 0/75 | 6 | 0/3 |
+| ON / OFF | 3 | 64.0% | 98.2% (97.0%) | 53.7% | 64.0% | 59.1% | 79% (0w) | 0/75 | 16 | 1/3 |
+| **ON / ON (FINAL)** | **3** | **64.2%** | **99.1% (98.5%)** | **55.1%** | **64.2%** | **61.2%** | **79% (0w)** | **0/75** | **16** | **2/3** |
+
+- **Marginal `r4_factory_fallback_vetting` deltas (ON/ON vs ON/OFF, Seeds 1 / 2 / 3):** right `+0.6 / +0.8 / +0.9 pp`, lab-low `+0.7 / +1.3 / +1.5 pp`, balanced `+0.7 / +1.0 / +1.4 pp`, common `+1.1 / +1.6 / +2.1 pp` (lifts Seed 3 `STAGE 1/3 -> STAGE 2/3`), `OOD 0/75` across all 3 seeds.
+- **Total Round 4 (`ON/ON` vs base `4766e15`, Seeds 1 / 2 / 3):** answered `+11.0 / +9.8 / +9.9 pp`, right `+2.9 / +3.5 / +3.4 pp`, lab-low `+4.8 / +5.2 / +6.0 pp`, common `+15.2 / +14.5 / +15.1 pp`, balanced `+15.0 / +14.5 / +14.8 pp`, PE/PP `+8 / +11 / +5 pp (0w)`, latency `156–162 ms` (`~10–14 ms` faster than baseline), **`OOD 0/75`**, **`STAGE 2/3` on all 3 DEV seeds**.
+- **Verdict:** **KEPT**.
+
+### Final Zero-Regression Verification (`round4/factory`)
+- `bench/arena.py report --seed {1,2,3} --jobs 2`:
+  - Seed 1: `195 spectra, 104 with a named verdict | 0 | 0 | REPORT GATE passed`
+  - Seed 2: `195 spectra, 102 with a named verdict | 0 | 0 | REPORT GATE passed`
+  - Seed 3: `195 spectra, 102 with a named verdict | 0 | 0 | REPORT GATE passed`
+- `bench/arena.py identify --engine axiom --split dev --seed {1,2,3} --jobs 2`:
+  - Seed 1: `answered 76.9% | right 97.0% (lab low 94.1%) | common 76.0% | PE/PP 82% (0w) | OOD 0/75 | crashes 0 | 324 ms | STAGE 3/3`
+  - Seed 2: `answered 76.5% | right 97.0% (lab low 93.6%) | common 75.5% | PE/PP 87% (0w) | OOD 0/75 | crashes 0 | 290 ms | STAGE 3/3`
+  - Seed 3: `answered 75.9% | right 97.5% (lab low 95.3%) | common 75.8% | PE/PP 87% (0w) | OOD 0/75 | crashes 0 | 292 ms | STAGE 3/3`
+- `bench/arena.py unknown --engine axiom --seed 1 --jobs 2`: `hidden group given another name 8/171 = 4.7% | outside the catalogue named 4/92 = 4.3% | UNKNOWN GATE passed`.
+- `bench/arena.py read`: `16/16 files`.
+- `bench/arena.py quant --engine axiom`: `corn moisture 0.74, corn oil 0.32, corn protein 0.70, corn starch 0.52` (all `<= 1.05`).
+- Cold offline CLI (`SPECTRA_AXIOM_OFFLINE=1` on `ftir_ps.0`): `rc=0`, `1.036 s` (`< 3.0 s`), `SCIPY_LOADED=[]`, `10` lines Vietnamese output (`<= 12`).
+- `analyze_spectrum_full(sp_pc)`: median `204.1 ms` (`< 250 ms`), `tier=T4_EXACT_SPECIES`, `name=pc`.
+- `pytest -v tests/test_r4_factory.py`: `5 passed in 2.87s`; targeted `pytest` (`test_v30_precision_breakthroughs.py`, `test_first_principles_breakthroughs.py`, `test_stage1_and_l1.py`, `test_r3_report.py`, `test_round2_app_wiring.py`): `59 passed`; full `pytest -q`: `184 passed, 2 failed` (ONLY the 2 known `/tmp` clone-path / uncompiled optional `.so` tests: `test_security_and_i18n.py::test_native_bridge_excludes_tmp` and `test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity`).
+- **Status (`round4/factory` on DEV Seeds 1–3):** **sẵn sàng kiểm tra**.
