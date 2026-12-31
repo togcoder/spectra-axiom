@@ -311,5 +311,94 @@ baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/88
 - **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **190 passed**.
 - **Decision:** **KEPT.** Clear, generalizable `+12–14 pp` Catch gain (cutting olive-oil LOD in half `18% -> 9%` at `1.0%` FPR and reaching `91.7%–92.9%` coffee catch at `0.0%` FPR) while keeping BOTH MacroFPR (`4.5%`) and MicroFPR (`3.7%`) below `5.0%` and NamePrec at `97.0% / 94.0%` (`>= 90.0%`). Honest gap on `dev_orange_juice` (`6.5%–7.3%` catch due to `Brand_4` cross-brand overlap) documented rather than overfit.
 
+---
+
+### Experiment 4 — Pairwise Projection-Aligned Differencing, Beer-Lambert Dilution Guard, Refined Multi-Band Confirmation (`lab_tools.py`) & Comprehensive Unit Tests (`tests/test_side_lot.py`)
+
+- **Hypothesis:** In single-reference pairwise tools (`lab_tools.compare_spectra` and `lab_tools.subtract_reference_spectrum`):
+  1. Unit-max normalization (`na - nb`) distorts difference spectra whenever an added adulterant or oxidation band raises `max(A)`, creating spurious negative troughs (`excess_in_b`) at native matrix bands. Replacing unit-max differencing with OLS projection-aligned differencing (`alpha_proj = dot(na, nb) / dot(nb, nb)`, `diff = na - alpha_proj * nb`) aligns native band intensities to the shared matrix baseline.
+  2. When a foreign component dilutes a matrix (`A = (1 - c)*B + c*X`), attenuated native bands in `excess_in_b` still retain substantial absorbance relative to `alpha_proj * nb`, whereas a genuinely lost functional group (e.g., consumed acrylate `C=C` at `1638 cm⁻¹` after curing) drops near zero. Guarding `excess_in_b` chemical naming with a Beer-Lambert fractional-drop criterion (`(-diff) / nb_scaled < 0.75` -> honest abstention) prevents calling diluted native matrix peaks as foreign species without breaking cure/loss detection.
+  3. Tightening universal Mid-IR multi-band confirmation in `_explain_wavenumber_vi` (requiring PTFE `CF₂` doublet `1140–1170` + `1195–1235` + wag `615–650` with no CH/OH; requiring ester `C–O` companion `1100–1295` for `1732–1758`; blocking silicone `Si–O–Si` confirmation when oxidative carbonyl `1675–1732` is present; restricting pyranose carbohydrate core `C–O–C` to `980–1055` (`<= 1120 cm⁻¹`) while `>1095` with ester `C=O` maps to ester `C–O`; requiring `CH–Cl` wag `1245–1265` and no broad OH for PVC `600–645`; requiring aliphatic/ester context and no broad OH for cis-alkene `3000–3020`), guarding polymer wax/carbonyl/PET drift notes on aqueous pairs, and confining the low-delta (`>= 0.025`) trace-peak trigger to the Mid-IR interior (`450–3650 cm⁻¹`) will eliminate remaining single-band hallucinations in both `compare_spectra` and `subtract_reference_spectrum`.
+  4. Adding 5 dedicated unit tests in `tests/test_side_lot.py` covering Exp 1–4 mechanisms (multi-band confirmation & abstention, unsupervised Ward LOCO vs. IID LOO fallback, matched IRLS-EMSC + JSON round-trip & v1.2.0 backward compatibility, Dual-Domain aqueous window detection & solute/outside-window sensitivity, and `lab_tools` multi-band abstention + Beer-Lambert dilution guard) will lock in all invariants.
+- **Ablations Evaluated & Rejected (Dropped — NOT shipped):**
+  - *Percentile median-ratio scaling (`q_pct = 50` or `35`) in `compare_spectra`:* yielded lower naming precision (`66.9%` / `77.3%`) and higher FPR than OLS projection `alpha_proj` + Beer-Lambert dilution guard (`87.2%` precision).
+  - *Raising `sig_trace_peak` `delta_norm` threshold from `0.025` to `0.05`:* collapsed `dev_olive_oil` pairwise catch (`47.2% -> 0.8%`) and risked breaking existing trace-peak unit tests (`test_scientific_breakthrough.py`).
+- **Prediction:** `lab_tools_compare` DEV NamePrec will rise sharply from `45.0%` (baseline) / `27.7%` (Exp 1) to `>= 85%`, `lab_tools_subtract` NamePrec will rise from `63.9%` (baseline) / `90.0%` (Exp 1) to `>= 95%`, `golden_lot` and `golden_lot_irls` metrics will remain identical to Exp 3, and all 195 unit tests (`190` existing + `5` new) will pass.
+- **Verbatim Full 6-Method DEV Benchmark Output (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev`):**
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: DEV (4 materials, 2 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+[DONE] dev_olive_oil (38.0s)
+[DONE] dev_coffee (37.0s)
+[DONE] dev_orange_juice (28.4s)
+[DONE] dev_asphalt_aging (25.7s)
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    109 |   102 |   100.0%
+golden_lot           | dev_coffee                   |   0.0% (  0/152) |      0 |  91.7% (232/253) | 10%           |    172 |    60 |    98.8%
+golden_lot           | dev_orange_juice             |   7.4% ( 12/162) |      0 |   6.5% ( 16/246) | None (<80%)   |      2 |    14 |   100.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.1% ( 94/138) | 1PAV          |     88 |     6 |    89.8%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    107 |   104 |   100.0%
+golden_lot_irls      | dev_coffee                   |   0.0% (  0/152) |      0 |  92.9% (235/253) | 10%           |     47 |   188 |    97.9%
+golden_lot_irls      | dev_orange_juice             |   7.4% ( 12/162) |      0 |   7.3% ( 18/246) | None (<80%)   |      3 |    15 |     0.0%
+golden_lot_irls      | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.8% ( 95/138) | 1PAV          |     91 |     4 |    87.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | dev_olive_oil                |   4.9% (  5/102) |      0 |  47.2% (118/250) | 24%           |      6 |   112 |    66.7%
+lab_tools_compare    | dev_coffee                   |  99.3% (151/152) |      0 | 100.0% (253/253) | 5%            |    191 |    62 |    83.2%
+lab_tools_compare    | dev_orange_juice             |  76.5% (124/162) |      0 |  66.3% (163/246) | 10%           |      3 |   160 |   100.0%
+lab_tools_compare    | dev_asphalt_aging            |  73.8% ( 31/42 ) |      0 |  92.0% (127/138) | 1PAV          |     96 |    31 |    95.8%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | dev_olive_oil                |   7.8% (  8/102) |      0 |  47.6% (119/250) | 24%           |     51 |    68 |    88.2%
+lab_tools_subtract   | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    229 |    24 |    96.1%
+lab_tools_subtract   | dev_orange_juice             |  78.4% (127/162) |      0 |  53.7% (132/246) | None (<80%)   |     28 |   104 |   100.0%
+lab_tools_subtract   | dev_asphalt_aging            |  66.7% ( 28/42 ) |      0 |  87.7% (121/138) | 1PAV          |     97 |    24 |    95.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | dev_olive_oil                |   6.9% (  7/102) |      0 |  54.8% (137/250) | 21%           |      0 |     0 |      N/A
+baseline_corr        | dev_coffee                   |   0.0% (  0/152) |      0 |  66.8% (169/253) | 20%           |      0 |     0 |      N/A
+baseline_corr        | dev_orange_juice             |   8.0% ( 13/162) |      0 |   0.8% (  2/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_asphalt_aging            |   7.1% (  3/42 ) |      0 |  50.0% ( 69/138) | 2PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | dev_olive_oil                |  15.7% ( 16/102) |      0 |  90.4% (226/250) | 9%            |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_coffee                   |  40.8% ( 62/152) |      0 |  96.8% (245/253) | 10%           |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_orange_juice             |  17.9% ( 29/162) |      0 |   8.5% ( 21/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_asphalt_aging            |  23.8% ( 10/42 ) |      0 |  74.6% (103/138) | 1PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |     4.5% |   3.7% ( 17/458) |      62.7% |  62.3% (553/887) |    371 |   182 |    97.0% | GATE: NOT PASSED (chưa đạt: Catch=62.7%/62.3%<80.0%)
+golden_lot_irls      |     4.5% |   3.7% ( 17/458) |      63.4% |  63.0% (559/887) |    248 |   311 |    94.0% | GATE: NOT PASSED (chưa đạt: Catch=63.4%/63.0%<80.0%)
+lab_tools_compare    |    63.6% |  67.9% (311/458) |      76.4% |  74.5% (661/887) |    296 |   365 |    87.2% | GATE: NOT PASSED (chưa đạt: FPR=63.6%/67.9%>5.0%, Catch=76.4%/74.5%<80.0%, Naming=87.2%<90.0%)
+lab_tools_subtract   |    63.2% |  68.8% (315/458) |      72.2% |  70.5% (625/887) |    405 |   220 |    95.3% | GATE: NOT PASSED (chưa đạt: FPR=63.2%/68.8%>5.0%, Catch=72.2%/70.5%<80.0%)
+baseline_corr        |     5.5% |   5.0% ( 23/458) |      43.1% |  42.5% (377/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=5.5%/5.0%>5.0%, Catch=43.1%/42.5%<80.0%)
+baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=24.5%/25.5%>5.0%, Catch=67.6%/67.1%<80.0%)
+```
+
+- **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **195 passed in 84.98s** (`190` existing + `5` new in `tests/test_side_lot.py`).
+- **Decision:** **KEPT.** `lab_tools_compare` NamePrec jumped `+42.2 pp` over baseline (`45.0% -> 87.2%`, `+59.5 pp` over Exp 1) with MacroFPR trimmed `-4.7 pp` (`68.3% -> 63.6%`), and `lab_tools_subtract` NamePrec reached `95.3%` (`+31.4 pp` over baseline, clearing `>= 90.0%`). All 195 unit tests pass.
+
+---
+
+### Phase 2 Summary (DEV Before `21d73d2` vs. After Exp 1–4)
+
+| Method | MacroFPR (Before -> After) | MicroFPR (Before -> After) | MacroCatch (Before -> After) | MicroCatch (Before -> After) | NamePrec (Before -> After) | DEV Gate Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `golden_lot` | `12.7% -> 4.5%` | `14.2% -> 3.7%` | `59.1% -> 62.7%` | `57.8% -> 62.3%` | `5.5% -> 97.0%` | **2/3 gates PASS** (FPR PASS, Naming PASS; Catch `< 80.0%` due to `dev_orange_juice` `6.5%` ceiling) |
+| `golden_lot_irls` | `24.3% -> 4.5%` | `29.7% -> 3.7%` | `60.4% -> 63.4%` | `59.3% -> 63.0%` | `4.1% -> 94.0%` | **2/3 gates PASS** (FPR PASS, Naming PASS; Catch `< 80.0%` due to `dev_orange_juice` `7.3%` ceiling) |
+| `lab_tools_compare` | `68.3% -> 63.6%` | `69.4% -> 67.9%` | `79.3% -> 76.4%` | `77.3% -> 74.5%` | `45.0% -> 87.2%` | Single-reference pairwise tool (uncalibrated FPR; `+42.2 pp` NamePrec) |
+| `lab_tools_subtract` | `63.2% -> 63.2%` | `68.8% -> 68.8%` | `72.2% -> 72.2%` | `70.5% -> 70.5%` | `63.9% -> 95.3%` | Single-reference pairwise tool (Naming PASS; `+31.4 pp` NamePrec) |
+| `baseline_corr` | `5.5%` | `5.0%` | `43.1%` | `42.5%` | `N/A` | Reference baseline (outperformed by `golden_lot` on FPR & `+19.6 pp` Catch) |
+| `baseline_pca_t2q` | `24.5%` | `25.5%` | `67.6%` | `67.1%` | `N/A` | Reference baseline (`5.4×` higher MacroFPR than `golden_lot`) |
+
+**Status:** Phase 2 DEV engineering complete; waiting for Agent KIỂM TRA one-shot `--split holdout` audit.
+
+
 
 
