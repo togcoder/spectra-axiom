@@ -251,6 +251,16 @@ def _build_cache(lib) -> dict[str, Any]:
     groups = groups_all[keep_idx]
     mcls = mcls_all[keep_idx]
     is_ood = groups == "OOD"
+    raw_src_ids = getattr(lib, "source_id", None)
+    if raw_src_ids is not None and len(raw_src_ids) == groups_all.size:
+        src_kept = np.asarray(raw_src_ids, dtype=object)[keep_idx]
+        user_groups = frozenset(
+            str(groups[i])
+            for i in range(groups.size)
+            if (not is_ood[i]) and str(src_kept[i]).startswith("user_ref:")
+        )
+    else:
+        user_groups = frozenset()
 
     group_rows: dict[str, np.ndarray] = {}
     for g in np.unique(groups):
@@ -285,6 +295,7 @@ def _build_cache(lib) -> dict[str, Any]:
         group_rows=group_rows,
         ood_rows=ood_rows,
         ood_rows_clean=ood_rows_clean,
+        user_groups=user_groups,
         fresnel_kk=None,
         fresnel_kk_built=False,
         w_atr_to_tr=np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
@@ -1411,8 +1422,16 @@ def _identify_from_query(
         ranked_groups.append((g_score, top1, g, pos_list))
     ranked_groups.sort(key=lambda t: t[0], reverse=True)
 
+    # Never let built-in optical/PTFE shortcuts hijack a user-enrolled material already ranked #1
+    user_groups = cache.get("user_groups", frozenset())
+    top_user_group = (
+        ranked_groups[0][2]
+        if (ranked_groups and ranked_groups[0][2] in user_groups and ranked_groups[0][1] >= 0.80)
+        else None
+    )
+
     # Multi-lab verified PTFE-on-silicate doublet physics (3 DEV labs: gicquel, primpke, kozloski)
-    if ptfe_on_sil and "fluoro" in group_entries:
+    if ptfe_on_sil and "fluoro" in group_entries and (top_user_group is None or top_user_group == "fluoro"):
         f_pos = group_entries["fluoro"]
         f_p0 = f_pos[0]
         f_top1 = float(best_score[f_p0])
@@ -1436,7 +1455,7 @@ def _identify_from_query(
     use_pc = not is_feature_off("peak_constellation")
     bc_q = q["bc_clean"]; val_q = q["valid_good"]; sc_q0 = float(np.max(bc_q[val_q]))
     opt_lbl, opt_conf = _check_optical_constellations(q, best_ood, use_pc)
-    if opt_lbl is not None:
+    if opt_lbl is not None and (top_user_group is None or top_user_group == opt_lbl.split("/")[0]):
         return opt_lbl, opt_conf
 
     if not ranked_groups:

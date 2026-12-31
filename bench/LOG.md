@@ -1327,3 +1327,19 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - `pytest -q tests/test_r3_library.py tests/test_round2_app_wiring.py tests/test_r5_sources.py`: **19 passed**.
 - `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **193 passed, 2 deselected** (100% green).
 - **Verdict:** **KEPT — `round5/sources` sẵn sàng kiểm tra.**
+
+---
+
+## Round 5 Merged — Step (1): Root-Cause Fix for `plant_ptfe_seal` -> `fluoro` Merge Bug
+
+- **Symptom:** After merging `round5/sources` + `round5/simplify` (incl. `round5/weak`) into `round5/merged`, `tests/test_r5_sources.py::test_per_group_same_instrument_preference_preserves_distinct_materials` failed: user-enrolled `plant_ptfe_seal` was classified as `fluoro` (`0.8650`) instead of `plant_ptfe_seal`.
+- **Two-part root cause verified:**
+  1. **Why the merge triggered it (`v5_identify.py` early-return shortcut hijacking user-enrolled references):** `q_ptfe` matched user-enrolled `plant_ptfe_seal` at `#1` (`best_score = 0.9993`) versus built-in `fluoro` (`elena_ptfe`, `0.8370`). On `round5/sources` alone (or with `r5_weak_ood_self_consistency` disabled), built-in OOD row `PSI_019` (`zen.4882967`) scored `best_ood = 0.7410 >= 0.72`, which accidentally blocked the PTFE-on-silicate early-return shortcut (`v5_identify.py:1415–1435`: `if ptfe_on_sil and "fluoro" in group_entries: if f_top1 >= 0.48 and best_ood < 0.72: return "fluoro"`), allowing `plant_ptfe_seal` to win through `ranked_groups`. Once `r5_weak_ood_self_consistency` removed `PSI_019` from `ood_rows_clean`, `best_ood` fell to `0.4147 < 0.72`, causing the built-in shortcut to short-circuit and return `fluoro` (`0.8650`) before checking `ranked_groups`.
+  2. **Why shell `SPECTRA_AXIOM_OFF=... pytest tests/test_r5_sources.py` still appeared to fail:** `tests/test_r5_sources.py:79` (`isolated_user_dir` fixture) explicitly executes `monkeypatch.delenv("SPECTRA_AXIOM_OFF", raising=False)` before each test, erasing shell-level overrides. Direct in-process testing confirmed all 5 `r5_weak_*` changes were already strictly gated behind `is_feature_off(...)`: disabling `r5_weak_ood_self_consistency` in-process immediately restored `('plant_ptfe_seal', 0.8719)`.
+- **Fix (`src/spectra_axiom/v5_identify.py`, zero test edits):**
+  - `_build_cache(lib)` records `user_groups: frozenset[str]` from non-OOD rows whose `source_id` starts with `"user_ref:"` (empty `frozenset()` on shipped-only libraries -> zero change on DEV/EXAM/KIT).
+  - `_identify_from_query(...)` computes `top_user_group = ranked_groups[0][2]` whenever `ranked_groups[0]` is a user-enrolled group with `top1 >= 0.80`, and prevents both the PTFE-on-silicate shortcut and `_check_optical_constellations(...)` from hijacking a different user-enrolled material.
+- **Verification:**
+  - `pytest -q tests/test_r3_library.py tests/test_r5_sources.py tests/test_round2_app_wiring.py tests/test_r5_weak.py tests/test_r5_simplify.py`: **31 passed** (ALL ON) and **31 passed** (ALL 5 `r5_weak_*` OFF).
+  - In-process `plant_ptfe_seal`: `('plant_ptfe_seal', 0.8719)` both with ALL ON and ALL 5 `r5_weak_*` OFF.
+  - Zero diff on all locked files and all pre-existing tests.
