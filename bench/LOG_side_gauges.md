@@ -262,3 +262,19 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
     - Leak Gates: unchanged `0/4582 (0.00%)` auto and `0/4582 (0.00%)` hinted (**PASS**).
   - Pytest: `188 passed` (only the 2 known `/tmp` & C11 `.so` env failures unchanged, 0 new failures).
 - **Decision**: **KEPT** — textbook replacement of saturating `810 cm^-1` wag with standard `1625–1655 / 1685–1765 cm^-1` aliphatic `C=C / C=O` area ratio flips `DEV-ACR-1` to **PASS**.
+
+---
+
+### Experiment 3 — Flank-Anchored SAUB Carbonyl Oxidation Index (`carbonyl_oxidation_index`)
+- **Hypothesis**:
+  1. Shipped `carbonyl_oxidation_index` (`1685–1765 / 1435–1485 cm^-1` on arPLS-corrected `spec.corrected`) suffered from two distinct physical artifacts:
+     - On UV-aged polyolefins (`DEV-CI-1` Latvia), the narrow `1685–1765 cm^-1` window truncated early/broad conjugated carbonyl, carboxylate, and lactone oxidation shoulders (`1580–1685` and `1765–1850 cm^-1`), producing early-aging inversions on `LLDPE` (`rho = +0.80`) and `PP2` (`rho = +0.40`, overall `|rho| = 0.8400` vs. SAUB baseline `0.9600`).
+     - On heavily thermally oxidized LDPE (`DEV-CI-2` Poznań, 16–20 d at 90–100 °C), global arPLS baseline subtraction bowed upward into the wide `~250 cm^-1` carbonyl oxidation envelope, eroding late-stage carbonyl area (`LDPE-SBC-818_90C` dropped from `2.736` at 16 d to `2.567` at 20 d on `corrected`, vs. monotonic `2.950 -> 3.019` on raw absorbance) and inflating LOO-CV RMSE (`ErrRatio = 1.023`; `1.09–1.14` with arPLS SAUB).
+  2. Computing the SAUB ratio (`1580–1850 cm^-1 / 1400–1500 cm^-1`, bridging Kuka 2024 `1550–1850` and Aniśko-Michalak 2025 `1600–1850`; shifting to `1660–1850 cm^-1` when an aromatic `1600 cm^-1` ring peak is present in styrenics) on **raw un-baselined absorbance** with a **flank-anchored linear trough baseline** (`15th percentile` over `±10 cm^-1` carbonyl flanks and `±8 cm^-1` `CH2` flanks, `_flank_baseline_area`) avoids both arPLS upward bowing under broad late-stage oxidation and single-pixel endpoint chord noise during induction periods, while leaving the `1685–1765 cm^-1` matrix-gating checks untouched.
+- **Prediction**: Both `DEV-CI-1` (Latvia UV PE+PP) and `DEV-CI-2` (Poznań Thermal LDPE) will flip from `FAIL` to `PASS` (`|rho| >= 0.90` and `ErrRatio <= 1.00` on both labs), Open Specy `DEV_LABS` leak rates will stay `0.00%`, and pytest will remain `188 passed` (0 new failures).
+- **Exact DEV Result (Before -> After)**:
+  - `DEV-CI-1` (Latvia UV PE+PP, `z14591484`, N_c=20): `|rho| = 0.8400 -> 1.0000` (all 5 grades `HDPE`, `LDPE`, `LLDPE`, `PP1`, `PP2` = `+1.0000` vs. baseline `+0.9600`), `LOO-CV RMSE = 4257.497 -> 4733.468 h` (vs. baseline `5053.064 h`, `Ratio = 0.843 -> 0.937`) -> **FAIL -> PASS**.
+  - `DEV-CI-2` (Poznań Thermal LDPE, `z18946029`, N_c=72): `|rho| = 0.9577 -> 0.9418` (`>= 0.90`), `LOO-CV RMSE = 2.753 -> 2.672 d` (vs. baseline `2.691 d`, `Ratio = 1.023 -> 0.993`) -> **FAIL -> PASS**.
+  - Leak Gate `auto` & `hinted`: unchanged `0 / 4582 (0.00%)` (**PASS**).
+  - Pytest: `188 passed` (2 known env failures unchanged, 0 new failures).
+- **Decision**: **KEPT** — clean single spectroscopic SAUB standard passes both independent UV and thermal aging DEV labs simultaneously without regressing gating or unit tests.

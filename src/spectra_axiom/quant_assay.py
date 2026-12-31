@@ -80,6 +80,42 @@ def _band_area(
     return area, height
 
 
+def _flank_baseline_area(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    lo: float,
+    hi: float,
+    *,
+    pad: float = 10.0,
+    pct: float = 15.0,
+) -> tuple[float, float]:
+    """Integrate [lo, hi] cm^-1 above a linear baseline anchored at flank troughs [lo-pad, lo+pad] and [hi-pad, hi+pad].
+
+    Avoids both global arPLS baseline bowing under broad oxidation envelopes and single-pixel
+    endpoint noise on raw un-baselined absorbance spectra (SAUB methodology).
+    """
+    m = valid & (wn >= lo) & (wn <= hi)
+    mlo = valid & (wn >= lo - pad) & (wn <= lo + pad)
+    mhi = valid & (wn >= hi - pad) & (wn <= hi + pad)
+    if int(np.sum(m)) < 3 or not np.any(mlo) or not np.any(mhi):
+        return _band_area(wn, y, valid, lo, hi, local_linear_baseline=True)
+    wx = wn[m].astype(np.float64, copy=False)
+    yx = y[m].astype(np.float64, copy=False)
+    if wx[0] > wx[-1]:
+        wx = wx[::-1]
+        yx = yx[::-1]
+    x0 = float(np.median(wn[mlo]))
+    y0 = float(np.percentile(y[mlo], pct))
+    x1 = float(np.median(wn[mhi]))
+    y1 = float(np.percentile(y[mhi], pct))
+    bl = y0 + (y1 - y0) * (wx - x0) / max(x1 - x0, 1e-9)
+    y_net = np.maximum(yx - bl, 0.0)
+    area = float(np.trapezoid(y_net, wx)) if hasattr(np, "trapezoid") else float(np.trapz(y_net, wx))
+    height = float(np.max(y_net)) if y_net.size else 0.0
+    return area, height
+
+
 def _shared_baseline_doublet_areas(
     wn: np.ndarray,
     y: np.ndarray,
@@ -1132,18 +1168,27 @@ def compute_industrial_process_gauges(
         )
 
     if is_ci_ok and a_ch2_sc > 1e-6:
-        ci = a_co_ox / a_ch2_sc
+        # SAUB (Specified Area Under Band) on raw un-baselined absorbance with flank-trough linear baseline:
+        # avoids arPLS upward bowing under broad heavy-oxidation carbonyl envelopes (1580-1850 cm^-1)
+        # and single-pixel endpoint chord noise. Shift left bound to 1660 cm^-1 if an aromatic 1600 cm^-1
+        # ring peak is present (e.g. PS/ABS/SBR) to avoid ring-stretch overlap.
+        has_ar_1600 = bool(toks & {"ps", "polystyrene", "styrenic", "abs", "san", "sbr", "sbs"}) or (h_ar1600 >= 0.12 * y_max)
+        ci_co_lo, ci_co_hi = (1660.0, 1850.0) if has_ar_1600 else (1580.0, 1850.0)
+        a_co_saub, _ = _flank_baseline_area(r_wn_raw, r_y_raw, r_val_raw, ci_co_lo, ci_co_hi, pad=10.0, pct=15.0)
+        a_ref_saub, _ = _flank_baseline_area(r_wn_raw, r_y_raw, r_val_raw, 1400.0, 1500.0, pad=8.0, pct=15.0)
+        ci = (a_co_saub / a_ref_saub) if a_ref_saub > 1e-6 else (a_co_ox / a_ch2_sc)
         st_ci = "AGED_OXIDIZED" if ci >= 0.15 else "NOMINAL"
+        co_lbl = f"{int(ci_co_lo)}-{int(ci_co_hi)} cm^-1"
         gauges.append(ProcessGaugeReading(
-            gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (CI = A1715 / A1462)",
-            applicable=True, value=ci, unit="ratio", target_band_cm1="1685-1765 cm^-1", reference_band_cm1="1435-1485 cm^-1",
+            gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (SAUB CI = A_CO / A1462)",
+            applicable=True, value=ci, unit="ratio", target_band_cm1=co_lbl, reference_band_cm1="1400-1500 cm^-1",
             status=st_ci, calibrated=False, diagnostic_code="GAUGE_OXIDATION_AGED" if st_ci == "AGED_OXIDIZED" else "GAUGE_OXIDATION_NOMINAL",
-            interpretation=f"Carbonyl Index CI = {ci:.3f} ({'thermal/UV oxidative degradation detected (CI >= 0.15)' if st_ci == 'AGED_OXIDIZED' else 'low oxidative aging'}).",
+            interpretation=f"Carbonyl Index CI = {ci:.3f} (SAUB {co_lbl} / 1400-1500 cm^-1; {'thermal/UV oxidative degradation detected (CI >= 0.15)' if st_ci == 'AGED_OXIDIZED' else 'low oxidative aging'}).",
         ))
     else:
         gauges.append(ProcessGaugeReading(
             gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (CI)",
-            applicable=False, value=None, unit="ratio", target_band_cm1="1685-1765 cm^-1", reference_band_cm1="1435-1485 cm^-1",
+            applicable=False, value=None, unit="ratio", target_band_cm1="1580-1850 cm^-1", reference_band_cm1="1400-1500 cm^-1",
             status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
             interpretation="Not applicable: native carbonyl-bearing polymer, fatty acid/ester, or non-polyolefin matrix.",
         ))
