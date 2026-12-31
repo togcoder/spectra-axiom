@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 MAX_VENDOR_POINTS = 500_000
-MAX_COLLECTION_SPECTRA = 4096
+MAX_COLLECTION_SPECTRA = 16384
 
 # Thermo OMNIC Y-axis unit codes (OMNIC 0x02 header offset +12)
 _SPA_Y_UNIT_MAP: dict[int, str] = {
@@ -686,9 +686,15 @@ def parse_perkinelmer_sp_bytes(raw: bytes, filename: str = "spectrum.sp") -> lis
 
 
 def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
-    """Decode PerkinElmer binary PEPE block stream (44-byte file header + tagged member records)."""
+    """Decode PerkinElmer binary PEPE block stream (`.sp` 2D spectrum & `.fsm` 4D imaging cube)."""
+    if len(raw) < 48 or raw[:4] != b"PEPE":
+        raise ValueError(f"Invalid PerkinElmer PEPE header: {filename}")
     # File header: "PEPE" (4 bytes) + 40 bytes description/signature = 44 bytes
     desc = _clean_cstr(raw[4:44])
+    first_blk_id = struct.unpack_from("<H", raw, 44)[0]
+    if desc.startswith("DataSet - 4D") or first_blk_id == 5100:
+        return _parse_pepe_fsm_binary(raw, filename)
+
     pos = 44
     n_bytes = len(raw)
 
@@ -697,7 +703,9 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
     dx: float | None = None
     n_pts: int | None = None
     y_arr: np.ndarray | None = None
+    x_unit = ""
     y_unit_hint = ""
+    meta_text_hint = ""
     alias = ""
     meta: dict[str, Any] = {
         "file": filename,
@@ -706,91 +714,154 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
         "PEPE_DESC": desc,
     }
 
-    # Walk PEPE blocks & inner members iteratively (safe bounded loop)
-    steps = 0
-    while pos + 6 <= n_bytes and steps < 50000:
-        steps += 1
-        blk_id, blk_len = struct.unpack_from("<Hi", raw, pos)
-        pos += 6
-        if blk_len < 0 or pos + blk_len > n_bytes:
-            break
-
-        # Container block DSet2DC1Member (120) contains nested members — descend into it!
-        if blk_id in (120, 121, 122, 123, 124, 125, 126):
-            continue
-
-        blk = raw[pos : pos + blk_len]
-        pos += blk_len
-
-        # Standard PerkinElmer Member IDs (Spectrum 10 / Spectrum Two / Frontier):
-        # 29983: DataSetAbscissaRange -> type(H) + float64 x0 + float64 x1 (or direct 16 bytes)
-        # 29984: DataSetInterval -> float64 dx
-        # 29985: DataSetNumPoints -> int32 n_pts
-        # 29987: DataSetData -> optional 2-byte type tag + int32 byte_len + float64[] array
-        # 29981: DataSetYAxisUnitType -> uint16 len + ascii string
-        # 29995: DataSetAlias -> uint16 len + ascii string
-        # 29975: DataSetResolution -> float64 res
-        if blk_id == 29983:
+    def _parse_member_block(blk_id: int, blk: bytes) -> None:
+        nonlocal x_first, x_last, dx, n_pts, y_arr, x_unit, y_unit_hint, meta_text_hint, alias
+        # Legacy/canonical member IDs (29975..29995) AND Spectrum 10 / Frontier / Spotlight IDs (35698..35713):
+        if blk_id in (29983, 35698):
             if len(blk) >= 18:
                 x_first, x_last = struct.unpack_from("<dd", blk, 2)
             elif len(blk) >= 16:
                 x_first, x_last = struct.unpack_from("<dd", blk, 0)
-        elif blk_id == 29984:
+        elif blk_id in (29984, 35700):
             if len(blk) >= 10:
                 dx = struct.unpack_from("<d", blk, 2)[0]
             elif len(blk) >= 8:
                 dx = struct.unpack_from("<d", blk, 0)[0]
-        elif blk_id == 29985:
+        elif blk_id in (29985, 35701):
             if len(blk) >= 6:
-                n_pts = struct.unpack_from("<i", blk, 2)[0]
+                n_pts = struct.unpack_from("<I", blk, 2)[0]
             elif len(blk) >= 4:
-                n_pts = struct.unpack_from("<i", blk, 0)[0]
-        elif blk_id == 29987:
-            # Data array: check if prefixed with 2-byte type code + 4-byte length, or direct float64[]
+                n_pts = struct.unpack_from("<I", blk, 0)[0]
+        elif blk_id in (29987, 35708):
             arr_off = 0
             if len(blk) >= 6:
                 tag = struct.unpack_from("<H", blk, 0)[0]
                 dlen = struct.unpack_from("<i", blk, 2)[0]
-                if tag in (29974, 29987, 1, 2, 3, 4, 5) and 0 < dlen <= len(blk) - 6 and dlen % 8 == 0:
+                if tag in (29974, 29987, 1, 2, 3, 4, 5):
+                    if dlen <= 0 or dlen % 8 != 0 or 6 + dlen > len(blk):
+                        raise ValueError(f"Truncated PerkinElmer PEPE data block ({blk_id}): {filename}")
                     arr_off = 6
                     cnt = dlen // 8
                 else:
+                    if len(blk) % 8 != 0:
+                        raise ValueError(f"Misaligned PerkinElmer PEPE data block ({blk_id}): {filename}")
                     cnt = len(blk) // 8
             else:
-                cnt = len(blk) // 8
-            if 10 <= cnt <= MAX_VENDOR_POINTS:
-                y_arr = np.frombuffer(blk, dtype="<f8", count=cnt, offset=arr_off).copy()
-        elif blk_id == 29981 and len(blk) >= 4:
-            slen = struct.unpack_from("<H", blk, 2)[0] if len(blk) >= 4 else len(blk)
-            y_unit_hint = _clean_cstr(blk[4 : 4 + slen] if 4 + slen <= len(blk) else blk)
-        elif blk_id == 29995 and len(blk) >= 4:
+                raise ValueError(f"Truncated PerkinElmer PEPE data block ({blk_id}): {filename}")
+            if not (10 <= cnt <= MAX_VENDOR_POINTS):
+                raise ValueError(f"Invalid PerkinElmer PEPE point count ({cnt}): {filename}")
+            y_arr = np.frombuffer(blk, dtype="<f8", count=cnt, offset=arr_off).copy()
+        elif blk_id == 35703 and len(blk) >= 4:
             slen = struct.unpack_from("<H", blk, 2)[0]
-            alias = _clean_cstr(blk[4 : 4 + slen] if 4 + slen <= len(blk) else blk)
+            if 4 + slen <= len(blk):
+                x_unit = blk[4 : 4 + slen].decode("latin-1", errors="ignore").strip("\x00 ").strip()
+        elif blk_id in (29981, 35704) and len(blk) >= 4:
+            slen = struct.unpack_from("<H", blk, 2)[0]
+            raw_u = blk[4 : 4 + slen] if 4 + slen <= len(blk) else blk[4:]
+            y_unit_hint = raw_u.decode("latin-1", errors="ignore").strip("\x00 ").strip()
+        elif blk_id in (29995, 35713) and len(blk) >= 4:
+            slen = struct.unpack_from("<H", blk, 2)[0]
+            raw_a = blk[4 : 4 + slen] if 4 + slen <= len(blk) else blk[4:]
+            alias = raw_a.decode("latin-1", errors="ignore").strip("\x00 ").strip()
         elif blk_id == 29975:
             if len(blk) >= 10:
                 meta["RES"] = round(float(struct.unpack_from("<d", blk, 2)[0]), 3)
             elif len(blk) >= 8:
                 meta["RES"] = round(float(struct.unpack_from("<d", blk, 0)[0]), 3)
+        elif blk_id == 35711:
+            meta_text_hint = blk.decode("latin-1", errors="ignore")
+
+    steps = 0
+    while pos < n_bytes and steps < 50000:
+        if pos + 6 > n_bytes:
+            raise ValueError(f"Truncated PerkinElmer PEPE block header at offset {pos}: {filename}")
+        steps += 1
+        blk_id, blk_len = struct.unpack_from("<Hi", raw, pos)
+        pos += 6
+        if blk_len < 0 or pos + blk_len > n_bytes:
+            raise ValueError(f"Truncated PerkinElmer PEPE block (id={blk_id}, len={blk_len}): {filename}")
+
+        if blk_id in (120, 121, 122, 123, 124, 125, 126):
+            container_end = pos + blk_len
+            inner_pos = pos
+            while inner_pos < container_end and steps < 50000:
+                if container_end - inner_pos == 2 and raw[inner_pos:container_end] == b"\x00\x00":
+                    inner_pos = container_end
+                    break
+                if inner_pos + 6 > container_end:
+                    raise ValueError(f"Truncated PerkinElmer PEPE inner block header at {inner_pos}: {filename}")
+                steps += 1
+                ib_id, ib_len = struct.unpack_from("<Hi", raw, inner_pos)
+                inner_pos += 6
+                if ib_len < 0 or inner_pos + ib_len > container_end:
+                    raise ValueError(f"Truncated PerkinElmer PEPE inner block (id={ib_id}, len={ib_len}): {filename}")
+                _parse_member_block(ib_id, raw[inner_pos : inner_pos + ib_len])
+                inner_pos += ib_len
+                # PerkinElmer Frontier firmware quirk: block 35714 length over-counts 4 bytes into 35715's header,
+                # leaving an exact 8-byte 35715 tail (\x00\x00\x12u...) before container_end.
+                if (
+                    ib_id == 35714
+                    and container_end - inner_pos == 8
+                    and raw[inner_pos : inner_pos + 4] == b"\x00\x00\x12u"
+                ):
+                    inner_pos = container_end
+                    break
+            pos = container_end
+            continue
+
+        _parse_member_block(blk_id, raw[pos : pos + blk_len])
+        pos += blk_len
 
     if y_arr is None or y_arr.size < 10:
-        raise ValueError(f"No valid DataSetData (29987) block found in PerkinElmer PEPE file: {filename}")
-    if n_pts is not None and 10 <= n_pts <= y_arr.size:
-        y_arr = y_arr[:n_pts]
+        raise ValueError(f"No valid DataSetData block found in PerkinElmer PEPE file: {filename}")
+    if not np.all(np.isfinite(y_arr)):
+        raise ValueError(f"Non-finite (NaN/Inf) intensity values in PerkinElmer PEPE file: {filename}")
+    if n_pts is not None and int(n_pts) != int(y_arr.size):
+        raise ValueError(f"PerkinElmer PEPE point count mismatch ({y_arr.size} vs declared {n_pts}): {filename}")
 
-    if x_first is not None and x_last is not None and abs(x_last - x_first) > 1.0:
+    if x_first is not None and x_last is not None and np.isfinite(x_first) and np.isfinite(x_last) and abs(x_last - x_first) > 1e-6:
         wn = np.linspace(float(x_first), float(x_last), y_arr.size, dtype=np.float64)
-    elif x_first is not None and dx is not None and abs(dx) > 1e-6:
+    elif x_first is not None and dx is not None and np.isfinite(x_first) and np.isfinite(dx) and abs(dx) > 1e-9:
         wn = float(x_first) + np.arange(y_arr.size, dtype=np.float64) * float(dx)
     else:
-        wn = np.linspace(4000.0, 400.0, y_arr.size, dtype=np.float64)
+        raise ValueError(f"Missing wavenumber axis metadata in PerkinElmer PEPE file: {filename}")
 
-    y_scale = detect_y_scale(y_arr, y_unit_hint)
+    if not np.all(np.isfinite(wn)):
+        raise ValueError(f"Non-finite wavenumber axis in PerkinElmer PEPE file: {filename}")
+
+    xu_low = x_unit.lower()
+    if "um" in xu_low or "microm" in xu_low or "\xb5m" in xu_low:
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Invalid non-positive micrometer wavelength in PerkinElmer PEPE file: {filename}")
+        wn = 10000.0 / wn
+    elif xu_low == "nm" or "nanom" in xu_low:
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Invalid non-positive nanometer wavelength in PerkinElmer PEPE file: {filename}")
+        wn = 1e7 / wn
+
+    eff_hint = y_unit_hint
+    if meta_text_hint:
+        ml = meta_text_hint.lower()
+        if "ratio (%r)" in ml and eff_hint.strip().upper() in ("", "%T", "T", "TRANSMITTANCE"):
+            eff_hint = "REFLECTANCE"
+        elif not eff_hint:
+            if "%r" in ml or "reflectance" in ml:
+                eff_hint = "REFLECTANCE"
+            elif "%t" in ml or "transmittance" in ml:
+                eff_hint = "%T"
+            elif "absorbance" in ml:
+                eff_hint = "A"
+    y_scale = detect_y_scale(y_arr, eff_hint)
     title = alias or filename
     meta["NPT"] = int(y_arr.size)
     meta["FXV"] = round(float(wn[0]), 4)
     meta["LXV"] = round(float(wn[-1]), 4)
     meta["SNM_DECODED"] = title
     meta["title"] = title
+    if x_unit:
+        meta["XUNITS"] = x_unit
+    if y_unit_hint:
+        meta["YUNITS"] = y_unit_hint
     return [
         RawVendorSpectrum(
             wavenumbers=wn,
@@ -801,6 +872,113 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
             metadata=meta,
         )
     ]
+
+
+def _parse_pepe_fsm_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
+    """Decode PerkinElmer `.fsm` 4D constant-interval IR imaging cube (`PEPEDataSet - 4DConst3DInterval`)."""
+    desc = _clean_cstr(raw[4:44])
+    pos = 44
+    n_bytes = len(raw)
+
+    n_x: int | None = None
+    n_y: int | None = None
+    n_z: int | None = None
+    z_start: float | None = None
+    z_end: float | None = None
+    cube_name = ""
+    y_unit_hint = ""
+    pixels: list[np.ndarray] = []
+
+    steps = 0
+    while pos < n_bytes and steps < 200000:
+        if pos + 6 > n_bytes:
+            raise ValueError(f"Truncated PerkinElmer FSM block header at offset {pos}: {filename}")
+        steps += 1
+        blk_id, blk_len = struct.unpack_from("<Hi", raw, pos)
+        pos += 6
+        if blk_len < 0 or pos + blk_len > n_bytes:
+            raise ValueError(f"Truncated PerkinElmer FSM block (id={blk_id}, len={blk_len}): {filename}")
+        blk = raw[pos : pos + blk_len]
+        pos += blk_len
+
+        if blk_id == 5100:
+            if len(blk) < 2:
+                raise ValueError(f"Truncated PerkinElmer FSM header block 5100: {filename}")
+            name_len = struct.unpack_from("<h", blk, 0)[0]
+            if name_len < 0 or 2 + name_len + 92 > len(blk):
+                raise ValueError(f"Malformed PerkinElmer FSM header block 5100: {filename}")
+            cube_name = blk[2 : 2 + name_len].decode("latin-1", errors="ignore").strip("\x00 ")
+            vals = struct.unpack_from("<ddddddddddiii", blk, 2 + name_len)
+            z_start = float(vals[3])
+            z_end = float(vals[4])
+            n_x = int(vals[10])
+            n_y = int(vals[11])
+            n_z = int(vals[12])
+        elif blk_id == 5104:
+            txt_l = blk.decode("latin-1", errors="ignore").lower()
+            if "ratio (%r)" in txt_l or "%r" in txt_l or "reflectance" in txt_l:
+                y_unit_hint = "REFLECTANCE"
+            elif "%t" in txt_l or "transmittance" in txt_l:
+                y_unit_hint = "%T"
+            elif "kubelka" in txt_l:
+                y_unit_hint = "KM"
+            elif "absorbance" in txt_l:
+                y_unit_hint = "A"
+        elif blk_id == 5105:
+            if n_z is None or n_z < 10:
+                raise ValueError(f"PerkinElmer FSM pixel block 5105 encountered before valid 5100 header: {filename}")
+            if len(blk) != 4 * n_z:
+                raise ValueError(f"PerkinElmer FSM pixel block size mismatch ({len(blk)} vs {4 * n_z}): {filename}")
+            arr = np.frombuffer(blk, dtype="<f4", count=n_z).astype(np.float64)
+            if not np.all(np.isfinite(arr)):
+                raise ValueError(f"Non-finite (NaN/Inf) intensity values in PerkinElmer FSM pixel: {filename}")
+            pixels.append(arr)
+
+    if n_x is None or n_y is None or n_z is None:
+        raise ValueError(f"Missing 5100 header block in PerkinElmer FSM file: {filename}")
+    if n_x < 1 or n_y < 1 or not (10 <= n_z <= MAX_VENDOR_POINTS):
+        raise ValueError(f"Invalid PerkinElmer FSM dimensions ({n_x}x{n_y}x{n_z}): {filename}")
+    expected_pixels = n_x * n_y
+    if expected_pixels > MAX_COLLECTION_SPECTRA:
+        raise ValueError(f"PerkinElmer FSM pixel count ({expected_pixels}) exceeds limit ({MAX_COLLECTION_SPECTRA}): {filename}")
+    if len(pixels) != expected_pixels:
+        raise ValueError(f"Truncated PerkinElmer FSM cube: got {len(pixels)}/{expected_pixels} pixels in {filename}")
+    if z_start is None or z_end is None or not (np.isfinite(z_start) and np.isfinite(z_end)) or abs(z_end - z_start) < 1e-6:
+        raise ValueError(f"Invalid wavenumber range in PerkinElmer FSM file: {filename}")
+
+    wn = np.linspace(float(z_start), float(z_end), n_z, dtype=np.float64)
+    y_scale = detect_y_scale(pixels[0], y_unit_hint)
+
+    out: list[RawVendorSpectrum] = []
+    for idx, y_arr in enumerate(pixels):
+        ix = idx // n_y
+        iy = idx % n_y
+        title = f"{cube_name or filename} [{ix},{iy}]"
+        meta: dict[str, Any] = {
+            "file": filename,
+            "reader": "perkinelmer_fsm",
+            "vendor": "PerkinElmer",
+            "PEPE_DESC": desc,
+            "NPT": int(n_z),
+            "FXV": round(float(wn[0]), 4),
+            "LXV": round(float(wn[-1]), 4),
+            "FSM_SHAPE": [n_x, n_y, n_z],
+            "SPECTRUM_INDEX": idx,
+            "SPECTRUM_TOTAL": expected_pixels,
+            "SNM_DECODED": title,
+            "title": title,
+        }
+        out.append(
+            RawVendorSpectrum(
+                wavenumbers=wn.copy(),
+                intensity=y_arr,
+                y_scale=y_scale,
+                vendor_format="perkinelmer_fsm",
+                title=title,
+                metadata=meta,
+            )
+        )
+    return out
 
 
 def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
@@ -1566,6 +1744,610 @@ def encode_perkinelmer_sp_bytes(
     return bytes(out)
 
 
+# ---------------------------------------------------------------------------
+# 6. Zero-Dependency OLE2 CFBF Container + JASCO `.jws` + Agilent FPA `.seq`/`.dmt`
+# ---------------------------------------------------------------------------
+
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_OLE2_FREESECT = 0xFFFFFFFF
+_OLE2_ENDOFCHAIN = 0xFFFFFFFE
+_OLE2_MAXREGSECT = 0xFFFFFFFA
+
+# JASCO binary Y-axis mode codes (shared across legacy OLE2 SPCMAN2 and modern R2.0.0 SPECMAN/SPECIRM)
+_JASCO_Y_MODE_MAP: dict[int, str] = {
+    0x00: "TR_PERCENT",   # %T
+    0x02: "REFLECTANCE",  # %R
+    0x03: "AB",           # Absorbance
+    0x04: "KM",           # Kubelka-Munk
+}
+_JASCO_SINGLE_BEAM_MODES: frozenset[int] = frozenset({0x08, 0x09, 0x0A})
+
+
+def _parse_ole2_cfbf(raw: bytes, filename: str = "file.ole2") -> dict[str, bytes]:
+    """Pure-Python MS-CFB (OLE2 Compound File Binary Format v3/v4) stream extractor with strict bounds checking."""
+    n_bytes = len(raw)
+    if n_bytes < 512 or raw[:8] != _OLE2_MAGIC:
+        raise ValueError(f"Invalid OLE2 CFBF magic: {filename}")
+    byte_order, sec_shift, mini_shift = struct.unpack_from("<HHH", raw, 28)
+    if byte_order != 0xFFFE or sec_shift not in (9, 12) or mini_shift != 6:
+        raise ValueError(f"Unsupported OLE2 CFBF header parameters (shift={sec_shift}, mini={mini_shift}): {filename}")
+    sec_size = 1 << sec_shift
+    mini_size = 1 << mini_shift
+    if n_bytes < sec_size or (n_bytes % sec_size) != 0:
+        raise ValueError(f"Truncated or unaligned OLE2 CFBF file ({n_bytes} B, sector={sec_size}): {filename}")
+
+    total_sectors = (n_bytes // sec_size) - 1
+    num_fat = struct.unpack_from("<I", raw, 44)[0]
+    dir_start = struct.unpack_from("<I", raw, 48)[0]
+    mini_cutoff = struct.unpack_from("<I", raw, 56)[0]
+    minifat_start = struct.unpack_from("<I", raw, 60)[0]
+    num_minifat = struct.unpack_from("<I", raw, 64)[0]
+    difat_start = struct.unpack_from("<I", raw, 68)[0]
+    num_difat = struct.unpack_from("<I", raw, 72)[0]
+    if num_fat == 0 or num_fat > total_sectors or mini_cutoff == 0:
+        raise ValueError(f"Invalid OLE2 CFBF FAT table header: {filename}")
+
+    difat: list[int] = list(struct.unpack_from("<109I", raw, 76))
+    cur_difat = difat_start
+    seen_difat: set[int] = set()
+    for _ in range(num_difat):
+        if cur_difat >= _OLE2_MAXREGSECT:
+            break
+        if cur_difat in seen_difat or cur_difat >= total_sectors:
+            raise ValueError(f"Corrupt OLE2 CFBF DIFAT chain: {filename}")
+        seen_difat.add(cur_difat)
+        off = (cur_difat + 1) * sec_size
+        ents = struct.unpack_from(f"<{sec_size // 4}I", raw, off)
+        difat.extend(ents[:-1])
+        cur_difat = ents[-1]
+
+    fat: list[int] = []
+    if len(difat) < num_fat:
+        raise ValueError(f"Truncated OLE2 CFBF DIFAT entries: {filename}")
+    for s in difat[:num_fat]:
+        if s >= total_sectors:
+            raise ValueError(f"Out-of-bounds OLE2 CFBF FAT sector ({s}): {filename}")
+        off = (s + 1) * sec_size
+        fat.extend(struct.unpack_from(f"<{sec_size // 4}I", raw, off))
+
+    def _read_fat_chain(start: int, max_bytes: int | None = None) -> bytes:
+        if start == _OLE2_ENDOFCHAIN or start == _OLE2_FREESECT:
+            if max_bytes and max_bytes > 0:
+                raise ValueError(f"Empty OLE2 CFBF FAT chain for non-zero stream: {filename}")
+            return b""
+        out = bytearray()
+        s = start
+        seen: set[int] = set()
+        while s < _OLE2_MAXREGSECT:
+            if s in seen or s >= total_sectors or s >= len(fat):
+                raise ValueError(f"Corrupt OLE2 CFBF FAT chain at sector {s}: {filename}")
+            seen.add(s)
+            off = (s + 1) * sec_size
+            out.extend(raw[off : off + sec_size])
+            if max_bytes is not None and len(out) >= max_bytes:
+                break
+            s = fat[s]
+        if max_bytes is not None:
+            if len(out) < max_bytes:
+                raise ValueError(f"Truncated OLE2 CFBF stream ({len(out)} < {max_bytes}): {filename}")
+            return bytes(out[:max_bytes])
+        return bytes(out)
+
+    dir_bytes = _read_fat_chain(dir_start)
+    if len(dir_bytes) < 128:
+        raise ValueError(f"Empty OLE2 CFBF directory: {filename}")
+
+    entries: list[tuple[str, int, int, int] | None] = []
+    for i in range(len(dir_bytes) // 128):
+        ent = dir_bytes[i * 128 : (i + 1) * 128]
+        nlen = struct.unpack_from("<H", ent, 64)[0]
+        otype = ent[66]
+        if otype == 0 or nlen < 2 or nlen > 64:
+            entries.append(None)
+            continue
+        name = ent[: nlen - 2].decode("utf-16-le", errors="replace").rstrip("\x00")
+        start_s = struct.unpack_from("<I", ent, 116)[0]
+        sz = struct.unpack_from("<Q", ent, 120)[0]
+        if sec_shift == 9:
+            sz &= 0xFFFFFFFF
+        entries.append((name, otype, start_s, sz))
+
+    root = entries[0] if entries else None
+    if root is None or root[1] != 5:
+        raise ValueError(f"Missing OLE2 CFBF Root Entry: {filename}")
+
+    mini_stream = _read_fat_chain(root[2], root[3]) if root[3] > 0 else b""
+    minifat: list[int] = []
+    if minifat_start < _OLE2_MAXREGSECT and num_minifat > 0:
+        mf_bytes = _read_fat_chain(minifat_start)
+        minifat = list(struct.unpack_from(f"<{len(mf_bytes) // 4}I", mf_bytes, 0))
+
+    def _read_mini_chain(start: int, size: int) -> bytes:
+        if size == 0:
+            return b""
+        out = bytearray()
+        s = start
+        seen: set[int] = set()
+        while s < _OLE2_MAXREGSECT and len(out) < size:
+            if s in seen or s >= len(minifat) or (s + 1) * mini_size > len(mini_stream):
+                raise ValueError(f"Corrupt OLE2 CFBF miniFAT chain at sector {s}: {filename}")
+            seen.add(s)
+            out.extend(mini_stream[s * mini_size : (s + 1) * mini_size])
+            s = minifat[s]
+        if len(out) < size:
+            raise ValueError(f"Truncated OLE2 CFBF mini-stream ({len(out)} < {size}): {filename}")
+        return bytes(out[:size])
+
+    streams: dict[str, bytes] = {}
+    for ent in entries[1:]:
+        if ent is None or ent[1] != 2:
+            continue
+        name, _, start_s, sz = ent
+        if sz == 0:
+            data = b""
+        elif sz < mini_cutoff:
+            data = _read_mini_chain(start_s, sz)
+        else:
+            data = _read_fat_chain(start_s, sz)
+        if name not in streams:
+            streams[name] = data
+    return streams
+
+
+def is_jasco_jws(raw: bytes) -> bool:
+    """Detect JASCO `.jws` binary FTIR files (modern flat R2.0.0 `SPECMAN`/`SPECIRM` or legacy OLE2 `SPCMAN2`)."""
+    if len(raw) >= 0x40 and raw[:4] == b"L~S ":
+        fid = _clean_cstr(raw[0x08:0x10])
+        if fid in ("SPECMAN", "SPECIRM"):
+            return True
+    if len(raw) >= 512 and raw[:8] == _OLE2_MAGIC:
+        if b"D\x00a\x00t\x00a\x00I\x00n\x00f\x00o\x00" in raw or b"Y\x00-\x00D\x00a\x00t\x00a\x00" in raw:
+            return True
+    return False
+
+
+def _jasco_apply_xunit(wn: np.ndarray, xunit_code: int, filename: str) -> np.ndarray:
+    """Convert JASCO X-axis unit code (0x00=cm-1, 0x01=nm, 0x02=um) to cm^-1."""
+    if xunit_code in (0x00, 0x04):
+        return wn
+    if xunit_code == 0x01:
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Non-positive wavelength (nm) in JASCO file: {filename}")
+        return 1e7 / wn
+    if xunit_code == 0x02:
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Non-positive wavelength (um) in JASCO file: {filename}")
+        return 1e4 / wn
+    raise ValueError(f"Unsupported JASCO X-axis unit code (0x{xunit_code:02x}): {filename}")
+
+
+def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[RawVendorSpectrum]:
+    """Zero-dependency clean-room parser for JASCO `.jws` (modern flat R2.0.0 & legacy OLE2 SPCMAN2)."""
+    if len(raw) >= 0x40 and raw[:4] == b"L~S ":
+        if len(raw) < 0x740:
+            raise ValueError(f"Truncated JASCO R2.0.0 header ({len(raw)} < 1856 B): {filename}")
+        file_id = _clean_cstr(raw[0x08:0x10])
+        version = _clean_cstr(raw[0x20:0x28])
+        if file_id not in ("SPECMAN", "SPECIRM") or not version.startswith("R2."):
+            raise ValueError(f"Unsupported JASCO flat header ({file_id} {version}): {filename}")
+        npoints = struct.unpack_from("<i", raw, 0x84)[0]
+        firstx, lastx, deltax = struct.unpack_from("<ddd", raw, 0x88)
+        xunit = raw[0xA0]
+        xtag = raw[0xA1:0xA4]
+        ymode = raw[0xA4]
+        ytag = raw[0xA5:0xA8]
+        xlen = struct.unpack_from("<i", raw, 0xC4)[0]
+        datalen = struct.unpack_from("<q", raw, 0xC8)[0]
+
+        if xtag != b"\x01\x00\x10" or ytag != b"\x00\x00\x00":
+            raise ValueError(f"Corrupt JASCO R2.0.0 axis descriptor bytes: {filename}")
+        if not (10 <= npoints <= MAX_VENDOR_POINTS):
+            raise ValueError(f"Invalid JASCO R2.0.0 point count ({npoints}): {filename}")
+        if xlen < 0 or datalen != 4 * npoints or len(raw) != 0x740 + xlen + datalen:
+            raise ValueError(f"Truncated or size-mismatched JASCO R2.0.0 payload: {filename}")
+        if ymode in _JASCO_SINGLE_BEAM_MODES:
+            raise ValueError(f"Unsupported JASCO single-beam/interferogram Y-mode (0x{ymode:02x}): {filename}")
+        if ymode not in _JASCO_Y_MODE_MAP:
+            raise ValueError(f"Unsupported JASCO Y-mode code (0x{ymode:02x}): {filename}")
+
+        if xlen == 4 * npoints:
+            wn = np.frombuffer(raw, dtype="<f4", count=npoints, offset=0x740).astype(np.float64)
+        elif xlen == 8 * npoints:
+            wn = np.frombuffer(raw, dtype="<f8", count=npoints, offset=0x740).copy()
+        elif xlen == 0:
+            if not (np.isfinite(firstx) and np.isfinite(lastx) and np.isfinite(deltax)):
+                raise ValueError(f"Non-finite JASCO R2.0.0 axis bounds: {filename}")
+            if abs((firstx + (npoints - 1) * deltax) - lastx) > max(1.0, abs(deltax) * 2.0):
+                raise ValueError(f"Inconsistent JASCO R2.0.0 FIRSTX/LASTX/DELTAX: {filename}")
+            wn = np.linspace(float(firstx), float(lastx), npoints, dtype=np.float64)
+        else:
+            raise ValueError(f"Unexpected JASCO R2.0.0 X-data length ({xlen}): {filename}")
+
+        y_arr = np.frombuffer(raw, dtype="<f4", count=npoints, offset=0x740 + xlen).astype(np.float64)
+        if not np.all(np.isfinite(wn)) or not np.all(np.isfinite(y_arr)):
+            raise ValueError(f"Non-finite (NaN/Inf) data in JASCO R2.0.0 file: {filename}")
+        wn = _jasco_apply_xunit(wn, xunit, filename)
+        y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ymode])
+        meta: dict[str, Any] = {
+            "file": filename,
+            "reader": "jasco_jws_r2",
+            "vendor": "JASCO",
+            "JASCO_FILEID": file_id,
+            "JASCO_VERSION": version,
+            "NPT": int(npoints),
+            "FXV": round(float(wn[0]), 4),
+            "LXV": round(float(wn[-1]), 4),
+            "SNM_DECODED": filename,
+            "title": filename,
+        }
+        return [
+            RawVendorSpectrum(
+                wavenumbers=wn,
+                intensity=y_arr,
+                y_scale=y_scale,
+                vendor_format="jasco_jws_r2",
+                title=filename,
+                metadata=meta,
+            )
+        ]
+
+    # Legacy OLE2 CFBF (SPCMAN2)
+    streams = _parse_ole2_cfbf(raw, filename)
+    if "DataInfo" not in streams or "Y-Data" not in streams:
+        raise ValueError(f"Missing DataInfo or Y-Data stream in JASCO OLE2 file: {filename}")
+    di = streams["DataInfo"]
+    yd = streams["Y-Data"]
+    if len(di) != 96:
+        raise ValueError(f"Unexpected JASCO DataInfo size ({len(di)} != 96): {filename}")
+    ver, nchan, _, _, _, npoints = struct.unpack_from("<6I", di, 0)
+    firstx, lastx, deltax = struct.unpack_from("<ddd", di, 0x18)
+    xdesc, ycode = struct.unpack_from("<II", di, 0x30)
+
+    if ver != 3 or nchan != 1:
+        raise ValueError(f"Unsupported JASCO DataInfo version/channels (ver={ver}, nchan={nchan}): {filename}")
+    if not (10 <= npoints <= MAX_VENDOR_POINTS):
+        raise ValueError(f"Invalid JASCO point count ({npoints}): {filename}")
+    if len(yd) != 4 * npoints:
+        raise ValueError(f"JASCO Y-Data size mismatch ({len(yd)} != {4 * npoints}): {filename}")
+    if (xdesc & 0xFFFFFF00) != 0x10000100:
+        raise ValueError(f"Unsupported JASCO X-axis descriptor (0x{xdesc:08x}): {filename}")
+    if ycode in _JASCO_SINGLE_BEAM_MODES:
+        raise ValueError(f"Unsupported JASCO single-beam/interferogram Y-mode (0x{ycode:02x}): {filename}")
+    if ycode not in _JASCO_Y_MODE_MAP:
+        raise ValueError(f"Unsupported JASCO Y-mode code (0x{ycode:02x}): {filename}")
+
+    y_arr = np.frombuffer(yd, dtype="<f4", count=npoints).astype(np.float64)
+    if "X-Data" in streams and len(streams["X-Data"]) == 4 * npoints:
+        wn = np.frombuffer(streams["X-Data"], dtype="<f4", count=npoints).astype(np.float64)
+    else:
+        if not (np.isfinite(firstx) and np.isfinite(lastx) and np.isfinite(deltax)):
+            raise ValueError(f"Non-finite JASCO DataInfo axis bounds: {filename}")
+        if abs((firstx + (npoints - 1) * deltax) - lastx) > max(1.0, abs(deltax) * 2.0):
+            raise ValueError(f"Inconsistent JASCO DataInfo FIRSTX/LASTX/DELTAX: {filename}")
+        wn = np.linspace(float(firstx), float(lastx), npoints, dtype=np.float64)
+
+    if not np.all(np.isfinite(wn)) or not np.all(np.isfinite(y_arr)):
+        raise ValueError(f"Non-finite (NaN/Inf) values in JASCO OLE2 file: {filename}")
+    wn = _jasco_apply_xunit(wn, xdesc & 0xFF, filename)
+    y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ycode])
+    meta = {
+        "file": filename,
+        "reader": "jasco_jws_ole2",
+        "vendor": "JASCO",
+        "NPT": int(npoints),
+        "FXV": round(float(wn[0]), 4),
+        "LXV": round(float(wn[-1]), 4),
+        "SNM_DECODED": filename,
+        "title": filename,
+    }
+    return [
+        RawVendorSpectrum(
+            wavenumbers=wn,
+            intensity=y_arr,
+            y_scale=y_scale,
+            vendor_format="jasco_jws_ole2",
+            title=filename,
+            metadata=meta,
+        )
+    ]
+
+
+def _parse_envi_hdr(hdr_text: str, filename: str) -> dict[str, Any]:
+    """Parse ENVI `.hdr` metadata (samples, lines, bands, header offset, data type, interleave, wavelength)."""
+    out: dict[str, Any] = {}
+    lines = hdr_text.splitlines()
+    if not lines or not lines[0].strip().upper().startswith("ENVI"):
+        raise ValueError(f"Invalid ENVI header: {filename}")
+    i = 1
+    while i < len(lines):
+        ln = lines[i].strip()
+        i += 1
+        if not ln or ln.startswith(";") or "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if "{" in val and "}" not in val:
+            parts = [val]
+            while i < len(lines):
+                nxt = lines[i].strip()
+                i += 1
+                parts.append(nxt)
+                if "}" in nxt:
+                    break
+            val = " ".join(parts)
+        out[key] = val
+    return out
+
+
+def _parse_agilent_ole2_meta(streams: dict[str, bytes], filename: str) -> dict[str, Any]:
+    """Extract wavenumber grid and Y-unit metadata from Agilent/Varian `.bsp` or `.dmt` OLE2 streams."""
+    best_meta: dict[str, Any] = {}
+    for _, data in streams.items():
+        idx = data.find(b"Data\x00\x00\x00\x00")
+        if idx < 0:
+            continue
+        v_idx = data.find(b"1.00", idx)
+        if v_idx < 0 or v_idx + 40 > len(data):
+            continue
+        step_wn = struct.unpack_from("<d", data, v_idx + 16)[0]
+        start_idx = struct.unpack_from("<I", data, v_idx + 28)[0]
+        n_points = struct.unpack_from("<I", data, v_idx + 36)[0]
+        if not np.isfinite(step_wn) or step_wn <= 0.0 or not (4 <= n_points <= MAX_VENDOR_POINTS):
+            continue
+        wn = (float(start_idx) + np.arange(n_points, dtype=np.float64)) * float(step_wn)
+        y_hint = ""
+        if b"Absorbance" in data:
+            y_hint = "AB"
+        elif b"Transmittance" in data:
+            y_hint = "TR_PERCENT"
+        elif b"Reflectance" in data:
+            y_hint = "REFLECTANCE"
+        best_meta = {
+            "wavenumbers": wn,
+            "n_points": int(n_points),
+            "step_wn": float(step_wn),
+            "start_idx": int(start_idx),
+            "y_unit_hint": y_hint,
+        }
+        break
+    if not best_meta:
+        raise ValueError(f"Missing Agilent/Varian spectral parameters in OLE2 container: {filename}")
+    return best_meta
+
+
+def _validate_agilent_fpa_binary_cube(
+    raw: bytes,
+    filename: str,
+    *,
+    header_offset: int = 1020,
+    expected_nx: int | None = None,
+    expected_ny: int | None = None,
+    expected_nb: int | None = None,
+) -> tuple[np.ndarray, int, int, int]:
+    """Validate and decode an Agilent/Varian BSQ float32 FPA cube (`.dat`, `.dmd`, `.dms`)."""
+    if len(raw) < header_offset:
+        raise ValueError(f"Truncated Agilent FPA binary cube header ({len(raw)} < {header_offset}): {filename}")
+    if header_offset == 1020:
+        if raw[:4] != b"\x00rG\x00":
+            raise ValueError(f"Invalid Agilent FPA binary cube magic: {filename}")
+        hdr_nx, hdr_ny = struct.unpack_from("<HH", raw, 24)
+        hdr_nb_raw = struct.unpack_from("<I", raw, 8)[0]
+        hdr_nb = (hdr_nb_raw >> 8) if (hdr_nb_raw > 0 and (hdr_nb_raw & 0xFF) == 0) else 0
+    else:
+        hdr_nx, hdr_ny, hdr_nb = 0, 0, 0
+
+    nx = expected_nx if expected_nx is not None else hdr_nx
+    ny = expected_ny if expected_ny is not None else hdr_ny
+    nb = expected_nb if expected_nb is not None else hdr_nb
+    if hdr_nx > 0 and expected_nx is not None and hdr_nx != expected_nx:
+        raise ValueError(f"Agilent FPA cube nx mismatch ({hdr_nx} != {expected_nx}): {filename}")
+    if hdr_ny > 0 and expected_ny is not None and hdr_ny != expected_ny:
+        raise ValueError(f"Agilent FPA cube ny mismatch ({hdr_ny} != {expected_ny}): {filename}")
+    if hdr_nb > 0 and expected_nb is not None and hdr_nb != expected_nb:
+        raise ValueError(f"Agilent FPA cube nb mismatch ({hdr_nb} != {expected_nb}): {filename}")
+    if nx < 1 or ny < 1 or nb < 4:
+        raise ValueError(f"Invalid Agilent FPA cube dimensions ({nx}x{ny}x{nb}): {filename}")
+
+    expected_bytes = header_offset + nx * ny * nb * 4
+    if len(raw) != expected_bytes:
+        raise ValueError(f"Truncated or size-mismatched Agilent FPA cube ({len(raw)} != {expected_bytes}): {filename}")
+    arr = np.frombuffer(raw, dtype="<f4", count=nx * ny * nb, offset=header_offset).astype(np.float64)
+    if not np.all(np.isfinite(arr)):
+        raise ValueError(f"Non-finite (NaN/Inf) intensity values in Agilent FPA cube: {filename}")
+    # BSQ (nb, ny, nx), flip Y axis to match standard Agilent image row order -> (ny, nx, nb)
+    cube = arr.reshape((nb, ny, nx))[:, ::-1, :].transpose(1, 2, 0).copy()
+    return cube, nx, ny, nb
+
+
+def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
+    """Zero-dependency clean-room parser for Agilent/Varian FPA `.seq` (single tile) and `.dmt` (mosaic) datasets."""
+    from pathlib import Path
+
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Agilent FPA file not found: {file_path}")
+    ext = file_path.suffix.lower()
+    if ext not in (".seq", ".dmt"):
+        raise ValueError(f"Not an Agilent FPA .seq/.dmt entry file: {file_path.name}")
+
+    raw_primary = file_path.read_bytes()
+    ole_meta: dict[str, Any] | None = None
+
+    # 1. Strictly validate the primary entry file itself (essential for truncation/corruption safety)
+    if ext == ".seq":
+        if len(raw_primary) < 1020 or raw_primary[:4] != b"\x00rG\x00":
+            raise ValueError(f"Invalid or truncated Agilent FPA .seq header: {file_path.name}")
+        seq_nx, seq_ny = struct.unpack_from("<HH", raw_primary, 24)
+        if seq_nx < 1 or seq_ny < 1:
+            raise ValueError(f"Invalid Agilent FPA .seq dimensions ({seq_nx}x{seq_ny}): {file_path.name}")
+        seq_payload = len(raw_primary) - 1020
+        if seq_payload <= 0 or (seq_payload % (4 * seq_nx * seq_ny)) != 0:
+            raise ValueError(f"Truncated Agilent FPA .seq payload: {file_path.name}")
+        seq_nb_raw = struct.unpack_from("<I", raw_primary, 8)[0]
+        if seq_nb_raw > 0 and (seq_nb_raw & 0xFF) == 0:
+            if (seq_payload // (4 * seq_nx * seq_ny)) != (seq_nb_raw >> 8):
+                raise ValueError(f"Agilent FPA .seq band count mismatch: {file_path.name}")
+        seq_vals = np.frombuffer(raw_primary, dtype="<f4", offset=1020)
+        if not np.all(np.isfinite(seq_vals)):
+            raise ValueError(f"Non-finite (NaN/Inf) values in Agilent FPA .seq file: {file_path.name}")
+    else:  # .dmt
+        streams = _parse_ole2_cfbf(raw_primary, file_path.name)
+        ole_meta = _parse_agilent_ole2_meta(streams, file_path.name)
+
+    # 2. Case-insensitive companion lookup in parent directory
+    stem_lower = file_path.stem.lower()
+    hdr_path: Path | None = None
+    dat_path: Path | None = None
+    bsp_path: Path | None = None
+    tile_re = re.compile(rf"^{re.escape(stem_lower)}_(\d+)_(\d+)\.dmd$", re.IGNORECASE)
+    dmd_tiles: dict[tuple[int, int], Path] = {}
+
+    for sib in sorted(file_path.parent.iterdir()):
+        if not sib.is_file():
+            continue
+        s_ext = sib.suffix.lower()
+        s_stem = sib.stem.lower()
+        if s_stem == stem_lower:
+            if s_ext == ".hdr":
+                hdr_path = sib
+            elif s_ext == ".dat":
+                dat_path = sib
+            elif s_ext == ".bsp":
+                bsp_path = sib
+        else:
+            m = tile_re.match(sib.name)
+            if m:
+                dmd_tiles[(int(m.group(1)), int(m.group(2)))] = sib
+
+    if ext == ".seq" and bsp_path is not None:
+        bsp_streams = _parse_ole2_cfbf(bsp_path.read_bytes(), bsp_path.name)
+        ole_meta = _parse_agilent_ole2_meta(bsp_streams, bsp_path.name)
+
+    # 3. Resolve wavenumber axis & ENVI dimensions
+    hdr_nx: int | None = None
+    hdr_ny: int | None = None
+    hdr_nb: int | None = None
+    hdr_off = 1020
+    wn_hdr: np.ndarray | None = None
+
+    if hdr_path is not None:
+        hdr = _parse_envi_hdr(hdr_path.read_text(encoding="latin-1", errors="replace"), hdr_path.name)
+        if "samples" in hdr:
+            hdr_nx = int(hdr["samples"])
+        if "lines" in hdr:
+            hdr_ny = int(hdr["lines"])
+        if "bands" in hdr:
+            hdr_nb = int(hdr["bands"])
+        if "header offset" in hdr:
+            hdr_off = int(hdr["header offset"])
+        if "data type" in hdr and int(hdr["data type"]) != 4:
+            raise ValueError(f"Unsupported Agilent ENVI data type ({hdr['data type']}): {hdr_path.name}")
+        if "interleave" in hdr and hdr["interleave"].strip().lower() != "bsq":
+            raise ValueError(f"Unsupported Agilent ENVI interleave ({hdr['interleave']}): {hdr_path.name}")
+        if "wavelength" in hdr:
+            raw_wl = hdr["wavelength"].strip().strip("{}").strip()
+            wl_vals = [float(tok) for tok in re.split(r"[,\s]+", raw_wl) if tok]
+            wn_hdr = np.asarray(wl_vals, dtype=np.float64)
+            if not np.all(np.isfinite(wn_hdr)):
+                raise ValueError(f"Non-finite wavelengths in Agilent ENVI header: {hdr_path.name}")
+            if hdr_nb is not None and wn_hdr.size != hdr_nb:
+                raise ValueError(f"Agilent ENVI wavelength count ({wn_hdr.size}) != bands ({hdr_nb}): {hdr_path.name}")
+
+    wn: np.ndarray | None = None
+    y_hint = ole_meta["y_unit_hint"] if ole_meta else ""
+    if wn_hdr is not None and wn_hdr.size >= 4:
+        wn = wn_hdr
+        if ole_meta is not None and ole_meta["n_points"] != wn.size:
+            raise ValueError(
+                f"Agilent FPA band count mismatch between ENVI ({wn.size}) and OLE2 ({ole_meta['n_points']}): {file_path.name}"
+            )
+    elif ole_meta is not None:
+        wn = ole_meta["wavenumbers"]
+    if wn is None or wn.size < 4:
+        raise ValueError(f"Missing wavenumber metadata (.hdr or .bsp/.dmt) for Agilent FPA file: {file_path.name}")
+    nb = int(wn.size)
+
+    # 4. Decode FPA cube strictly (.dat if present; else stitched mosaic .dmd tiles)
+    if dat_path is not None:
+        cube, nx, ny, _ = _validate_agilent_fpa_binary_cube(
+            dat_path.read_bytes(),
+            dat_path.name,
+            header_offset=hdr_off,
+            expected_nx=hdr_nx,
+            expected_ny=hdr_ny,
+            expected_nb=nb,
+        )
+    elif dmd_tiles:
+        tx_vals = sorted({tx for tx, _ in dmd_tiles})
+        ty_vals = sorted({ty for _, ty in dmd_tiles})
+        ntx, nty = len(tx_vals), len(ty_vals)
+        if tx_vals != list(range(ntx)) or ty_vals != list(range(nty)) or len(dmd_tiles) != ntx * nty:
+            raise ValueError(f"Incomplete Agilent FPA mosaic .dmd tile grid for {file_path.name}")
+        first_cube, tnx, tny, _ = _validate_agilent_fpa_binary_cube(
+            dmd_tiles[(0, 0)].read_bytes(), dmd_tiles[(0, 0)].name, header_offset=1020, expected_nb=nb
+        )
+        nx, ny = ntx * tnx, nty * tny
+        if nx * ny > MAX_COLLECTION_SPECTRA:
+            raise ValueError(f"Agilent FPA mosaic pixel count ({nx * ny}) exceeds limit ({MAX_COLLECTION_SPECTRA})")
+        cube = np.empty((ny, nx, nb), dtype=np.float64)
+        for ty in range(nty):
+            for tx in range(ntx):
+                if tx == 0 and ty == 0:
+                    tc = first_cube
+                else:
+                    tc, cnx, cny, _ = _validate_agilent_fpa_binary_cube(
+                        dmd_tiles[(tx, ty)].read_bytes(),
+                        dmd_tiles[(tx, ty)].name,
+                        header_offset=1020,
+                        expected_nx=tnx,
+                        expected_ny=tny,
+                        expected_nb=nb,
+                    )
+                    if cnx != tnx or cny != tny:
+                        raise ValueError(f"Inconsistent Agilent .dmd tile shape at ({tx},{ty})")
+                row_start = ty * tny
+                cube[row_start : row_start + tny, tx * tnx : (tx + 1) * tnx, :] = tc
+    else:
+        raise ValueError(f"Missing Agilent FPA cube data companion (.dat or .dmd) for {file_path.name}")
+
+    n_pixels = ny * nx
+    if n_pixels > MAX_COLLECTION_SPECTRA:
+        raise ValueError(f"Agilent FPA pixel count ({n_pixels}) exceeds limit ({MAX_COLLECTION_SPECTRA}): {file_path.name}")
+    flat_y = cube.reshape((n_pixels, nb))
+    y_scale = detect_y_scale(flat_y[0], y_hint or "AB")
+    vfmt = "agilent_fpa_seq" if ext == ".seq" else "agilent_fpa_dmt"
+
+    out: list[RawVendorSpectrum] = []
+    for idx in range(n_pixels):
+        iy, ix = divmod(idx, nx)
+        title = f"{file_path.stem} [{iy},{ix}]"
+        meta: dict[str, Any] = {
+            "file": file_path.name,
+            "reader": vfmt,
+            "vendor": "Agilent/Varian",
+            "NPT": nb,
+            "FXV": round(float(wn[0]), 4),
+            "LXV": round(float(wn[-1]), 4),
+            "FPA_SHAPE": [ny, nx, nb],
+            "SPECTRUM_INDEX": idx,
+            "SPECTRUM_TOTAL": n_pixels,
+            "SNM_DECODED": title,
+            "title": title,
+        }
+        out.append(
+            RawVendorSpectrum(
+                wavenumbers=wn.copy(),
+                intensity=flat_y[idx].copy(),
+                y_scale=y_scale,
+                vendor_format=vfmt,
+                title=title,
+                metadata=meta,
+            )
+        )
+    return out
+
+
 def load_multi_vendor_bytes(raw: bytes, filename: str = "spectrum") -> list[RawVendorSpectrum]:
     """Auto-detect and decode Thermo .spa/.spg/.srs, GRAMS .spc, PerkinElmer .sp, Bruker OPUS, ASCII .asp, or tabular CSV/TSV."""
     if is_thermo_spa_or_spg(raw):
@@ -1576,6 +2358,8 @@ def load_multi_vendor_bytes(raw: bytes, filename: str = "spectrum") -> list[RawV
         return parse_perkinelmer_sp_bytes(raw, filename=filename)
     if len(raw) >= 24 and raw[:4] == b"\x0a\x0a\xfe\xfe":
         return parse_opus_collection_pure_python_bytes(raw, filename=filename)
+    if is_jasco_jws(raw):
+        return parse_jasco_jws_bytes(raw, filename=filename)
     if is_asp_spectrum(raw):
         return parse_asp_bytes(raw, filename=filename)
     return parse_tabular_spectrum_bytes(raw, filename=filename)
@@ -1586,6 +2370,8 @@ def load_multi_vendor_file(path: str | Any) -> list[RawVendorSpectrum]:
     from pathlib import Path
 
     p = Path(path)
+    if p.suffix.lower() in (".seq", ".dmt"):
+        return parse_agilent_fpa_file(p)
     raw = p.read_bytes()
     return load_multi_vendor_bytes(raw, filename=p.name)
 

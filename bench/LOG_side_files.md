@@ -272,3 +272,31 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
   - **`bench/arena.py read`:** `16/16` đạt.
   - **`pytest -q`:** `190 passed` (100% xanh).
 - **Quyết định:** **GIỮ** (cổng an toàn chống file hỏng/cắt cụt đạt 100% trên DEV corrupt suite mà không hồi quy bất kỳ file thật hay test cũ nào).
+
+---
+
+## 9. Thí nghiệm Bước 2C — Bổ sung 3 họ bộ đọc nhị phân không phụ thuộc ngoài (PerkinElmer PEPE/FSM, JASCO JWS, Agilent FPA) & kiểm thử đơn vị tổng hợp
+
+- **Giả thuyết:** Toàn bộ 17 ca `REFUSED` còn lại trên DEV thuộc đúng 3 họ định dạng nhị phân chưa có bộ giải mã đầy đủ trong `vendor_io.py`:
+  1. **PerkinElmer nhị phân PEPE `.sp` (`35698..35714`, 5 ca `F042`, `F044`–`F047`) & `.fsm` (`5100..5105`, 1 ca `F043`):** Bổ sung giải mã mã thành viên Spectrum 10 / Frontier / Spotlight (`35698` khoảng X, `35700` bước `dx`, `35701` `n_pts`, `35703` đơn vị X, `35704` đơn vị Y, `35708` mảng `float64`, `35711` siêu dữ liệu Latin-1 an toàn nhận diện `Ratio (%R)` cho chế độ phản xạ Spotlight, `35713` tên phổ, và xử lý đuôi container `35714`/`35715` đặc trưng firmware Frontier), cùng bộ đọc khối ảnh 4D `.fsm` (`5100` tiêu đề kích thước `n_x × n_y × n_z`, `5104` đơn vị Y, và đủ `n_x × n_y` khối `5105` `float32`) với kiểm tra chặt biên EOF/container và hữu hạn (`np.isfinite`).
+  2. **Bộ đọc container OLE2 CFBF (MS-CFB v3 512B & v4 4096B) dùng chung + JASCO `.jws` (9 ca `F093`–`F102`):** Cài đặt bộ đọc OLE2 CFBF thuần Python (`struct`, kiểm tra bội số sector, chuỗi DIFAT/FAT/miniFAT không chu trình và không tràn biên) dùng chung cho JASCO legacy (`SPCMAN2`: `DataInfo` 96B + `Y-Data` `float32` + `X-Data` tùy chọn) và Agilent `.bsp`/`.dmt`, kết hợp bộ đọc nhị phân phẳng hiện đại JASCO R2.0.0 (`b"L~S "`, `SPECMAN`/`SPECIRM`, header `0x740` = 1856B). Ánh xạ chính xác mã chế độ Y (`0x00=%T`, `0x02=%R`, `0x03=AB`, `0x04=KM`) và **từ chối rõ ràng** các chế độ single-beam/interferogram (`0x08/0x09/0x0A`) cũng như file cắt cụt/chứa NaN. Tham khảo đặc tả mở MIT (`JASCOFiles.jl`) và BSD-3-Clause (`specio`).
+  3. **Agilent/Varian FPA `.seq` & `.dmt` (2 ca `F075`, `F077`):** Kiểm tra toàn vẹn chặt trên chính file đầu vào (`.seq` header `1020B` + magic `b"\x00rG\x00"` + kiểm tra `len` & hữu hạn; `.dmt` kiểm tra OLE2 CFBF + bản ghi tham số `Data`/`1.00`), tìm file đi kèm không phân biệt hoa-thường theo gốc tên (`.hdr`, `.bsp`, `.dat`, hoặc các ô mosaic `_<tx>_<ty>.dmd`), ghép ô mosaic theo đúng trục Y-flip BSQ (`max_diff = 0.0` so với `.dat`), từ chối nếu `.dat` tồn tại nhưng bị cắt/hỏng (không fallback âm thầm sang `.dmd`), và bổ sung tham số `min_points` (`min_points=4` cho khối ảnh FPA hẹp `< 16` điểm) trong `condition_spectrum`.
+  4. **Bộ kiểm thử đơn vị tổng hợp (`tests/test_side_files.py`):** Thêm 11 bài kiểm thử tổng hợp (không phụ thuộc cache ngoài) bao phủ toàn bộ các định dạng và cổng từ chối cắt cụt/NaN/hỏng đã sửa ở Bước 2A–2C.
+- **Dự đoán:** DEV đạt `>= 68/69` (`>= 98.6%`), `REFUSED = 0`, `CRASH = 0`, duy nhất `F093` (`ftir_test.jws`) báo `SILENT_WRONG` do lỗi ghép đáp án gốc ở Giai đoạn 1 (sẽ kiểm chứng và sửa riêng ở commit kế tiếp); `--corrupt` giữ nguyên `59/59 REFUSED, 0 SILENT_NUMBERS, 0 CRASH`; `arena.py read` giữ `16/16`; toàn bộ `pytest` xanh 100%.
+- **Kết quả thực đo (DEV `n=69`, `--corrupt` `n=59`):**
+  - **DEV (`n=69`):** **`OK = 68/69 (98.6%)`**, `REFUSED = 0`, `SILENT_WRONG = 1` (`F093`), `CRASH = 0`:
+    - Agilent/Varian: `5/5 (100.0%)`
+    - Bruker: `5/5 (100.0%)`
+    - Galactic/GRAMS: `8/8 (100.0%)`
+    - JASCO: `8/9 (88.9%)` (8/8 OLE2 `OK`, duy nhất `F093` `ftir_test.jws` báo `r=0.25733`)
+    - JCAMP-DX: `14/14 (100.0%)`
+    - PerkinElmer: `11/11 (100.0%)`
+    - Shimadzu: `6/6 (100.0%)`
+    - Thermo OMNIC: `11/11 (100.0%)`
+  - **`--corrupt` (`seed=20261231, n=59`):** **`REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`**.
+  - **`bench/arena.py read`:** `16/16` đạt.
+  - **`pytest -q`:** **`201 passed`** (190 test cũ + 11 test mới trong `tests/test_side_files.py`, 100% xanh).
+- **Chẩn đoán độc lập ca `F093` (`ftir_test.jws`):**
+  - Đọc trực tiếp header nhị phân của `ftir_test.jws` (định dạng JASCO R2.0.0 phẳng, `12,447` điểm, `999.91–7000.34 cm^-1`, `ymode=0x03` Absorbance, `epoch@0x2C0 = 1780548843` tương ứng `2026-06-04T04:54:03Z`, `y[0] = 0.018803`, `max = 0.3077`), khớp hoàn toàn với `JASCOFiles.jl` (MIT) `test/runtests.jl:96,463`.
+  - Trong khi đó, đáp án chuẩn Giai đoạn 1 trong `bench/side_files_truth.json` cho `F093` lại được rút từ `ftir_test.csv` ghi ngày `2023-01-11` (`y[0] = 0.573`, `max = 1.22`) — là **hai mẫu vật lý khác nhau cách nhau 3.5 năm** trong kho nguồn gốc (tương quan hai file gốc chỉ `r = 0.257–0.327`). Đây là lỗi đáp án gốc thực thụ trên DEV `F093`, sẽ được tách thành một commit sửa lỗi bài đo riêng ngay sau Bước 2C (chỉ sửa duy nhất mục DEV `F093`, không đụng bất kỳ dòng HELD-OUT nào, ghi rõ cả điểm trước và sau).
+- **Quyết định:** **GIỮ** (mã sạch không phụ thuộc ngoài, kiểm thử xanh 201/201, arena 16/16, corrupt 59/59, DEV 68/69 = 98.6%; **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và HELD-OUT**).

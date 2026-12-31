@@ -503,6 +503,7 @@ def condition_spectrum(
     micro_mode: bool = False,
     auto_strip_nc_filter: bool = True,
     auto_relief_thick_transmission: bool = True,
+    min_points: int = 10,
     metadata: dict[str, Any] | None = None,
 ) -> Spectrum:
     """Normalize units, sort ascending, apply crystal/CO2/NC-filter masks, subtract arPLS baseline, estimate SNR, and adaptively clean noise/H2O."""
@@ -514,8 +515,8 @@ def condition_spectrum(
     finite = np.isfinite(wn) & np.isfinite(y_raw)
     wn = wn[finite]
     y_raw = y_raw[finite]
-    if wn.size < 10:
-        raise ValueError("Spectrum has fewer than 10 finite data points.")
+    if wn.size < min_points:
+        raise ValueError(f"Spectrum has fewer than {min_points} finite data points.")
 
     order = np.argsort(wn)
     wn = wn[order]
@@ -544,9 +545,10 @@ def condition_spectrum(
             absorbance = absorbance[m_mid]
             midir_isolated = True
 
-    # Pure NIR / short-wave IR scan (entirely above Mid-IR fundamentals, e.g. 4000-10000 cm^-1):
-    # preserve native wavenumber grid and broad overtone/combination absorbance without Mid-IR arPLS distortion.
-    is_nir_only = (not midir_isolated) and float(wn[0]) >= 3500.0 and float(wn[-1]) > 4200.0
+    # Pure NIR / short-wave IR scan (entirely above Mid-IR fundamentals, e.g. 4000-10000 cm^-1)
+    # or narrow-band FPA spectral cube (< 16 points): preserve native grid without Mid-IR arPLS distortion.
+    is_short_band = wn.size < 16
+    is_nir_only = ((not midir_isolated) and float(wn[0]) >= 3500.0 and float(wn[-1]) > 4200.0) or is_short_band
 
     raw_wn = wn.copy()
     raw_abs = absorbance.copy()
@@ -754,7 +756,7 @@ def condition_spectrum(
 
     # Proactive Interceptor 2: SNR-Adaptive Peak-Preserving Denoising (10 <= SNR < 28, or micro_mode with SNR < 40)
     denoised_applied = False
-    if auto_denoise and (raw_snr < 28.0 or (micro_mode and raw_snr < 40.0)):
+    if auto_denoise and (not is_short_band) and (raw_snr < 28.0 or (micro_mode and raw_snr < 40.0)):
         pre_sigma = sigma_noise
         corrected = snr_adaptive_denoise(wn, corrected, raw_snr)
         sigma_after = estimate_noise_sigma(wn, corrected, valid_mask)
@@ -1277,7 +1279,7 @@ def _extract_opus_binary_meta(raw: bytes) -> dict[str, Any]:
 
 
 SUPPORTED_SPECTRUM_EXTENSIONS: tuple[str, ...] = (
-    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".srs", ".spc", ".sp", ".asp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
+    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".srs", ".spc", ".sp", ".fsm", ".jws", ".seq", ".dmt", ".asp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
 )
 
 
@@ -1296,6 +1298,7 @@ def _condition_raw_vendor(
     y_abs, scale_tag = convert_y_to_absorbance(raw_sp.intensity, raw_sp.y_scale)
     meta = dict(raw_sp.metadata)
     meta["raw_y_scale"] = scale_tag
+    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt") else 10
     sp = condition_spectrum(
         raw_sp.wavenumbers,
         y_abs,
@@ -1306,6 +1309,7 @@ def _condition_raw_vendor(
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
         auto_strip_nc_filter=auto_strip_nc_filter,
+        min_points=min_pts,
         metadata=meta,
     )
     sp.source_unit = scale_tag
@@ -1327,10 +1331,13 @@ def load_spectrum_collection(
         has_opus_multidim_block,
         is_asp_spectrum,
         is_grams_spc,
+        is_jasco_jws,
         is_perkinelmer_sp,
         is_thermo_spa_or_spg,
+        parse_agilent_fpa_file,
         parse_asp_bytes,
         parse_grams_spc_bytes,
+        parse_jasco_jws_bytes,
         parse_opus_collection_pure_python_bytes,
         parse_perkinelmer_sp_bytes,
         parse_tabular_spectrum_bytes,
@@ -1443,7 +1450,39 @@ def load_spectrum_collection(
             for r in raw_list
         ]
 
-    # 6. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
+    # 6. Agilent / Varian FPA imaging cubes (.seq / .dmt with companion files)
+    if ext in (".seq", ".dmt"):
+        raw_list = parse_agilent_fpa_file(file_path)
+        return [
+            _condition_raw_vendor(
+                r,
+                modality=modality,
+                grid_step_cm1=grid_step_cm1,
+                auto_denoise=auto_denoise,
+                suppress_water_vapor=suppress_water_vapor,
+                micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
+            )
+            for r in raw_list
+        ]
+
+    # 7. JASCO binary spectra (.jws — modern R2.0.0 flat binary & legacy OLE2 SPCMAN2)
+    if is_jasco_jws(raw_bytes):
+        raw_list = parse_jasco_jws_bytes(raw_bytes, file_path.name)
+        return [
+            _condition_raw_vendor(
+                r,
+                modality=modality,
+                grid_step_cm1=grid_step_cm1,
+                auto_denoise=auto_denoise,
+                suppress_water_vapor=suppress_water_vapor,
+                micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
+            )
+            for r in raw_list
+        ]
+
+    # 8. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
     if is_asp_spectrum(raw_bytes):
         raw_list = parse_asp_bytes(raw_bytes, file_path.name)
         return [
