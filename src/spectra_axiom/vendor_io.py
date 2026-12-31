@@ -21,32 +21,27 @@ import numpy as np
 MAX_VENDOR_POINTS = 500_000
 MAX_COLLECTION_SPECTRA = 4096
 
-# Thermo OMNIC Y-axis unit codes (0x11 = Absorbance / Extinktion in OMNIC 0x02 headers; 0x10 kept as AB for legacy compatibility)
+# Thermo OMNIC Y-axis unit codes (OMNIC 0x02 header offset +12)
 _SPA_Y_UNIT_MAP: dict[int, str] = {
-    0x0F: "TR_PERCENT",
-    0x10: "AB",
-    0x11: "AB",
-    0x12: "LOG_1_R",
-    0x16: "REFLECTANCE",
-    0x1A: "TR_FRACTION",
+    0x0B: "REFLECTANCE",   # Reflectance (%)
+    0x0C: "LOG_1_R",       # Log(1/R)
+    0x10: "TR_PERCENT",    # Transmittance (%)
+    0x11: "AB",            # Absorbance
+    0x12: "LOG_1_R",       # Legacy Log(1/R)
+    0x14: "KM",            # Kubelka-Munk
+    0x15: "REFLECTANCE",   # Reflectance
 }
 
-# GRAMS SPC fytype codes (Galactic SPC spec)
+# GRAMS SPC fytype codes (Galactic Industries Universal File Format spec)
 _SPC_Y_TYPE_MAP: dict[int, str] = {
-    0: "AB",           # Arbitrary / default absorbance
+    0: "",             # Arbitrary -> data-driven detection
     1: "INTERFEROGRAM",
     2: "AB",           # Absorbance
     3: "KM",           # Kubelka-Munk
-    4: "TR_PERCENT",   # Trace / Transmittance %
-    5: "TR_PERCENT",   # % Transmittance
-    6: "REFLECTANCE",  # % Reflectance
-    7: "LOG_1_R",      # Log(1/R)
-    8: "AB",
-    9: "TR_FRACTION",
-    10: "TR_PERCENT",
-    11: "REFLECTANCE",
-    12: "KM",
-    13: "AB",
+    10: "LOG_1_R",     # Log(1/R) (YLOGDR)
+    11: "TR_PERCENT",  # Percent Transmittance (YPCT)
+    128: "TR_PERCENT", # Transmission (YTRANS; detect_y_scale separates TR_FRACTION vs TR_PERCENT)
+    129: "REFLECTANCE",# Reflectance (YREFLEC)
 }
 
 
@@ -65,18 +60,24 @@ class RawVendorSpectrum:
 def detect_y_scale(values: np.ndarray, unit_hint: str = "") -> str:
     """Detect whether raw spectral intensity is Absorbance, %T, fraction T, Kubelka-Munk, or Reflectance."""
     hint = (unit_hint or "").strip().upper()
-    if any(k in hint for k in ("KUBELKA", "K-M", "KM", "K/S")):
-        return "KM"
-    if "LOG(1/R" in hint or "LOG1R" in hint:
+    if hint in ("LOG_1_R", "LOG1R") or "LOG(1/R" in hint or "LOG1R" in hint or "LOG (1/R" in hint:
         return "LOG_1_R"
-    if "REFLECT" in hint or hint in ("%R", "R%", "REFL"):
+    if hint == "KM" or any(k in hint for k in ("KUBELKA", "K-M", "K/S")):
+        return "KM"
+    if hint in ("REFLECTANCE", "%R", "R%", "REFL", "RFL") or "REFLECT" in hint:
         return "REFLECTANCE"
-    if "TRANSMIT" in hint or hint in ("%T", "T%", "T", "TR", "TR_PERCENT", "TRANS"):
+    if "TRANSMIT" in hint or hint in ("%T", "T%", "T", "TR", "TR_PERCENT", "TR_FRACTION", "TRANS"):
         finite = values[np.isfinite(values)]
         if finite.size > 0 and float(np.percentile(finite, 95)) <= 1.5:
             return "TR_FRACTION"
         return "TR_PERCENT"
-    if any(k in hint for k in ("ABSORB", "ABS", "AB", "A.U.")):
+    # Note: generic "A.U." / "Intensity (a.u.)" / "Arbitrary" labels do NOT guarantee Absorbance;
+    # only explicit Absorbance unit tokens force AB, otherwise fall through to data-driven detection.
+    if (
+        hint in ("A", "AB", "ABS")
+        or "ABSORB" in hint
+        or bool(re.search(r"(?:^|[^A-Z0-9])ABS(?:$|[^A-Z0-9])", hint))
+    ):
         return "AB"
 
     # Data-driven fallback when file omits Y-unit header
@@ -401,7 +402,14 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
             y = y[:n_pts]
         wn = np.linspace(float(wn_first), float(wn_last), y.size, dtype=np.float64)
 
-        y_scale = detect_y_scale(y, h_info.get("y_scale_hint", ""))
+        spa_y_hint = str(h_info.get("y_scale_hint", ""))
+        if h_info.get("y_unit_code") == 0x10:
+            fin_y = y[np.isfinite(y)]
+            if fin_y.size >= 10:
+                p50_y, p95_y = float(np.percentile(fin_y, 50)), float(np.percentile(fin_y, 95))
+                if float(np.min(fin_y)) >= -0.25 and p50_y < 0.25 and p95_y < 1.5 and float(np.max(fin_y)) < 3.0:
+                    spa_y_hint = "AB"
+        y_scale = detect_y_scale(y, spa_y_hint)
         meta = dict(global_meta)
         meta["NPT"] = int(y.size)
         meta["FXV"] = round(float(wn[0]), 4)
@@ -580,9 +588,9 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         pos += 32
 
         eff_npts = int(sub_npts) if (has_txyxys and 10 <= sub_npts <= MAX_VENDOR_POINTS) else int(fnpts)
-        if fexp == -128 or sub_exp == -128:
+        if fexp == -128 or (has_txyxys and sub_exp == -128):
             eff_exp = -128
-        elif sub_exp != 0 or bool(sub_flgs & 0x01) or fexp == 0:
+        elif has_txyxys or (fversn == 0x4D and bool(sub_flgs & 0x01)):
             eff_exp = int(sub_exp)
         else:
             eff_exp = int(fexp)
@@ -1131,7 +1139,7 @@ def has_opus_multidim_block(raw: bytes) -> bool:
         b0 = btype & 0xFF
         b1 = (btype >> 8) & 0xFF
         type5 = (btype >> 19) & 0x7
-        if type5 == 2 and b0 == 0x0F and b1 in (0x10, 0x14, 0x18, 0x1C):
+        if type5 == 2 and b0 == 0x0F and b1 in (0x10, 0x14, 0x18, 0x30, 0x3C, 0x40, 0x48, 0x4C):
             _, n_spec, hdr_sz, data_bytes, subhdr_bytes = struct.unpack_from("<5I", raw, ptr)
             if (
                 n_spec > 1
@@ -1152,9 +1160,9 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
 
     # Index blocks by (b0, b1, type5) where:
     #   b0: data/param class (0x0F ratioed data, 0x07 sample data, 0x0B ref data, +0x10 for data-status params)
-    #   b1: spectrum kind (0x10 AB, 0x14 TR, 0x18 KM, 0x1C RA/Z, 0x04 ScSm/ScRf, 0x08 Ig, 0x0C Ph)
+    #   b1: CODE_3 << 2 (0x10 AB, 0x14 TR, 0x18 KM, 0x30 RFL, 0x3C Log(1/R), 0x40 ATR, 0x48 AriT, 0x4C AriA, 0x04 Sc)
     #   type5 = (btype >> 19) & 0x7: 0 = primary 1D data, 2 = 3D DataSeries (1 = Compound Info, 5 = extra/history -> skip!)
-    data_blocks: dict[tuple[int, int, int], list[tuple[int, int]]] = {}
+    data_blocks: dict[tuple[int, int, int], list[tuple[int, int, int]]] = {}
     param_blocks: dict[tuple[int, int, int], dict[str, Any]] = {}
     global_meta: dict[str, Any] = {"file": filename, "reader": "opus_pure_python", "vendor": "Bruker OPUS"}
 
@@ -1174,7 +1182,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
             continue
 
         if b0 in (0x0F, 0x07, 0x0B):
-            data_blocks.setdefault((b0, b1, type5), []).append((ptr, blen))
+            data_blocks.setdefault((b0, b1, type5), []).append((ptr, blen, btype))
         elif b0 in (0x10, 0x17, 0x1B, 0x1F, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48, 0x60, 0x68, 0xA0):
             pdict = _parse_opus_param_block(raw, ptr, blen)
             if pdict:
@@ -1197,8 +1205,16 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
         ((0x0F, 0x14, 0), "TR_PERCENT"),
         ((0x0F, 0x18, 2), "KM"),
         ((0x0F, 0x18, 0), "KM"),
-        ((0x0F, 0x1C, 2), "REFLECTANCE"),
-        ((0x0F, 0x1C, 0), "REFLECTANCE"),
+        ((0x0F, 0x30, 2), "REFLECTANCE"),
+        ((0x0F, 0x30, 0), "REFLECTANCE"),
+        ((0x0F, 0x3C, 2), "LOG_1_R"),
+        ((0x0F, 0x3C, 0), "LOG_1_R"),
+        ((0x0F, 0x40, 2), "AB"),
+        ((0x0F, 0x40, 0), "AB"),
+        ((0x0F, 0x4C, 2), "AB"),
+        ((0x0F, 0x4C, 0), "AB"),
+        ((0x0F, 0x48, 2), "TR_PERCENT"),
+        ((0x0F, 0x48, 0), "TR_PERCENT"),
         ((0x07, 0x10, 0), "TR_PERCENT"),
         ((0x0B, 0x10, 0), "TR_PERCENT"),
     ]
@@ -1213,7 +1229,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
 
         if type5 == 2:
             # 3D multi-spectrum OPUS block: 32-byte header (_, n_spec, hdr_sz, data_bytes, subhdr_bytes, ...)
-            for ptr, blen in cands:
+            for ptr, blen, _btype in cands:
                 if blen < 32:
                     continue
                 _flags, n_spec, hdr_sz, data_bytes, subhdr_bytes = struct.unpack_from("<5I", raw, ptr)
@@ -1274,7 +1290,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                     return out_3d
         else:
             # 1D OPUS data block (with MNY/MXY cross-check when data-status bounds are present)
-            valid_1d: list[tuple[bool, np.ndarray, int]] = []
+            valid_1d: list[tuple[bool, bool, np.ndarray, int]] = []
             mny = pdict.get("MNY")
             mxy = pdict.get("MXY")
             has_minmax = (
@@ -1284,7 +1300,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                 and np.isfinite(mxy)
                 and float(mxy) >= float(mny)
             )
-            for ptr, blen in cands:
+            for ptr, blen, btype in cands:
                 n_floats = blen // 4
                 if not (10 <= n_floats <= MAX_VENDOR_POINTS):
                     continue
@@ -1303,12 +1319,13 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                     raw_match = (abs(float(np.min(y_raw)) - float(mny)) <= tol and abs(float(np.max(y_raw)) - float(mxy)) <= tol)
                     csf_match = (abs(float(np.min(y)) - float(mny)) <= tol and abs(float(np.max(y)) - float(mxy)) <= tol)
                     minmax_ok = raw_match or csf_match
-                valid_1d.append((minmax_ok, y, eff_n))
+                is_primary = (btype & 0x40000000) == 0
+                valid_1d.append((minmax_ok, is_primary, y, eff_n))
 
             if valid_1d:
-                # Prefer candidates verified against data-status MNY/MXY
-                valid_1d.sort(key=lambda item: (0 if item[0] else 1))
-                _ok, y, eff_n = valid_1d[0]
+                # Prefer candidates verified against data-status MNY/MXY, then primary (non-backup) block
+                valid_1d.sort(key=lambda item: (0 if item[0] else 1, 0 if item[1] else 1))
+                _ok, _prim, y, eff_n = valid_1d[0]
                 fxv = float(pdict.get("FXV", global_meta.get("FXV", 4000.0)))
                 lxv = float(pdict.get("LXV", global_meta.get("LXV", 400.0)))
                 wn = np.linspace(fxv, lxv, eff_n, dtype=np.float64)
@@ -1332,8 +1349,8 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
     sm_cands = data_blocks.get((0x07, 0x04, 0))
     rf_cands = data_blocks.get((0x0B, 0x04, 0))
     if sm_cands and rf_cands:
-        sm_ptr, sm_len = sm_cands[0]
-        rf_ptr, rf_len = rf_cands[0]
+        sm_ptr, sm_len, _ = sm_cands[0]
+        rf_ptr, rf_len, _ = rf_cands[0]
         sm_p = param_blocks.get((0x17, 0x04, 0), {})
         rf_p = param_blocks.get((0x1B, 0x04, 0), {})
         n_sm = int(sm_p.get("NPT", sm_len // 4))

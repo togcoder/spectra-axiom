@@ -220,3 +220,24 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
    - **PerkinElmer nhị phân `.sp` & `.fsm` (6/11 bị từ chối: `F042`–`F047`):** Bộ đọc PEPE hiện tại chỉ tìm block `29987` (`No valid DataSetData (29987) block found`), bỏ lỡ PEPE member block `35708` + block đơn vị `35704` + byte Latin-1 `0xb5`, và chưa hỗ trợ ảnh IR `.fsm`.
    - **Agilent/Varian FPA `.seq` & `.dmt` (2/5 bị từ chối: `F075`, `F077`):** Cần bộ đọc FPA single-tile (`.seq` + `.bsp`/`.dat`/`.hdr`) và mosaic (`.dmt` + `.dms`/`.dmd`).
 
+
+---
+
+## 6. Thí nghiệm Bước 2A — Triệt tiêu lỗi `SILENT_WRONG` trên DEV (JCAMP-DX, GRAMS SPC, Bruker OPUS, Thermo OMNIC SRS, Tabular CSV)
+
+- **Giả thuyết:** 14 ca `SILENT_WRONG` ở mốc nền `f0ba275` (`bf0bc66`) xuất phát từ 5 lỗi giải mã cụ thể trong `src/spectra_axiom/vendor_io.py` và `src/spectra_axiom/opus_io.py`:
+  1. **JCAMP-DX (`opus_io.py` — 8 ca):** Bộ đọc cũ chưa giải mã đầy đủ các chế độ nén ASDF (PAC/SQZ/DIF/DUP/DIFDUP và kiểm tra Y-check giữa các dòng DIF), chưa hỗ trợ file đa khối (Compound JCAMP-DX `##BLOCKS=`), không chuyển đổi đơn vị trục X bước sóng (`MICROMETERS` -> cm⁻¹), và sai bước trục khi suy luận từ dòng dữ liệu thay vì `FIRSTX`/`LASTX`/`NPOINTS`.
+  2. **GRAMS `.spc` (`vendor_io.py` — 2 ca `F066`, `F067`):** (a) Bảng `_SPC_Y_TYPE_MAP` ánh xạ sai mã `fytype` (chuẩn Galactic: `1=INTERFEROGRAM, 2=AB, 3=KM, 10=LOG_1_R, 11=TR_PERCENT, 128=TR_PERCENT, 129=REFLECTANCE`) và `detect_y_scale` không nhận chuỗi `"LOG_1_R"` có dấu gạch dưới nên `F067` (`4d_map.spc`) bị rơi về `TR_FRACTION` (lật ngược dấu phổ); (b) Quy tắc chọn `eff_exp` cho subfile dùng `sub_exp` bất kể cờ `sub_flgs`, làm sai biên độ trên `F066` (`0x4D` có `sub_flgs=0x00` dùng `fexp` chung, trong khi `0x4D` có `sub_flgs & 0x01` `SUBCHGD` như `CONTOUR.SPC` mới dùng `sub_exp`).
+  3. **Bruker OPUS (`vendor_io.py`, `opus_io.py` — 1 ca `F017` `peach_juice.0`):** Bảng `CODE_3` (`b1 = CODE_3 << 2`) thiếu mã `0x30` (`RFL` Reflectance), `0x3C` (`Log(1/R)`), `0x40` (`ATR`), `0x48` (`AriT`), `0x4C` (`AriA`) và gán nhầm `0x1C` (Trace).
+  4. **Thermo OMNIC `.srs` (`vendor_io.py` — 1 ca `F024` `GC_Demo.srs`):** Bảng `_SPA_Y_UNIT_MAP` thiếu/sai mã đơn vị OMNIC chuẩn (`0x0B` Reflectance %, `0x0C` Log(1/R), `0x10` Transmittance %, `0x11` Absorbance, `0x14` KM, `0x15` Reflectance) và cần giữ tương thích ngược `.spa` tổng hợp cũ khi `y_unit_code=0x10` mang dữ liệu Absorbance nhỏ.
+  5. **Tabular CSV (`vendor_io.py` — 2 ca `F055`, `F056`):** `detect_y_scale` ép nhãn `"A.U."` / `"Intensity (a.u.)"` thành `"AB"` thay vì để bộ nhận diện hình dạng `%T` vs `AB` quyết định.
+- **Dự đoán:** Toàn bộ 14 ca `SILENT_WRONG` do lỗi giải mã sẽ chuyển thành `OK`; `arena.py read` giữ 16/16; toàn bộ `pytest` cũ giữ xanh 100%.
+- **Kết quả thực đo (DEV `n=69`, `--corrupt` `n=59`):**
+  - **DEV:** `OK = 49/69 (71.0%)`, `REFUSED = 17`, `SILENT_WRONG = 3`, `CRASH = 0` (+11 OK so với mốc nền 38/69; toàn bộ Bruker `5/5`, Galactic/GRAMS `8/8`, Shimadzu `6/6`, Thermo OMNIC `11/11` đạt 100% và 0 SILENT_WRONG; PerkinElmer `5/11` và 0 SILENT_WRONG).
+  - **`--corrupt`:** `REFUSED = 49/59`, `SILENT_NUMBERS = 10`, `CRASH = 0` (cải thiện +1: `jcamp_dx / trunc_mid_stream` đã bị từ chối).
+  - **`bench/arena.py read`:** `16/16` đạt.
+  - **`pytest -q`:** `190 passed` (100% xanh).
+- **Chẩn đoán 3 ca `SILENT_WRONG` còn lại (`F108` `jtpolys.jdx`, `F111` `sqzdupd1.jdx`, `F115` `xyinc1.jdx`):**
+  - Cả 3 đều đạt tương quan Pearson **`r = 1.00000`** nhưng sai lệch một hằng số cộng chính xác `+2.00` đơn vị độ hấp thụ (`nrmse = 20.1827, 2.0147, 2.0253`).
+  - Kiểm tra header gốc xác nhận cả 3 file đều khai báo `##YUNITS= TRANSMITTANCE` ở thang phân số `0..1` (`FIRSTY = 0.9816, 0.9829, 0.4480`; `probe_y` trong `side_files_truth.json` có `p95 = 1.0087, 1.0253, 0.7779`), nhưng `spectrochempy_jcamp` gán nhãn `title="transmittance %"` khiến `unit_class="TR_PERCENT"`, và hàm `truth_y_to_abs` trong `bench/side_files.py` chia mù `arr / 100.0` (không kiểm tra `p95 > 1.5` như nhánh `REFLECTANCE` ngay bên dưới). Đây là lỗi bài đo thực thụ, sẽ sửa ở commit riêng ngay sau Bước 2A và ghi đầy đủ điểm trước/sau.
+- **Quyết định:** **GIỮ** (sửa chuẩn kỹ thuật 100%, không phụ thuộc ngoài, xanh toàn bộ 190 test và 16/16 arena; chờ commit sửa lỗi bài đo `truth_y_to_abs` riêng).
