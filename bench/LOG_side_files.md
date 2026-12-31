@@ -331,3 +331,76 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
 | **Tổng cộng** | **69** | **38/69 (55.1%, SILENT=14)** | **29/69 (42.0%, SILENT=6)** | **45/69 (65.2%, SILENT=4)** | **69/69 (100.0%, SILENT=0, CRASH=0)** |
 
 - **Trạng thái hiện tại:** Đã hoàn tất Giai đoạn 2 trên tập DEV (`69/69 OK, 0 REFUSED, 0 SILENT_WRONG, 0 CRASH`; `--corrupt`: `59/59 REFUSED, 0 SILENT_NUMBERS, 0 CRASH`; `arena.py read`: `16/16`; `pytest`: `201 passed`) — **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và HELD-OUT**.
+
+---
+
+## 11. Biên bản KIỂM TRA Độc lập (Independent Checking Agent)
+
+- **Commit được kiểm tra:** `a76723b169a01f6cb991e6a7bb242c2a6a8d011d`
+- **Nhánh cơ sở (`merge-base` với `origin/side/base`):** `bf0bc663089affc93adbd0f8fe27274cadee024c` (khớp chính xác `bf0bc66`)
+- **Đường dẫn clone độc lập:** `/tmp/checker_side_files` (clone mới từ GitHub nhánh `side/files`; cache tải mới tại `/tmp/checker_cache`; xác minh `spectra_axiom.__file__ = /tmp/checker_side_files/src/spectra_axiom/__init__.py`)
+- **Môi trường `/venv/bin/python3`:** **SẠCH 100%** (`brukeropus`, `spectrochempy`, `jcamp`, `spc_io`, `specio`, `jws2txt`, `agilent_ir_formats` đều không được cài đặt).
+
+### 11.1. Kiểm toán lịch sử, Diff & Manifest (`bf0bc66..a76723b`)
+
+- **Thứ tự commit:** Đạt — bài đo đóng băng + điểm nền (`f0ba275`) được commit trước mọi thay đổi trong `src/` (`fc18e9d`, `b684953`, `4aaeefa`).
+- **Tệp khóa & tệp ngoài phạm vi:** Đạt — `git diff bf0bc66..HEAD` trên `bench/arena.py`, `bench/read_truth.json`, `bench/README.md`, `bench/unknowns.npz`, `bench/LOG.md`, `bench/SIDE.md`, `bench/ROUND2.md`, `bench/ROUND3.md` hoàn toàn rỗng (`0` dòng). Chỉ các tệp được phép thay đổi (`src/spectra_axiom/opus_io.py`, `src/spectra_axiom/vendor_io.py`, `bench/side_files.py`, `bench/side_files_manifest.json`, `bench/side_files_truth.json`, `bench/LOG_side_files.md`, `tests/test_side_files.py`); 0 tệp phổ dữ liệu gốc bị commit; 0 test cũ bị sửa, làm yếu, skip hay xóa.
+- **Kiểm toán 2 commit sửa bài đo:**
+  - `8d1121c`: **Hợp lệ (sửa bug thật)** — bổ sung kiểm tra `p95 > 1.5` cho nhánh `TR_PERCENT` trong `bench/side_files.py::truth_y_to_abs` (nhất quán với nhánh `REFLECTANCE`), không làm yếu dung sai chấm điểm (`r > 0.99`, `nrmse < 0.05` giữ nguyên).
+  - `a76723b`: **Hợp lệ (sửa đáp án gốc sai trên DEV)** — chỉ sửa duy nhất mục DEV `F093` (`ftir_test.jws`), `0` mục HELD-OUT bị chạm. Đối chiếu độc lập tệp nhị phân tải mới (`R2.0.0`, `epoch@0x2C0 = 1780548843` = `2026-06-04T04:54:03Z`, `max = 0.307736`) với `ftir_test.csv` cùng commit (`DATE,23/01/11`, `max = 1.220010`) xác nhận hai tệp là hai phép đo khác nhau cách nhau ~3.5 năm (`r = 0.38574`). *(Ghi chú nhỏ về schema: `all_spectra_abs_stats` của `F093` được lưu dạng danh sách 1 chiều `[...]` thay vì lồng 2 chiều `[[...]]`; không ảnh hưởng chấm điểm vì `n_spectra = 1`.)*
+- **Kiểm toán toàn bộ mã nguồn (`opus_io.py` & `vendor_io.py`):** **SẠCH 100%** — không nhận diện mẫu theo tên tệp, độ dài mảng, checksum/hash hay đáp án lưu sẵn; không đọc cache hay truth JSON; không dùng `try/except: pass` trả số giả; không sao chép mã GPL/LGPL/AGPL; chỉ phụ thuộc Python stdlib + NumPy.
+- **Kiểm toán `bench/side_files_manifest.json`:** **ĐẠT** — `109` tệp thật (`>= 60`) từ `8` hãng (`>= 5`), phân tách hoàn toàn theo `31` nguồn nguyên vẹn (`0` nguồn chung giữa DEV `n = 69` và HELD-OUT `n = 40`), `0` trùng `16` tệp `bench/arena.py`, `0` trùng `11` lab EXAM/KIT, `0` tệp tự ghi/tổng hợp, 100% URL ghim cứng (commit SHA 40 ký tự / Zenodo record ID / NIST WebBook) kèm SHA-256 và giấy phép rõ ràng từ trang gốc.
+
+### 11.2. Kết quả tự chạy lại độc lập (`/tmp/checker_side_files`, cache `/tmp/checker_cache`)
+
+- **`pytest -q`:**
+  - Trên bản clone thô `/tmp/checker_side_files` (chưa biên dịch thư viện C11 và nằm dưới `/tmp/`): `199 passed, 2 failed` (`tests/test_security_and_i18n.py::test_native_bridge_excludes_tmp` do đường dẫn clone nằm trong `/tmp/`, và `tests/test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity` do chưa biên dịch `libspectra_axiom_core.so`).
+  - Xác minh biên dịch `libspectra_axiom_core.so` trên bản sao tạm ngoài `/tmp/` (đã xóa ngay sau chạy): **`201 passed`** (100% xanh, không hồi quy).
+- **`bench/arena.py read`:** **`16/16`** đạt.
+- **`DEV` (`n = 69`):** `OK = 69/69 (100.0%)`, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0`.
+  - **`DEV --corrupt` (`seed=20261231, n=59`):** `REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+- **`HELD-OUT` (`n = 40` — lần chạy kiểm tra độc lập duy nhất):** **`OK = 24/40 (60.0%)`**, **`REFUSED = 9`**, **`SILENT_WRONG = 7`**, `CRASH = 0`.
+  - **`HELD-OUT --corrupt` (`seed=20261231, n=34`):** `REFUSED = 34/34 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+- **`ALL` (`n = 109`):** **`OK = 93/109 (85.3%)`**, **`REFUSED = 9`**, **`SILENT_WRONG = 7`**, `CRASH = 0`.
+  - **`ALL --corrupt` (`seed=20261231, n=59`):** `REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+  - **`--baseline`:** `Skipped: Reference Python not found: /tmp/ref_readers_venv/bin/python` (môi trường kiểm tra sạch).
+
+#### Bảng số liệu chi tiết theo từng hãng (DEV / HELD-OUT / ALL)
+
+| Hãng / Định dạng | DEV (OK / Tổng, REF, SIL, CRASH) | HELD-OUT (OK / Tổng, REF, SIL, CRASH) | ALL (OK / Tổng, REF, SIL, CRASH) |
+|---|---:|---:|---:|
+| Agilent/Varian | 5/5 (100.0%), 0, 0, 0 | 2/4 (50.0%), 2, 0, 0 | 7/9 (77.8%), 2, 0, 0 |
+| Bruker | 5/5 (100.0%), 0, 0, 0 | 10/12 (83.3%), 0, **2**, 0 | 15/17 (88.2%), 0, **2**, 0 |
+| Galactic/GRAMS | 8/8 (100.0%), 0, 0, 0 | — (0/0) | 8/8 (100.0%), 0, 0, 0 |
+| JASCO | 9/9 (100.0%), 0, 0, 0 | 2/5 (40.0%), 3, 0, 0 | 11/14 (78.6%), 3, 0, 0 |
+| JCAMP-DX | 14/14 (100.0%), 0, 0, 0 | 5/9 (55.6%), 0, **4**, 0 | 19/23 (82.6%), 0, **4**, 0 |
+| PerkinElmer | 11/11 (100.0%), 0, 0, 0 | 0/5 (0.0%), 4, **1**, 0 | 11/16 (68.8%), 4, **1**, 0 |
+| Shimadzu | 6/6 (100.0%), 0, 0, 0 | — (0/0) | 6/6 (100.0%), 0, 0, 0 |
+| Thermo OMNIC | 11/11 (100.0%), 0, 0, 0 | 5/5 (100.0%), 0, 0, 0 | 16/16 (100.0%), 0, 0, 0 |
+| **Tổng cộng** | **69/69 (100.0%), 0, 0, 0** | **24/40 (60.0%), 9, 7, 0** | **93/109 (85.3%), 9, 7, 0** |
+
+### 11.3. Chi tiết toàn bộ 16 ca không đạt trên HELD-OUT (`7 SILENT_WRONG` + `9 REFUSED`)
+
+#### A. 7 ca đọc sai âm thầm (`SILENT_WRONG` — vi phạm cổng cứng `= 0`)
+1. `F020` (Bruker | `OPUS DPT (.dpt)` | `1Asp FTIR.dpt`): `unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_FRACTION); low_pearson(probe=0): r=-0.98988 <= 0.99 (nrmse=1.5371)`
+2. `F021` (Bruker | `OPUS DPT (.dpt)` | `1Br FTIR.dpt`): `unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_FRACTION); low_pearson(probe=0): r=-0.99683 <= 0.99 (nrmse=2.7765)`
+3. `F041` (PerkinElmer | `PerkinElmer SP binary (.sp)` | `spectra.sp`): `unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_PERCENT); low_pearson(probe=0): r=-0.64684 <= 0.99 (nrmse=0.6546)`
+4. `F128` (JCAMP-DX | `JCAMP-DX Bruker PNNL (.jdx)` | `C9002884_IR_0_Polyethylene.jdx`): `n_spectra_mismatch: got 2, expected 1`
+5. `F129` (JCAMP-DX | `JCAMP-DX Bruker PNNL (.jdx)` | `C63423_IR_1_Lactose.jdx`): `n_spectra_mismatch: got 2, expected 1`
+6. `F130` (JCAMP-DX | `JCAMP-DX Bruker PNNL (.jdx)` | `C57501_IR_1_Sucrose.jdx`): `n_spectra_mismatch: got 2, expected 1`
+7. `F131` (JCAMP-DX | `JCAMP-DX Bruker PNNL (.jdx)` | `C9004346_IR_0_Cellulose.jdx`): `n_spectra_mismatch: got 2, expected 1`
+
+#### B. 9 ca bị từ chối (`REFUSED` — kéo tỷ lệ đọc đúng xuống dưới cổng 90%)
+8. `F048` (PerkinElmer | `PerkinElmer SP binary (.sp)` | `1001_POST.sp`): `ValueError: Truncated PerkinElmer PEPE inner block (id=0, len=816402): 1001_POST.sp`
+9. `F049` (PerkinElmer | `PerkinElmer SP binary (.sp)` | `1001_PRE.sp`): `ValueError: Truncated PerkinElmer PEPE inner block (id=0, len=816402): 1001_PRE.sp`
+10. `F050` (PerkinElmer | `PerkinElmer SP binary (.sp)` | `1002_Post.sp`): `ValueError: Truncated PerkinElmer PEPE inner block (id=0, len=816402): 1002_Post.sp`
+11. `F051` (PerkinElmer | `PerkinElmer SP binary (.sp)` | `1005_POST.sp`): `ValueError: Truncated PerkinElmer PEPE inner block (id=0, len=816402): 1005_POST.sp`
+12. `F080` (Agilent/Varian | `Agilent FPA DMT (.dmt)` | `mosaic.dmt`): `ValueError: Invalid Agilent FPA binary cube magic: mosaic_0000_0000.dmd`
+13. `F081` (Agilent/Varian | `Agilent FPA DAT (.dat)` | `tile.dat`): `ValueError: Unsupported file header for tile.dat (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt).`
+14. `F103` (JASCO | `JASCO ASCII (.txt)` | `ABS F01 SAMPLE 1 su PDMS essiccato 500-4000 4cm-1 400 rip.txt`): `ValueError: Unsupported file header for ...`
+15. `F104` (JASCO | `JASCO ASCII (.txt)` | `ABS F02 SAMPLE 1 su PDMS essiccato 500-4000 4cm-1 400 rip.txt`): `ValueError: Unsupported file header for ...`
+16. `F105` (JASCO | `JASCO ASCII (.txt)` | `ABS solo PDMS essiccato 500-4000 4cm-1 400 rip.txt`): `ValueError: Unsupported file header for ...`
+
+### 11.4. Phán quyết cuối cùng
+
+**`KẾT LUẬN KIỂM TRA: chưa đạt, hiện HELD-OUT OK = 24/40 (60.0%) với 7 SILENT_WRONG và 9 REFUSED (ALL OK = 93/109 = 85.3%, 7 SILENT_WRONG), cần HELD-OUT >= 90.0% (>= 36/40), ALL >= 90.0% (>= 99/109), và SILENT_WRONG = 0 trên cả DEV, HELD-OUT và ALL.`**
