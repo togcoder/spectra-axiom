@@ -1298,7 +1298,7 @@ def _condition_raw_vendor(
     y_abs, scale_tag = convert_y_to_absorbance(raw_sp.intensity, raw_sp.y_scale)
     meta = dict(raw_sp.metadata)
     meta["raw_y_scale"] = scale_tag
-    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt") else 10
+    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt", "agilent_fpa_dat") else 10
     sp = condition_spectrum(
         raw_sp.wavenumbers,
         y_abs,
@@ -1329,6 +1329,7 @@ def load_spectrum_collection(
     """Load one or more FTIR spectra from any supported vendor format (.0/.1/.2, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv/.txt)."""
     from spectra_axiom.vendor_io import (
         has_opus_multidim_block,
+        is_agilent_fpa_entry_file,
         is_asp_spectrum,
         is_grams_spc,
         is_jasco_jws,
@@ -1450,8 +1451,8 @@ def load_spectrum_collection(
             for r in raw_list
         ]
 
-    # 6. Agilent / Varian FPA imaging cubes (.seq / .dmt with companion files)
-    if ext in (".seq", ".dmt"):
+    # 6. Agilent / Varian FPA imaging cubes (.seq / .dmt / .dat with companion files)
+    if is_agilent_fpa_entry_file(file_path, head):
         raw_list = parse_agilent_fpa_file(file_path)
         return [
             _condition_raw_vendor(

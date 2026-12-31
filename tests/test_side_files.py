@@ -10,6 +10,8 @@ import pytest
 
 from spectra_axiom.opus_io import load_opus_file, load_spectrum_collection
 from spectra_axiom.vendor_io import (
+    convert_y_to_absorbance,
+    detect_y_scale,
     encode_grams_spc_bytes,
     encode_perkinelmer_sp_bytes,
     encode_thermo_spa_bytes,
@@ -625,3 +627,283 @@ def test_opus_reflectance_code3_and_nan_refusal() -> None:
     y_nan[5] = np.nan
     with pytest.raises(ValueError):
         parse_opus_collection_pure_python_bytes(_build_opus(y_nan, code3=0x30), "nan.0")
+
+
+# ---------------------------------------------------------------------------
+# Round 2 tests: spectral-shape AB/TR/AMBIGUOUS, PEPE 35714/35715, Agilent FPA
+# zero-header .dmd/.dat, JASCO LOCALE 1040 + footer, GRAMS TALABS, 2-block JDX
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_ftir_peaks(wn: np.ndarray) -> np.ndarray:
+    """Smooth multi-band synthetic FTIR absorbance profile."""
+    bands = [
+        (1720.0, 0.75, 25.0),
+        (1455.0, 0.38, 22.0),
+        (1240.0, 0.58, 30.0),
+        (1100.0, 0.42, 24.0),
+        (2920.0, 0.48, 35.0),
+    ]
+    out = np.zeros_like(wn, dtype=np.float64)
+    for c, h, w in bands:
+        out += h * np.exp(-0.5 * ((wn - c) / w) ** 2)
+    return out
+
+
+def test_r2_detect_y_scale_physics_and_ambiguous_refusal(tmp_path: Path):
+    """Headerless AB/TR_FRACTION/TR_PERCENT must separate by shape; ambiguous curves must refuse."""
+    wn = np.linspace(400.0, 4000.0, 1801)
+    pks = _synthetic_ftir_peaks(wn)
+
+    # Clear headerless Absorbance (normal, thin film, thick, broad+sloped)
+    assert detect_y_scale(0.01 + pks, "", wavenumbers=wn) == "AB"
+    assert detect_y_scale(0.002 + 0.06 * pks, "", wavenumbers=wn) == "AB"
+    assert detect_y_scale(0.02 + 2.8 * pks, "", wavenumbers=wn) == "AB"
+    assert detect_y_scale(
+        0.04 + 0.06 * (wn - 400.0) / 3600.0 + pks + 0.35 * np.exp(-0.5 * ((wn - 3350.0) / 180.0) ** 2),
+        "",
+        wavenumbers=wn,
+    ) == "AB"
+
+    # Clear headerless TR_FRACTION (including broad-band transmittance with upper_frac ~ 0.27)
+    tr_frac = 0.995 * (10.0 ** (-0.65 * pks - 0.28 * np.exp(-0.5 * ((wn - 3350.0) / 240.0) ** 2)))
+    assert detect_y_scale(tr_frac, "", wavenumbers=wn) == "TR_FRACTION"
+
+    # Clear headerless TR_PERCENT (high baseline & low-baseline KBr pellet)
+    assert detect_y_scale(98.5 * (10.0 ** (-pks)), "", wavenumbers=wn) == "TR_PERCENT"
+    assert detect_y_scale(48.0 * (10.0 ** (-0.5 * pks)), "", wavenumbers=wn) == "TR_PERCENT"
+
+    # Generic "Intensity (a.u.)" label must fall through to physics, not force AB
+    assert detect_y_scale(tr_frac, "Intensity (a.u.)", wavenumbers=wn) == "TR_FRACTION"
+
+    # Ambiguous headerless signals must NEVER silently default to AB
+    ambiguous_cases = [
+        np.full_like(wn, 0.85),                    # flat non-zero line
+        np.full_like(wn, 50.0),                    # flat mid-%T line
+        0.70 + 0.20 * np.sin(wn / 80.0),           # symmetric oscillation in [0.5, 0.9]
+        60.0 + 25.0 * np.sin(wn / 80.0),           # symmetric oscillation in [35, 85]
+        40.0 + 50.0 * pks,                         # upward peaks floating in %T range
+        0.45 - 0.35 * pks,                         # downward peaks with low ceiling
+        0.55 + 0.40 * pks,                         # floating high-offset curve in [0.55, 0.95]
+    ]
+    for y_amb in ambiguous_cases:
+        assert detect_y_scale(y_amb, "", wavenumbers=wn) == "AMBIGUOUS"
+        with pytest.raises(ValueError, match="Ambiguous Y-axis unit"):
+            convert_y_to_absorbance(y_amb, "AMBIGUOUS")
+
+    # End-to-end load_spectrum_collection refusal on ambiguous headerless CSV
+    amb_csv = tmp_path / "ambiguous_no_header.csv"
+    amb_csv.write_text(
+        "\n".join(f"{x:.2f},{v:.6f}" for x, v in zip(wn, 0.70 + 0.20 * np.sin(wn / 80.0))),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        load_spectrum_collection(amb_csv)
+
+    # Filename/title containing "ABS" must NEVER leak into headerless transmittance classification
+    dpt_path = tmp_path / "ABS_polymer_transmittance.dpt"
+    dpt_path.write_text(
+        "\n".join(f"{x:.4f},{v:.6f}" for x, v in zip(wn[::-1], tr_frac[::-1])),
+        encoding="utf-8",
+    )
+    sps = load_spectrum_collection(dpt_path)
+    assert len(sps) == 1
+    assert sps[0].source_unit == "TR_FRACTION"
+
+
+def test_r2_pepe_35714_35715_overcount_and_truncation():
+    """PerkinElmer PEPE 35714->35715 +4-byte length over-count must decode cleanly and refuse truncation."""
+    wn = np.linspace(4000.0, 650.0, 64)
+    y = 0.02 + _synthetic_ftir_peaks(wn)
+
+    def _blk(bid: int, payload: bytes, *, extra_len: int = 0) -> bytes:
+        return struct.pack("<Hi", bid, len(payload) + extra_len) + payload
+
+    # Build inner member blocks matching Spectrum 10 / Frontier layout
+    b_range = _blk(35698, b"\x1du" + struct.pack("<dd", float(wn[0]), float(wn[-1])))
+    b_dx = _blk(35700, b"\x1bu" + struct.pack("<d", float(wn[1] - wn[0])))
+    b_npt = _blk(35701, b"+u" + struct.pack("<I", wn.size))
+    b_xu = _blk(35703, b"#u" + struct.pack("<H", 4) + b"cm-1")
+    b_yu = _blk(35704, b"#u" + struct.pack("<H", 1) + b"A")
+    y_bytes = y.astype("<f8").tobytes()
+    b_data = _blk(35708, struct.pack("<Hi", 29974, len(y_bytes)) + y_bytes)
+
+    # Both 35714 and 35715 over-count their declared length by +4 bytes (Frontier/Spectrum 10 firmware quirk)
+    p35714 = b"\x13u" + b"Fabricante_meta_payload_example"
+    p35715 = b"\x12u" + struct.pack("<I", 12) + b"Vapor de agua extended metadata block" * 10
+    b_35714 = _blk(35714, p35714, extra_len=4)
+    b_35715 = _blk(35715, p35715, extra_len=4)
+
+    container_payload = b_range + b_dx + b_npt + b_xu + b_yu + b_data + b_35714 + b_35715
+    top_120 = struct.pack("<Hi", 120, len(container_payload)) + container_payload
+    hdr = b"PEPE" + b"2D constant interval DataSet file".ljust(40, b"\x00")
+    raw = hdr + top_120
+
+    res = parse_perkinelmer_sp_bytes(raw, "frontier_35714.sp")
+    assert len(res) == 1
+    assert res[0].y_scale == "AB"
+    np.testing.assert_allclose(res[0].intensity, y, atol=1e-9)
+
+    # Truncating inside 35715 must still raise ValueError
+    with pytest.raises(ValueError):
+        parse_perkinelmer_sp_bytes(raw[:-20], "truncated_35715.sp")
+
+
+def test_r2_agilent_fpa_zero_header_dmd_mosaic_and_dat_bsp(tmp_path: Path):
+    """Agilent FPA zero-padded 1020-byte header .dmd mosaics and .dat+.bsp tiles must decode and refuse corruption."""
+    nb = 16
+    step_wn = 4.0
+    start_idx = 250  # 1000..1060 cm^-1
+    # Minimal OLE2 stream matching _parse_agilent_ole2_meta
+    param_stream = bytearray(b"Data\x00\x00\x00\x00" + b"1.00" + b"\x00" * 12)
+    param_stream += struct.pack("<d", step_wn)       # +16 from '1.00'
+    param_stream += b"\x00" * 4                     # +24..28
+    param_stream += struct.pack("<I", start_idx)     # +28
+    param_stream += b"\x00" * 4                     # +32..36
+    param_stream += struct.pack("<I", nb)            # +36
+    param_stream += b"\x00Wavenumber\x00Absorbance\x00"
+    ole_bytes = _build_ole2_cfbf({"0008E17C-5E29BD86": bytes(param_stream)})
+
+    # 1. Single tile .dat + .bsp (4x4x16) with 1020-byte all-zero header
+    rng = np.random.default_rng(42)
+    cube_dat = (0.05 + rng.random((nb, 4, 4))).astype("<f4")
+    dat_path = tmp_path / "sample_tile.dat"
+    bsp_path = tmp_path / "sample_tile.bsp"
+    bsp_path.write_bytes(ole_bytes)
+    dat_path.write_bytes(b"\x00" * 1020 + cube_dat.tobytes())
+
+    sps_dat = load_spectrum_collection(dat_path)
+    assert len(sps_dat) == 16
+    assert sps_dat[0].source_unit == "AB"
+    assert sps_dat[0].metadata["FPA_SHAPE"] == [4, 4, nb]
+
+    # Corrupted header magic bytes or all-zero payload must refuse
+    bad_dat = tmp_path / "bad_tile.dat"
+    (tmp_path / "bad_tile.bsp").write_bytes(ole_bytes)
+    bad_dat.write_bytes(b"\x01" + b"\x00" * 1019 + cube_dat.tobytes())
+    with pytest.raises(ValueError):
+        parse_agilent_fpa_file(bad_dat)
+
+    zero_dat = tmp_path / "zero_tile.dat"
+    (tmp_path / "zero_tile.bsp").write_bytes(ole_bytes)
+    zero_dat.write_bytes(b"\x00" * (1020 + cube_dat.nbytes))
+    with pytest.raises(ValueError):
+        parse_agilent_fpa_file(zero_dat)
+
+    # 2. Mosaic .dmt + two 3x3x16 zero-header .dmd tiles (0000_0000 and 0001_0000) -> 3x6 = 18 pixels
+    dmt_path = tmp_path / "sample_mosaic.dmt"
+    dmt_path.write_bytes(ole_bytes)
+    t0 = (0.10 + rng.random((nb, 3, 3))).astype("<f4")
+    t1 = (0.20 + rng.random((nb, 3, 3))).astype("<f4")
+    (tmp_path / "sample_mosaic_0000_0000.dmd").write_bytes(b"\x00" * 1020 + t0.tobytes())
+    (tmp_path / "sample_mosaic_0001_0000.dmd").write_bytes(b"\x00" * 1020 + t1.tobytes())
+
+    sps_mos = load_spectrum_collection(dmt_path)
+    assert len(sps_mos) == 18
+    assert sps_mos[0].metadata["FPA_SHAPE"] == [3, 6, nb]
+
+
+def test_r2_jasco_ascii_locale_1040_and_extended_footer(tmp_path: Path):
+    """JASCO ASCII with European decimal comma (LOCALE 1040), NPOINTS, and ##### Extended Information footer."""
+    wn = np.linspace(500.0, 4000.0, 64)
+    y = 0.02 + _synthetic_ftir_peaks(wn)
+    rows = [f"{x:.4f}\t{v:.6f}".replace(".", ",") for x, v in zip(wn, y)]
+    txt = "\n".join(
+        [
+            "TITLE\t",
+            "DATA TYPE\tINFRARED SPECTRUM",
+            "ORIGIN\tJASCO",
+            "LOCALE\t1040",
+            "XUNITS\t1/CM",
+            "YUNITS\tABSORBANCE",
+            f"NPOINTS\t{wn.size}",
+            "XYDATA",
+            *rows,
+            "",
+            "##### Extended Information",
+            "[Measurement Information]",
+            "Model name\tFT/IR-4X",
+            "Accessory\tATR PRO",
+            "Incident angle\t45 deg",
+            "Accumulation\t64",
+            "Resolution\t4 cm-1",
+        ]
+    )
+    f_ok = tmp_path / "jasco_1040.txt"
+    f_ok.write_text(txt, encoding="utf-8")
+    sps = load_spectrum_collection(f_ok)
+    assert len(sps) == 1
+    assert sps[0].source_unit == "AB"
+    assert sps[0].metadata.get("vendor") == "JASCO"
+    assert sps[0].metadata.get("RES") == 4.0
+    assert sps[0].metadata.get("SCANS") == 64
+
+    # Truncated rows vs declared NPOINTS must refuse
+    txt_trunc = "\n".join(
+        [
+            "ORIGIN\tJASCO",
+            "LOCALE\t1040",
+            "YUNITS\tABSORBANCE",
+            f"NPOINTS\t{wn.size}",
+            "XYDATA",
+            *rows[:-5],
+            "",
+            "##### Extended Information",
+        ]
+    )
+    with pytest.raises(ValueError, match="point count mismatch"):
+        parse_tabular_spectrum_bytes(txt_trunc.encode("utf-8"), "jasco_trunc.txt")
+
+
+def test_r2_grams_spc_talabs_and_interferogram_refusal():
+    """GRAMS SPC 0x4B TALABS custom Y label should be honored when fytype=0; fytype=1 interferograms must refuse."""
+    wn = np.linspace(400.0, 4000.0, 64)
+    y = 95.0 * (10.0 ** (-_synthetic_ftir_peaks(wn)))
+    raw = bytearray(encode_grams_spc_bytes(wn, y, fytype=0))
+    # Set TALABS flag (0x20) and write custom X/Y/Z axis labels at fcatxt (offset 232..262)
+    raw[0] |= 0x20
+    raw[232:262] = b"cm-1\x00%T\x00\x00".ljust(30, b"\x00")
+    res = parse_grams_spc_bytes(bytes(raw), "talabs.spc")
+    assert len(res) == 1
+    assert res[0].y_scale == "TR_PERCENT"
+
+    # Interferogram (fytype=1) must be refused
+    raw_ifg = encode_grams_spc_bytes(wn, y, fytype=1)
+    with pytest.raises(ValueError, match="interferogram"):
+        parse_grams_spc_bytes(raw_ifg, "ifg.spc")
+
+
+def test_r2_jcamp_concatenated_two_blocks(tmp_path: Path):
+    """Concatenated two-block JCAMP-DX (two independent ##TITLE=..##END= blocks) must yield 2 spectra."""
+    wn = np.linspace(600.0, 4000.0, 35)
+    y1 = 0.85 * (10.0 ** (-0.5 * _synthetic_ftir_peaks(wn)))
+    y2 = 0.90 * (10.0 ** (-0.4 * _synthetic_ftir_peaks(wn)))
+
+    def _mk_block(label: str, vals: np.ndarray) -> str:
+        lines = [
+            "##TITLE=Polymer Reference",
+            "##JCAMP-DX=4.24",
+            "##DATA TYPE=INFRARED SPECTRUM",
+            "##XUNITS=1/CM",
+            "##YUNITS=Reflectance",
+            f"##YLABEL={label}",
+            f"##FIRSTX={wn[0]:.2f}",
+            f"##LASTX={wn[-1]:.2f}",
+            f"##NPOINTS={wn.size}",
+            "##XFACTOR=1.0",
+            "##YFACTOR=1.0",
+            "##XYDATA=(X++(Y..Y))",
+        ]
+        for x, v in zip(wn, vals):
+            lines.append(f"{x:.2f} {v:.6f}")
+        lines.append("##END=")
+        return "\n".join(lines)
+
+    jdx_path = tmp_path / "two_block_reflectance.jdx"
+    jdx_path.write_text(
+        _mk_block("Diffuse-only reflectance", y1) + "\n" + _mk_block("Hemispherical reflectance", y2) + "\n",
+        encoding="utf-8",
+    )
+    sps = load_spectrum_collection(jdx_path)
+    assert len(sps) == 2
+    assert all(sp.source_unit == "REFLECTANCE" for sp in sps)

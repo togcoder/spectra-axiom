@@ -545,3 +545,44 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
   - **`bench/arena.py read`:** `16/16`.
   - **`pytest -q`:** `201 passed`.
 - **Quyết định:** **GIỮ** (chờ hoàn tất Bước 3 và chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới).
+
+
+---
+
+## 15. Lượt 2 — Bước 3: Sửa nguyên nhân gốc toàn bộ 9 tệp DEV `REFUSED` (`F048`–`F051`, `F080`, `F081`, `F103`–`F105`) & bổ sung kiểm thử đơn vị
+
+- **Phân tích nguyên nhân gốc theo đặc tả định dạng mở:**
+  1. **PerkinElmer PEPE nhị phân (`F048`–`F051`):** Trong phần mềm PerkinElmer Spectrum 10 / Frontier, cả 2 khối thành viên `35714` (`0x8B82`) và `35715` (`0x8B83`) bên trong container `120` đều ghi độ dài `int32` dư chính xác `+4` byte (tính cả trường độ dài). Trước đây mã chỉ xử lý trường hợp đuôi 8 byte (`35715` ngắn 10 byte như `F044`–`F047`); khi `35715` chứa khối siêu dữ liệu mở rộng dài ~700 byte (`F048`–`F051`), con trỏ lệch +4 byte đâm vào giữa header của `35715` gây báo lỗi `Truncated PerkinElmer PEPE inner block (id=0, len=816402)`.
+     - **Sửa tổng quát (`_parse_pepe_binary`):** Khi kết thúc khối `35714` mà chưa chạm `container_end`, kiểm tra tại `inner_pos - 4` xem có đúng khối `35715` (`0x8B83`) với `nxt_len >= 4` và đầu cuối khai báo `(inner_pos - 4) + 6 + nxt_len` khớp chính xác `container_end` hoặc `container_end + 4` hay không. Nếu khớp thì giải mã `35715` tới `container_end`; mọi sai lệch hoặc cắt cụt vẫn bị từ chối chặt.
+  2. **Agilent/Varian FPA (`F080` `mosaic.dmt` + `.dmd` & `F081` `tile.dat` + `.bsp`):**
+     - Theo đặc tả Agilent/Varian Resolutions Pro (tham chiếu `agilent-ir-formats` MIT / `spectrochempy` CeCILL-B), các tệp khối FPA `.dmd` / `.dat` chuẩn dùng phần đầu 1,020 byte (255 × `int32`) điền toàn `0x00` thay vì magic `0x00 72 47 00`, kích thước mỗi ô vuông suy trực tiếp từ `sqrt((len(raw) - 1020) / (4 * nb))` với `nb` lấy từ tệp đồng hành `.dmt` / `.bsp` / `.hdr`.
+     - **Sửa tổng quát (`vendor_io.py` & `opus_io.py`):** Bổ sung hỗ trợ phần đầu 1,020 byte toàn `0x00` trong `_validate_agilent_fpa_binary_cube` (kèm kiểm tra chặt bội số `4 * nb`, số pixel là số chính phương khi không có `.hdr`, và từ chối payload toàn `0.0`), bổ sung nhận diện và định tuyến `.dat` có tệp đồng hành `.bsp`/`.hdr` (`is_agilent_fpa_entry_file`, `parse_agilent_fpa_file`, `_condition_raw_vendor`).
+  3. **JASCO ASCII (`F103`–`F105`, `LOCALE 1040` dấu phẩy thập phân châu Âu & footer `##### Extended Information`):**
+     - Tệp xuất văn bản JASCO Spectra Manager gồm phần header cặp khóa-giá trị phân tách bằng tab (`ORIGIN\tJASCO`, `LOCALE\t1040`, `XUNITS\t1/CM`, `YUNITS\tABSORBANCE`, `NPOINTS\t3632`, `XYDATA`), dữ liệu dùng dấu phẩy thập phân, và phần chân trang `##### Extended Information` (`[Comments]`, `[Detailed Information]`, `[Measurement Information]`).
+     - **Sửa tổng quát (`parse_tabular_spectrum_bytes`):** Hỗ trợ đầy đủ cặp metadata header JASCO (`NPOINTS`, `XUNITS`, `YUNITS`, `LOCALE`, `XYDATA`), kiểm tra nghiêm ngặt `len(numeric_lines) == declared_npoints` (chặn cắt cụt), hỗ trợ chuyển đổi `XUNITS` bước sóng (`nm`/`um`) sang `cm⁻¹` khi có, và đọc sạch chân trang `##### Extended Information` (trích `RES`, `SCANS`, `ACC`, `INCIDENCE_ANGLE_DEG`, `INS` và vẫn từ chối byte hỏng/`\ufffd`).
+- **Kiểm thử đơn vị bổ sung (`tests/test_side_files.py`, +6 test mới → 207 test tổng):**
+  - `test_r2_detect_y_scale_physics_and_ambiguous_refusal` (phân loại hình dạng `AB`/`TR_FRACTION`/`TR_PERCENT`, từ chối 7 ca `AMBIGUOUS`, chống rò rỉ tên file `ABS_...`)
+  - `test_r2_pepe_35714_35715_overcount_and_truncation`
+  - `test_r2_agilent_fpa_zero_header_dmd_mosaic_and_dat_bsp` (kèm từ chối header hỏng & payload toàn 0)
+  - `test_r2_jasco_ascii_locale_1040_and_extended_footer` (kèm từ chối cắt cụt `NPOINTS`)
+  - `test_r2_grams_spc_talabs_and_interferogram_refusal`
+  - `test_r2_jcamp_concatenated_two_blocks`
+- **Kết quả kiểm chứng sau Bước 3 (trên DEV `n = 109`, `--cache /tmp/r1_equiv_cache`):**
+  - **DEV (`n = 109`):** `OK = 108/109 (99.1%)`, `REFUSED = 0`, `SILENT_WRONG = 1` (duy nhất `F041` do lỗi đáp án Lượt 1 đã chứng minh ở mục 14; `0` lỗi mã nguồn), `CRASH = 0`.
+  - **Theo hãng trên DEV (`n = 109`):**
+    | Hãng / Định dạng | Tổng | OK | REFUSED | SILENT | CRASH | Tỉ lệ OK |
+    |---|---:|---:|---:|---:|---:|---:|
+    | Agilent/Varian | 9 | 9 | 0 | 0 | 0 | 100.0% |
+    | Bruker | 17 | 17 | 0 | 0 | 0 | 100.0% |
+    | Galactic/GRAMS | 8 | 8 | 0 | 0 | 0 | 100.0% |
+    | JASCO | 14 | 14 | 0 | 0 | 0 | 100.0% |
+    | JCAMP-DX | 23 | 23 | 0 | 0 | 0 | 100.0% |
+    | PerkinElmer | 16 | 15 | 0 | 1* | 0 | 93.8% |
+    | Shimadzu | 6 | 6 | 0 | 0 | 0 | 100.0% |
+    | Thermo OMNIC | 16 | 16 | 0 | 0 | 0 | 100.0% |
+    | **Tổng cộng** | **109** | **108** | **0** | **1*** | **0** | **99.1%** |
+    *(1\* là `F041` — lỗi bộ sinh đáp án Lượt 1 đọc sai đơn vị lịch sử `%T` thay vì đơn vị hiện hành `b35704 = 'A'`, giữ nguyên không sửa `bench/side_files_truth.json` theo giới hạn tệp Lượt 2.)*
+  - **`--corrupt` (`seed=20261231, n=59`):** `REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+  - **`bench/arena.py read`:** `16/16`.
+  - **`pytest -q`:** `207 passed`.
+- **Trạng thái:** Hoàn tất 3 bước Lượt 2 trên DEV (`n = 109`, chưa từng tải hay chạm vào 56 tệp HELD-OUT mới `F201`–`F256`); **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới**.

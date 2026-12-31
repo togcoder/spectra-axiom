@@ -12,6 +12,7 @@ Supports 100% offline, memory-bounded decoding (<= 2x file size, strict offset b
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 import re
 import struct
 from typing import Any
@@ -911,15 +912,19 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
                     raise ValueError(f"Truncated PerkinElmer PEPE inner block (id={ib_id}, len={ib_len}): {filename}")
                 _parse_member_block(ib_id, raw[inner_pos : inner_pos + ib_len])
                 inner_pos += ib_len
-                # PerkinElmer Frontier firmware quirk: block 35714 length over-counts 4 bytes into 35715's header,
-                # leaving an exact 8-byte 35715 tail (\x00\x00\x12u...) before container_end.
-                if (
-                    ib_id == 35714
-                    and container_end - inner_pos == 8
-                    and raw[inner_pos : inner_pos + 4] == b"\x00\x00\x12u"
-                ):
-                    inner_pos = container_end
-                    break
+                # PerkinElmer Spectrum 10 / Frontier firmware quirk: member blocks 35714 (0x8B82) and 35715 (0x8B83)
+                # over-count their declared int32 length by exact +4 bytes (counting the length field itself).
+                # When 35715 immediately follows 35714 inside the container, 35715's header begins at inner_pos - 4
+                # and its declared end aligns with container_end + 4 (or container_end).
+                if ib_id == 35714 and inner_pos < container_end and (inner_pos - 4) >= pos:
+                    if (inner_pos - 4) + 6 <= container_end:
+                        nxt_id, nxt_len = struct.unpack_from("<Hi", raw, inner_pos - 4)
+                        if nxt_id == 35715 and nxt_len >= 4:
+                            nxt_decl_end = (inner_pos - 4) + 6 + nxt_len
+                            if nxt_decl_end in (container_end, container_end + 4):
+                                _parse_member_block(35715, raw[inner_pos + 2 : container_end])
+                                inner_pos = container_end
+                                break
             pos = container_end
             continue
 
@@ -1190,7 +1195,17 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
     header_cols: list[str] = []
     numeric_lines: list[str] = []
     y_hint = ""
+    x_units_hdr = ""
     vendor_tag = ""
+    declared_npoints: int | None = None
+
+    _META_PAIR_KEYS = {
+        "TITLE", "DATA TYPE", "ORIGIN", "OWNER", "DATE", "TIME",
+        "SPECTROMETER/DATA SYSTEM", "LOCALE", "RESOLUTION", "DELTAX",
+        "XUNITS", "YUNITS", "YUNIT", "XLABEL", "YLABEL", "FILETYPE",
+        "FIRSTX", "LASTX", "NPOINTS", "FIRSTY", "MAXY", "MINY",
+        "DISPLAYDIRECTION", "PEAKDIRECTION", "Y-AXIS", "Y AXIS", "ORDINATE",
+    }
 
     # Separate metadata header lines from numeric data rows (supports both '.' and European ',' decimals)
     num_row_re = re.compile(
@@ -1199,6 +1214,7 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
     nonfinite_tok_re = re.compile(r"(?:^|[\s,;])[-+]?(?:nan|inf|infinity)(?:$|[\s,;])", re.IGNORECASE)
     started_data = False
     trailing_comment_only = False
+    in_vendor_footer = False
     for line in lines:
         s = line.strip()
         if not s:
@@ -1208,10 +1224,42 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
             numeric_lines.append(s)
             continue
         if started_data:
-            if nonfinite_tok_re.search(s):
+            if not in_vendor_footer and nonfinite_tok_re.search(s):
                 raise ValueError(f"Non-finite (NaN/Inf) data row detected in tabular file {filename}: {s[:60]!r}")
             if not trailing_comment_only and num_row_re.match(s):
                 numeric_lines.append(s)
+                continue
+            # JASCO Spectra Manager ASCII extended metadata footer ('##### Extended Information')
+            if s.startswith("#####") and "\ufffd" not in s:
+                trailing_comment_only = True
+                in_vendor_footer = True
+                continue
+            if in_vendor_footer:
+                if "\ufffd" in s:
+                    raise ValueError(f"Corrupted UTF-8 bytes in tabular vendor footer of {filename}: {s[:60]!r}")
+                # Extract instrument metadata from structured footer lines (e.g. 'Resolution\t4 cm-1')
+                if "\t" in s:
+                    fk, fv = (part.strip() for part in s.split("\t", 1))
+                    fk_up = fk.upper()
+                    if fv:
+                        if fk_up == "RESOLUTION" and "RES" not in meta:
+                            m_f = re.search(r"(\d+(?:[.,]\d+)?)", fv)
+                            if m_f:
+                                meta["RES"] = float(m_f.group(1).replace(",", "."))
+                        elif fk_up in ("ACCUMULATION", "SCANS") and "SCANS" not in meta:
+                            m_i = re.search(r"(\d+)", fv)
+                            if m_i:
+                                meta["SCANS"] = int(m_i.group(1))
+                        elif fk_up == "ACCESSORY" and "ACC" not in meta:
+                            meta["ACC"] = fv
+                        elif fk_up == "INCIDENT ANGLE" and "INCIDENCE_ANGLE_DEG" not in meta:
+                            m_f = re.search(r"(\d+(?:[.,]\d+)?)", fv)
+                            if m_f:
+                                meta["INCIDENCE_ANGLE_DEG"] = float(m_f.group(1).replace(",", "."))
+                        elif fk_up == "MODEL NAME" and "INS" not in meta:
+                            meta["INS"] = fv
+                        elif fk_up == "VERTICAL AXIS" and not y_hint:
+                            y_hint = fv
                 continue
             # Allow only clean comment footers (starting with '#') after data ends; reject arbitrary garbage/truncation
             if s.startswith("#") and "\ufffd" not in s:
@@ -1230,15 +1278,19 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         elif "BRUKER" in up:
             vendor_tag = "Bruker"
 
+        if up in ("XYDATA", "XYPOINTS", "#DATA"):
+            header_cols = []
+            continue
+
         # Key-value metadata extraction (resolution, scans, crystal, aperture, angle, explicit Y units)
         kv = re.match(r"^[#;\s]*([A-Za-z0-9 _/\-]{2,32})\s*[:=]\s*(.+)$", s)
         if kv:
             k_norm = kv.group(1).strip().upper()
             v_str = kv.group(2).strip()
             if "RESOLUTION" in k_norm or k_norm == "RES":
-                m_f = re.search(r"(\d+(?:\.\d+)?)", v_str)
+                m_f = re.search(r"(\d+(?:[.,]\d+)?)", v_str)
                 if m_f:
-                    meta["RES"] = float(m_f.group(1))
+                    meta["RES"] = float(m_f.group(1).replace(",", "."))
             elif "SCAN" in k_norm:
                 m_i = re.search(r"(\d+)", v_str)
                 if m_i:
@@ -1248,24 +1300,45 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
             elif "APERTURE" in k_norm:
                 meta["APT"] = v_str
             elif "ANGLE" in k_norm:
-                m_f = re.search(r"(\d+(?:\.\d+)?)", v_str)
+                m_f = re.search(r"(\d+(?:[.,]\d+)?)", v_str)
                 if m_f:
-                    meta["INCIDENCE_ANGLE_DEG"] = float(m_f.group(1))
+                    meta["INCIDENCE_ANGLE_DEG"] = float(m_f.group(1).replace(",", "."))
             elif "INSTRUMENT" in k_norm or "SPECTROMETER" in k_norm:
                 meta["INS"] = v_str
             elif "TITLE" in k_norm or "SAMPLE" in k_norm:
                 meta["SNM_DECODED"] = v_str
+            elif k_norm == "NPOINTS":
+                m_i = re.search(r"(\d+)", v_str)
+                if m_i:
+                    declared_npoints = int(m_i.group(1))
+            elif k_norm == "XUNITS":
+                x_units_hdr = v_str
             elif any(tok in k_norm for tok in ("YUNIT", "YUNITS", "YLABEL", "Y-AXIS", "Y AXIS", "ORDINATE", "FILETYPE", "DATA TYPE")):
                 y_hint = v_str
         else:
-            # Candidate 2-column metadata pair (e.g. Agilent MicroLab 'YLabel,Absorbance') or column header row
+            # Candidate 2-column metadata pair (e.g. JASCO 'YUNITS\tABSORBANCE', Agilent 'YLabel,Absorbance') or column header
             delim_try = _sniff_delimiter([s])
             cols = [c.strip().strip('"').strip("'") for c in (s.split(delim_try) if delim_try else s.split())]
             if len(cols) >= 2:
                 c0_up = cols[0].upper()
-                if c0_up in ("YLABEL", "YUNIT", "YUNITS", "FILETYPE", "Y-AXIS", "Y AXIS", "ORDINATE", "DATA TYPE"):
-                    if cols[1]:
-                        y_hint = cols[1]
+                if c0_up in _META_PAIR_KEYS:
+                    v_pair = cols[1].strip()
+                    if c0_up in ("YLABEL", "YUNIT", "YUNITS", "FILETYPE", "Y-AXIS", "Y AXIS", "ORDINATE") and v_pair:
+                        y_hint = v_pair
+                    elif c0_up == "XUNITS" and v_pair:
+                        x_units_hdr = v_pair
+                    elif c0_up == "NPOINTS" and v_pair:
+                        m_i = re.search(r"(\d+)", v_pair)
+                        if m_i:
+                            declared_npoints = int(m_i.group(1))
+                    elif c0_up == "LOCALE" and v_pair:
+                        meta["LOCALE"] = v_pair
+                    elif c0_up == "TITLE" and v_pair:
+                        meta["SNM_DECODED"] = v_pair
+                    elif c0_up == "RESOLUTION" and v_pair:
+                        m_f = re.search(r"(\d+(?:[.,]\d+)?)", v_pair)
+                        if m_f:
+                            meta["RES"] = float(m_f.group(1).replace(",", "."))
                 else:
                     header_cols = cols
 
@@ -1273,6 +1346,10 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         raise ValueError(f"Tabular file {filename} yielded fewer than 10 numeric data rows.")
     if len(numeric_lines) > MAX_VENDOR_POINTS:
         raise ValueError(f"Tabular file {filename} exceeds maximum point limit ({MAX_VENDOR_POINTS}).")
+    if declared_npoints is not None and len(numeric_lines) != declared_npoints:
+        raise ValueError(
+            f"Tabular file {filename} point count mismatch ({len(numeric_lines)} vs declared NPOINTS={declared_npoints})."
+        )
 
     if vendor_tag:
         meta["vendor"] = vendor_tag
@@ -1310,6 +1387,15 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
 
     arr = np.asarray(rows_parsed, dtype=np.float64)
     wn = arr[:, 0]
+    xu_up = x_units_hdr.strip().upper()
+    if xu_up in ("NM", "NANOMETER", "NANOMETERS"):
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Non-positive nanometer wavelength in tabular file {filename}")
+        wn = 1e7 / wn
+    elif xu_up in ("UM", "MICROMETER", "MICROMETERS", "MICRON", "MICRONS", "\xb5M"):
+        if np.any(wn <= 0.0):
+            raise ValueError(f"Non-positive micrometer wavelength in tabular file {filename}")
+        wn = 1e4 / wn
     n_spec = min(arr.shape[1] - 1, MAX_COLLECTION_SPECTRA)
 
     results: list[RawVendorSpectrum] = []
@@ -2240,11 +2326,30 @@ def _validate_agilent_fpa_binary_cube(
     if len(raw) < header_offset:
         raise ValueError(f"Truncated Agilent FPA binary cube header ({len(raw)} < {header_offset}): {filename}")
     if header_offset == 1020:
-        if raw[:4] != b"\x00rG\x00":
+        if raw[:4] == b"\x00rG\x00":
+            hdr_nx, hdr_ny = struct.unpack_from("<HH", raw, 24)
+            hdr_nb_raw = struct.unpack_from("<I", raw, 8)[0]
+            hdr_nb = (hdr_nb_raw >> 8) if (hdr_nb_raw > 0 and (hdr_nb_raw & 0xFF) == 0) else 0
+        elif raw[:1020] == b"\x00" * 1020:
+            # Classic Agilent/Varian Resolutions Pro 255-int32 (1020-byte) zero-padded header:
+            # band count comes from companion .dmt/.bsp/.hdr and each square FPA tile has side = sqrt(n_pix).
+            if expected_nb is None or expected_nb < 4:
+                raise ValueError(f"Missing expected band count for zero-header Agilent FPA cube: {filename}")
+            payload_bytes = len(raw) - header_offset
+            if payload_bytes <= 0 or (payload_bytes % (4 * expected_nb)) != 0:
+                raise ValueError(f"Truncated or misaligned zero-header Agilent FPA cube: {filename}")
+            n_pix = payload_bytes // (4 * expected_nb)
+            if expected_nx is not None and expected_ny is not None:
+                hdr_nx, hdr_ny, hdr_nb = expected_nx, expected_ny, expected_nb
+            else:
+                side = math.isqrt(n_pix)
+                if side < 1 or side * side != n_pix:
+                    raise ValueError(
+                        f"Non-square pixel count ({n_pix}) in zero-header Agilent FPA cube: {filename}"
+                    )
+                hdr_nx, hdr_ny, hdr_nb = side, side, expected_nb
+        else:
             raise ValueError(f"Invalid Agilent FPA binary cube magic: {filename}")
-        hdr_nx, hdr_ny = struct.unpack_from("<HH", raw, 24)
-        hdr_nb_raw = struct.unpack_from("<I", raw, 8)[0]
-        hdr_nb = (hdr_nb_raw >> 8) if (hdr_nb_raw > 0 and (hdr_nb_raw & 0xFF) == 0) else 0
     else:
         hdr_nx, hdr_ny, hdr_nb = 0, 0, 0
 
@@ -2266,21 +2371,42 @@ def _validate_agilent_fpa_binary_cube(
     arr = np.frombuffer(raw, dtype="<f4", count=nx * ny * nb, offset=header_offset).astype(np.float64)
     if not np.all(np.isfinite(arr)):
         raise ValueError(f"Non-finite (NaN/Inf) intensity values in Agilent FPA cube: {filename}")
+    if np.all(arr == 0.0):
+        raise ValueError(f"All-zero intensity payload in Agilent FPA cube: {filename}")
     # BSQ (nb, ny, nx), flip Y axis to match standard Agilent image row order -> (ny, nx, nb)
     cube = arr.reshape((nb, ny, nx))[:, ::-1, :].transpose(1, 2, 0).copy()
     return cube, nx, ny, nb
 
 
+def is_agilent_fpa_entry_file(path: str | Any, head: bytes = b"") -> bool:
+    """Return True if path is an Agilent/Varian FPA entry file (.seq, .dmt, or .dat with .bsp/.hdr companion)."""
+    from pathlib import Path
+
+    file_path = Path(path)
+    ext = file_path.suffix.lower()
+    if ext in (".seq", ".dmt"):
+        return True
+    if ext == ".dat":
+        if head[:4] == b"\x00rG\x00":
+            return True
+        if file_path.parent.is_dir():
+            stem_lower = file_path.stem.lower()
+            for sib in file_path.parent.iterdir():
+                if sib.is_file() and sib.stem.lower() == stem_lower and sib.suffix.lower() in (".bsp", ".hdr"):
+                    return True
+    return False
+
+
 def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
-    """Zero-dependency clean-room parser for Agilent/Varian FPA `.seq` (single tile) and `.dmt` (mosaic) datasets."""
+    """Zero-dependency clean-room parser for Agilent/Varian FPA `.seq`, `.dmt` (mosaic), and `.dat` (single tile) datasets."""
     from pathlib import Path
 
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Agilent FPA file not found: {file_path}")
     ext = file_path.suffix.lower()
-    if ext not in (".seq", ".dmt"):
-        raise ValueError(f"Not an Agilent FPA .seq/.dmt entry file: {file_path.name}")
+    if ext not in (".seq", ".dmt", ".dat"):
+        raise ValueError(f"Not an Agilent FPA .seq/.dmt/.dat entry file: {file_path.name}")
 
     raw_primary = file_path.read_bytes()
     ole_meta: dict[str, Any] | None = None
@@ -2302,9 +2428,12 @@ def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
         seq_vals = np.frombuffer(raw_primary, dtype="<f4", offset=1020)
         if not np.all(np.isfinite(seq_vals)):
             raise ValueError(f"Non-finite (NaN/Inf) values in Agilent FPA .seq file: {file_path.name}")
-    else:  # .dmt
+    elif ext == ".dmt":
         streams = _parse_ole2_cfbf(raw_primary, file_path.name)
         ole_meta = _parse_agilent_ole2_meta(streams, file_path.name)
+    else:  # .dat single-tile cube (validated strictly against companion .bsp/.hdr below)
+        if len(raw_primary) < 1020:
+            raise ValueError(f"Truncated Agilent FPA .dat header ({len(raw_primary)} < 1020): {file_path.name}")
 
     # 2. Case-insensitive companion lookup in parent directory
     stem_lower = file_path.stem.lower()
@@ -2331,7 +2460,9 @@ def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
             if m:
                 dmd_tiles[(int(m.group(1)), int(m.group(2)))] = sib
 
-    if ext == ".seq" and bsp_path is not None:
+    if ext == ".dat":
+        dat_path = file_path
+    if ext in (".seq", ".dat") and bsp_path is not None:
         bsp_streams = _parse_ole2_cfbf(bsp_path.read_bytes(), bsp_path.name)
         ole_meta = _parse_agilent_ole2_meta(bsp_streams, bsp_path.name)
 
@@ -2427,7 +2558,7 @@ def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
         raise ValueError(f"Agilent FPA pixel count ({n_pixels}) exceeds limit ({MAX_COLLECTION_SPECTRA}): {file_path.name}")
     flat_y = cube.reshape((n_pixels, nb))
     y_scale = detect_y_scale(flat_y[0], y_hint or "AB", wavenumbers=wn)
-    vfmt = "agilent_fpa_seq" if ext == ".seq" else "agilent_fpa_dmt"
+    vfmt = "agilent_fpa_seq" if ext == ".seq" else ("agilent_fpa_dat" if ext == ".dat" else "agilent_fpa_dmt")
 
     out: list[RawVendorSpectrum] = []
     for idx in range(n_pixels):
@@ -2481,7 +2612,7 @@ def load_multi_vendor_file(path: str | Any) -> list[RawVendorSpectrum]:
     from pathlib import Path
 
     p = Path(path)
-    if p.suffix.lower() in (".seq", ".dmt"):
+    if is_agilent_fpa_entry_file(p):
         return parse_agilent_fpa_file(p)
     raw = p.read_bytes()
     return load_multi_vendor_bytes(raw, filename=p.name)
