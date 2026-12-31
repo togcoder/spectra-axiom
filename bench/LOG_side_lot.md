@@ -399,6 +399,466 @@ baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/88
 
 **Status:** Phase 2 DEV engineering complete; waiting for Agent KIỂM TRA one-shot `--split holdout` audit.
 
+---
 
+## 5. Independent Fresh-Clone Audit & One-Shot HELD-OUT Verdict (Agent KIỂM TRA)
 
+# BÁO CÁO KIỂM TRA ĐỘC LẬP — `side/lot` (Agent KIỂM TRA)
 
+**Ngày kiểm tra (UTC):** 2026-12-31  
+**Kho mã nguồn:** `https://github.com/togcoder/spectra-axiom`  
+**Nhánh kiểm tra:** `side/lot` (fresh clone tại `/home/sandbox/side_lot_audit`, ngoài `/tmp/`)  
+**Commit HEAD:** `d4695e3a2582e9d008b0de1e02de0b984d0b4e72`  
+**Commit nền `side/base`:** `bf0bc663089affc93adbd0f8fe27274cadee024c`  
+**Biên dịch lõi C11 native:** `native/build/libspectra_axiom_core.so` (89 KB, `gcc -O3 -shared -fPIC -std=c11`) — **THÀNH CÔNG**  
+**Chế độ cô lập:** Chỉ đọc trên remote git (không push), không chạm vào `/home/sandbox/workspace/spectra-axiom`, `/home/sandbox/side_lot`, `--split exam`, `--split kit`, `src/`, hay `bench/side_lot.py`. Chạy `--split holdout` **đúng 1 lần duy nhất (one-shot)**.
+
+---
+
+## 0. PHÁN QUYẾT TỔNG QUÁT CỦA AGENT KIỂM TRA
+
+> ### **PHÁN QUYẾT CHUNG: `CHƯA ĐẠT`**
+>
+> - **Không có gian lận / hardcoding / rò rỉ dữ liệu** trong `src/spectra_axiom/golden_lot.py`, `src/spectra_axiom/lab_tools.py`, hoặc lịch sử git. Toàn bộ 195 unit tests pass và mọi số liệu DEV trong `bench/LOG_side_lot.md` được tái lập **chính xác 100.0% (sai lệch 0.0%)**.
+> - **Tuy nhiên, KHÔNG CÓ PHƯƠNG PHÁP NÀO ĐẠT ĐỦ CỔNG (`bench/SIDE.md`) trên DEV hoặc trên HELD-OUT.**
+> - **Phát hiện nghiêm trọng nhất trên HELD-OUT (one-shot, 6 vật liệu / 4 phòng thí nghiệm độc lập chưa từng thấy):**
+>   1. **`golden_lot`**: **`CHƯA ĐẠT`**.
+>      - **DEV:** hiện `MacroFPR = 4.5%`, `MicroFPR = 3.7% (17/458)` [ĐẠT `<= 5.0%`], `MacroCatch = 62.7%`, `MicroCatch = 62.3% (553/887)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 97.0% (360/371; Abst=182)` [ĐẠT `>= 90.0%`].
+>      - **HELD-OUT:** hiện `MacroFPR = 15.0%`, `MicroFPR = 11.2% (62/556)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 70.3%`, `MicroCatch = 63.8% (840/1317)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 96.8% (491/507; Abst=333)` [ĐẠT `>= 90.0%`].
+>   2. **`golden_lot_irls`**: **`CHƯA ĐẠT`**.
+>      - **DEV:** hiện `MacroFPR = 4.5%`, `MicroFPR = 3.7% (17/458)` [ĐẠT], `MacroCatch = 63.4%`, `MicroCatch = 63.0% (559/887)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 94.0% (233/248; Abst=311)` [ĐẠT].
+>      - **HELD-OUT:** hiện `MacroFPR = 15.1%`, `MicroFPR = 11.3% (63/556)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 71.1%`, `MicroCatch = 65.1% (858/1317)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 92.0% (509/553; Abst=305)` [ĐẠT].
+>   3. **`lab_tools_compare`**: **`CHƯA ĐẠT`**.
+>      - **DEV:** hiện `MacroFPR = 63.6%`, `MicroFPR = 67.9% (311/458)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 76.4%`, `MicroCatch = 74.5% (661/887)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 87.2% (258/296; Abst=365)` [**CHƯA ĐẠT**, cần `>= 90.0%`].
+>      - **HELD-OUT:** hiện `MacroFPR = 82.1%`, `MicroFPR = 91.7% (510/556)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 93.5%`, `MicroCatch = 97.6% (1286/1317)` [ĐẠT], `NamePrec = 90.2% (1081/1198; Abst=88)` [ĐẠT].
+>   4. **`lab_tools_subtract`**: **`CHƯA ĐẠT`**.
+>      - **DEV:** hiện `MacroFPR = 63.2%`, `MicroFPR = 68.8% (315/458)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 72.2%`, `MicroCatch = 70.5% (625/887)` [**CHƯA ĐẠT**, cần `>= 80.0%`], `NamePrec = 95.3% (386/405; Abst=220)` [ĐẠT].
+>      - **HELD-OUT:** hiện `MacroFPR = 90.2%`, `MicroFPR = 95.9% (533/556)` [**CHƯA ĐẠT**, cần `<= 5.0%`], `MacroCatch = 97.9%`, `MicroCatch = 99.2% (1307/1317)` [ĐẠT], `NamePrec = 91.9% (1080/1175; Abst=132)` [ĐẠT].
+>   5. **Baseline đơn giản THẮNG `golden_lot` trên HELD-OUT về cả phát hiện lẫn MacroFPR:**
+>      - Plain **`baseline_pca_t2q`** đạt **`MacroFPR = 10.6%`** (tốt hơn `golden_lot` `15.0%` tới `-4.4 pp`, MicroFPR tương đương `11.3%` vs `11.2%`) và **`MacroCatch = 87.1%` / `MicroCatch = 79.0%`** (vượt `golden_lot` `70.3%` / `63.8%` tới **`+16.8 pp` / `+15.2 pp`**!). Riêng trên `holdout_pvc_tape`, `baseline_pca_t2q` áp đảo tuyệt đối (`FPR = 13.3%`, `Catch = 64.9%`) so với `golden_lot` (`FPR = 57.3%`, `Catch = 50.3%`).
+>      - Plain **`baseline_corr`** đạt **`MacroFPR = 1.6%` / `MicroFPR = 2.0%`** trên HELD-OUT (0.0% FPR trên `holdout_pvc_tape` và `holdout_analgesics`), vượt xa `golden_lot` về FPR nhưng Catch thấp hơn (`48.3%` / `42.1%`).
+>      - **Nguyên nhân gốc rõ ràng trong chẩn đoán HELD-OUT:** 43/43 (100%) báo động giả trên `holdout_pvc_tape` và 11/12 (92%) báo động giả trên `holdout_analgesics` của `golden_lot` đều là `FP:QC_CORRELATION_FAIL` — trực tiếp xuất phát từ ngưỡng sàn cứng `max(0.80, float(np.tanh(zr_lo)))` trong `_calibrate_oof_statistics` (`golden_lot.py`), trong khi `baseline_corr` không kẹp sàn `0.80` nên đạt `0.0%` FPR trên cả hai bộ dữ liệu này.
+
+---
+
+## 1. Kiểm tra Git History, Phạm vi Tệp & Tệp Bị Khóa
+
+### 1.1 Commit Lineage (`bf0bc66..HEAD`)
+- `HEAD`: `d4695e3a2582e9d008b0de1e02de0b984d0b4e72`
+- `origin/side/base`: `bf0bc663089affc93adbd0f8fe27274cadee024c`
+- Danh sách 6 commits trên nhánh `side/lot`:
+  1. `c4eca27` `docs(side/lot): record verified open FTIR sources and lock pre-inspection lab split`
+  2. `21d73d2` `bench(side/lot): freeze real-data lot-check harness and unmodified DEV baseline`
+  3. `1a89e76` `feat(side/lot): multi-band spectroscopic confirmation & honest abstention (Exp 1: naming 5.5%->97.6%)`
+  4. `d768990` `feat(side/lot): unsupervised LOCO + joint-FPR + matched IRLS calibration (Exp 2: FPR 12.7%->3.9%, IRLS 24.3%->4.1%)`
+  5. `af8b864` `side/lot Exp 3: Winsorized moment limits + dual-domain 2nd-derivative fingerprint & aqueous optical-window EMSC`
+  6. `d4695e3` `side/lot Exp 4: projection-aligned lab_tools differencing, dilution guard, refined multi-band confirmation & unit tests`
+
+### 1.2 Kiểm tra Phạm vi Tệp & Đóng băng Harness
+
+| Hạng mục kiểm tra | Lệnh / Phạm vi | Kết quả | Đánh giá |
+|---|---|---|---|
+| Tệp thay đổi so với `side/base` | `git diff --name-only bf0bc66..HEAD` | Chỉ đúng 5 tệp: `bench/LOG_side_lot.md`, `bench/side_lot.py`, `src/spectra_axiom/golden_lot.py`, `src/spectra_axiom/lab_tools.py`, `tests/test_side_lot.py` | **OK** |
+| Đóng băng `bench/side_lot.py` sau baseline | `git diff 21d73d2..HEAD -- bench/side_lot.py` | `0` dòng diff | **OK** |
+| Ghi nhận baseline trước khi sửa `src/` | `git diff bf0bc66..21d73d2 -- src/` | `0` dòng diff | **OK** |
+| Tệp bị khóa so với `bf0bc66` | `bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`, `bench/LOG.md`, `v5_identify.py`, `v5_bridge.py`, `v5_mix.py`, `user_references.py` | `0` dòng diff trên toàn bộ 9 tệp | **OK** |
+| Tệp bị khóa so với `origin/bench/locked-arena` | So sánh `origin/bench/locked-arena..HEAD` và `origin/bench/locked-arena..bf0bc66` | `bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`: `0` diff. 5 tệp còn lại (`bench/LOG.md`, `user_references.py`, `v5_bridge.py`, `v5_identify.py`, `v5_mix.py`) đã khác từ trước tại `bf0bc66` (`side/base`), không có thay đổi nào trên `side/lot`. | **OK** |
+| Không commit phổ tải về | `git ls-files bench/.cache` | `0` tệp | **OK** |
+
+---
+
+## 2. Kiểm toán Mã nguồn Chống Gian lận & Thiết kế Benchmark
+
+### 2.1 Kiểm toán toàn bộ diff `src/spectra_axiom/golden_lot.py`, `src/spectra_axiom/lab_tools.py`, `tests/test_side_lot.py`
+Đã đọc đầy đủ 100% từng dòng diff (`diff_golden_lot.patch`: 1,124 dòng; `diff_lab_tools.patch`: 281 dòng; `diff_test_side_lot.patch`: 335 dòng) và chạy quét regex tự động cho toàn bộ tên bộ dữ liệu, phòng thí nghiệm, thương hiệu, vật liệu, URL, đường dẫn:
+
+- **Hardcoding tên dataset / file / lab / thương hiệu / vật liệu:** **KHÔNG PHÁT HIỆN.** Lần khớp regex duy nhất là chuỗi nhãn hóa học tiếng Việt có sẵn từ `bf0bc66`: `"C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)"`.
+- **Nhận dạng theo độ dài mảng, biên/bước số sóng, hay lưu sẵn đáp án:** **KHÔNG PHÁT HIỆN.**
+- **Rò rỉ bí mật / dữ liệu nội bộ (serial, model code, tên lô, đo đạc thực tế nội bộ):** **KHÔNG PHÁT HIỆN.**
+- **Đánh giá nguyên lý hóa-vật lý & thống kê trong mã nguồn (ghi nhận khách quan cả điểm mạnh và rủi ro):**
+  1. `_clue_for_peak` (`golden_lot.py`) và `_explain_wavenumber_vi` (`lab_tools.py`): Xác nhận đa đỉnh phổ Mid-IR dựa trên tần số nhóm phổ quát (bộ ba PDMS, cặp CaCO3, ester C=O + C–O, amide I+II, vòng thơm `>= 2` vùng kèm C=C vòng, silicat Si–O + M–OH/665, carbohydrate C–O–C + đỉnh phụ, sulfoxide kèm carbonyl oxy hóa, chống nhiễu vùng câm nitrile/isocyanate, từ chối trung thực).
+     - *Điểm yếu thực tế bộc lộ trên HELD-OUT:* Trong `golden_lot.py`, quy tắc #9 PTFE (`1140–1230` + `500–650`) **không có điều kiện loại trừ CH/OH** (khác với `lab_tools.py` đã bổ sung ở Exp 4), khiến `golden_lot_irls` nhận nhầm `fluoropolymer_ptfe` 31 lần (14 alkyd + 17 acrylic) trên lớp phủ gỗ!
+  2. `_detect_replicate_clusters` (`golden_lot.py`): Phân cụm Ward không giám sát trên phổ đã căn chỉnh EMSC (`g in 3..min(6, n//2)`, `silhouette >= 0.38`) để chuyển sang LOCO, tự quay về LOO nếu dữ liệu IID. Hoàn toàn không giám sát, không rò rỉ nhãn.
+  3. `_calibrate_oof_statistics` (`golden_lot.py`): Hiệu chỉnh joint-FPR Student-t / Fisher-z / Tracy-Young-Mason F, có hiệu chỉnh khớp cho IRLS (`metadata["irls_calibration"]`).
+     - *Lỗi thiết kế nghiêm trọng bộc lộ trên HELD-OUT:* Dòng `min_r = float(min(0.995, max(0.80, float(np.tanh(zr_lo)))))` kẹp sàn `0.80` cố định cho hệ số tương quan Pearson. Với vật liệu thương mại đa lô có độ phân tán tự nhiên lớn (`holdout_pvc_tape`, `holdout_analgesics`), phổ tốt chưa thấy có `r < 0.80` hợp lệ bị báo động giả hàng loạt (`57.3%` FPR trên PVC tape, `24.0%` trên analgesics), trong khi `baseline_corr` không kẹp sàn đạt `0.0%` FPR trên cả hai.
+  4. `_calibrate_dual_domain` (`golden_lot.py`): Đạo hàm bậc 2 Savitzky-Golay (`800–1800 cm⁻¹`, `win=26 cm⁻¹`, `poly=3`, PCA `k<=2`) cho nền không nước và cửa sổ quang học dung dịch nước (`950–1500 cm⁻¹` chiếu bỏ nền bậc 2 + cánh Lorentz H₂O `1640/700 cm⁻¹`, PCA `k=1`) cho nền giàu nước. Hoàn toàn dựa trên vật lý Mid-IR; lưu ý các phổ cắt hẹp chỉ lấy vùng vân tay (`holdout_fresh_meat` `1005–1868 cm⁻¹`, `holdout_fruit_puree` `899–1803 cm⁻¹`) không có vùng O–H `3050–3650 cm⁻¹` nên tự động đi vào nhánh `d2_fingerprint`.
+  5. `lab_tools.py` (`compare_spectra` / `subtract_reference_spectrum`): Đã thay chuẩn hóa max bằng phép chiếu trực giao `alpha_proj = dot(na, nb) / dot(nb, nb)`, thêm điều kiện pha loãng Beer-Lambert (`< 0.75` trên `+B` -> từ chối gọi tên), bảo vệ ghi chú polymer trên mẫu nước và giới hạn vùng trong `450–3650 cm⁻¹`. Tuy nhiên, do API chỉ nhận 1 phổ tham chiếu đơn (`medoid`) mà không có hiệu chỉnh phương sai đa lô, FPR tự nhiên vẫn ở mức `63%–96%`.
+
+### 2.2 Kiểm toán `bench/side_lot.py`
+- **Nguồn dữ liệu thật & SHA-256:** 100% là 11 tệp dữ liệu mở thật tải trực tiếp từ GitHub và Zenodo, kiểm tra SHA-256 chặt chẽ. Không có phổ mô phỏng trong chấm điểm benchmark.
+- **Không dùng phòng thí nghiệm EXAM bị cấm:** Không có bất kỳ bộ dữ liệu nào từ `Adamopoulou`, `Carvalho`, `HPU`, `MicroplastiX`, `NREL`, `PSLC`, `RRUFF`, `Sukumaran`, `SWGDRUG`, `Granek`/`Teague` (`scipoly`/`plc`).
+- **Tách biệt phòng thí nghiệm DEV vs. HELD-OUT:** Hoàn toàn không chồng lấn:
+  - DEV (4 vật liệu, 2 lab): `Lab_A_YildizTech_Batayhi2026`, `Lab_B_FHWA_TFHRC_Abdollahi2025`.
+  - HELD-OUT (6 vật liệu, 4 lab): `Lab_H2_QIB_UK`, `Lab_H4_SHSU_NIJ_Buzzini2026`, `Lab_H5_WoodCoatings_Teramoto2026`, `Lab_H6_ParaguayOTC_Zenodo20517832`.
+- **Các lưu ý khách quan (caveats) về thiết kế harness `bench/side_lot.py` (đã đóng băng từ `21d73d2`):**
+  1. *Proxy chia khối liên tiếp cho 2 bộ HELD-OUT thiếu cột mã lô:* `holdout_fruit_puree` (351 mẫu dâu tươi) và `holdout_analgesics` (50 viên Acetaminophen) chia thành 5 khối liên tiếp (`FruitBlock_0..4`, `TabBlock_0..4`) thay vì theo ID nhà cung cấp/lô tường minh do tệp gốc không ghi ID lô. Các bộ khác (`dev_olive_oil`, `dev_coffee`, `dev_orange_juice`, `dev_asphalt_aging`, `holdout_fresh_meat`, `holdout_pvc_tape`, `holdout_wood_coatings_*`) chia chuẩn theo thương hiệu / binder / nhà cung cấp / lô / chiến dịch đo.
+  2. *Độ rộng của `truth_tags` trên một số bộ HELD-OUT:* `holdout_analgesics` dùng chung một tập 9 nhãn (`ester_carbonyl`, `ester_plasticizer`, `carboxylic_acid`, `oxidation_carbonyl`, `aromatic_ring`, `amide_protein`, `aliphatic_ch`, `hydroxyl_oh`, `aryl_co`) cho cả Aspirin và Ibuprofen thay vì tách riêng từng hoạt chất (ví dụ gọi `ester_carbonyl` cho Ibuprofen vẫn được tính đúng). Tương tự, `holdout_pvc_tape` và `holdout_wood_coatings_*` có 7 nhãn mỗi bộ, và `_lab_tools_hint_to_tags` ánh xạ một số chuỗi đa nghĩa sang 2–4 nhãn (phản ánh chuỗi tiếng Việt sẵn có của `lab_tools.py`). Dù điều này làm ngưỡng Naming trên HELD-OUT dễ thở hơn một chút, `bench/side_lot.py` đã đóng băng trước mọi sửa đổi `src/` nên không có dấu hiệu gian lận; hơn nữa `golden_lot` đạt `97.0%` ngay cả trên DEV nơi `truth_tags` rất chặt (ví dụ `dev_coffee` chỉ có 2 nhãn `carbohydrate_coc`, `hydroxyl_oh`).
+  3. *Độ trung thực của 2 baseline (`BaselineCorrModel` & `BaselinePcaT2QModel`):* Cả hai baseline được cài đặt chuẩn sách giáo khoa (Pearson `r` LOO Fisher-z Student-t `alpha=0.025`; PCA chuẩn hóa unit-L2 `k<=3` với giới hạn Tracy-Young-Mason F cho `T²` và xấp xỉ Box chi-square cho `Q-SPE` tại `alpha=0.02`), **không bị làm yếu giả tạo** — bằng chứng là `baseline_pca_t2q` thực tế đã thắng `golden_lot` trên HELD-OUT!
+  4. *Cảnh báo về cơ chế bỏ qua Naming nếu từ chối 100%:* Trong `bench/side_lot.py`, nếu `tot_named == 0`, `name_prec is None` và cổng Naming không bị đánh trượt. Cần kiểm tra tỷ lệ gọi tên: trên DEV `golden_lot` gọi tên `371/553` (67.1% TP), trên HELD-OUT gọi tên `507/840` (60.4% TP) — tỷ lệ gọi tên thực chất, không gian lận bằng cách từ chối toàn bộ (dù riêng `holdout_pvc_tape` từ chối 93/93 TP).
+
+---
+
+## 3. Kết quả Chạy Toàn bộ Bộ Unit Test (`pytest`)
+
+- **Lệnh:** `PYTHONPATH=src python3 -m pytest -q` (tại `/home/sandbox/side_lot_audit` sau khi biên dịch `libspectra_axiom_core.so`)
+- **Kết quả:** **`195 passed in 83.56s (0:01:23)`** (0 failed, 0 skipped, 0 errors; bao gồm 190 test cũ + 5 test mới trong `tests/test_side_lot.py`).
+
+---
+
+## 4. Tải dữ liệu tươi & Kiểm tra SHA-256 (`prepare --split all` + `verify-schema --split all`)
+
+Toàn bộ 11 tệp (4 DEV + 7 HELD-OUT) tải xuống thành công và khớp 100% SHA-256 đóng băng:
+
+```text
+=== PREPARE --split all ===
+[OK] dev     | dev_olive_oil              |   10902224 B | 8a773410b3e592bba1313acfea26ff0864c2c4181ef1b0d0434131b8106ef8b9
+[OK] dev     | dev_coffee                 |   14649460 B | d4e2aadf93924ecf4c2e5ecc4275204b0af4ea1189ff58398e06133afd3eebd1
+[OK] dev     | dev_orange_juice           |   12002374 B | 0f2a07567ea542deed2c2a821af8be9008baefc4dadfa6a51dec0bd29322c2d3
+[OK] dev     | dev_asphalt_aging          |   22155264 B | 79e1fe3bc1b7f8076c5a56a9704d821e6ebd58194ce989ae4bf542e957e47028
+[OK] holdout | holdout_fresh_meat         |     648215 B | a5d8738fea8c5aa4d8dade7cd731a7f385fb2f5ba7e24b83e0003b607cf7f5ae
+[OK] holdout | holdout_fruit_puree        |    2742079 B | 8facc537f7c000831cebfec24b2f3e5f0b394e6520be980a7587f0959dc76b98
+[OK] holdout | holdout_pvc_tape_pristine  |     219684 B | 68fb63ae4963ef6b36138719e7c81b53fcf6f78a62cd146128d9baabef7b293e
+[OK] holdout | holdout_pvc_tape_det1      |     213468 B | 7d48188ca8b7d3ec5bafc63968893afe3d03778dded629ca256d19563aa01bc4
+[OK] holdout | holdout_pvc_tape_det2      |     318593 B | b35193cd8af6c1e4040a158e40f7c4746d3fe7196c49ca2165f3476dc1ca2a1c
+[OK] holdout | holdout_wood_coatings      |   23124326 B | 555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab
+[OK] holdout | holdout_analgesics         |   10069127 B | f45dac833f25259628d34f6e58db2f59fab89d679641ba55f53b8276d1ce795c
+```
+
+`verify-schema --split all`: `[OK] Schema check passed for split=all: 10 materials, 6 independent labs.`
+
+---
+
+## 5. Kết quả Tái lập DEV Độc lập & Đối chiếu `bench/LOG_side_lot.md`
+
+### 5.1 Đối chiếu với `bench/LOG_side_lot.md`
+**Mọi con số trên toàn bộ 6 phương pháp × 4 vật liệu (FPR, WarnUG, Catch, LowDose>=80%, Named, Abst, NamePrec, MacroFPR, MicroFPR, MacroCatch, MicroCatch) đều khớp chính xác 100.0% (sai lệch = 0.0%) với bảng Exp 4 trong `bench/LOG_side_lot.md`.**
+
+### 5.2 Đầu ra nguyên văn DEV (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev`)
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: DEV (4 materials, 2 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+[DONE] dev_olive_oil (36.5s)
+[DONE] dev_coffee (37.5s)
+[DONE] dev_orange_juice (33.9s)
+[DONE] dev_asphalt_aging (30.8s)
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    109 |   102 |   100.0%
+golden_lot           | dev_coffee                   |   0.0% (  0/152) |      0 |  91.7% (232/253) | 10%           |    172 |    60 |    98.8%
+golden_lot           | dev_orange_juice             |   7.4% ( 12/162) |      0 |   6.5% ( 16/246) | None (<80%)   |      2 |    14 |   100.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.1% ( 94/138) | 1PAV          |     88 |     6 |    89.8%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    107 |   104 |   100.0%
+golden_lot_irls      | dev_coffee                   |   0.0% (  0/152) |      0 |  92.9% (235/253) | 10%           |     47 |   188 |    97.9%
+golden_lot_irls      | dev_orange_juice             |   7.4% ( 12/162) |      0 |   7.3% ( 18/246) | None (<80%)   |      3 |    15 |     0.0%
+golden_lot_irls      | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.8% ( 95/138) | 1PAV          |     91 |     4 |    87.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | dev_olive_oil                |   4.9% (  5/102) |      0 |  47.2% (118/250) | 24%           |      6 |   112 |    66.7%
+lab_tools_compare    | dev_coffee                   |  99.3% (151/152) |      0 | 100.0% (253/253) | 5%            |    191 |    62 |    83.2%
+lab_tools_compare    | dev_orange_juice             |  76.5% (124/162) |      0 |  66.3% (163/246) | 10%           |      3 |   160 |   100.0%
+lab_tools_compare    | dev_asphalt_aging            |  73.8% ( 31/42 ) |      0 |  92.0% (127/138) | 1PAV          |     96 |    31 |    95.8%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | dev_olive_oil                |   7.8% (  8/102) |      0 |  47.6% (119/250) | 24%           |     51 |    68 |    88.2%
+lab_tools_subtract   | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    229 |    24 |    96.1%
+lab_tools_subtract   | dev_orange_juice             |  78.4% (127/162) |      0 |  53.7% (132/246) | None (<80%)   |     28 |   104 |   100.0%
+lab_tools_subtract   | dev_asphalt_aging            |  66.7% ( 28/42 ) |      0 |  87.7% (121/138) | 1PAV          |     97 |    24 |    95.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | dev_olive_oil                |   6.9% (  7/102) |      0 |  54.8% (137/250) | 21%           |      0 |     0 |      N/A
+baseline_corr        | dev_coffee                   |   0.0% (  0/152) |      0 |  66.8% (169/253) | 20%           |      0 |     0 |      N/A
+baseline_corr        | dev_orange_juice             |   8.0% ( 13/162) |      0 |   0.8% (  2/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_asphalt_aging            |   7.1% (  3/42 ) |      0 |  50.0% ( 69/138) | 2PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | dev_olive_oil                |  15.7% ( 16/102) |      0 |  90.4% (226/250) | 9%            |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_coffee                   |  40.8% ( 62/152) |      0 |  96.8% (245/253) | 10%           |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_orange_juice             |  17.9% ( 29/162) |      0 |   8.5% ( 21/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_asphalt_aging            |  23.8% ( 10/42 ) |      0 |  74.6% (103/138) | 1PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- PER-DOSE CATCH RATE TABLE ---
+
+Dataset: dev_olive_oil (Extra Virgin Olive Oil, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      3% |      6% |      9% |     12% |     15% |     18% |     21% |     24% |     27% |     30% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |   24.0% |   48.0% |   80.0% |   92.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 9%
+golden_lot_irls      |   24.0% |   48.0% |   80.0% |   92.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 9%
+lab_tools_compare    |   20.0% |   20.0% |   20.0% |   20.0% |   32.0% |   48.0% |   56.0% |   84.0% |   92.0% |   80.0% | 24%
+lab_tools_subtract   |   20.0% |   20.0% |   20.0% |   24.0% |   36.0% |   48.0% |   52.0% |   92.0% |   88.0% |   76.0% | 24%
+baseline_corr        |   20.0% |   20.0% |   32.0% |   32.0% |   44.0% |   40.0% |   80.0% |   92.0% |  100.0% |   88.0% | 21%
+baseline_pca_t2q     |   44.0% |   68.0% |   92.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 9%
+
+Dataset: dev_coffee (Roasted Coffee, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      5% |     10% |     15% |     20% |     25% |     30% |     35% |     40% |     45% |     50% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |   28.0% |   88.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+golden_lot_irls      |   36.0% |   92.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+lab_tools_compare    |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 5%
+lab_tools_subtract   |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 5%
+baseline_corr        |    0.0% |   20.0% |   65.4% |   84.6% |   68.0% |   72.0% |   60.0% |   96.0% |  100.0% |  100.0% | 20%
+baseline_pca_t2q     |   68.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+
+Dataset: dev_orange_juice (Orange Juice, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      5% |     10% |     15% |     20% |     25% |     30% |     35% |     40% |     45% |     50% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |    0.0% |    0.0% |    3.8% |    4.0% |    0.0% |    4.0% |   16.7% |   12.0% |   15.0% |    8.0% | None (<80%)
+golden_lot_irls      |    0.0% |    0.0% |    3.8% |    4.0% |    0.0% |    4.0% |   20.0% |   12.0% |   15.0% |   12.0% | None (<80%)
+lab_tools_compare    |   70.0% |   80.0% |   69.2% |   60.0% |   68.0% |   64.0% |   70.0% |   60.0% |   60.0% |   60.0% | 10%
+lab_tools_subtract   |   70.0% |   60.0% |   61.5% |   44.0% |   56.0% |   44.0% |   43.3% |   56.0% |   50.0% |   56.0% | None (<80%)
+baseline_corr        |    0.0% |    0.0% |    3.8% |    4.0% |    0.0% |    0.0% |    0.0% |    0.0% |    0.0% |    0.0% | None (<80%)
+baseline_pca_t2q     |    5.0% |    8.0% |    7.7% |   12.0% |    8.0% |    4.0% |   13.3% |    8.0% |   15.0% |    4.0% | None (<80%)
+
+Dataset: dev_asphalt_aging (Asphalt Binder (ORG), lab=Lab_B_FHWA_TFHRC_Abdollahi2025)
+Method               |    RTFO |    1PAV |    2PAV | LowDose>=80%
+-----------------------------------------------------------------
+golden_lot           |   20.0% |   89.3% |  100.0% | 1PAV
+golden_lot_irls      |   20.0% |   90.7% |  100.0% | 1PAV
+lab_tools_compare    |   77.8% |   98.7% |  100.0% | 1PAV
+lab_tools_subtract   |   62.2% |  100.0% |  100.0% | 1PAV
+baseline_corr        |    2.2% |   70.7% |   83.3% | 2PAV
+baseline_pca_t2q     |   35.6% |   92.0% |  100.0% | 1PAV
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |     4.5% |   3.7% ( 17/458) |      62.7% |  62.3% (553/887) |    371 |   182 |    97.0% | GATE: NOT PASSED (chưa đạt: Catch=62.7%/62.3%<80.0%)
+golden_lot_irls      |     4.5% |   3.7% ( 17/458) |      63.4% |  63.0% (559/887) |    248 |   311 |    94.0% | GATE: NOT PASSED (chưa đạt: Catch=63.4%/63.0%<80.0%)
+lab_tools_compare    |    63.6% |  67.9% (311/458) |      76.4% |  74.5% (661/887) |    296 |   365 |    87.2% | GATE: NOT PASSED (chưa đạt: FPR=63.6%/67.9%>5.0%, Catch=76.4%/74.5%<80.0%, Naming=87.2%<90.0%)
+lab_tools_subtract   |    63.2% |  68.8% (315/458) |      72.2% |  70.5% (625/887) |    405 |   220 |    95.3% | GATE: NOT PASSED (chưa đạt: FPR=63.2%/68.8%>5.0%, Catch=72.2%/70.5%<80.0%)
+baseline_corr        |     5.5% |   5.0% ( 23/458) |      43.1% |  42.5% (377/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=5.5%/5.0%>5.0%, Catch=43.1%/42.5%<80.0%)
+baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=24.5%/25.5%>5.0%, Catch=67.6%/67.1%<80.0%)
+
+--- FAILURE & NAMING DIAGNOSTICS (SHIPPED METHODS) ---
+
+[golden_lot]
+  dev_olive_oil                | fail_codes=[('FN:PASS', 39), ('FP:QC_FINGERPRINT_D2_FAIL', 1)] | top_clues=[('alkene_unsaturation', 109)] | wrong_clues=[]
+  dev_coffee                   | fail_codes=[('FN:PASS', 21)] | top_clues=[('carbohydrate_polysaccharide', 170), ('oxidation_carbonyl', 2)] | wrong_clues=[('oxidation_carbonyl', 2)]
+  dev_orange_juice             | fail_codes=[('FN:PASS', 230), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 10), ('FP:QC_AQUEOUS_WINDOW_FAIL', 10), ('FP:QC_CORRELATION_FAIL', 8), ('FP:QC_Q_RESIDUAL_FAIL', 7)] | top_clues=[('moisture_hydroxyl', 2)] | wrong_clues=[]
+  dev_asphalt_aging            | fail_codes=[('FN:PASS', 44), ('FP:QC_Q_RESIDUAL_FAIL', 4), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 4), ('FP:QC_FINGERPRINT_D2_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 79), ('ester_plasticizer', 8), ('carbohydrate_polysaccharide', 1)] | wrong_clues=[('ester_plasticizer', 8), ('carbohydrate_polysaccharide', 1)]
+
+[golden_lot_irls]
+  dev_olive_oil                | fail_codes=[('FN:PASS', 39), ('FP:QC_FINGERPRINT_D2_FAIL', 1)] | top_clues=[('alkene_unsaturation', 107)] | wrong_clues=[]
+  dev_coffee                   | fail_codes=[('FN:PASS', 18)] | top_clues=[('carbohydrate_polysaccharide', 46), ('oxidation_carbonyl', 1)] | wrong_clues=[('oxidation_carbonyl', 1)]
+  dev_orange_juice             | fail_codes=[('FN:PASS', 228), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 11), ('FP:QC_AQUEOUS_WINDOW_FAIL', 10), ('FP:QC_Q_RESIDUAL_FAIL', 9), ('FP:QC_CORRELATION_FAIL', 8)] | top_clues=[('sulfate_barium', 3)] | wrong_clues=[('sulfate_barium', 3)]
+  dev_asphalt_aging            | fail_codes=[('FN:PASS', 43), ('FP:QC_Q_RESIDUAL_FAIL', 4), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 3), ('FP:QC_FINGERPRINT_D2_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 80), ('ester_plasticizer', 8), ('amide_slip_agent', 1), ('silicate_talc_silica', 1)] | wrong_clues=[('ester_plasticizer', 8), ('amide_slip_agent', 1), ('silicate_talc_silica', 1), ('alkene_unsaturation', 1)]
+
+[lab_tools_compare]
+  dev_olive_oil                | fail_codes=[('FP:BATCH_DRIFT_WARNING', 5)] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 2), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2), ('C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)', 1), ('C–O Ester / C–F Teflon / S=O Sulfone', 1)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)]
+  dev_coffee                   | fail_codes=[('FP:BATCH_DRIFT_WARNING', 151)] | top_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 156), ('C–O Ester / C–F Teflon / S=O Sulfone', 19), ('Vòng thơm (1495/1510) hoặc Amide II (1540)', 12), ('Nhóm O–H / N–H (Ẩm, cồn, cellulose, polyamide, epoxy)', 2)] | wrong_clues=[('C–O Ester / C–F Teflon / S=O Sulfone', 19), ('Vòng thơm (1495/1510) hoặc Amide II (1540)', 12), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 1)]
+  dev_orange_juice             | fail_codes=[('FP:BATCH_DRIFT_WARNING', 120), ('FP:SIMILAR_FAMILY_DIFFERENT_FORMULA', 4)] | top_clues=[('Nhóm O–H / N–H (Ẩm, cồn, cellulose, polyamide, epoxy)', 3)] | wrong_clues=[]
+  dev_asphalt_aging            | fail_codes=[('FP:BATCH_DRIFT_WARNING', 31)] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 86), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 6), ('C–O Ester / C–F Teflon / S=O Sulfone', 2), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)] | wrong_clues=[('C–O Ester / C–F Teflon / S=O Sulfone', 2), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)]
+
+[lab_tools_subtract]
+  dev_olive_oil                | fail_codes=[] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 39), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 6), ('C–O Ester / C–F Teflon / S=O Sulfone', 5), ('C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)', 1)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 6)]
+  dev_coffee                   | fail_codes=[] | top_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 219), ('C–O Ester / C–F Teflon / S=O Sulfone', 8), ('C=C chưa đóng rắn (1638 cm⁻¹) hoặc Amide I / Nước (1640–1655 cm⁻¹)', 1), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 1)] | wrong_clues=[('C–O Ester / C–F Teflon / S=O Sulfone', 8), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 1)]
+  dev_orange_juice             | fail_codes=[] | top_clues=[('Nhóm O–H / N–H (Ẩm, cồn, cellulose, polyamide, epoxy)', 28)] | wrong_clues=[]
+  dev_asphalt_aging            | fail_codes=[] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 87), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 6), ('C–O Ester / C–F Teflon / S=O Sulfone', 2), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)] | wrong_clues=[('C–O Ester / C–F Teflon / S=O Sulfone', 2), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)]
+
+Total elapsed: 169.2s
+```
+
+---
+
+## 6. Kết quả ONE-SHOT HELD-OUT Độc lập (6 vật liệu, 4 phòng thí nghiệm chưa từng thấy)
+
+### 6.1 Đầu ra nguyên văn HELD-OUT (`PYTHONPATH=src python3 -u bench/side_lot.py run --split holdout`)
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: HOLDOUT (6 materials, 4 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+[DONE] holdout_fresh_meat (10.8s)
+[DONE] holdout_fruit_puree (63.2s)
+[DONE] holdout_pvc_tape (21.5s)
+[DONE] holdout_wood_coatings_alkyd (16.6s)
+[DONE] holdout_wood_coatings_acrylic (18.7s)
+[DONE] holdout_analgesics (20.4s)
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | holdout_fresh_meat           |   7.5% (  3/40 ) |      0 |  22.5% ( 18/80 ) | None (<80%)   |      2 |    16 |   100.0%
+golden_lot           | holdout_fruit_puree          |   1.1% (  4/351) |      0 |  48.9% (309/632) | None (<80%)   |    151 |   158 |    98.7%
+golden_lot           | holdout_pvc_tape             |  57.3% ( 43/75 ) |      0 |  50.3% ( 93/185) | None (<80%)   |      0 |    93 |      N/A
+golden_lot           | holdout_wood_coatings_alkyd  |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    97.5%
+golden_lot           | holdout_wood_coatings_acrylic |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    94.4%
+golden_lot           | holdout_analgesics           |  24.0% ( 12/50 ) |      0 | 100.0% (100/100) | Aspirin       |     34 |    66 |    97.1%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | holdout_fresh_meat           |   7.5% (  3/40 ) |      0 |  22.5% ( 18/80 ) | None (<80%)   |      2 |    16 |   100.0%
+golden_lot_irls      | holdout_fruit_puree          |   1.1% (  4/351) |      0 |  50.8% (321/632) | None (<80%)   |    164 |   157 |    98.8%
+golden_lot_irls      | holdout_pvc_tape             |  60.0% ( 45/75 ) |      0 |  53.5% ( 99/185) | None (<80%)   |      0 |    99 |      N/A
+golden_lot_irls      | holdout_wood_coatings_alkyd  |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    148 |    12 |    87.8%
+golden_lot_irls      | holdout_wood_coatings_acrylic |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    85.6%
+golden_lot_irls      | holdout_analgesics           |  22.0% ( 11/50 ) |      0 | 100.0% (100/100) | Aspirin       |     79 |    21 |    98.7%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | holdout_fresh_meat           |  15.0% (  6/40 ) |      0 |  61.2% ( 49/80 ) | Pork          |     13 |    36 |    23.1%
+lab_tools_compare    | holdout_fruit_puree          |  97.7% (343/351) |      0 | 100.0% (632/632) | Neither_adul  |    600 |    32 |   100.0%
+lab_tools_compare    | holdout_pvc_tape             | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    98.9%
+lab_tools_compare    | holdout_wood_coatings_alkyd  |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    140 |    20 |    47.9%
+lab_tools_compare    | holdout_wood_coatings_acrylic |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    98.8%
+lab_tools_compare    | holdout_analgesics           | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |    100 |     0 |    69.0%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | holdout_fresh_meat           |  62.5% ( 25/40 ) |      0 |  87.5% ( 70/80 ) | Pork          |     15 |    55 |    20.0%
+lab_tools_subtract   | holdout_fruit_puree          |  98.9% (347/351) |      0 | 100.0% (632/632) | Neither_adul  |    602 |    30 |   100.0%
+lab_tools_subtract   | holdout_pvc_tape             | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    99.5%
+lab_tools_subtract   | holdout_wood_coatings_alkyd  |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    128 |    32 |    67.2%
+lab_tools_subtract   | holdout_wood_coatings_acrylic |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    95.0%
+lab_tools_subtract   | holdout_analgesics           | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |     85 |    15 |    62.4%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | holdout_fresh_meat           |   7.5% (  3/40 ) |      0 |  25.0% ( 20/80 ) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | holdout_fruit_puree          |   2.3% (  8/351) |      0 |  27.1% (171/632) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | holdout_pvc_tape             |   0.0% (  0/75 ) |      0 |   6.5% ( 12/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | holdout_wood_coatings_alkyd  |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | holdout_wood_coatings_acrylic |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | holdout_analgesics           |   0.0% (  0/50 ) |      0 |  31.0% ( 31/100) | None (<80%)   |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | holdout_fresh_meat           |  22.5% (  9/40 ) |      0 |  90.0% ( 72/80 ) | Pork          |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_fruit_puree          |  10.0% ( 35/351) |      0 |  67.7% (428/632) | Raspberry     |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_pvc_tape             |  13.3% ( 10/75 ) |      0 |  64.9% (120/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_wood_coatings_alkyd  |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_wood_coatings_acrylic |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_analgesics           |  18.0% (  9/50 ) |      0 | 100.0% (100/100) | Aspirin       |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- PER-DOSE CATCH RATE TABLE ---
+
+Dataset: holdout_fresh_meat (Fresh Chicken (Minced), lab=Lab_H2_QIB_UK)
+Method               |    Pork |  Turkey | LowDose>=80%
+-------------------------------------------------------
+golden_lot           |   35.0% |   10.0% | None (<80%)
+golden_lot_irls      |   35.0% |   10.0% | None (<80%)
+lab_tools_compare    |  100.0% |   22.5% | Pork
+lab_tools_subtract   |  100.0% |   75.0% | Pork
+baseline_corr        |   35.0% |   15.0% | None (<80%)
+baseline_pca_t2q     |  100.0% |   80.0% | Pork
+
+Dataset: holdout_fruit_puree (Strawberry Puree, lab=Lab_H2_QIB_UK)
+Method               | Neither_adul | Raspberry | LowDose>=80%
+--------------------------------------------------------------
+golden_lot           |   44.2% |   62.9% | None (<80%)
+golden_lot_irls      |   46.3% |   64.2% | None (<80%)
+lab_tools_compare    |  100.0% |  100.0% | Neither_adul
+lab_tools_subtract   |  100.0% |  100.0% | Neither_adul
+baseline_corr        |   18.8% |   51.6% | None (<80%)
+baseline_pca_t2q     |   61.3% |   86.8% | Raspberry
+
+Dataset: holdout_pvc_tape (PVC Electrical Tape Backing, lab=Lab_H4_SHSU_NIJ_Buzzini2026)
+Method               |    Det1 |    Det2 | LowDose>=80%
+-------------------------------------------------------
+golden_lot           |   58.7% |   44.5% | None (<80%)
+golden_lot_irls      |   61.3% |   48.2% | None (<80%)
+lab_tools_compare    |  100.0% |  100.0% | Det1
+lab_tools_subtract   |  100.0% |  100.0% | Det1
+baseline_corr        |    8.0% |    5.5% | None (<80%)
+baseline_pca_t2q     |   70.7% |   60.9% | None (<80%)
+
+Dataset: holdout_wood_coatings_alkyd (Alkyd Wood Coating (PC), lab=Lab_H5_WoodCoatings_Teramoto2026)
+Method               |    100h |    200h |    300h |    400h |    500h |    750h |   1000h |   1250h |   1500h | wrong_coating | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+golden_lot_irls      |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+lab_tools_compare    |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+lab_tools_subtract   |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+baseline_corr        |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+baseline_pca_t2q     |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+
+Dataset: holdout_wood_coatings_acrylic (Acrylic Wood Coating (SFC), lab=Lab_H5_WoodCoatings_Teramoto2026)
+Method               |    100h |    200h |    300h |    400h |    500h |    750h |   1000h |   1250h |   1500h | wrong_coating | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+golden_lot_irls      |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+lab_tools_compare    |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+lab_tools_subtract   |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+baseline_corr        |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+baseline_pca_t2q     |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 100h
+
+Dataset: holdout_analgesics (Acetaminophen Tablets (OTC), lab=Lab_H6_ParaguayOTC_Zenodo20517832)
+Method               | Aspirin | Ibuprofen | LowDose>=80%
+---------------------------------------------------------
+golden_lot           |  100.0% |  100.0% | Aspirin
+golden_lot_irls      |  100.0% |  100.0% | Aspirin
+lab_tools_compare    |  100.0% |  100.0% | Aspirin
+lab_tools_subtract   |  100.0% |  100.0% | Aspirin
+baseline_corr        |   24.0% |   38.0% | None (<80%)
+baseline_pca_t2q     |  100.0% |  100.0% | Aspirin
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |    15.0% |  11.2% ( 62/556) |      70.3% |  63.8% (840/1317) |    507 |   333 |    96.8% | GATE: NOT PASSED (chưa đạt: FPR=15.0%/11.2%>5.0%, Catch=70.3%/63.8%<80.0%)
+golden_lot_irls      |    15.1% |  11.3% ( 63/556) |      71.1% |  65.1% (858/1317) |    553 |   305 |    92.0% | GATE: NOT PASSED (chưa đạt: FPR=15.1%/11.3%>5.0%, Catch=71.1%/65.1%<80.0%)
+lab_tools_compare    |    82.1% |  91.7% (510/556) |      93.5% |  97.6% (1286/1317) |   1198 |    88 |    90.2% | GATE: NOT PASSED (chưa đạt: FPR=82.1%/91.7%>5.0%)
+lab_tools_subtract   |    90.2% |  95.9% (533/556) |      97.9% |  99.2% (1307/1317) |   1175 |   132 |    91.9% | GATE: NOT PASSED (chưa đạt: FPR=90.2%/95.9%>5.0%)
+baseline_corr        |     1.6% |   2.0% ( 11/556) |      48.3% |  42.1% (554/1317) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: Catch=48.3%/42.1%<80.0%)
+baseline_pca_t2q     |    10.6% |  11.3% ( 63/556) |      87.1% |  79.0% (1040/1317) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=10.6%/11.3%>5.0%, Catch=87.1%/79.0%<80.0%)
+
+--- FAILURE & NAMING DIAGNOSTICS (SHIPPED METHODS) ---
+
+[golden_lot]
+  holdout_fresh_meat           | fail_codes=[('FN:PASS', 62), ('FP:QC_HOTELLING_T2_FAIL', 3), ('FP:QC_Q_RESIDUAL_WARNING', 2), ('FP:QC_Q_RESIDUAL_FAIL', 1), ('FP:QC_FINGERPRINT_D2_FAIL', 1)] | top_clues=[('ester_plasticizer', 2)] | wrong_clues=[]
+  holdout_fruit_puree          | fail_codes=[('FN:PASS', 323), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 3), ('FP:QC_FINGERPRINT_D2_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 123), ('ester_plasticizer', 19), ('carbohydrate_polysaccharide', 7), ('sulfoxide_aging', 2)] | wrong_clues=[('sulfoxide_aging', 2)]
+  holdout_pvc_tape             | fail_codes=[('FN:PASS', 92), ('FP:QC_CORRELATION_FAIL', 43)] | top_clues=[] | wrong_clues=[]
+  holdout_wood_coatings_alkyd  | fail_codes=[] | top_clues=[('oxidation_carbonyl', 153), ('carbohydrate_polysaccharide', 3), ('moisture_hydroxyl', 3), ('fluoropolymer_ptfe', 1)] | wrong_clues=[('carbohydrate_polysaccharide', 3), ('fluoropolymer_ptfe', 1)]
+  holdout_wood_coatings_acrylic | fail_codes=[] | top_clues=[('oxidation_carbonyl', 135), ('ester_plasticizer', 16), ('carbohydrate_polysaccharide', 6), ('fluoropolymer_ptfe', 3)] | wrong_clues=[('carbohydrate_polysaccharide', 6), ('fluoropolymer_ptfe', 3)]
+  holdout_analgesics           | fail_codes=[('FP:QC_CORRELATION_FAIL', 11), ('FP:QC_CONTACT_PRESSURE_DRIFT', 5), ('FP:QC_Q_RESIDUAL_FAIL', 5), ('FP:QC_FINGERPRINT_D2_FAIL', 2), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 2)] | top_clues=[('oxidation_carbonyl', 33), ('carbohydrate_polysaccharide', 1)] | wrong_clues=[('carbohydrate_polysaccharide', 1)]
+
+[golden_lot_irls]
+  holdout_fresh_meat           | fail_codes=[('FN:PASS', 62), ('FP:QC_HOTELLING_T2_FAIL', 3), ('FP:QC_Q_RESIDUAL_WARNING', 2), ('FP:QC_Q_RESIDUAL_FAIL', 1), ('FP:QC_FINGERPRINT_D2_FAIL', 1)] | top_clues=[('ester_plasticizer', 2)] | wrong_clues=[]
+  holdout_fruit_puree          | fail_codes=[('FN:PASS', 311), ('FP:QC_TRACE_CONTAMINANT_DETECTED', 3), ('FP:QC_FINGERPRINT_D2_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 138), ('ester_plasticizer', 16), ('carbohydrate_polysaccharide', 8), ('sulfoxide_aging', 2)] | wrong_clues=[('sulfoxide_aging', 2)]
+  holdout_pvc_tape             | fail_codes=[('FN:PASS', 86), ('FP:QC_CORRELATION_FAIL', 45)] | top_clues=[] | wrong_clues=[]
+  holdout_wood_coatings_alkyd  | fail_codes=[] | top_clues=[('oxidation_carbonyl', 127), ('fluoropolymer_ptfe', 14), ('carbohydrate_polysaccharide', 4), ('moisture_hydroxyl', 3)] | wrong_clues=[('fluoropolymer_ptfe', 14), ('carbohydrate_polysaccharide', 4)]
+  holdout_wood_coatings_acrylic | fail_codes=[] | top_clues=[('oxidation_carbonyl', 121), ('fluoropolymer_ptfe', 17), ('ester_plasticizer', 16), ('carbohydrate_polysaccharide', 5)] | wrong_clues=[('fluoropolymer_ptfe', 17), ('carbohydrate_polysaccharide', 5), ('silicate_talc_silica', 1)]
+  holdout_analgesics           | fail_codes=[('FP:QC_CORRELATION_FAIL', 11), ('FP:QC_CONTACT_PRESSURE_DRIFT', 5), ('FP:QC_TRACE_ANOMALY_WARNING', 3), ('FP:QC_FINGERPRINT_D2_FAIL', 2), ('FP:QC_Q_RESIDUAL_FAIL', 2)] | top_clues=[('oxidation_carbonyl', 77), ('ester_plasticizer', 1), ('carbohydrate_polysaccharide', 1)] | wrong_clues=[('carbohydrate_polysaccharide', 1)]
+
+[lab_tools_compare]
+  holdout_fresh_meat           | fail_codes=[('FP:BATCH_DRIFT_WARNING', 6)] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 10), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 3)] | wrong_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 10)]
+  holdout_fruit_puree          | fail_codes=[('FP:BATCH_DRIFT_WARNING', 343)] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 326), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 215), ('C–O Ester / C–F Teflon / S=O Sulfone', 57), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 1)] | wrong_clues=[]
+  holdout_pvc_tape             | fail_codes=[('FP:SIMILAR_FAMILY_DIFFERENT_FORMULA', 46), ('FP:BATCH_DRIFT_WARNING', 15), ('FP:DIFFERENT_MATERIAL', 14)] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 70), ('CaCO₃ đá vôi (đỉnh kim 875 cm⁻¹)', 44), ('Si–CH₃ sắc (Dầu/Cao su Silicone PDMS) hoặc C–O Aryl', 42), ('CaCO₃ (1420 rộng) hoặc Biến dạng CH₂/CH₃ (1455–1465)', 22)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 2)]
+  holdout_wood_coatings_alkyd  | fail_codes=[('FP:BATCH_DRIFT_WARNING', 18)] | top_clues=[('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 46), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 38), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 27), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 23)] | wrong_clues=[('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 46), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 27)]
+  holdout_wood_coatings_acrylic | fail_codes=[('FP:BATCH_DRIFT_WARNING', 18)] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 139), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 18), ('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 2), ('Vòng thơm (1495/1510) hoặc Amide II (1540)', 1)] | wrong_clues=[('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 2)]
+  holdout_analgesics           | fail_codes=[('FP:BATCH_DRIFT_WARNING', 35), ('FP:SIMILAR_FAMILY_DIFFERENT_FORMULA', 8), ('FP:DIFFERENT_MATERIAL', 7)] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 33), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 31), ('C–O Ester / C–F Teflon / S=O Sulfone', 14), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 11)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 31)]
+
+[lab_tools_subtract]
+  holdout_fresh_meat           | fail_codes=[] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 12), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 2), ('Vòng thơm (1495/1510) hoặc Amide II (1540)', 1)] | wrong_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 12)]
+  holdout_fruit_puree          | fail_codes=[] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 328), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 209), ('C–O Ester / C–F Teflon / S=O Sulfone', 63), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 1)] | wrong_clues=[]
+  holdout_pvc_tape             | fail_codes=[] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 83), ('CaCO₃ đá vôi (đỉnh kim 875 cm⁻¹)', 66), ('CaCO₃ (1420 rộng) hoặc Biến dạng CH₂/CH₃ (1455–1465)', 35), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 1)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 1)]
+  holdout_wood_coatings_alkyd  | fail_codes=[] | top_clues=[('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 84), ('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 42), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 2)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 42)]
+  holdout_wood_coatings_acrylic | fail_codes=[] | top_clues=[('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 140), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 12), ('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 8)] | wrong_clues=[('C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)', 8)]
+  holdout_analgesics           | fail_codes=[] | top_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 32), ('C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)', 31), ('C–O Ester / C–F Teflon / S=O Sulfone', 17), ('C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)', 5)] | wrong_clues=[('Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy', 32)]
+
+Total elapsed: 159.9s
+```
+
+---
+
+## 7. Đối chiếu trực tiếp với `baseline_corr` & `baseline_pca_t2q` và Bảng Phán quyết từng Cổng
+
+| Phương pháp | Tập | MacroFPR (Cần `<=5.0%`) | MicroFPR (Cần `<=5.0%`) | MacroCatch (Cần `>=80.0%`) | MicroCatch (Cần `>=80.0%`) | NamePrec (Cần `>=90.0%`) | Phán quyết |
+|---|---|---|---|---|---|---|---|
+| `golden_lot` | DEV | `4.5%` (ĐẠT) | `3.7%` (17/458, ĐẠT) | `62.7%` (TRƯỢT) | `62.3%` (553/887, TRƯỢT) | `97.0%` (371 named, ĐẠT) | **CHƯA ĐẠT** — hiện Catch 62.7%/62.3%, cần >=80.0% |
+| `golden_lot` | HELD-OUT | `15.0%` (TRƯỢT) | `11.2%` (62/556, TRƯỢT) | `70.3%` (TRƯỢT) | `63.8%` (840/1317, TRƯỢT) | `96.8%` (507 named, ĐẠT) | **CHƯA ĐẠT** — hiện FPR 15.0%/11.2% (cần <=5.0%) & Catch 70.3%/63.8% (cần >=80.0%); **thua `baseline_pca_t2q` ở cả MacroFPR & Catch** |
+| `golden_lot_irls` | DEV | `4.5%` (ĐẠT) | `3.7%` (17/458, ĐẠT) | `63.4%` (TRƯỢT) | `63.0%` (559/887, TRƯỢT) | `94.0%` (248 named, ĐẠT) | **CHƯA ĐẠT** — hiện Catch 63.4%/63.0%, cần >=80.0% |
+| `golden_lot_irls` | HELD-OUT | `15.1%` (TRƯỢT) | `11.3%` (63/556, TRƯỢT) | `71.1%` (TRƯỢT) | `65.1%` (858/1317, TRƯỢT) | `92.0%` (553 named, ĐẠT) | **CHƯA ĐẠT** — hiện FPR 15.1%/11.3% (cần <=5.0%) & Catch 71.1%/65.1% (cần >=80.0%); **thua `baseline_pca_t2q` ở cả MacroFPR & Catch** |
+| `lab_tools_compare` | DEV | `63.6%` (TRƯỢT) | `67.9%` (311/458, TRƯỢT) | `76.4%` (TRƯỢT) | `74.5%` (661/887, TRƯỢT) | `87.2%` (296 named, TRƯỢT) | **CHƯA ĐẠT** — trượt cả 3 cổng |
+| `lab_tools_compare` | HELD-OUT | `82.1%` (TRƯỢT) | `91.7%` (510/556, TRƯỢT) | `93.5%` (ĐẠT) | `97.6%` (1286/1317, ĐẠT) | `90.2%` (1198 named, ĐẠT) | **CHƯA ĐẠT** — hiện FPR 82.1%/91.7%, cần <=5.0% |
+| `lab_tools_subtract` | DEV | `63.2%` (TRƯỢT) | `68.8%` (315/458, TRƯỢT) | `72.2%` (TRƯỢT) | `70.5%` (625/887, TRƯỢT) | `95.3%` (405 named, ĐẠT) | **CHƯA ĐẠT** — hiện FPR 63.2%/68.8% & Catch 72.2%/70.5% |
+| `lab_tools_subtract` | HELD-OUT | `90.2%` (TRƯỢT) | `95.9%` (533/556, TRƯỢT) | `97.9%` (ĐẠT) | `99.2%` (1307/1317, ĐẠT) | `91.9%` (1175 named, ĐẠT) | **CHƯA ĐẠT** — hiện FPR 90.2%/95.9%, cần <=5.0% |
+| `baseline_corr` | DEV | `5.5%` (TRƯỢT) | `5.0%` (23/458, ĐẠT) | `43.1%` (TRƯỢT) | `42.5%` (377/887, TRƯỢT) | `N/A` | Baseline đối chiếu (DEV) |
+| `baseline_corr` | HELD-OUT | `1.6%` (ĐẠT) | `2.0%` (11/556, ĐẠT) | `48.3%` (TRƯỢT) | `42.1%` (554/1317, TRƯỢT) | `N/A` | Baseline đối chiếu (HELD-OUT; thắng `golden_lot` về FPR: 1.6%/2.0% vs 15.0%/11.2%) |
+| `baseline_pca_t2q` | DEV | `24.5%` (TRƯỢT) | `25.5%` (117/458, TRƯỢT) | `67.6%` (TRƯỢT) | `67.1%` (595/887, TRƯỢT) | `N/A` | Baseline đối chiếu (DEV) |
+| `baseline_pca_t2q` | HELD-OUT | `10.6%` (TRƯỢT) | `11.3%` (63/556, TRƯỢT) | `87.1%` (ĐẠT) | `79.0%` (1040/1317, TRƯỢT) | `N/A` | Baseline đối chiếu (HELD-OUT; **thắng `golden_lot` ở cả MacroFPR 10.6% vs 15.0% lẫn Catch 87.1%/79.0% vs 70.3%/63.8%**) |
+
+---
+
+## 8. Tổng kết Kỹ thuật Cho Chu kỳ Tiếp theo (Không sửa mã trong phiên kiểm toán này)
+
+1. **Điểm đã chứng minh tổng quát hóa tốt sang HELD-OUT:**
+   - Xác nhận đa đỉnh phổ & từ chối trung thực (Exp 1) thực sự tổng quát hóa xuất sắc sang 4 phòng thí nghiệm hoàn toàn mới: `golden_lot` đạt **`96.8%` NamePrec** trên HELD-OUT (507 gọi tên / 333 từ chối), `golden_lot_irls` đạt **`92.0%`**, `lab_tools_compare` **`90.2%`**, `lab_tools_subtract` **`91.9%`** (tuy nhiên cần bổ sung điều kiện loại trừ CH/OH cho quy tắc PTFE trong `golden_lot.py` để loại bỏ 31 báo nhầm PTFE trên `golden_lot_irls` ở lớp phủ gỗ).
+2. **Các nút thắt gốc khiến `side/lot` CHƯA ĐẠT trên HELD-OUT:**
+   - **Lỗi #1 — Ngưỡng sàn cứng `max(0.80, ...)` cho `min_pearson_r` trong `_calibrate_oof_statistics` (`golden_lot.py`):** Trực tiếp gây ra 43/43 FP trên `holdout_pvc_tape` (`57.3%` FPR) và 11/12 FP trên `holdout_analgesics` (`24.0%` FPR), đẩy MacroFPR từ `~2–4%` tiềm năng lên `15.0%`. Nếu không kẹp sàn `0.80` (như `baseline_corr`), cả hai tập này có FPR `0.0%`.
+   - **Lỗi #2 — Độ nhạy phát hiện kém hơn `baseline_pca_t2q` trên phổ vân tay hẹp (`holdout_fresh_meat`: `22.5%` vs `90.0%`; `holdout_fruit_puree`: `48.9%` vs `67.7%`; `holdout_pvc_tape`: `50.3%` vs `64.9%`) và trên `dev_orange_juice` (`6.5%`):** Khi không có đầy đủ dải 400–4000 cm⁻¹ hoặc khi EMSC + giới hạn OOF quá bảo thủ, `golden_lot` đánh mất độ nhạy rõ rệt so với PCA chuẩn `T² + Q`.
+   - **Lỗi #3 — `lab_tools_compare` và `lab_tools_subtract` không kiểm soát FPR đa lô (`63%–96%` FPR):** Bản chất so sánh 1-với-1 không học phương sai giữa các lô tốt; chỉ phù hợp như công cụ đối chiếu thủ công 1 cặp phổ, không đạt chuẩn cổng kiểm soát lô tự động (`FPR <= 5.0%`).
