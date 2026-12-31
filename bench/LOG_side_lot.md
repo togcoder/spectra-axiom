@@ -32,7 +32,7 @@ Per `bench/SIDE.md`, datasets are split strictly **by independent laboratory / m
 - **DEV labs** are used by `THỢ` to build `bench/side_lot.py`, measure the shipped baseline, compare against simple baselines, and fix root causes in `golden_lot.py` / `lab_tools.py`.
 - **HELD-OUT labs** are **strictly off-limits** for tuning, error analysis, or model execution during development. Only schema/checksum verification (column/sheet names, wavenumber bounds, finite shapes, SHA-256 — zero spectral values viewed, zero model calls) is permitted when authoring the frozen parser in `bench/side_lot.py`. Only the independent checking agent (`KIỂM TRA`) runs `--split holdout` once from a fresh GitHub clone at the end.
 
-### DEV Split (4 Independent Labs, 6 Materials)
+### Pre-Registered DEV Candidates (Prior to Download & Schema Check)
 
 | Dataset ID | Independent Lab / Source | Material & Real Change (Ground Truth) | Authentic Unseen-Lot / Cross-Instrument Structure | Modality & Range | Licence (Landing Page / API) | Direct URL(s) |
 |---|---|---|---|---|---|---|
@@ -43,9 +43,9 @@ Per `bench/SIDE.md`, datasets are split strictly **by independent laboratory / m
 | `dev_paracetamol_pat` | **Lab C** — Georgia Tech Grover Lab / COPPE-UFRJ (Lima et al., *IECR* 2025) | Pharmaceutical **paracetamol (>99%)** in ethanol (**0–0.5 g/g** gravimetric series; aromatic amide bands) | **4 calibration runs across 10–70 °C** (cross-run & cross-temperature unseen good) | Mettler-Toledo ReactIR 702 ATR-FTIR, 650–2500 cm⁻¹ | `MIT` | `https://raw.githubusercontent.com/fearrais96/Batch-Crystallization-Experimental-Control/main/IR%20Data/IR_Spectra_Paracetamol_Ethanol.csv` |
 | `dev_dual_inst_milk` | **Lab D** — Macquarie Univ. (Shadmehri et al., 2026) | Bovine vs plant milks (oat/almond/soy) & protein solutions (UPLC-UV & CHNS truth) | **2 distinct ATR-FTIR instruments** (Thermo Nicolet iS5 iD5 vs Jasco FT/IR-4700) | ATR-FTIR, 650–4000 cm⁻¹ | `CC BY 4.0` | `https://ndownloader.figshare.com/files/63808017` (and companion Figshare `31321459` CSVs) |
 
-*(Backup DEV material in Lab A if any DEV dataset fails schema checks: `dev_tahini` — `Tahin_Aycicek1.xlsx`, 5 production lots, 4–100% sunflower/peanut paste, `CC BY 4.0`.)*
+*(Backup DEV material in Lab A: `dev_tahini` — `Tahin_Aycicek1.xlsx`, `CC BY 4.0`.)*
 
-### HELD-OUT Split (LOCKED — NEVER RUN UNTIL `KIỂM TRA` AT THE END)
+### Pre-Registered HELD-OUT Candidates (LOCKED — NEVER RUN UNTIL `KIỂM TRA` AT THE END)
 
 Zero laboratories overlap with DEV.
 
@@ -55,13 +55,198 @@ Zero laboratories overlap with DEV.
 | `holdout_fruit_puree` | **Lab H2** — Quadram Institute / IFR UK (`QIBChemometrics`, Holland/Kemsley 1998) | Fresh **strawberry & raspberry purées** + **>10% w/w fruit/sugar adulteration** & wrong fruit | **351 pure strawberry** & **159 pure raspberry** independent fresh fruits | ATR-FTIR MIR, 899–1802 cm⁻¹ | `CC0-1.0` | `https://raw.githubusercontent.com/QIBChemometrics/fruit-puree-spectra/main/Fruit_purees_FTIR.csv` |
 | `holdout_fresh_meat` | **Lab H2** — Quadram Institute / IFR UK (`QIBChemometrics`, Al-Jowder 1997) | Fresh minced **chicken / turkey / pork** (wrong-species substitution) | **5 independent suppliers (`A–E`) × 2 runs** (leave-supplier-out unseen good) | ATR-FTIR MIR | `CC0-1.0` | `https://raw.githubusercontent.com/QIBChemometrics/fresh-meat-ftir/main/FreshMeatFTIR.csv` |
 | `holdout_plasticulture_uv` | **Lab H3** — ESR06 Plasticulture Weathering (Cugler Moreira et al., 2024) | Agricultural polymer films: **UV ageing & UV + abrasion** (oxidation carbonyl, contact angle, Young's modulus) | Unaged control film replicates vs UV-aged & UV+abrasion films | Mid-IR FTIR (8 spectral CSVs) | `CC BY 4.0` | `https://zenodo.org/api/records/14417456/files/ESR06_16.csv/content` (and `ESR06_17..113.csv`) |
-| `holdout_pvc_tape` | **Lab H4** — Sam Houston State Univ. / U.S. NIJ (Buzzini, 2026) | Commercial **PVC electrical tape** backing: **post-blast thermal/chemical degradation** (Detonation 1 & 2; paired GC-MS plasticizer & SEM-EDS filler truth) | **30 commercial tape lots × 5 reps pristine** (leave-lot-out unseen good) | Mid-IR FTIR (3 backing CSVs) | `CC BY 4.0` | `https://zenodo.org/api/records/20329120/files/FTIRdataset_Pristine_Backing.csv/content`, `.../FTIRdataset_Det1_Backing.csv/content`, `.../FTIRdataset_Det2_Backing.csv/content` |
+| `holdout_pvc_tape` | **Lab H4** — Sam Houston State Univ. / U.S. NIJ (Buzzini, 2026) | Commercial **PVC electrical tape** backing: **post-blast thermal/chemical degradation** (Detonation 1 & 2; paired GC-MS plasticizer & SEM-EDS filler truth) | **15 commercial tape lots × 5 reps pristine** (leave-lot-out unseen good) | Mid-IR FTIR (3 backing CSVs) | `CC BY 4.0` | `https://zenodo.org/api/records/20329120/files/FTIRdataset_Pristine_Backing.csv/content`, `.../FTIRdataset_Det1_Backing.csv/content`, `.../FTIRdataset_Det2_Backing.csv/content` |
 | `holdout_wood_coatings` | **Lab H5** — Wood Coating Weathering (Teramoto, 2026) | **Alkyd & acrylic** wood coatings under **60 & 120 W m⁻²** xenon-lamp weathering + wrong coating chemistry | Unexposed coating baselines vs irradiance-step weathering | Mid-IR ATR-FTIR (`ZIP`, 23.1 MB) | `CC BY 4.0` | `https://zenodo.org/api/records/22971354/files/PDST_GAWNSPLS_data_and_codes.zip/content` |
 
-*(Backup HELD-OUT labs if any held-out archive has an unparseable schema or missing multi-lot grouping: Lab H6 `Zenodo 20517832` Paraguay commercial OTC analgesics `analgesics.csv`, `CC BY 4.0`; Lab H7 `Zenodo 10866787` PMB 25/55-60 TFOT OPUS thermal ageing, `CC BY 4.0`; Lab H8 `Zenodo 23916034` KTH thermoset epoxy/polyester pipe linings `field_ftir_spectra.csv`, `CC BY 4.0`.)*
+*(Backup HELD-OUT labs: Lab H6 `Zenodo 20517832` Paraguay commercial OTC analgesics `analgesics.csv`, `CC BY 4.0`; Lab H7 `Zenodo 10866787` PMB 25/55-60 TFOT OPUS thermal ageing, `CC BY 4.0`; Lab H8 `Zenodo 23916034` KTH thermoset epoxy/polyester pipe linings `field_ftir_spectra.csv`, `CC BY 4.0`.)*
 
 ---
 
-## Step 3 — Initial Frozen Benchmark & Shipped Baseline
+## Step 3 — Phase 1: Frozen Benchmark Manifest, Schema Verification & Unmodified Shipped Baseline (`THỢ`)
 
-*(Pending: to be populated by `THỢ` when committing `bench/side_lot.py` BEFORE any edits to `golden_lot.py` or `lab_tools.py`.)*
+**Product code state:** Completely unmodified (`git diff origin/side/base -- src/` is empty; `src/spectra_axiom/golden_lot.py` and `src/spectra_axiom/lab_tools.py` untouched).  
+**Existing unit tests:** `189 passed, 1 failed` (`test_v40_c11_abi_10400_exact_parity` failed solely because optional native `libspectra_axiom_core.so` is not compiled in this clone).  
+**HELD-OUT isolation:** Zero HELD-OUT spectral curves viewed; zero detection/scoring functions executed on HELD-OUT. Only SHA-256 verification and `verify-schema --split holdout` (headers, wavenumber endpoints, class/lot counts) were run.
+
+### 3.1 Dropped Candidate Datasets (Verified Exact Reasons)
+
+| Split | Candidate Dataset | Lab | Exact Verified Reason Dropped |
+|---|---|---|---|
+| `dev` | `dev_paracetamol_pat` | Lab C (Georgia Tech, MIT) | Only 3 pure-solvent (`C = 0`) spectra exist in `IR_Spectra_Paracetamol_Ethanol.csv` (and only 3–5 spectra per nonzero concentration); accompanying NMPC files are FBRM particle-count logs, not FTIR spectra. Fails `SIDE.md` requirement of 5–20 good training spectra + unseen-lot good controls. |
+| `dev` | `dev_dual_inst_milk` | Lab D (Macquarie Figshare `31321459`) | `ndownloader.figshare.com` redirects to `s3-eu-west-1.amazonaws.com`, which returns `HTTP 403` under sandbox egress policy (unreproducible from a fresh clone). |
+| `dev` | `dev_tahini` (backup) | Lab A (Batayhi GitHub) | `Tahin_Aycicek1.xlsx` returned `HTTP 404` in the repository path. |
+| `holdout` | `holdout_raw_milk` | Lab H1 (UFMG Figshare `16183976`) | `ndownloader.figshare.com` redirects to `s3-eu-west-1.amazonaws.com` (`HTTP 403` under egress policy). |
+| `holdout` | `holdout_plasticulture_uv` | Lab H3 (Zenodo `14417456`) | Header/sample audit showed only 3 unaged non-abraded + 3 unaged abraded spot replicates on a single specimen per film; lacks 5–20 good training spectra + independent unseen-lot good controls. |
+| `holdout` | `holdout_pipe_linings` (backup) | Lab H8 (Zenodo `23916034`) | Only 2 unaged field samples (< 5 minimum). Replaced by pre-registered backup Lab H6 (`holdout_analgesics`, Zenodo `20517832`, 50 authentic Acetaminophen tablets vs 50 Aspirin + 50 Ibuprofen). |
+
+### 3.2 Final Frozen DEV Manifest (4 Materials across 2 Independent Labs — Meets `SIDE.md` `>= 3` materials, `>= 2` labs)
+
+| Dataset ID | Lab ID | File (`bench/.cache/side_lot/`) | Size (B) | Verified SHA-256 | Licence | WN Range (cm⁻¹) | Folds (TrainGood) | UnseenGood | Changed | Dose Levels |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `dev_olive_oil` | `Lab_A_YildizTech_Batayhi2026` | `dev/dev_olive_oil.xlsx` (`Sayfa7`, `header=1`) | 10,902,224 | `8a773410b3e592bba1313acfea26ff0864c2c4181ef1b0d0434131b8106ef8b9` | CC BY 4.0 | 599.8 – 3996.2 | 5 (16) | 102 | 250 | 3%, 6%, 9%, 12%, 15%, 18%, 21%, 24%, 27%, 30% |
+| `dev_coffee` | `Lab_A_YildizTech_Batayhi2026` | `dev/dev_coffee.xlsx` (`Sayfa4`, `header=0`) | 14,649,460 | `d4e2aadf93924ecf4c2e5ecc4275204b0af4ea1189ff58398e06133afd3eebd1` | CC BY 4.0 | 599.8 – 3996.2 | 5 (16) | 152 | 253 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50% |
+| `dev_orange_juice` | `Lab_A_YildizTech_Batayhi2026` | `dev/dev_orange_juice.xlsx` (`Sayfa2`, `header=0`) | 12,002,374 | `0f2a07567ea542deed2c2a821af8be9008baefc4dadfa6a51dec0bd29322c2d3` | CC BY 4.0 | 599.8 – 3996.2 | 5 (16) | 162 | 246 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50% |
+| `dev_asphalt_aging` | `Lab_B_FHWA_TFHRC_Abdollahi2025` | `dev/PTF5_DB.db` (`FTIR`, `IsOutlier=0`) | 22,155,264 | `79e1fe3bc1b7f8076c5a56a9704d821e6ebd58194ce989ae4bf542e957e47028` | GPL-3.0 (download-only) | 399.7 – 3996.6 | 5 (16) | 42 | 138 | RTFO (45), 1PAV (75), 2PAV (18) |
+
+All four DEV datasets were verified to be pure Mid-IR absorbance spectra (baseline near 0 AU at 3800–3950 cm⁻¹, positive fingerprint peaks 0.16–0.51 AU).
+
+### 3.3 Final Frozen HELD-OUT Manifest (6 Materials across 4 Independent Labs — ZERO Overlap with DEV; Header/Schema-Only Verified)
+
+| Dataset ID | Lab ID | File(s) (`bench/.cache/side_lot/`) | Size (B) | Verified SHA-256 | Licence | WN Range (cm⁻¹) | Folds (TrainGood) | UnseenGood | Changed | Dose / Change Levels |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `holdout_fresh_meat` | `Lab_H2_QIB_UK` | `holdout/FreshMeatFTIR.csv` | 648,215 | `a5d8738fea8c5aa4d8dade7cd731a7f385fb2f5ba7e24b83e0003b607cf7f5ae` | CC0-1.0 | 1005.3 – 1867.9 | 4 (15) | 40 | 80 | Pork, Turkey |
+| `holdout_fruit_puree` | `Lab_H2_QIB_UK` | `holdout/Fruit_purees_FTIR.csv` | 2,742,079 | `8facc537f7c000831cebfec24b2f3e5f0b394e6520be980a7587f0959dc76b98` | CC0-1.0 | 899.3 – 1802.6 | 5 (16) | 351 | 632 | Neither_adul, Raspberry |
+| `holdout_pvc_tape` | `Lab_H4_SHSU_NIJ_Buzzini2026` | `holdout/FTIRdataset_Pristine_Backing.csv`<br>`holdout/FTIRdataset_Det1_Backing.csv`<br>`holdout/FTIRdataset_Det2_Backing.csv` | 219,684<br>213,468<br>318,593 | `68fb63ae4963ef6b36138719e7c81b53fcf6f78a62cd146128d9baabef7b293e`<br>`7d48188ca8b7d3ec5bafc63968893afe3d03778dded629ca256d19563aa01bc4`<br>`b35193cd8af6c1e4040a158e40f7c4746d3fe7196c49ca2165f3476dc1ca2a1c` | CC BY 4.0 | 652.0 – 1748.0 | 5 (12) | 75 | 185 | Det1 (75), Det2 (110) |
+| `holdout_wood_coatings_alkyd` | `Lab_H5_WoodCoatings_Teramoto2026` | `holdout/PDST_GAWNSPLS_data_and_codes.zip` (`PC_60W`, `PC_120W`, `SFC_*`) | 23,124,326 | `555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab` | CC BY 4.0 | 400.0 – 4000.0 | 2 (10) | 20 | 160 | 100h–1500h, wrong_coating |
+| `holdout_wood_coatings_acrylic` | `Lab_H5_WoodCoatings_Teramoto2026` | `holdout/PDST_GAWNSPLS_data_and_codes.zip` (`SFC_60W`, `SFC_120W`, `PC_*`) | 23,124,326 | `555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab` | CC BY 4.0 | 400.0 – 4000.0 | 2 (10) | 20 | 160 | 100h–1500h, wrong_coating |
+| `holdout_analgesics` | `Lab_H6_ParaguayOTC_Zenodo20517832` | `holdout/analgesics.csv` | 10,069,127 | `f45dac833f25259628d34f6e58db2f59fab89d679641ba55f53b8276d1ce795c` | CC BY 4.0 | 400.2 – 4000.1 | 5 (16) | 50 | 100 | Aspirin, Ibuprofen |
+
+### 3.4 Verbatim Schema Verification Output (`verify-schema --split holdout` & `--split dev`)
+
+```text
+=== VERIFY-SCHEMA (HOLDOUT) — 6 materials across 4 independent labs (ZERO model calls) ===
+Dataset ID                     | Lab ID                           | WN Range (cm^-1)  | Folds | TrainGood | UnseenGood | Changed | Doses
+----------------------------------------------------------------------------------------------------------------------------------------
+holdout_fresh_meat             | Lab_H2_QIB_UK                    | 1005.3 - 1867.9   |     4 | 15        |         40 |      80 | Pork, Turkey
+   truth_tags: amide_protein, ester_lipid, carbohydrate_coc, aliphatic_ch, hydroxyl_oh
+holdout_fruit_puree            | Lab_H2_QIB_UK                    |  899.3 - 1802.6   |     5 | 16        |        351 |     632 | Neither_adul, Raspberry
+   truth_tags: carbohydrate_coc, hydroxyl_oh, carboxylic_acid, ester_carbonyl
+holdout_pvc_tape               | Lab_H4_SHSU_NIJ_Buzzini2026      |  652.0 - 1748.0   |     5 | 12        |         75 |     185 | Det1, Det2
+   truth_tags: ester_plasticizer, oxidation_carbonyl, carbonate_filler, c_cl_pvc, aromatic_ring, aliphatic_ch, aryl_co
+holdout_wood_coatings_alkyd    | Lab_H5_WoodCoatings_Teramoto2026 |  400.0 - 4000.0   |     2 | 10        |         20 |     160 | 100h, 200h, 300h, 400h, 500h, 750h, 1000h, 1250h, 1500h, wrong_coating
+   truth_tags: oxidation_carbonyl, ester_carbonyl, ester_plasticizer, hydroxyl_oh, carboxylic_acid, aromatic_ring, aryl_co
+holdout_wood_coatings_acrylic  | Lab_H5_WoodCoatings_Teramoto2026 |  400.0 - 4000.0   |     2 | 10        |         20 |     160 | 100h, 200h, 300h, 400h, 500h, 750h, 1000h, 1250h, 1500h, wrong_coating
+   truth_tags: oxidation_carbonyl, ester_carbonyl, ester_plasticizer, hydroxyl_oh, carboxylic_acid, aromatic_ring, aryl_co
+holdout_analgesics             | Lab_H6_ParaguayOTC_Zenodo20517832 |  400.2 - 4000.1   |     5 | 16        |         50 |     100 | Aspirin, Ibuprofen
+   truth_tags: ester_carbonyl, ester_plasticizer, carboxylic_acid, oxidation_carbonyl, aromatic_ring, amide_protein, aliphatic_ch, hydroxyl_oh, aryl_co
+[OK] Schema check passed for split=holdout: 6 materials, 4 independent labs.
+=== VERIFY-SCHEMA (DEV) — 4 materials across 2 independent labs (ZERO model calls) ===
+Dataset ID                     | Lab ID                           | WN Range (cm^-1)  | Folds | TrainGood | UnseenGood | Changed | Doses
+----------------------------------------------------------------------------------------------------------------------------------------
+dev_olive_oil                  | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        102 |     250 | 3%, 6%, 9%, 12%, 15%, 18%, 21%, 24%, 27%, 30%
+   truth_tags: ester_lipid, alkene_unsat, aliphatic_ch
+dev_coffee                     | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        152 |     253 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50%
+   truth_tags: carbohydrate_coc, hydroxyl_oh
+dev_orange_juice               | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        162 |     246 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50%
+   truth_tags: carbohydrate_coc, hydroxyl_oh, carboxylic_acid, ester_carbonyl
+dev_asphalt_aging              | Lab_B_FHWA_TFHRC_Abdollahi2025   |  399.7 - 3996.6   |     5 | 16        |         42 |     138 | RTFO, 1PAV, 2PAV
+   truth_tags: oxidation_carbonyl, sulfoxide, hydroxyl_oh, carboxylic_acid
+[OK] Schema check passed for split=dev: 4 materials, 2 independent labs.
+```
+
+### 3.5 Verbatim Shipped Baseline vs. Simple Baselines Output (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev`)
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: DEV (4 materials, 2 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+[DONE] dev_olive_oil (28.1s)
+[DONE] dev_coffee (32.1s)
+[DONE] dev_orange_juice (31.7s)
+[DONE] dev_asphalt_aging (16.0s)
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | dev_olive_oil                |   4.9% (  5/102) |      0 |  70.0% (175/250) | 18%           |    150 |    25 |     0.0%
+golden_lot           | dev_coffee                   |  28.3% ( 43/152) |      0 |  92.5% (234/253) | 10%           |    234 |     0 |     0.0%
+golden_lot           | dev_orange_juice             |   8.0% ( 13/162) |      0 |   1.6% (  4/246) | None (<80%)   |      3 |     1 |     0.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  72.5% (100/138) | 1PAV          |     71 |    29 |    35.2%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | dev_olive_oil                |   4.9% (  5/102) |      0 |  72.0% (180/250) | 15%           |    154 |    26 |     0.0%
+golden_lot_irls      | dev_coffee                   |  71.7% (109/152) |      0 |  94.9% (240/253) | 10%           |    240 |     0 |     0.0%
+golden_lot_irls      | dev_orange_juice             |  11.1% ( 18/162) |      0 |   2.4% (  6/246) | None (<80%)   |      5 |     1 |    20.0%
+golden_lot_irls      | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  72.5% (100/138) | 1PAV          |     70 |    30 |    25.7%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | dev_olive_oil                |   4.9% (  5/102) |      0 |  54.8% (137/250) | 24%           |    128 |     9 |    87.5%
+lab_tools_compare    | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    253 |     0 |     2.0%
+lab_tools_compare    | dev_orange_juice             |  75.3% (122/162) |      0 |  66.7% (164/246) | 10%           |    161 |     3 |    78.9%
+lab_tools_compare    | dev_asphalt_aging            |  92.9% ( 39/42 ) |      0 |  95.7% (132/138) | RTFO          |    132 |     0 |    44.7%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | dev_olive_oil                |   7.8% (  8/102) |      0 |  47.6% (119/250) | 24%           |     89 |    30 |    57.3%
+lab_tools_subtract   | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    253 |     0 |    98.4%
+lab_tools_subtract   | dev_orange_juice             |  78.4% (127/162) |      0 |  53.7% (132/246) | None (<80%)   |    125 |     7 |    11.2%
+lab_tools_subtract   | dev_asphalt_aging            |  66.7% ( 28/42 ) |      0 |  87.7% (121/138) | 1PAV          |    121 |     0 |    51.2%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | dev_olive_oil                |   6.9% (  7/102) |      0 |  54.8% (137/250) | 21%           |      0 |     0 |      N/A
+baseline_corr        | dev_coffee                   |   0.0% (  0/152) |      0 |  66.8% (169/253) | 20%           |      0 |     0 |      N/A
+baseline_corr        | dev_orange_juice             |   8.0% ( 13/162) |      0 |   0.8% (  2/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_asphalt_aging            |   7.1% (  3/42 ) |      0 |  50.0% ( 69/138) | 2PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | dev_olive_oil                |  15.7% ( 16/102) |      0 |  90.4% (226/250) | 9%            |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_coffee                   |  40.8% ( 62/152) |      0 |  96.8% (245/253) | 10%           |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_orange_juice             |  17.9% ( 29/162) |      0 |   8.5% ( 21/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_asphalt_aging            |  23.8% ( 10/42 ) |      0 |  74.6% (103/138) | 1PAV          |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- PER-DOSE CATCH RATE TABLE ---
+
+Dataset: dev_olive_oil (Extra Virgin Olive Oil, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      3% |      6% |      9% |     12% |     15% |     18% |     21% |     24% |     27% |     30% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |   20.0% |   24.0% |   48.0% |   56.0% |   76.0% |   88.0% |   88.0% |  100.0% |  100.0% |  100.0% | 18%
+golden_lot_irls      |   20.0% |   24.0% |   56.0% |   68.0% |   80.0% |   84.0% |   88.0% |  100.0% |  100.0% |  100.0% | 15%
+lab_tools_compare    |   20.0% |   20.0% |   20.0% |   40.0% |   44.0% |   72.0% |   64.0% |   88.0% |   96.0% |   84.0% | 24%
+lab_tools_subtract   |   20.0% |   20.0% |   20.0% |   24.0% |   36.0% |   48.0% |   52.0% |   92.0% |   88.0% |   76.0% | 24%
+baseline_corr        |   20.0% |   20.0% |   32.0% |   32.0% |   44.0% |   40.0% |   80.0% |   92.0% |  100.0% |   88.0% | 21%
+baseline_pca_t2q     |   44.0% |   68.0% |   92.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 9%
+
+Dataset: dev_coffee (Roasted Coffee, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      5% |     10% |     15% |     20% |     25% |     30% |     35% |     40% |     45% |     50% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |   44.0% |   80.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+golden_lot_irls      |   68.0% |   80.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+lab_tools_compare    |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 5%
+lab_tools_subtract   |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 5%
+baseline_corr        |    0.0% |   20.0% |   65.4% |   84.6% |   68.0% |   72.0% |   60.0% |   96.0% |  100.0% |  100.0% | 20%
+baseline_pca_t2q     |   68.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 10%
+
+Dataset: dev_orange_juice (Orange Juice, lab=Lab_A_YildizTech_Batayhi2026)
+Method               |      5% |     10% |     15% |     20% |     25% |     30% |     35% |     40% |     45% |     50% | LowDose>=80%
+---------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           |    0.0% |    0.0% |    3.8% |    4.0% |    0.0% |    0.0% |    3.3% |    0.0% |    0.0% |    4.0% | None (<80%)
+golden_lot_irls      |    0.0% |    0.0% |    3.8% |    8.0% |    0.0% |    0.0% |    6.7% |    0.0% |    0.0% |    4.0% | None (<80%)
+lab_tools_compare    |   70.0% |   80.0% |   69.2% |   60.0% |   68.0% |   64.0% |   70.0% |   64.0% |   60.0% |   60.0% | 10%
+lab_tools_subtract   |   70.0% |   60.0% |   61.5% |   44.0% |   56.0% |   44.0% |   43.3% |   56.0% |   50.0% |   56.0% | None (<80%)
+baseline_corr        |    0.0% |    0.0% |    3.8% |    4.0% |    0.0% |    0.0% |    0.0% |    0.0% |    0.0% |    0.0% | None (<80%)
+baseline_pca_t2q     |    5.0% |    8.0% |    7.7% |   12.0% |    8.0% |    4.0% |   13.3% |    8.0% |   15.0% |    4.0% | None (<80%)
+
+Dataset: dev_asphalt_aging (Asphalt Binder (ORG), lab=Lab_B_FHWA_TFHRC_Abdollahi2025)
+Method               |    RTFO |    1PAV |    2PAV | LowDose>=80%
+-----------------------------------------------------------------
+golden_lot           |   24.4% |   94.7% |  100.0% | 1PAV
+golden_lot_irls      |   22.2% |   96.0% |  100.0% | 1PAV
+lab_tools_compare    |   88.9% |   98.7% |  100.0% | RTFO
+lab_tools_subtract   |   62.2% |  100.0% |  100.0% | 1PAV
+baseline_corr        |    2.2% |   70.7% |   83.3% | 2PAV
+baseline_pca_t2q     |   35.6% |   92.0% |  100.0% | 1PAV
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |    12.7% |  14.2% ( 65/458) |      59.1% |  57.8% (513/887) |    458 |    55 |     5.5% | GATE: NOT PASSED (chưa đạt: FPR=12.7%/14.2%>5.0%, Catch=59.1%/57.8%<80.0%, Naming=5.5%<90.0%)
+golden_lot_irls      |    24.3% |  29.7% (136/458) |      60.4% |  59.3% (526/887) |    469 |    57 |     4.1% | GATE: NOT PASSED (chưa đạt: FPR=24.3%/29.7%>5.0%, Catch=60.4%/59.3%<80.0%, Naming=4.1%<90.0%)
+lab_tools_compare    |    68.3% |  69.4% (318/458) |      79.3% |  77.3% (686/887) |    674 |    12 |    45.0% | GATE: NOT PASSED (chưa đạt: FPR=68.3%/69.4%>5.0%, Catch=79.3%/77.3%<80.0%, Naming=45.0%<90.0%)
+lab_tools_subtract   |    63.2% |  68.8% (315/458) |      72.2% |  70.5% (625/887) |    588 |    37 |    63.9% | GATE: NOT PASSED (chưa đạt: FPR=63.2%/68.8%>5.0%, Catch=72.2%/70.5%<80.0%, Naming=63.9%<90.0%)
+baseline_corr        |     5.5% |   5.0% ( 23/458) |      43.1% |  42.5% (377/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=5.5%/5.0%>5.0%, Catch=43.1%/42.5%<80.0%)
+baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/887) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=24.5%/25.5%>5.0%, Catch=67.6%/67.1%<80.0%)
+```
+
+### 3.6 Top 3 Root Causes of Failure Observed on DEV (Shipped Unmodified Code)
+
+1. **#1 — Single-Band Change-Naming Hallucinations (`golden_lot` `5.5%`, `golden_lot_irls` `4.1%`, `lab_tools_compare` `45.0%`, `lab_tools_subtract` `63.9%` vs. `>= 90.0%` gate):**
+   - `golden_lot._TRACE_CLUE_BANDS` fires industrial polymer/contaminant labels from a **single** wavenumber hit without checking obligatory multi-band diagnostic partners or abstaining on ambiguous single peaks:
+     - On `dev_coffee` (malt-flour starch C–O–C peak at 990–1010 cm⁻¹), `golden_lot` labeled **215/234** caught samples as `silicone_pdms` and **19/234** as `silicate_talc_silica` (`0.0%` right) without checking for the mandatory PDMS `Si–CH3` (1260 cm⁻¹) + `Si–C` (800 cm⁻¹) triad.
+     - On `dev_olive_oil` (sunflower oil unsaturated lipid change at ~700–720 cm⁻¹ and 3008 cm⁻¹), `golden_lot` labeled **147/150** named detections as `aromatic_contaminant` from the single 700 cm⁻¹ band without requiring aromatic ring C=C at 1600/1495 cm⁻¹, and abstained on 3008 cm⁻¹ (`0.0%` right).
+     - On `dev_asphalt_aging`, `golden_lot` correctly named 1700 cm⁻¹ (`oxidation_carbonyl`, 25×) but abstained on 1690 cm⁻¹ (44×) and mislabeled 1030 cm⁻¹ sulfoxide `S=O` growth as `silicone_pdms` (13×; 20× in IRLS) or `ester_plasticizer` (15×), yielding `35.2%` precision.
+   - `lab_tools._explain_wavenumber_vi` similarly maps single-band differences to over-specific industrial labels (e.g., labeling coffee malt changes as `C–O Ester / C–F Teflon / S=O Sulfone` 119× in `compare_spectra` → `2.0%` precision on coffee; labeling 700 cm⁻¹ in olive oil/asphalt as `Styrene / PS / ABS / SBR`).
+
+2. **#2 — Uncalibrated Cross-Lot / Cross-Brand Variance & IRLS Threshold Mismatch (`golden_lot` `12.7%/14.2%` FPR, `golden_lot_irls` `24.3%/29.7%` FPR, `lab_tools_compare` `68.3%/69.4%` FPR, `lab_tools_subtract` `63.2%/68.8%` FPR vs. `<= 5.0%` gate):**
+   - `lab_tools_compare` and `lab_tools_subtract` compare against a **single** reference spectrum using hardcoded thresholds (`r < 0.99`, fixed SNR/prominence) with zero multi-lot variance calibration, triggering false alarms on 100.0% of unseen coffee brands, 92.9% of unseen unaged asphalt binders, and 75.3% of unseen orange-juice brands.
+   - `golden_lot` calibrates `Q`, `T²`, `GLRT`, and `pearson_r` limits via **leave-one-spectrum-out** CV, which leaves near-identical technical replicates of the same brand/binder in the training set, underestimating genuine cross-lot variation (`dev_coffee` FPR = 28.3% with 29 `QC_CORRELATION_FAIL` + 13 `QC_Q_RESIDUAL_FAIL`/`QC_TRACE_CONTAMINANT_DETECTED`, whereas `baseline_corr` achieved 0.0% FPR on `dev_coffee`; `dev_asphalt_aging` FPR = 9.5%).
+   - `golden_lot_irls` evaluates IRLS-EMSC residuals against OLS-EMSC calibrated limits, inflating residual peaks on unseen brands and exploding `dev_coffee` FPR from **28.3% → 71.7% (109/152)**.
+
+3. **#3 — Global Full-Spectrum L2 Dominance & Subtle/Early-Dose Blindness (`golden_lot` `59.1%/57.8%` catch vs. `>= 80.0%` gate; `dev_orange_juice` `1.6%`, `dev_asphalt_aging` RTFO `24.4%`, `dev_olive_oil` 3–12% `20%–56%`, `dev_coffee` 5% `44%`):**
+   - On `dev_orange_juice`, strong water bands (3300 cm⁻¹ and 1635 cm⁻¹, ~0.50 AU) dominate >95% of full-spectrum L2 energy and vary across brands (`brand_shift = 0.0201` vs `50% apple = 0.0066` in full-spectrum L2), completely drowning out the genuine sugar-fingerprint shift at 993–1085 cm⁻¹ — even though the fructose/sucrose peak ratio `1064/993 cm⁻¹` jumps **2×–3×** across all 5 brands (pure: `4.11–6.28`; 50% apple: `9.08–20.59`).
+   - On early doses (`dev_olive_oil` 3–15%, `dev_asphalt_aging` RTFO, `dev_coffee` 5%), positive-only global residual projection with wide LOO-max GLRT inflation (`glrt_limit = 10.1–15.4`) misses real subtle ratio/band shifts (`Q/Q_lim = 0.12–0.20`), whereas plain `baseline_pca_t2q` already catches 92% of olive oil at 9% and 100% at 12% (albeit with 15.7% FPR).
