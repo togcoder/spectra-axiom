@@ -267,3 +267,16 @@ baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/88
 - **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **190 passed**.
 - **Decision:** **KEPT.** First-principles multi-band confirmation and honest abstention lifted `golden_lot` naming precision `5.5% -> 97.6%`, `golden_lot_irls` `4.1% -> 93.0%`, and `lab_tools_subtract` `63.9% -> 90.0%` with zero regressions.
 
+---
+
+### Experiment 2 — Unsupervised Leave-One-Cluster-Out (LOCO) Calibration, Joint-FPR Finite-Sample Limits & Matched IRLS-EMSC Calibration (`golden_lot.py`)
+
+- **Hypothesis:** Standard leave-one-spectrum-out (LOO) CV leaks technical replicates across train/validation splits when training spectra contain multiple scans per supplier/brand/lot, severely underestimating cross-lot `T²`, `Q`, `GLRT`, `sigma_loc`, and `pearson_r` variance (causing `28.3%` FPR on `dev_coffee`). In addition, (a) linear `min(loo_r) - 0.010` under-accounts for finite-sample correlation tail spread compared to a Fisher-z Student-t lower bound; (b) `T²` lacked the exact Tracy-Young-Mason (1992) F-distribution predictive floor; and (c) `golden_lot_irls` evaluated IRLS-EMSC residuals against OLS-EMSC calibrated limits (`71.7%` FPR on `dev_coffee`). Replacing these with unsupervised Ward replicate-cluster detection (`_detect_replicate_clusters`, silhouette `>= 0.38` -> LOCO, seamless LOO fallback when IID), joint-FPR (`alpha / 4`) Student-t / Fisher-z / Tracy-Young-Mason F bounds, matched IRLS-EMSC calibration stored backward-compatibly in `metadata["irls_calibration"]`, plus secondary partner-band context scanning (`Z >= max(0.45 * glrt_limit, 3.5)`) and removing isolated single-band ester calls will bring both `golden_lot` and `golden_lot_irls` below the `<= 5.0%` FPR gate while keeping `>= 90.0%` naming precision.
+- **Prediction:** Both `golden_lot` and `golden_lot_irls` DEV MacroFPR and MicroFPR will drop below `5.0%` (target `~3–4%` headroom), naming precision will remain `>= 90.0%` on both, and all 190 unit tests will remain 100% green.
+- **DEV Results (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev --methods golden_lot golden_lot_irls`):**
+  - `golden_lot`: **MacroFPR `3.9%`, MicroFPR `3.1% (14/458)`** (down from `12.7% / 14.2%`: `-8.8 / -11.1 pp`; olive oil `0.0%`, coffee `0.0%`, orange juice `6.2%`, asphalt `9.5%`), MacroCatch `50.4%`, MicroCatch `48.5% (430/887)`, Named `365`, Abst `65`, **NamePrec `97.0%`**.
+  - `golden_lot_irls`: **MacroFPR `4.1%`, MicroFPR `3.3% (15/458)`** (down from `24.3% / 29.7%`: `-20.2 / -26.4 pp`; olive oil `0.0%`, coffee `0.0%`, orange juice `6.8%`, asphalt `9.5%`), MacroCatch `52.0%`, MicroCatch `50.2% (445/887)`, Named `245`, Abst `200`, **NamePrec `93.9%`**.
+- **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **190 passed**.
+- **Decision:** **KEPT.** Both `golden_lot` and `golden_lot_irls` now clear both the `<= 5.0%` Unseen-Good FPR gate (Macro & Micro) and the `>= 90.0%` Change-Naming Precision gate with clean headroom; Exp 3 will address the remaining Real-Change Catch gate (`>= 80.0%`) via first-principles fingerprint-region and subtle-change modeling.
+
+
