@@ -404,3 +404,83 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
 ### 11.4. Phán quyết cuối cùng
 
 **`KẾT LUẬN KIỂM TRA: chưa đạt, hiện HELD-OUT OK = 24/40 (60.0%) với 7 SILENT_WRONG và 9 REFUSED (ALL OK = 93/109 = 85.3%, 7 SILENT_WRONG), cần HELD-OUT >= 90.0% (>= 36/40), ALL >= 90.0% (>= 99/109), và SILENT_WRONG = 0 trên cả DEV, HELD-OUT và ALL.`**
+
+---
+
+## 12. Lượt 2 — Khóa HELD-OUT mới & Thu gọn `bench/side_files_truth.json` (trước khi sửa mã)
+
+- **Mốc khóa (base commit):** `e8b60c0` (chưa sửa bất kỳ dòng mã nào trong `src/`, `tests/` hay các tệp khóa).
+- **Cách ly tuyệt đối:** Không chạy `spectra_axiom`, `vendor_io.py`, `opus_io.py` hay `bench/side_files.py --split heldout` / `--split all` trên 56 tệp HELD-OUT mới. Đáp án độc lập được tạo hoàn toàn bằng bộ đọc ngoài trong `/tmp/ref_readers_venv/bin/python` (`brukeropus`, `spectrochempy`, `spc_io`, `specio`, `jcamp`, và bộ đọc ASCII/bảng xuất đối chiếu của hãng). Thư mục tạm `/tmp/r2_scout_cache` đã được xóa sạch sau khi tạo đáp án.
+- **Loại trừ đã kiểm tra:** `0` nguồn trùng với 31 nguồn Lượt 1, `0` tác giả/nhóm trùng Lượt 1 (đã loại `zenodo:10377791` cùng tác giả với `zenodo_10377173` và `zenodo:25754029` cùng nhóm với `zenodo_25720887`), `0` SHA-256 trùng với 109 tệp Lượt 1 hay 16 tệp `bench/arena.py`, `0` lab EXAM/KIT, `0` tệp tổng hợp/HTML/LFS, và loại bỏ toàn bộ tệp cảnh báo lỗi định dạng (chỉ giữ 5 tệp sạch không cảnh báo trong `zenodo_18009054` và loại `Acetone-reference-spectrum.SPA` nhiễu vô hạn trong `zenodo_4110814`).
+- **Lưu ý minh bạch về nguồn:** Trong 18 nguồn mới, `zenodo_15594028` (Bruker `.dpt`, Inst. of Physics CAS) và `zenodo_17787891` (JCAMP-DX `.dx`, Jožef Stefan Inst.) cùng có tác giả đầu Klemen Motaln ở hai công bố/DOI độc lập (đều chưa từng xuất hiện ở Lượt 1); ngay cả khi gộp hai bản ghi này vẫn còn **17 nhóm nghiên cứu hoàn toàn khác nhau** (vượt xa ngưỡng `>= 6` nguồn).
+
+### 12.1. Bảng đầy đủ 18 nguồn HELD-OUT mới Lượt 2 (`F201`–`F256`, `n = 56`)
+
+| Source ID | URL trang gốc | Giấy phép (trang gốc) | Đơn vị / Tác giả đo | Phiên bản / Commit SHA | Số tệp | Hãng máy & Định dạng | Nguồn đáp án |
+|---|---|---|---|---|---:|---|---|
+| `zenodo_24867025` | https://zenodo.org/records/24867025 | MIT | Leuthold, Sam (Colorado State University) | `zenodo:24867025 (record-24867025)` | 2 | Bruker (OPUS (.0)) | `open_reader` |
+| `zenodo_1309915` | https://zenodo.org/records/1309915 | CC-BY-4.0 | Montgomery, Wren, Lerch, Philippe, Jennings, Eleanor S (Birkbeck University of London) | `zenodo:1309915 (record-1309915)` | 4 | Bruker (OPUS (.0), OPUS (.1), OPUS (.2)) | `open_reader` |
+| `zenodo_23645565` | https://zenodo.org/records/23645565 | CC-BY-4.0 | Dash, Manmohan, Satyanarayan, M. N. (National Institute of Technology Karnataka, Surathkal, India) | `zenodo:23645565 (record-23645565)` | 3 | Bruker (OPUS DPT (.dpt)) | `author_table_export` |
+| `zenodo_15594028` | https://zenodo.org/records/15594028 | CC-BY-4.0 | Motaln, Klemen, Gurung, Kshitij, Dragomir, Mirela (Department of Structure Analysis, Institute of Physics of the Czech Academy of Sciences, Na Slovance 1999/2, Prague 8, 18221, Czech Republic) | `zenodo:15594028 (record-15594028)` | 3 | Bruker (OPUS DPT (.dpt)) | `author_table_export` |
+| `zenodo_15012049` | https://zenodo.org/records/15012049 | CC-BY-4.0 | Wysokowski, Marcin (Poznań University of Technology) | `zenodo:15012049 (record-15012049)` | 2 | Bruker (OPUS DPT (.dpt)) | `author_table_export` |
+| `zenodo_13879849` | https://zenodo.org/records/13879849 | CC-BY-4.0 | Kepic, Dejan, Dimitrios, Trikkaliotis, George, Kyzas (Department of Chemistry, International Hellenic University) | `zenodo:13879849 (record-13879849)` | 4 | Thermo OMNIC (OMNIC SPA (.spa)) | `open_reader` |
+| `zenodo_21096098` | https://zenodo.org/records/21096098 | CC-BY-4.0 | Beneš, Hynek, Sedlacek, Ondrej, Kopilec, Ondrej (Charles University) | `zenodo:21096098 (record-21096098)` | 5 | Thermo OMNIC (OMNIC SPA (.spa)) | `open_reader` |
+| `zenodo_4110814` | https://zenodo.org/records/4110814 | CC-BY-4.0 | Czaplinski, Ellen, Yu, Xinting, Dzurilla, Katherine (University of Arkansas) | `zenodo:4110814 (record-4110814)` | 3 | Thermo OMNIC (OMNIC SPA (.spa)) | `open_reader` |
+| `zenodo_20218668` | https://zenodo.org/records/20218668 | CC-BY-4.0 | Buzzini, Patrick | `zenodo:20218668 (record-20218668)` | 6 | Galactic/GRAMS (GRAMS SPC 0x4B (.spc)) | `open_reader` |
+| `zenodo_14601517` | https://zenodo.org/records/14601517 | CC-BY-4.0 | Ivanova, Bojidarka (INFU-TU Dortmund) | `zenodo:14601517 (record-14601517)` | 2 | Galactic/GRAMS (GRAMS SPC 0x4D old (.spc)) | `open_reader` |
+| `zenodo_14850918` | https://zenodo.org/records/14850918 | CC-BY-4.0 | Canosa, Elyse, Sandström, Tom, Slettemoen, Anne-Grethe (Nationalmuseum) | `zenodo:14850918 (record-14850918)` | 3 | PerkinElmer (PerkinElmer SP (.sp)) | `paired_vendor_export` |
+| `zenodo_21233072` | https://zenodo.org/records/21233072 | CC-BY-4.0 | Vragović, Martina, Pankrac, Jan, Paral, Peter (Adam Mickiewicz University in Poznań) | `zenodo:21233072 (record-21233072)` | 2 | PerkinElmer (PerkinElmer ASCII (.asc)) | `vendor_ascii_export` |
+| `zenodo_18758294` | https://zenodo.org/records/18758294 | CC-BY-4.0 | Saha, Rijon, Khan, Md. Shakib, Ghosh, Ratna (Mawlana Bhashani Science and Technology University) | `zenodo:18758294 (record-18758294)` | 3 | PerkinElmer (PerkinElmer Spectrum CSV (.csv)) | `vendor_ascii_export` |
+| `zenodo_17883227` | https://zenodo.org/records/17883227 | CC-BY-4.0 | Mcatamney, Nelia | `zenodo:17883227 (record-17883227)` | 3 | PerkinElmer (PerkinElmer Spectrum CSV (.csv)) | `vendor_ascii_export` |
+| `zenodo_17849820` | https://zenodo.org/records/17849820 | CC-BY-4.0 | Ghoderao, Prachi (Poznan University of Medical Sciences) | `zenodo:17849820 (record-17849820)` | 1 | JASCO (JASCO ASCII (.txt)) | `vendor_ascii_export` |
+| `zenodo_17787891` | https://zenodo.org/records/17787891 | CC-BY-4.0 | Motaln, Klemen, Virant, Miha, Lozinšek, Matic (Jožef Stefan Institute) | `zenodo:17787891 (record-17787891)` | 4 | JCAMP-DX (JCAMP-DX (.dx)) | `open_reader` |
+| `zenodo_18009054` | https://zenodo.org/records/18009054 | CC-BY-4.0 | Piotrowska, Urszula, Orzechowska, Klaudia (Medical University of Warsaw) | `zenodo:18009054 (record-18009054)` | 5 | JCAMP-DX (JCAMP-DX (.dx)) | `open_reader` |
+| `bobhanson_jmol_swingjs` | https://github.com/BobHanson/Jmol-SwingJS | LGPL-2.1 | Robert M. Hanson (St. Olaf College / JSpecView) | `d4af53b73b5ff900ae334df6bef6c137f12109f6` | 1 | JCAMP-DX (JCAMP-DX (.jdx)) | `open_reader` |
+
+### 12.2. Tổng hợp HELD-OUT mới theo Hãng × Nguồn
+
+| Hãng / Định dạng | Số nguồn mới | Số tệp | Danh sách nguồn (`source_id` & số tệp) |
+|---|---:|---:|---|
+| Bruker | 5 | 14 | `zenodo_24867025` (2), `zenodo_1309915` (4), `zenodo_23645565` (3), `zenodo_15594028` (3), `zenodo_15012049` (2) |
+| Galactic/GRAMS | 2 | 8 | `zenodo_20218668` (6), `zenodo_14601517` (2) |
+| JASCO | 1 | 1 | `zenodo_17849820` (1) |
+| JCAMP-DX | 3 | 10 | `zenodo_17787891` (4), `zenodo_18009054` (5), `bobhanson_jmol_swingjs` (1) |
+| PerkinElmer | 4 | 11 | `zenodo_14850918` (3), `zenodo_21233072` (2), `zenodo_18758294` (3), `zenodo_17883227` (3) |
+| Thermo OMNIC | 3 | 12 | `zenodo_13879849` (4), `zenodo_21096098` (5), `zenodo_4110814` (3) |
+| **Tổng cộng** | **18** | **56** | **6 hãng, 18 nguồn hoàn toàn mới (`F201`–`F256`)** |
+
+- **Phân bố đơn vị (`unit_class`) của 56 tệp HELD-OUT mới:** `AB = 37`, `TR_PERCENT = 8`, `REFLECTANCE = 7`, `TR_FRACTION = 4`.
+- **Kiểm tra ngưỡng khóa Lượt 2:**
+  - Số tệp HELD-OUT mới: **`56`** (đạt yêu cầu `>= 40`).
+  - Số hãng máy / định dạng: **`6`** (đạt yêu cầu `>= 4`, đặc biệt đã bổ sung **8 tệp Galactic/GRAMS `.SPC`** gồm cả định dạng mới `0x4B` và định dạng cũ `0x4D` vốn bị khuyết trong HELD-OUT Lượt 1).
+  - Số nguồn hoàn toàn mới: **`18`** (đạt yêu cầu `>= 6`).
+
+### 12.3. Thu gọn `bench/side_files_truth.json` và chứng minh điểm chấm không đổi
+
+- **Định dạng mới (`side_files_truth_v2_compact`):** 1 dòng JSON gọn cho mỗi `file_id` (`separators=(",", ":")`), làm tròn tọa độ/giá trị probe đến 6–7 chữ số có nghĩa (7 chữ số có nghĩa cho 109 tệp Lượt 1 để đảm bảo sai khác số `< 1e-4`), làm tròn `all_spectra_abs_stats` đến 5 chữ số có nghĩa, và chuẩn hóa `F093` `all_spectra_abs_stats` từ mảng 1D sang mảng 2D `[[...]]` cho đồng nhất schema.
+- **Kích thước trước / sau:**
+  - **Trước thu gọn** (109 tệp Lượt 1, `e8b60c0`): **`30,637` dòng**, **`618,910` bytes**.
+  - **Sau thu gọn** (165 tệp = 109 DEV + 56 HELD-OUT mới): **`171` dòng** (giảm **99.44%** số dòng), **`332,745` bytes** (giảm **46.2%** dung lượng tổng dù đã thêm 56 tệp mới; riêng phần payload 109 tệp Lượt 1 giảm xuống `265,364` bytes, tức giảm **57.1%**).
+- **Chứng minh tương đương trên toàn bộ 109 tệp Lượt 1 (`--split all` trước thu gọn vs `--split dev` sau thu gọn, dùng chung cache `/tmp/r1_equiv_cache`):**
+  - Trạng thái khớp tuyệt đối **`109/109`** (`0` sai khác): **`OK = 93/109 (85.3%)`, `REFUSED = 9`, `SILENT_WRONG = 7`, `CRASH = 0`**.
+  - Độ lệch số học tối đa trên tất cả 96 tệp được chấm điểm số:
+    - `max |Δr| = 1.000e-06` (tại `F041`)
+    - `max |Δnrmse| = 9.100e-05` (tại `F066`)
+    - `max |Δmae| = 6.000e-06` (tại `F097`)
+    - `max |Δaxis_err| = 0.000e+00`
+
+### 12.4. Điểm nền DEV mở rộng Lượt 2 (toàn bộ 31 nguồn Lượt 1 = 109 tệp tại `e8b60c0`)
+
+Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên trường `r1_split`) được chuyển sang `split = "dev"` làm tập DEV mở rộng Lượt 2. Điểm nền trước khi sửa mã:
+
+| Hãng / Định dạng | Tổng | OK | REFUSED | SILENT_WRONG | CRASH | OK% |
+|---|---:|---:|---:|---:|---:|---:|
+| Agilent/Varian | 9 | 7 | 2 | 0 | 0 | 77.8% |
+| Bruker | 17 | 15 | 0 | 2 | 0 | 88.2% |
+| Galactic/GRAMS | 8 | 8 | 0 | 0 | 0 | 100.0% |
+| JASCO | 14 | 11 | 3 | 0 | 0 | 78.6% |
+| JCAMP-DX | 23 | 19 | 0 | 4 | 0 | 82.6% |
+| PerkinElmer | 16 | 11 | 4 | 1 | 0 | 68.8% |
+| Shimadzu | 6 | 6 | 0 | 0 | 0 | 100.0% |
+| Thermo OMNIC | 16 | 16 | 0 | 0 | 0 | 100.0% |
+| **Tổng cộng** | **109** | **93** | **9** | **7** | **0** | **85.3%** |

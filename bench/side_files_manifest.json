@@ -1,41 +1,60 @@
 {
-  "schema_version": "side_files_manifest_v1",
+  "schema_version": "side_files_manifest_v2",
   "base_commit": "bf0bc66",
-  "split_policy": "Strict source-level split locked prior to running any spectra_axiom code. Never split by spectrum.",
+  "r2_lock_base_commit": "e8b60c0",
+  "split_policy": "Strict source-level split locked prior to Round 2 src/ edits. All 31 Round 1 sources (109 files: 69 R1 dev + 40 R1 held-out) migrated to split='dev' with r1_split preserved; all 18 completely new Round 2 sources (56 files, F201-F256) locked in split='heldout' with r2_new_heldout=true.",
   "dev_sources": [
     "brukeropus",
     "bryanhanson_readjdx",
-    "cheminfo_jcamp_test",
-    "dsapalidis_ftir",
-    "jascofiles_jl",
-    "nzhagen_jcamp",
-    "orange_spectroscopy",
-    "rohanisaac_spc",
-    "spectrochempy_data",
-    "zenodo_10377173",
-    "zenodo_11206794",
-    "zenodo_14170891",
-    "zenodo_17195859",
-    "zenodo_18295631",
-    "zenodo_21284853",
-    "zenodo_8161216"
-  ],
-  "heldout_sources": [
     "cbeleites_hyperspec",
+    "cheminfo_jcamp_test",
     "cheminfo_spc_parser",
+    "dsapalidis_ftir",
     "hyspc_read_spc",
     "irspec",
+    "jascofiles_jl",
     "nist_webbook_pnnl",
+    "nzhagen_jcamp",
     "opusreader2",
+    "orange_spectroscopy",
+    "rohanisaac_spc",
     "specio",
+    "spectrochempy_data",
     "uftir",
     "zacherpy_ftir",
+    "zenodo_10377173",
+    "zenodo_11206794",
     "zenodo_13987629",
+    "zenodo_14170891",
+    "zenodo_17195859",
     "zenodo_17273968",
+    "zenodo_18295631",
+    "zenodo_21284853",
     "zenodo_22954813",
     "zenodo_24010321",
     "zenodo_25720887",
+    "zenodo_8161216",
     "zenodo_8355737"
+  ],
+  "heldout_sources": [
+    "bobhanson_jmol_swingjs",
+    "zenodo_1309915",
+    "zenodo_13879849",
+    "zenodo_14601517",
+    "zenodo_14850918",
+    "zenodo_15012049",
+    "zenodo_15594028",
+    "zenodo_17787891",
+    "zenodo_17849820",
+    "zenodo_17883227",
+    "zenodo_18009054",
+    "zenodo_18758294",
+    "zenodo_20218668",
+    "zenodo_21096098",
+    "zenodo_21233072",
+    "zenodo_23645565",
+    "zenodo_24867025",
+    "zenodo_4110814"
   ],
   "sources": [
     {
@@ -53,7 +72,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "Test and examples data repository for SpectroChemPy",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "opusreader2",
@@ -68,7 +88,8 @@
         "Bruker"
       ],
       "notes": "Read OPUS binary files from Fourier-Transform Infrared (FT-IR) spectrometers of the company Bruker Optics GmbH & Co. in base R",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "brukeropus",
@@ -83,7 +104,8 @@
         "Bruker"
       ],
       "notes": "A python package for communicating with Bruker OPUS spectroscopy software and reading its binary file format.",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "dsapalidis_ftir",
@@ -98,7 +120,8 @@
         "Bruker"
       ],
       "notes": "A python tool to process FTIR data obtained from Bruker OPUS software.",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "orange_spectroscopy",
@@ -116,7 +139,8 @@
         "Agilent/Varian"
       ],
       "notes": "",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zacherpy_ftir",
@@ -132,7 +156,8 @@
         "Thermo OMNIC"
       ],
       "notes": "Interactive FTIR absorbance analyzer for Bruker OPUS and SPA files, with support for .0-.9, .dpt, .txt, .csv, .dat, .xy, and .spa spectra. Built for fast peak marking, clean labeling, flexible plotting, and easy export of publication-quality figures.",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_13987629",
@@ -147,7 +172,8 @@
         "Bruker"
       ],
       "notes": "Bruker OPUS .dpt text exports (quininium ionic liquids)",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "irspec",
@@ -163,7 +189,8 @@
         "JCAMP-DX"
       ],
       "notes": "Infrared spectra for chemistry students: OMNIC .SPA and JCAMP-DX in, tidy CSVs, peak lists and report-ready figures out.",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_14170891",
@@ -178,7 +205,8 @@
         "Thermo OMNIC"
       ],
       "notes": "Thermo Scientific Nicolet iS5 (OMNIC 9.13) archaeological sediment reference library with paired .SPA and .CSV (ATR + Transmission)",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_17273968",
@@ -193,7 +221,8 @@
         "Thermo OMNIC"
       ],
       "notes": "Thermo Scientific Nicolet iS50 diamond ATR-FTIR spectra of human serum exported to CSV",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "specio",
@@ -209,7 +238,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "specio: Python input/output for spectroscopic files",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_8161216",
@@ -225,7 +255,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "PerkinElmer binary PEPE .sp and GRAMS .spc FTIR spectra of modern/fossil feathers",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_8355737",
@@ -240,7 +271,8 @@
         "PerkinElmer"
       ],
       "notes": "PerkinElmer binary PEPE .sp dryfilm ATR-FTIR spectra of human urine (Spanish locale timestamps)",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_21284853",
@@ -255,7 +287,8 @@
         "PerkinElmer"
       ],
       "notes": "PerkinElmer Spectrum ASCII .txt (%T, Swedish locale date header) FTIR spectra of PLLA-TAP",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_17195859",
@@ -270,7 +303,8 @@
         "PerkinElmer"
       ],
       "notes": "PerkinElmer Spectrum Two semicolon-CSV FTIR spectra of PET/PHBV/TPA",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "rohanisaac_spc",
@@ -285,7 +319,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "Module for reading, exploring and converting *.spc spectroscopic binary data in Python.",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "hyspc_read_spc",
@@ -300,7 +335,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "Import SPC files into hyperSpec",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "cheminfo_spc_parser",
@@ -315,7 +351,8 @@
         "Galactic/GRAMS"
       ],
       "notes": "Parse SPC files in javascript",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "uftir",
@@ -330,7 +367,8 @@
         "Agilent/Varian"
       ],
       "notes": "An R package to read and process Agilent Cary 620 FTIR microscope images",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_18295631",
@@ -345,7 +383,8 @@
         "Agilent/Varian"
       ],
       "notes": "Agilent Cary 630 MicroLab CSV FTIR spectra (XLabel/YLabel/DisplayDirection header) of Asparagaceae biomass",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_24010321",
@@ -360,7 +399,8 @@
         "Agilent/Varian"
       ],
       "notes": "Agilent ATR-FTIR MicroLab CSV transmittance spectra of Nigerian market honeys",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_11206794",
@@ -375,7 +415,8 @@
         "Shimadzu"
       ],
       "notes": "Shimadzu IRAffinity-1S raw ASCII .txt FTIR exports (##YUNITS=Abs) of Pleistocene calculus",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "jascofiles_jl",
@@ -390,7 +431,8 @@
         "JASCO"
       ],
       "notes": "Read JASCO spectrometer text files",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_10377173",
@@ -405,7 +447,8 @@
         "JASCO"
       ],
       "notes": "JASCO modern OLE2 compound-document .jws FTIR spectra of mesoporous silica MCM-41",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "zenodo_22954813",
@@ -420,7 +463,8 @@
         "JASCO"
       ],
       "notes": "JASCO FTIR ASCII .txt exports with Italian LOCALE 1040 decimal commas",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "zenodo_25720887",
@@ -435,7 +479,8 @@
         "JASCO"
       ],
       "notes": "JASCO FT/IR-4600 ATR semicolon European-comma CSV FTIR spectra of PLA/linseed oil blends",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "nzhagen_jcamp",
@@ -450,7 +495,8 @@
         "JCAMP-DX"
       ],
       "notes": "A set of Python utilities for reading JCAMP-DX files.",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "cheminfo_jcamp_test",
@@ -465,7 +511,8 @@
         "JCAMP-DX"
       ],
       "notes": "",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "cbeleites_hyperspec",
@@ -480,7 +527,8 @@
         "JCAMP-DX"
       ],
       "notes": "R package hyperSpec can now be found at https://github.com/r-hyperspec/hyperSpec",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
     },
     {
       "source_id": "bryanhanson_readjdx",
@@ -495,7 +543,8 @@
         "JCAMP-DX"
       ],
       "notes": "Import spectroscopic data in the JCAMP-DX format",
-      "split": "dev"
+      "split": "dev",
+      "r1_split": "dev"
     },
     {
       "source_id": "nist_webbook_pnnl",
@@ -510,7 +559,296 @@
         "JCAMP-DX"
       ],
       "notes": "Strictly limited to NIST WebBook records carrying explicit ##OWNER=Public domain in their JCAMP-DX headers; copyrighted NIST SRD / Coblentz entries excluded.",
-      "split": "heldout"
+      "split": "dev",
+      "r1_split": "heldout"
+    },
+    {
+      "source_id": "zenodo_24867025",
+      "name": "horizons: Build and compare predictive models for mid-infrared soil spectroscopy in R",
+      "repo_or_record": "zenodo:24867025 (DOI: 10.5281/zenodo.24867025)",
+      "landing_url": "https://zenodo.org/records/24867025",
+      "license_url": "https://zenodo.org/records/24867025",
+      "license_spdx_or_text": "MIT",
+      "measured_by": "Leuthold, Sam (Colorado State University)",
+      "commit_sha_or_version": "zenodo:24867025 (record-24867025)",
+      "makers": [
+        "Bruker"
+      ],
+      "notes": "horizons v0.13.0 R package mid-IR soil Bruker OPUS binary .0 spectra (MIT license)",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_1309915",
+      "name": "Synchrotron source FTIR data (high-pressure, high-temperature) on chrysene, C18H12.",
+      "repo_or_record": "zenodo:1309915 (DOI: 10.5281/zenodo.1309915)",
+      "landing_url": "https://zenodo.org/records/1309915",
+      "license_url": "https://zenodo.org/records/1309915",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Montgomery, Wren, Lerch, Philippe, Jennings, Eleanor S (Birkbeck University of London)",
+      "commit_sha_or_version": "zenodo:1309915 (record-1309915)",
+      "makers": [
+        "Bruker"
+      ],
+      "notes": "Synchrotron FTIR high-pressure/high-temperature chrysene Bruker Vertex OPUS binary .0/.1/.2 spectra",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_23645565",
+      "name": "FTIR spectra of S1, S3 and S4",
+      "repo_or_record": "zenodo:23645565 (DOI: 10.5281/zenodo.23645565)",
+      "landing_url": "https://zenodo.org/records/23645565",
+      "license_url": "https://zenodo.org/records/23645565",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Dash, Manmohan, Satyanarayan, M. N. (National Institute of Technology Karnataka, Surathkal, India)",
+      "commit_sha_or_version": "zenodo:23645565 (record-23645565)",
+      "makers": [
+        "Bruker"
+      ],
+      "notes": "Bruker Alpha II KBr pellet OPUS .dpt transmittance-fraction spectra of deep-blue TADF hosts S1/S3/S4 (verified against bundled transmittance minima CSV)",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_15594028",
+      "name": "Crystal Structures of XeF2∙2PtF4 and XeF2∙2PdF4 Determined by 3D Electron Diffraction and Structural Models of XePtF6",
+      "repo_or_record": "zenodo:15594028 (DOI: 10.5281/zenodo.15594028)",
+      "landing_url": "https://zenodo.org/records/15594028",
+      "license_url": "https://zenodo.org/records/15594028",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Motaln, Klemen, Gurung, Kshitij, Dragomir, Mirela (Department of Structure Analysis, Institute of Physics of the Czech Academy of Sciences, Na Slovance 1999/2, Prague 8, 18221, Czech Republic)",
+      "commit_sha_or_version": "zenodo:15594028 (record-15594028)",
+      "makers": [
+        "Bruker"
+      ],
+      "notes": "Bruker Alpha ATR-IR OPUS .dpt absorbance spectra of XeF2-PtF4/PdF4 fluorido complexes",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_15012049",
+      "name": "FTIR Microscopy data",
+      "repo_or_record": "zenodo:15012049 (DOI: 10.5281/zenodo.15012049)",
+      "landing_url": "https://zenodo.org/records/15012049",
+      "license_url": "https://zenodo.org/records/15012049",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Wysokowski, Marcin (Poznań University of Technology)",
+      "commit_sha_or_version": "zenodo:15012049 (record-15012049)",
+      "makers": [
+        "Bruker"
+      ],
+      "notes": "Bruker FTIR microscopy OPUS .dpt absorbance spectra of chitin and chitin-lactic acid",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_13879849",
+      "name": "Determination of antibacterial and photothermal properties of novel composites based on graphene oxide/reduced graphene oxide, gold nanoparticles, and graphene quantum dots",
+      "repo_or_record": "zenodo:13879849 (DOI: 10.5281/zenodo.13879849)",
+      "landing_url": "https://zenodo.org/records/13879849",
+      "license_url": "https://zenodo.org/records/13879849",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Kepic, Dejan, Dimitrios, Trikkaliotis, George, Kyzas (Department of Chemistry, International Hellenic University)",
+      "commit_sha_or_version": "zenodo:13879849 (record-13879849)",
+      "makers": [
+        "Thermo OMNIC"
+      ],
+      "notes": "Thermo OMNIC binary .SPA reflectance spectra of GO/rGO-AuNP-GQD composites",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_21096098",
+      "name": "Dataset for Rigid Biobased Vinylogous Urethane Vitrimers from d-isosorbide/Furfural-Derived Monomers",
+      "repo_or_record": "zenodo:21096098 (DOI: 10.5281/zenodo.21096098)",
+      "landing_url": "https://zenodo.org/records/21096098",
+      "license_url": "https://zenodo.org/records/21096098",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Beneš, Hynek, Sedlacek, Ondrej, Kopilec, Ondrej (Charles University)",
+      "commit_sha_or_version": "zenodo:21096098 (record-21096098)",
+      "makers": [
+        "Thermo OMNIC"
+      ],
+      "notes": "Thermo OMNIC binary .SPA absorbance spectra of biobased vinylogous urethane vitrimers",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_4110814",
+      "name": "Experimental Investigation of the Acetylene-Benzene Co-Crystal on Titan",
+      "repo_or_record": "zenodo:4110814 (DOI: 10.5281/zenodo.4110814)",
+      "landing_url": "https://zenodo.org/records/4110814",
+      "license_url": "https://zenodo.org/records/4110814",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Czaplinski, Ellen, Yu, Xinting, Dzurilla, Katherine (University of Arkansas)",
+      "commit_sha_or_version": "zenodo:4110814 (record-4110814)",
+      "makers": [
+        "Thermo OMNIC"
+      ],
+      "notes": "Thermo OMNIC binary .SPA NIR/MIR reflectance spectra of Titan acetylene-benzene co-crystals",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_20218668",
+      "name": "Reliability of Forensic Tape Examination: Post-Blast Effects - FTIR data - Pristine Part 2",
+      "repo_or_record": "zenodo:20218668 (DOI: 10.5281/zenodo.20218668)",
+      "landing_url": "https://zenodo.org/records/20218668",
+      "license_url": "https://zenodo.org/records/20218668",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Buzzini, Patrick",
+      "commit_sha_or_version": "zenodo:20218668 (record-20218668)",
+      "makers": [
+        "Galactic/GRAMS"
+      ],
+      "notes": "Galactic/GRAMS 0x4B binary .SPC FTIR absorbance spectra from forensic electrical tape post-blast study",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_14601517",
+      "name": "Supporting information data",
+      "repo_or_record": "zenodo:14601517 (DOI: 10.5281/zenodo.14601517)",
+      "landing_url": "https://zenodo.org/records/14601517",
+      "license_url": "https://zenodo.org/records/14601517",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Ivanova, Bojidarka (INFU-TU Dortmund)",
+      "commit_sha_or_version": "zenodo:14601517 (record-14601517)",
+      "makers": [
+        "Galactic/GRAMS"
+      ],
+      "notes": "Galactic/GRAMS legacy 0x4D binary .SPC FTIR absorbance spectra of mandelic acid and Ag(I) complex",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_14850918",
+      "name": "Data from the project \"Drawings by Johan Tobias Sergel at Nationalmuseum\", RAÄ-2023-2835",
+      "repo_or_record": "zenodo:14850918 (DOI: 10.5281/zenodo.14850918)",
+      "landing_url": "https://zenodo.org/records/14850918",
+      "license_url": "https://zenodo.org/records/14850918",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Canosa, Elyse, Sandström, Tom, Slettemoen, Anne-Grethe (Nationalmuseum)",
+      "commit_sha_or_version": "zenodo:14850918 (record-14850918)",
+      "makers": [
+        "PerkinElmer"
+      ],
+      "notes": "PerkinElmer Frontier FT-IR binary .sp absorbance spectra of Sergel heritage drawings (paired with vendor cm-1,A .csv exports)",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_21233072",
+      "name": "Dataset for article Morphology control in benzoic imine-linked polymer-drug conjugates for adaptive drug delivery and enhanced in vivo efficacy",
+      "repo_or_record": "zenodo:21233072 (DOI: 10.5281/zenodo.21233072)",
+      "landing_url": "https://zenodo.org/records/21233072",
+      "license_url": "https://zenodo.org/records/21233072",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Vragović, Martina, Pankrac, Jan, Paral, Peter (Adam Mickiewicz University in Poznań)",
+      "commit_sha_or_version": "zenodo:21233072 (record-21233072)",
+      "makers": [
+        "PerkinElmer"
+      ],
+      "notes": "PerkinElmer Spectrum 100 ASCII PEDS 1.60 .asc %T spectra of benzoic imine polymer-drug conjugates",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_18758294",
+      "name": "Research Dataset: FTIR spectra of palm oil-based softener, treated and untreated cotton fabrics (Saha et al., 2025)",
+      "repo_or_record": "zenodo:18758294 (DOI: 10.5281/zenodo.18758294)",
+      "landing_url": "https://zenodo.org/records/18758294",
+      "license_url": "https://zenodo.org/records/18758294",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Saha, Rijon, Khan, Md. Shakib, Ghosh, Ratna (Mawlana Bhashani Science and Technology University)",
+      "commit_sha_or_version": "zenodo:18758294 (record-18758294)",
+      "makers": [
+        "PerkinElmer"
+      ],
+      "notes": "PerkinElmer Spectrum Two .csv %T spectra of palm oil-based textile softener treatments",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_17883227",
+      "name": "FTIR Degradation Repository",
+      "repo_or_record": "zenodo:17883227 (DOI: 10.5281/zenodo.17883227)",
+      "landing_url": "https://zenodo.org/records/17883227",
+      "license_url": "https://zenodo.org/records/17883227",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Mcatamney, Nelia",
+      "commit_sha_or_version": "zenodo:17883227 (record-17883227)",
+      "makers": [
+        "PerkinElmer"
+      ],
+      "notes": "PerkinElmer Spectrum .csv %T polymer degradation repository (cellulose acetate and PET films)",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_17849820",
+      "name": "FTIR For Magnetic CNTs, A complex of Mggnetic CNTs with gold nanoparticles and Doxurubicin",
+      "repo_or_record": "zenodo:17849820 (DOI: 10.5281/zenodo.17849820)",
+      "landing_url": "https://zenodo.org/records/17849820",
+      "license_url": "https://zenodo.org/records/17849820",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Ghoderao, Prachi (Poznan University of Medical Sciences)",
+      "commit_sha_or_version": "zenodo:17849820 (record-17849820)",
+      "makers": [
+        "JASCO"
+      ],
+      "notes": "JASCO ASCII .txt high-resolution (0.24 cm-1) absorbance spectrum of functionalized magnetic carbon nanotubes",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_17787891",
+      "name": "Coordination of XeF2 to Fluoridometal Cations: The Adduct Cations [PtF3(XeF2)3]+ and [PdF3(XeF2)3]+",
+      "repo_or_record": "zenodo:17787891 (DOI: 10.5281/zenodo.17787891)",
+      "landing_url": "https://zenodo.org/records/17787891",
+      "license_url": "https://zenodo.org/records/17787891",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Motaln, Klemen, Virant, Miha, Lozinšek, Matic (Jožef Stefan Institute)",
+      "commit_sha_or_version": "zenodo:17787891 (record-17787891)",
+      "makers": [
+        "JCAMP-DX"
+      ],
+      "notes": "JCAMP-DX .dx ATR-IR absorbance spectra of XeF2-fluoridometal adduct cations",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "zenodo_18009054",
+      "name": "FT-IR Spectroscopy Data for the Project \"Preparation of New Hydrogel Nanosystems for Targeted Therapy of Colorectal Cancer\"",
+      "repo_or_record": "zenodo:18009054 (DOI: 10.5281/zenodo.18009054)",
+      "landing_url": "https://zenodo.org/records/18009054",
+      "license_url": "https://zenodo.org/records/18009054",
+      "license_spdx_or_text": "CC-BY-4.0",
+      "measured_by": "Piotrowska, Urszula, Orzechowska, Klaudia (Medical University of Warsaw)",
+      "commit_sha_or_version": "zenodo:18009054 (record-18009054)",
+      "makers": [
+        "JCAMP-DX"
+      ],
+      "notes": "JCAMP-DX .dx FTIR absorbance spectra of hydrogel nanosystems (strictly warning-free subset)",
+      "split": "heldout",
+      "r2_new_heldout": true
+    },
+    {
+      "source_id": "bobhanson_jmol_swingjs",
+      "name": "BobHanson/Jmol-SwingJS",
+      "repo_or_record": "github:BobHanson/Jmol-SwingJS",
+      "landing_url": "https://github.com/BobHanson/Jmol-SwingJS",
+      "license_url": "https://github.com/BobHanson/Jmol-SwingJS/blob/d4af53b73b5ff900ae334df6bef6c137f12109f6/LICENSE.txt",
+      "license_spdx_or_text": "LGPL-2.1",
+      "measured_by": "Robert M. Hanson (St. Olaf College / JSpecView)",
+      "commit_sha_or_version": "d4af53b73b5ff900ae334df6bef6c137f12109f6",
+      "makers": [
+        "JCAMP-DX"
+      ],
+      "notes": "JSpecView / Jmol-SwingJS para-chloroaniline JCAMP-DX transmittance IR reference spectrum",
+      "split": "heldout",
+      "r2_new_heldout": true
     }
   ],
   "files": [
@@ -526,7 +864,8 @@
       "sha256": "8d92456c3171f9af8259332f7d975189e86e4ca74ed33d86f11816701e831f35",
       "size_bytes": 65688,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F003",
@@ -540,7 +879,8 @@
       "sha256": "97be1e7e8e8e4f5ff6ae86fa87966c003d2b9cc1eff889c36d1147f984f65546",
       "size_bytes": 65688,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F004",
@@ -554,12 +894,13 @@
       "sha256": "8f274223acad99bcc01796d0fe6cac4d8424b429324c037eaeb203a265c4e46a",
       "size_bytes": 65688,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F005",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "test_spectra.0",
@@ -568,12 +909,13 @@
       "sha256": "29e42e9c6653ffea37848e43a944c976e2eb81b15cede63848f6a08dddaeecde",
       "size_bytes": 72032,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(r,label=Reflectance)"
+      "truth_provenance": "brukeropus(r,label=Reflectance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F006",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "617262_1TP_C-1_A5.0",
@@ -582,12 +924,13 @@
       "sha256": "227a883fb9867aead90a6e71f05e77634bc87115520e0b3d23a1f75e80ecebb2",
       "size_bytes": 290712,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F007",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "629266_1TP_A-1_C1.0",
@@ -596,12 +939,13 @@
       "sha256": "d583fb749202b45ccb3f6a520f57032f12294f8fb96ad7aa533b6809e6d60150",
       "size_bytes": 304152,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F008",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.1)",
       "filename": "BF_lo_01_soil_cal.1",
@@ -610,12 +954,13 @@
       "sha256": "5a973a05ca6245e722336c9dc659b541d8424621356d38a47a4aac7c503a06ec",
       "size_bytes": 36576,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F009",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.001)",
       "filename": "MMP_2107_Test1.001",
@@ -624,12 +969,13 @@
       "sha256": "9a0367f64b2c5cf7596b21a8994bc0e67545b2ae53188b0efd21c080df3aaaa6",
       "size_bytes": 191128,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F010",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "issue81_A1.1.0",
@@ -638,12 +984,13 @@
       "sha256": "b1382d0ed243ecbdedc0f870fa1a673d95dd77a2ac3cae33c00cf400bee7c0f4",
       "size_bytes": 35364,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F011",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "issue82_Opus_test.0",
@@ -652,12 +999,13 @@
       "sha256": "d7af633f0cfc693cf8c19c7fcd17ecb7e7eada836ee02239ed7f499c09da3aea",
       "size_bytes": 64152,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F012",
       "source_id": "opusreader2",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "issue94_RT_01_1_23-02-21_13-23-54.0",
@@ -666,7 +1014,8 @@
       "sha256": "4dfcf08f7a34acd8bdded66a83e55030a8143619cd655e847abc6f37ef515f45",
       "size_bytes": 93720,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F013",
@@ -680,7 +1029,8 @@
       "sha256": "d500f4f04114a4b9fe3864d903ed4880c4a82e511f5dfe198212b0465b3ccc7c",
       "size_bytes": 245696,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F017",
@@ -696,12 +1046,13 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "brukeropus(r,label=Reflectance) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/Quasars/orange-spectroscopy/1a24f0d91a900824e8976a1c6c702381b7020a2f/orangecontrib/spectroscopy/datasets/peach_juice.dpt",
-      "paired_file_sha256": "a2b80596d20bc76788f912e23a3b981a334059189084667b505d4149600b93a2"
+      "paired_file_sha256": "a2b80596d20bc76788f912e23a3b981a334059189084667b505d4149600b93a2",
+      "r1_split": "dev"
     },
     {
       "file_id": "F019",
       "source_id": "zacherpy_ftir",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS (.0)",
       "filename": "calciumphosphate.0",
@@ -710,12 +1061,13 @@
       "sha256": "266473a9351954c0a664a11050f275917b23e4ef5ee786878a738104125d3854",
       "size_bytes": 36704,
       "truth_type": "open_reader",
-      "truth_provenance": "brukeropus(a,label=Absorbance)"
+      "truth_provenance": "brukeropus(a,label=Absorbance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F020",
       "source_id": "zenodo_13987629",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS DPT (.dpt)",
       "filename": "1Asp FTIR.dpt",
@@ -724,12 +1076,13 @@
       "sha256": "f30207d00e81ae697fd665501151fec5e28250bec12c36ad4a6c99c080e7b1dc",
       "size_bytes": 74057,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=0.96,y=[0.29,1.00],hdr=)"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=0.96,y=[0.29,1.00],hdr=)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F021",
       "source_id": "zenodo_13987629",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS DPT (.dpt)",
       "filename": "1Br FTIR.dpt",
@@ -738,12 +1091,13 @@
       "sha256": "73a30820d6677a7fb274ac709fcd152bd7ee9f14a55f79736efcb93c406ef9b4",
       "size_bytes": 74057,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=0.96,y=[0.38,1.00],hdr=)"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=0.96,y=[0.38,1.00],hdr=)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F022",
       "source_id": "zenodo_13987629",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Bruker",
       "format": "OPUS DPT (.dpt)",
       "filename": "4Br FTIR.dpt",
@@ -752,7 +1106,8 @@
       "sha256": "b04698e3aa7cf06a731d9eede06d81085b7fdbd3e1f6de76f5c468e7a3c32efa",
       "size_bytes": 74057,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=0.94,y=[0.27,1.00],hdr=)"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=0.94,y=[0.27,1.00],hdr=)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F024",
@@ -766,7 +1121,8 @@
       "sha256": "9e56ce5876b5f4d095a0dace87ce20e7a38802bb553b1f135ae8facf353e6c26",
       "size_bytes": 5901236,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=transmittance %)"
+      "truth_provenance": "spectrochempy_omnic(title=transmittance %)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F025",
@@ -780,7 +1136,8 @@
       "sha256": "a8adf8ce134a0e4327a88b4206b873dd7c4f3f480057f66c29755facb5ac5dbd",
       "size_bytes": 7338332,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F029",
@@ -794,7 +1151,8 @@
       "sha256": "dbc68293cae601b30155cf97a9150724552bca85a0d4404a6d4b4f279b049821",
       "size_bytes": 178348,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F031",
@@ -808,7 +1166,8 @@
       "sha256": "446b55fce8061e4c63b727b2370f3cef6dd3b4b2cd36fc3aed4756c672ffe749",
       "size_bytes": 24792,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F032",
@@ -822,12 +1181,13 @@
       "sha256": "68afc2580f2c3fde240d02c58f1535999bb5e81c7d0dee0fc6bcd4adefe90e25",
       "size_bytes": 8868,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F033",
       "source_id": "irspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Thermo OMNIC",
       "format": "OMNIC SPA (.spa)",
       "filename": "PHENACETIN_CRUDE_LR1-2.SPA",
@@ -838,12 +1198,13 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=transmittance %) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/aliperdehan/irspec/f5edc315031e402904b02e40ea9bb3242fca26c0/tests/data/golden_plain.csv",
-      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761"
+      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F034",
       "source_id": "zacherpy_ftir",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Thermo OMNIC",
       "format": "OMNIC SPA (.spa)",
       "filename": "aspirin.SPA",
@@ -852,12 +1213,13 @@
       "sha256": "931dd5164d7982f577b38b3e3922886976e7d3c87d21954711dcb265c83578c3",
       "size_bytes": 130364,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F035",
       "source_id": "zacherpy_ftir",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Thermo OMNIC",
       "format": "OMNIC SPA (.spa)",
       "filename": "cotton.SPA",
@@ -866,7 +1228,8 @@
       "sha256": "99b29c963cdf6c4cb331d4caa2331f4b2ecc31da2ecc8c756f8083948c34cb57",
       "size_bytes": 10188,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)"
+      "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F036",
@@ -882,7 +1245,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/ATR/Amber_Lithuania.CSV",
-      "paired_file_sha256": "e76d999a1ac40b87ad2aba0e57908ab3f99a2638e86669ff08a000672558598c"
+      "paired_file_sha256": "e76d999a1ac40b87ad2aba0e57908ab3f99a2638e86669ff08a000672558598c",
+      "r1_split": "dev"
     },
     {
       "file_id": "F037",
@@ -898,7 +1262,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/ATR/Calcite%20spar_Brazil.CSV",
-      "paired_file_sha256": "6178a55df539b5bbcd3b6f8f3fe89ff46397456d1726ed24e5b34642b2fe94ce"
+      "paired_file_sha256": "6178a55df539b5bbcd3b6f8f3fe89ff46397456d1726ed24e5b34642b2fe94ce",
+      "r1_split": "dev"
     },
     {
       "file_id": "F038",
@@ -914,12 +1279,13 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/ATR/Cellulose_Thermo%20Scientific.CSV",
-      "paired_file_sha256": "36900b0cc73dd4e97d71bbb55a435e343e0fb1823c72534c5c7b3169c4470987"
+      "paired_file_sha256": "36900b0cc73dd4e97d71bbb55a435e343e0fb1823c72534c5c7b3169c4470987",
+      "r1_split": "dev"
     },
     {
       "file_id": "F039",
       "source_id": "zenodo_17273968",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Thermo OMNIC",
       "format": "OMNIC CSV (.csv)",
       "filename": "ATR-Diamond1_1_A_100kDa_250909_0941.CSV",
@@ -928,12 +1294,13 @@
       "sha256": "d25ef2830f6a6c8c10163fbb9e1e6fa9653f3cdf54bfd46708f7bd29421e688b",
       "size_bytes": 108344,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=0.01,y=[0.00,0.38],hdr=)"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=0.01,y=[0.00,0.38],hdr=)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F040",
       "source_id": "zenodo_17273968",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Thermo OMNIC",
       "format": "OMNIC CSV (.csv)",
       "filename": "ATR-Diamond2_1_B_100kDa_250909_1029.CSV",
@@ -942,12 +1309,13 @@
       "sha256": "fe1ab475a27ba5286cab76ec7224dccd56b1984ba40a0df190afdd988ea5f6cc",
       "size_bytes": 108448,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=0.01,y=[-0.00,0.42],hdr=)"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=0.01,y=[-0.00,0.42],hdr=)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F041",
       "source_id": "specio",
-      "split": "heldout",
+      "split": "dev",
       "maker": "PerkinElmer",
       "format": "PerkinElmer SP binary (.sp)",
       "filename": "spectra.sp",
@@ -956,7 +1324,8 @@
       "sha256": "6a244e8d5aab752eb5a436348ddb51ed605665c0dd3345bb3e7833c92f02c745",
       "size_bytes": 28004,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=Spectrum (%T),b35704=A)"
+      "truth_provenance": "specio_pe(st=Spectrum (%T),b35704=A)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F042",
@@ -970,7 +1339,8 @@
       "sha256": "b5afea5f95667b1ae7df9e2033a4a3455f381433e39b4224fa887475058e7d97",
       "size_bytes": 14259,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=Ratio (%R),b35704=%T)"
+      "truth_provenance": "specio_pe(st=Ratio (%R),b35704=%T)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F043",
@@ -984,7 +1354,8 @@
       "sha256": "2c5be14cbb883eb9dfa51466a35213ff3730b8b196f9b38caf098aa680c36790",
       "size_bytes": 118479,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_fsm(st=Ratio (%R),n=16)"
+      "truth_provenance": "specio_fsm(st=Ratio (%R),n=16)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F044",
@@ -998,7 +1369,8 @@
       "sha256": "b4f899a73c2ee9932a1e5649af163185e3588433cbfe69ced225ec192cd909c8",
       "size_bytes": 30452,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=Spectrum,b35704=%T)"
+      "truth_provenance": "specio_pe(st=Spectrum,b35704=%T)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F045",
@@ -1012,7 +1384,8 @@
       "sha256": "1917fff437a1f38e63b1a7d0f5df1355769324f7f262ee6a667d246d897fc96f",
       "size_bytes": 30448,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=Spectrum,b35704=%T)"
+      "truth_provenance": "specio_pe(st=Spectrum,b35704=%T)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F046",
@@ -1026,7 +1399,8 @@
       "sha256": "c605804a7c45937b9e3ecaaa1fbedc5e221a120200401cfb0372b6cf796d960e",
       "size_bytes": 29414,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=%T)"
+      "truth_provenance": "specio_pe(st=,b35704=%T)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F047",
@@ -1040,12 +1414,13 @@
       "sha256": "33495e14b711bcb7cf7bc761339ba08bfb8b47339973a83e8b744f7a74e312cd",
       "size_bytes": 29427,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=%T)"
+      "truth_provenance": "specio_pe(st=,b35704=%T)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F048",
       "source_id": "zenodo_8355737",
-      "split": "heldout",
+      "split": "dev",
       "maker": "PerkinElmer",
       "format": "PerkinElmer SP binary (.sp)",
       "filename": "1001_POST.sp",
@@ -1054,12 +1429,13 @@
       "sha256": "1e8996bd9e9e32cc3cd12aabfb5724517a982d1816f272cee5db28aaeacf4c75",
       "size_bytes": 31349,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=A)"
+      "truth_provenance": "specio_pe(st=,b35704=A)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F049",
       "source_id": "zenodo_8355737",
-      "split": "heldout",
+      "split": "dev",
       "maker": "PerkinElmer",
       "format": "PerkinElmer SP binary (.sp)",
       "filename": "1001_PRE.sp",
@@ -1068,12 +1444,13 @@
       "sha256": "6b4485a052cad27f936b02f4beec8f871404359052bf4e02d498e7968546bd3a",
       "size_bytes": 31348,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=A)"
+      "truth_provenance": "specio_pe(st=,b35704=A)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F050",
       "source_id": "zenodo_8355737",
-      "split": "heldout",
+      "split": "dev",
       "maker": "PerkinElmer",
       "format": "PerkinElmer SP binary (.sp)",
       "filename": "1002_Post.sp",
@@ -1082,12 +1459,13 @@
       "sha256": "781ee4aab0d69afcfbc1d4c5000842ca52671cda6ec26b7ecf57dfd50bca4bba",
       "size_bytes": 31763,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=A)"
+      "truth_provenance": "specio_pe(st=,b35704=A)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F051",
       "source_id": "zenodo_8355737",
-      "split": "heldout",
+      "split": "dev",
       "maker": "PerkinElmer",
       "format": "PerkinElmer SP binary (.sp)",
       "filename": "1005_POST.sp",
@@ -1096,7 +1474,8 @@
       "sha256": "3370ad9462cdd19921fcab5935c95c2134844c3d6a9a3c3d663d36a51254e8c8",
       "size_bytes": 31345,
       "truth_type": "open_reader",
-      "truth_provenance": "specio_pe(st=,b35704=A)"
+      "truth_provenance": "specio_pe(st=,b35704=A)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F052",
@@ -1110,7 +1489,8 @@
       "sha256": "6213632f6de9d05349be7b51f7346fe9cc75bbb80251f014134d802754e0c9c6",
       "size_bytes": 40075,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 006 By Administrator Date tisd)"
+      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 006 By Administrator Date tisd)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F053",
@@ -1124,7 +1504,8 @@
       "sha256": "1994bf97c44e70abe395e921fdea39988c407a60c59348d5f519de68c0a51236",
       "size_bytes": 40077,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 006 By Administrator Date tisd)"
+      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 006 By Administrator Date tisd)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F054",
@@ -1138,7 +1519,8 @@
       "sha256": "749a97b305d773b849d3e58c86f9059c3f5bb0aafab5f3068e160cbb3f774743",
       "size_bytes": 40123,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 008 By Administrator Date tisd)"
+      "truth_provenance": "vendor_ascii(hdr=Created as New Dataset\tSample 008 By Administrator Date tisd)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F055",
@@ -1152,7 +1534,8 @@
       "sha256": "5ea37d68fd6ac5af4d6bdc736115e9f4e5b059684a372ebb4e1627e5f9bd30b9",
       "size_bytes": 42415,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=100.18,y=[26.76,101.34],hdr=Wavenumber (cm-1);Intensity (a.u.))"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=100.18,y=[26.76,101.34],hdr=Wavenumber (cm-1);Intensity (a.u.))",
+      "r1_split": "dev"
     },
     {
       "file_id": "F056",
@@ -1166,7 +1549,8 @@
       "sha256": "2fb95b58426bb7b207bdcf8ae93af1ad8672f8681fadc585b7327aa57885975a",
       "size_bytes": 56610,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii_inferred_unit(base=38.41,y=[5.46,55.28],hdr=Wavenumber (cm-1);Intensity (a.u.))"
+      "truth_provenance": "vendor_ascii_inferred_unit(base=38.41,y=[5.46,55.28],hdr=Wavenumber (cm-1);Intensity (a.u.))",
+      "r1_split": "dev"
     },
     {
       "file_id": "F057",
@@ -1180,7 +1564,8 @@
       "sha256": "0635ec8fc2df55196da8341c1bdbaa22a14ad92eaca778e49d3e566e827c13b8",
       "size_bytes": 33988,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_spc(title=Transmission None,x_title=Wavenumbers)"
+      "truth_provenance": "spectrochempy_spc(title=Transmission None,x_title=Wavenumbers)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F058",
@@ -1194,7 +1579,8 @@
       "sha256": "f57a4fe4ca47496d801a2ac9568416cb7d4987ace0f5511e304ac04b70d0aeca",
       "size_bytes": 3748,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers)"
+      "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F059",
@@ -1208,7 +1594,8 @@
       "sha256": "ce835979dc8c5c5aa214c0fb13af49c62455519fffdd6e6049b85c14f69b7819",
       "size_bytes": 7920,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers)"
+      "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F063",
@@ -1224,7 +1611,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_spc(title=Transmission None,x_title=Wavenumbers) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/rohanisaac/spc/f35b90fedb995778ad11b276582d89e233774e5e/test_data/txt/Ft-ir.spc.txt",
-      "paired_file_sha256": "16c48524924a2552eff6f273e7117bf5246a80bdcd16ff3d08cb646da98ce3a8"
+      "paired_file_sha256": "16c48524924a2552eff6f273e7117bf5246a80bdcd16ff3d08cb646da98ce3a8",
+      "r1_split": "dev"
     },
     {
       "file_id": "F064",
@@ -1240,7 +1628,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/rohanisaac/spc/f35b90fedb995778ad11b276582d89e233774e5e/test_data/txt/s_evenx.spc.txt",
-      "paired_file_sha256": "f8aa0d5a84fd3fdad2d641e7640a8b07ae3550cc77b5989a71998e290169bd51"
+      "paired_file_sha256": "f8aa0d5a84fd3fdad2d641e7640a8b07ae3550cc77b5989a71998e290169bd51",
+      "r1_split": "dev"
     },
     {
       "file_id": "F066",
@@ -1256,7 +1645,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_spc(title=Absorbance a.u.,x_title=Wavenumbers) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/rohanisaac/spc/f35b90fedb995778ad11b276582d89e233774e5e/test_data/txt/m_ordz.spc.txt",
-      "paired_file_sha256": "d80a0eb122c3a450797efa0a9e168c1c07cbb815f6cf6d2df7723fff20fbfff0"
+      "paired_file_sha256": "d80a0eb122c3a450797efa0a9e168c1c07cbb815f6cf6d2df7723fff20fbfff0",
+      "r1_split": "dev"
     },
     {
       "file_id": "F067",
@@ -1272,7 +1662,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_spc(title=Log(1/R) None,x_title=Wavenumbers) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/rohanisaac/spc/f35b90fedb995778ad11b276582d89e233774e5e/test_data/txt/4d_map.spc.txt",
-      "paired_file_sha256": "c68bcfb6c67d4da50747e65c78bc8267041e220ae8d673eaeab541c56c052bc7"
+      "paired_file_sha256": "c68bcfb6c67d4da50747e65c78bc8267041e220ae8d673eaeab541c56c052bc7",
+      "r1_split": "dev"
     },
     {
       "file_id": "F073",
@@ -1286,7 +1677,8 @@
       "sha256": "b80d691f95d558e722843434af6273d112286c234a1e9349d113a26ffd148512",
       "size_bytes": 14451,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_spc(title=Transmission None,x_title=Wavenumbers)"
+      "truth_provenance": "spectrochempy_spc(title=Transmission None,x_title=Wavenumbers)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F075",
@@ -1322,7 +1714,8 @@
         }
       ],
       "paired_file_url": "https://raw.githubusercontent.com/Quasars/orange-spectroscopy/1a24f0d91a900824e8976a1c6c702381b7020a2f/orangecontrib/spectroscopy/datasets/agilent/4_noimage_agg256.dat",
-      "paired_file_sha256": "347307561a0c668c010d0a509cb4fb85272fdec2d0c6945929977adf02887620"
+      "paired_file_sha256": "347307561a0c668c010d0a509cb4fb85272fdec2d0c6945929977adf02887620",
+      "r1_split": "dev"
     },
     {
       "file_id": "F077",
@@ -1370,12 +1763,13 @@
         }
       ],
       "paired_file_url": "https://raw.githubusercontent.com/Quasars/orange-spectroscopy/1a24f0d91a900824e8976a1c6c702381b7020a2f/orangecontrib/spectroscopy/datasets/agilent/5_Mosaic_agg1024.dat",
-      "paired_file_sha256": "2c5d2b00433593ac14021b78f8dad9b002ee38c09b6319ba69ef75c164c6c9c5"
+      "paired_file_sha256": "2c5d2b00433593ac14021b78f8dad9b002ee38c09b6319ba69ef75c164c6c9c5",
+      "r1_split": "dev"
     },
     {
       "file_id": "F080",
       "source_id": "uftir",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Agilent/Varian",
       "format": "Agilent FPA DMT (.dmt)",
       "filename": "mosaic.dmt",
@@ -1398,12 +1792,13 @@
           "sha256": "3a65f2fe17323a95566af15f3fc63ad60cb7af6baa39cc8898225ba2298a2618",
           "size_bytes": 229820
         }
-      ]
+      ],
+      "r1_split": "heldout"
     },
     {
       "file_id": "F081",
       "source_id": "uftir",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Agilent/Varian",
       "format": "Agilent FPA DAT (.dat)",
       "filename": "tile.dat",
@@ -1422,7 +1817,8 @@
         }
       ],
       "paired_file_url": "https://raw.githubusercontent.com/fcorra/uFTIR/d585e82301197d613c935e966c27251eb9d37452/inst/extdata/tile.bsp",
-      "paired_file_sha256": "eb763272d5fb5b88cafcb4796c9342e6eca36f02fd3a6bab651770b3e51cc206"
+      "paired_file_sha256": "eb763272d5fb5b88cafcb4796c9342e6eca36f02fd3a6bab651770b3e51cc206",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F082",
@@ -1436,7 +1832,8 @@
       "sha256": "fab5e7e3ff182b2125ced01a92db8e1a3b0b6fda192b241222f95c45903a4b65",
       "size_bytes": 37669,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )"
+      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )",
+      "r1_split": "dev"
     },
     {
       "file_id": "F083",
@@ -1450,7 +1847,8 @@
       "sha256": "de1f938ef57a68741479a028b2228db2a6fa612c089e755c2bee19088298779f",
       "size_bytes": 37669,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )"
+      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )",
+      "r1_split": "dev"
     },
     {
       "file_id": "F084",
@@ -1464,12 +1862,13 @@
       "sha256": "1e1f5a1a1fb8f00e96f037d67ae2bf4ac5973c3d8975959a7e1e9b3bcb1e225e",
       "size_bytes": 37669,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )"
+      "truth_provenance": "vendor_ascii(hdr=XLabel,Wavenumber | YLabel,Absorbance | FileType,Absorbance )",
+      "r1_split": "dev"
     },
     {
       "file_id": "F085",
       "source_id": "zenodo_24010321",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Agilent/Varian",
       "format": "Agilent MicroLab CSV (.csv)",
       "filename": "SAMPLE_A.csv",
@@ -1478,12 +1877,13 @@
       "sha256": "14e184e342cf11193c9304189e45383d5cf359378f26f0f11986389e01484da3",
       "size_bytes": 18152,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=wavenumber_cm-1,transmittance_percent)"
+      "truth_provenance": "vendor_ascii(hdr=wavenumber_cm-1,transmittance_percent)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F086",
       "source_id": "zenodo_24010321",
-      "split": "heldout",
+      "split": "dev",
       "maker": "Agilent/Varian",
       "format": "Agilent MicroLab CSV (.csv)",
       "filename": "SAMPLE_B.csv",
@@ -1492,7 +1892,8 @@
       "sha256": "5e06146f9f4aa268d38016907a872d7d946765970cc1095bf6fe36808b558e24",
       "size_bytes": 18029,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=wavenumber_cm-1,transmittance_percent)"
+      "truth_provenance": "vendor_ascii(hdr=wavenumber_cm-1,transmittance_percent)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F087",
@@ -1506,7 +1907,8 @@
       "sha256": "02957f230a7efb37c602f4c8f170e2fe52950b90ead6a51176e1929324afdb6f",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F088",
@@ -1520,7 +1922,8 @@
       "sha256": "22a927291831c9b8b0202c2a09266d22c4e064cb56278b853a65f72ab2d26724",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F089",
@@ -1534,7 +1937,8 @@
       "sha256": "9653529d41aadd275d572fdc8ec9091cfbd6bacf6203b36dd522f847a2df9efa",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F090",
@@ -1548,7 +1952,8 @@
       "sha256": "c487250be0b2aee0819c9265f5f6ba40f64766c837a7b085a4f14526e2fdc1f1",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F091",
@@ -1562,7 +1967,8 @@
       "sha256": "994f9a967be8decb445fd80f2679c91f8f41504f134e6255eaa6f70e35b44de8",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F092",
@@ -1576,7 +1982,8 @@
       "sha256": "dc8162771e0d829534e3e7425fdd68aed80ca4e8d895a337b26b2f6235050fda",
       "size_bytes": 42664,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)"
+      "truth_provenance": "vendor_ascii(hdr=##YUNITS=Abs)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F093",
@@ -1592,7 +1999,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "paired_vendor_export(hdr=TITLE, | DATA TYPE,INFRARED SPECTRUM | ORIGIN,JASC)",
       "paired_file_url": "https://raw.githubusercontent.com/garrekstemo/JASCOFiles.jl/d5d84de417d324d83aed3657977c6ddfb5548b48/test/data/ftir_test.csv",
-      "paired_file_sha256": "c4eb4f96a8e3df860b91e3c31203d7f60799f2ebf40f77c331e897b056997f43"
+      "paired_file_sha256": "c4eb4f96a8e3df860b91e3c31203d7f60799f2ebf40f77c331e897b056997f43",
+      "r1_split": "dev"
     },
     {
       "file_id": "F094",
@@ -1608,7 +2016,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "jws2txt(ycode=0) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/garrekstemo/JASCOFiles.jl/d5d84de417d324d83aed3657977c6ddfb5548b48/test/data/legacy_trans_512_pair.csv",
-      "paired_file_sha256": "d123e9618e88a086d8fc37a2a29a8076af189f70680f109e6bbf0a93fd2c5642"
+      "paired_file_sha256": "d123e9618e88a086d8fc37a2a29a8076af189f70680f109e6bbf0a93fd2c5642",
+      "r1_split": "dev"
     },
     {
       "file_id": "F095",
@@ -1622,7 +2031,8 @@
       "sha256": "eac2fab0a883e59c1ed7df1a4813b3ddefc7a39cf1634cf5667b5d450fb2a13c",
       "size_bytes": 38400,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=3)"
+      "truth_provenance": "jws2txt(ycode=3)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F097",
@@ -1636,7 +2046,8 @@
       "sha256": "af798a2edca9adcd1adc9a5794c99e069344102fdb2dc4f2b939e6436a03bfd2",
       "size_bytes": 53248,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=0)"
+      "truth_provenance": "jws2txt(ycode=0)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F098",
@@ -1650,7 +2061,8 @@
       "sha256": "683f6e42090d42dd99fda1b2297be517cd67e53d57c4ed070784beb051ec7dc0",
       "size_bytes": 17920,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=0)"
+      "truth_provenance": "jws2txt(ycode=0)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F099",
@@ -1664,7 +2076,8 @@
       "sha256": "e405484e18f8363a0b9bfda150e5391f748f510674421e1972e5b94094b277ae",
       "size_bytes": 29696,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=3)"
+      "truth_provenance": "jws2txt(ycode=3)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F100",
@@ -1678,7 +2091,8 @@
       "sha256": "b36552acb5f8d190d90110ba73cae74e6462761c787de7ff160870e1d6e52a03",
       "size_bytes": 21504,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=0)"
+      "truth_provenance": "jws2txt(ycode=0)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F101",
@@ -1692,7 +2106,8 @@
       "sha256": "d4cc5aa0238ac630a2be3138af980039d0ebc7054730fea242ba332a1c13eca1",
       "size_bytes": 21504,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=0)"
+      "truth_provenance": "jws2txt(ycode=0)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F102",
@@ -1706,12 +2121,13 @@
       "sha256": "6853fd9ac98062325bc7f689f7a1eebefe9046113ec4115f53cbdb72737fecbb",
       "size_bytes": 21504,
       "truth_type": "open_reader",
-      "truth_provenance": "jws2txt(ycode=0)"
+      "truth_provenance": "jws2txt(ycode=0)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F103",
       "source_id": "zenodo_22954813",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JASCO",
       "format": "JASCO ASCII (.txt)",
       "filename": "ABS F01 SAMPLE 1 su PDMS essiccato 500-4000 4cm-1 400 rip.txt",
@@ -1720,12 +2136,13 @@
       "sha256": "a3ce815afcf86d485258bda3d56c6dd90a98c5302df3e516df750a1e4a824a78",
       "size_bytes": 75608,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)"
+      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F104",
       "source_id": "zenodo_22954813",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JASCO",
       "format": "JASCO ASCII (.txt)",
       "filename": "ABS F02 SAMPLE 1 su PDMS essiccato 500-4000 4cm-1 400 rip.txt",
@@ -1734,12 +2151,13 @@
       "sha256": "0f93897e595873433a95da73775e89c21bfbd07d1e26c81270662b6b65e1b7b7",
       "size_bytes": 75371,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)"
+      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F105",
       "source_id": "zenodo_22954813",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JASCO",
       "format": "JASCO ASCII (.txt)",
       "filename": "ABS solo PDMS essiccato 500-4000 4cm-1 400 rip.txt",
@@ -1748,12 +2166,13 @@
       "sha256": "5cbaadd31c2c182e310bc463673bb658569cd2a2291973f8c3503cb1e8ce51af",
       "size_bytes": 75789,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)"
+      "truth_provenance": "vendor_ascii(hdr=TITLE | DATA TYPE\tINFRARED SPECTRUM | ORIGIN\tJASCO | OWNER |)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F106",
       "source_id": "zenodo_25720887",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JASCO",
       "format": "JASCO CSV (.csv)",
       "filename": "FTIR_1ELO_4043D.csv",
@@ -1762,12 +2181,13 @@
       "sha256": "1543448ae30918765bb073d4e8b1267465fa48d3dbad038f7637874e3fd874ca",
       "size_bytes": 83591,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=;1_ELO_4043D_1 | peak removed at 2150 (baseline corrected) -)"
+      "truth_provenance": "vendor_ascii(hdr=;1_ELO_4043D_1 | peak removed at 2150 (baseline corrected) -)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F107",
       "source_id": "zenodo_25720887",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JASCO",
       "format": "JASCO CSV (.csv)",
       "filename": "FTIR_1LO_2500HP.csv",
@@ -1776,7 +2196,8 @@
       "sha256": "d897880028258838567f93cb9ae8194213321bbf73f93ef35df911342c1fc6f0",
       "size_bytes": 83909,
       "truth_type": "vendor_ascii_export",
-      "truth_provenance": "vendor_ascii(hdr=;1_LO_2500HP_1.jws; | Wavelength [nm];Absorbance;)"
+      "truth_provenance": "vendor_ascii(hdr=;1_LO_2500HP_1.jws; | Wavelength [nm];Absorbance;)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F108",
@@ -1790,7 +2211,8 @@
       "sha256": "7fda98c9ce64e39c92fb627de3440568f6bed6efa883a0e1e326458761bfb7ed",
       "size_bytes": 20642,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=UFuncTypeError: ufunc 'multipl)"
+      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=UFuncTypeError: ufunc 'multipl)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F109",
@@ -1804,7 +2226,8 @@
       "sha256": "7bd79681a82ab5363a38384c4d0f1dd4d77dd0b72829814d3f3a51d0d73f19b9",
       "size_bytes": 13911,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F110",
@@ -1818,7 +2241,8 @@
       "sha256": "60d760d5a78a6b32c1975f6ad361d19e4d6caecb94cbb1c038f8b63eec08eab9",
       "size_bytes": 21561,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F111",
@@ -1832,7 +2256,8 @@
       "sha256": "3a2b7578e704d695a738f3f5f68f6aeda8182cb8cc50ba1943d34c6ae1cb6b98",
       "size_bytes": 95417,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=IndexError: string index out o)"
+      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=IndexError: string index out o)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F112",
@@ -1846,7 +2271,8 @@
       "sha256": "16a4f8cb7aa60e7c0c8f477b16a66fcae8c342d2642a1115707f3df178b372dc",
       "size_bytes": 9683,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F113",
@@ -1860,7 +2286,8 @@
       "sha256": "9c64376ee401e293a130329ae45a2b30442b8b40f858ea4ec8ba6caaf5f98f17",
       "size_bytes": 9002,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=ValueError: jcamp len mismatch)"
+      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=ValueError: jcamp len mismatch)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F114",
@@ -1874,7 +2301,8 @@
       "sha256": "74cfd63b7c8b2c5178b9df6b0b4140af47b4ec8051227de2a91e7c558ae197a3",
       "size_bytes": 23894,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_jcamp(title=absorbance a.u.;jcamp_err=Exception: Unknown character ()"
+      "truth_provenance": "spectrochempy_jcamp(title=absorbance a.u.;jcamp_err=Exception: Unknown character ()",
+      "r1_split": "dev"
     },
     {
       "file_id": "F115",
@@ -1888,7 +2316,8 @@
       "sha256": "99b75a5bc3264fd68bd1e3e9346e6ce162fd1eacb4c000cbe6500a61450ef288",
       "size_bytes": 39658,
       "truth_type": "open_reader",
-      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=Exception: Unknown character ()"
+      "truth_provenance": "spectrochempy_jcamp(title=transmittance %;jcamp_err=Exception: Unknown character ()",
+      "r1_split": "dev"
     },
     {
       "file_id": "F116",
@@ -1902,7 +2331,8 @@
       "sha256": "daaf9c1ebdea013194aafd63d1c2ea4a7db742f63c084dcc3f7a8bf9e8c0a3fb",
       "size_bytes": 28790,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp_compound(n=5,u=TR_FRACTION)"
+      "truth_provenance": "jcamp_compound(n=5,u=TR_FRACTION)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F117",
@@ -1916,7 +2346,8 @@
       "sha256": "29d5d78f35e7b256045586f3e0350421c3a0df536e821166060e32af4f633bab",
       "size_bytes": 6460,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F118",
@@ -1930,7 +2361,8 @@
       "sha256": "649a3a4886afb9a1f859997f141e4e93ff9eebd60ca132d56f784be1316988b4",
       "size_bytes": 34376,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F119",
@@ -1944,7 +2376,8 @@
       "sha256": "53ac2bf79bde436ddde48366d526659e2e24a3968a6fe367fc36884c1647194c",
       "size_bytes": 20315,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=ABSORBANCE)"
+      "truth_provenance": "jcamp(yunits=ABSORBANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F120",
@@ -1958,12 +2391,13 @@
       "sha256": "16bf95d750e26063565fc3a8985bbe3fbd7be4944f614671c27192073c4849ca",
       "size_bytes": 19578,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F121",
       "source_id": "cbeleites_hyperspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX PerkinElmer (.dx)",
       "filename": "br_1.DX",
@@ -1972,12 +2406,13 @@
       "sha256": "480fbf636caf8e0e2713b9139f33aa0864848842c565df2fe143f6d452606a5a",
       "size_bytes": 12642,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=ABSORBANCE)"
+      "truth_provenance": "jcamp(yunits=ABSORBANCE)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F122",
       "source_id": "cbeleites_hyperspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX PerkinElmer (.dx)",
       "filename": "br_2.DX",
@@ -1986,12 +2421,13 @@
       "sha256": "646bed044cbb206585ec5f80b2296a4d6d4a8b026400f36bdce78fdc330de667",
       "size_bytes": 12123,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=ABSORBANCE)"
+      "truth_provenance": "jcamp(yunits=ABSORBANCE)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F123",
       "source_id": "cbeleites_hyperspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX PerkinElmer (.dx)",
       "filename": "br_3.DX",
@@ -2000,7 +2436,8 @@
       "sha256": "b57358ceb1c7316e99d41942a10165ab9c5ac7dea84177131a96802c0425a7e0",
       "size_bytes": 12116,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=ABSORBANCE)"
+      "truth_provenance": "jcamp(yunits=ABSORBANCE)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F124",
@@ -2014,12 +2451,13 @@
       "sha256": "e74d245d54aa3698babaa648172a422f1a2be48c7e2470544626a6f884e7abbd",
       "size_bytes": 20428,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)"
+      "truth_provenance": "jcamp(yunits=TRANSMITTANCE)",
+      "r1_split": "dev"
     },
     {
       "file_id": "F125",
       "source_id": "irspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Absorbance (.jdx)",
       "filename": "phenacetin_A.jdx",
@@ -2030,12 +2468,13 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "jcamp(yunits=ABSORBANCE) | paired_xcheck(r_raw=-0.996989,r_abs=-0.996989)",
       "paired_file_url": "https://raw.githubusercontent.com/aliperdehan/irspec/f5edc315031e402904b02e40ea9bb3242fca26c0/tests/data/golden_plain.csv",
-      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761"
+      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F126",
       "source_id": "irspec",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Transmittance (.jdx)",
       "filename": "phenacetin_T.jdx",
@@ -2046,12 +2485,13 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "jcamp(yunits=TRANSMITTANCE) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://raw.githubusercontent.com/aliperdehan/irspec/f5edc315031e402904b02e40ea9bb3242fca26c0/tests/data/golden_plain.csv",
-      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761"
+      "paired_file_sha256": "15e1c4517c2cd2f02c916da132b67e94c64a9f51843be2c4e596e007341a3761",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F128",
       "source_id": "nist_webbook_pnnl",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Bruker PNNL (.jdx)",
       "filename": "C9002884_IR_0_Polyethylene.jdx",
@@ -2060,12 +2500,13 @@
       "sha256": "fd43b49f1a4d65729e63f64e4abeb4f11f623eb116435c3ffb7491f95fa9111a",
       "size_bytes": 161391,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=Reflectance)"
+      "truth_provenance": "jcamp(yunits=Reflectance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F129",
       "source_id": "nist_webbook_pnnl",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Bruker PNNL (.jdx)",
       "filename": "C63423_IR_1_Lactose.jdx",
@@ -2074,12 +2515,13 @@
       "sha256": "7adac655c58d90154515e9966033af62dfe54f8421ad399f0a7f61cfc4979768",
       "size_bytes": 158362,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=Reflectance)"
+      "truth_provenance": "jcamp(yunits=Reflectance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F130",
       "source_id": "nist_webbook_pnnl",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Bruker PNNL (.jdx)",
       "filename": "C57501_IR_1_Sucrose.jdx",
@@ -2088,12 +2530,13 @@
       "sha256": "c14254df019c4fca53a64429985f79eebd1fee36b750848f5197437af68a7c8c",
       "size_bytes": 154733,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=Reflectance)"
+      "truth_provenance": "jcamp(yunits=Reflectance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F131",
       "source_id": "nist_webbook_pnnl",
-      "split": "heldout",
+      "split": "dev",
       "maker": "JCAMP-DX",
       "format": "JCAMP-DX Bruker PNNL (.jdx)",
       "filename": "C9004346_IR_0_Cellulose.jdx",
@@ -2102,7 +2545,8 @@
       "sha256": "c6332e1e67ffb8f245675b52a2db38cead61c4a9d7d1f16d7912c097c0ff62fb",
       "size_bytes": 159988,
       "truth_type": "open_reader",
-      "truth_provenance": "jcamp(yunits=Reflectance)"
+      "truth_provenance": "jcamp(yunits=Reflectance)",
+      "r1_split": "heldout"
     },
     {
       "file_id": "F132",
@@ -2118,7 +2562,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/Transmission/Amber_Lithuania.CSV",
-      "paired_file_sha256": "c061a4e786e4f735a7b7bf941be28374a2fbe209ef8e8434497336c84a884e0f"
+      "paired_file_sha256": "c061a4e786e4f735a7b7bf941be28374a2fbe209ef8e8434497336c84a884e0f",
+      "r1_split": "dev"
     },
     {
       "file_id": "F133",
@@ -2134,7 +2579,8 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/Transmission/Anhydrite_gypsum%20heated%20to%20600%C2%BAC%202h.CSV",
-      "paired_file_sha256": "fa1061ff097361a5bb32a0f35eef47e0d45758c858672947c2dce6f1481f1179"
+      "paired_file_sha256": "fa1061ff097361a5bb32a0f35eef47e0d45758c858672947c2dce6f1481f1179",
+      "r1_split": "dev"
     },
     {
       "file_id": "F134",
@@ -2150,7 +2596,854 @@
       "truth_type": "paired_vendor_export",
       "truth_provenance": "spectrochempy_omnic(title=absorbance a.u.) | paired_xcheck(r_raw=1.000000,r_abs=1.000000)",
       "paired_file_url": "https://zenodo.org/api/records/14170891/files/FTIR%20spectral%20library%20of%20archaeological%20sediments_Michael%20Toffolo.zip/content#Spectral%20library_Michael%20Toffolo/Transmission/Aragonite_Molina%20de%20Arag%C3%B3n_Spain.CSV",
-      "paired_file_sha256": "2341f39c91faad77937332612d26bbb7f64845bceeb5cce877d3c7249457d9d3"
+      "paired_file_sha256": "2341f39c91faad77937332612d26bbb7f64845bceeb5cce877d3c7249457d9d3",
+      "r1_split": "dev"
+    },
+    {
+      "file_id": "F201",
+      "source_id": "zenodo_24867025",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.0)",
+      "filename": "S01-1.0",
+      "rel_path": "S-Leuthold-horizons-16ac18d/tests/testthat/fixtures/opus/S01-1.0",
+      "download_url": "https://zenodo.org/api/records/24867025/files/S-Leuthold%2Fhorizons-v0.13.0.zip/content#S-Leuthold-horizons-16ac18d/tests/testthat/fixtures/opus/S01-1.0",
+      "sha256": "732aeeb4f4d8614b187aa4b34fc310a4909da5fcd642afb5ac9b909a5cae0035",
+      "size_bytes": 172720,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F202",
+      "source_id": "zenodo_24867025",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.0)",
+      "filename": "S02-1.0",
+      "rel_path": "S-Leuthold-horizons-16ac18d/tests/testthat/fixtures/opus/S02-1.0",
+      "download_url": "https://zenodo.org/api/records/24867025/files/S-Leuthold%2Fhorizons-v0.13.0.zip/content#S-Leuthold-horizons-16ac18d/tests/testthat/fixtures/opus/S02-1.0",
+      "sha256": "09580b276930d9c34ba8634ba2dd221bd810b16842c8e2a25dcc45a6d92e3693",
+      "size_bytes": 172720,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F203",
+      "source_id": "zenodo_1309915",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.0)",
+      "filename": "chrysene_003.0",
+      "rel_path": "chrysene 16082009/chrysene_003.0",
+      "download_url": "https://zenodo.org/api/records/1309915/files/chrysene%2016082009.zip/content#chrysene%2016082009/chrysene_003.0",
+      "sha256": "b5f755e9670464c1100a60332adda29ae20a23312750d55e63e2c8e503eeb544",
+      "size_bytes": 34692,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F204",
+      "source_id": "zenodo_1309915",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.1)",
+      "filename": "chrysene_003.1",
+      "rel_path": "chrysene 16082009/chrysene_003.1",
+      "download_url": "https://zenodo.org/api/records/1309915/files/chrysene%2016082009.zip/content#chrysene%2016082009/chrysene_003.1",
+      "sha256": "ca761fb49c0cb2e09cb2e13cfd20af9aae8925292fa301b22829a6504c25b300",
+      "size_bytes": 34692,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F205",
+      "source_id": "zenodo_1309915",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.2)",
+      "filename": "chrysene_003.2",
+      "rel_path": "chrysene 16082009/chrysene_003.2",
+      "download_url": "https://zenodo.org/api/records/1309915/files/chrysene%2016082009.zip/content#chrysene%2016082009/chrysene_003.2",
+      "sha256": "c9106a8d3f582aa3c7b550b541cf2b4a4a4308eedbc7acd5d1ea874443522052",
+      "size_bytes": 34692,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F206",
+      "source_id": "zenodo_1309915",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS (.0)",
+      "filename": "test.0",
+      "rel_path": "chrysene 16082009/test.0",
+      "download_url": "https://zenodo.org/api/records/1309915/files/chrysene%2016082009.zip/content#chrysene%2016082009/test.0",
+      "sha256": "818e52d179589332fbf498e145488cd47a196ccc28bd5f0221542b0f8f897b1f",
+      "size_bytes": 34676,
+      "truth_type": "open_reader",
+      "truth_provenance": "brukeropus(a,label=Absorbance)"
+    },
+    {
+      "file_id": "F207",
+      "source_id": "zenodo_23645565",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "S1_FTIR-spectrum_KBr-pellet_1.dpt",
+      "rel_path": "ZEN_FTIR_REC10/S1/S1_FTIR-spectrum_KBr-pellet_1.dpt",
+      "download_url": "https://zenodo.org/api/records/23645565/files/ZEN_FTIR_REC10.zip/content#ZEN_FTIR_REC10/S1/S1_FTIR-spectrum_KBr-pellet_1.dpt",
+      "sha256": "f2fb29d205d30b0e615f485f95021f0a8cd3472a1620a822f3e813b2d5df6fd2",
+      "size_bytes": 33935,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(verified_against_bundled_transmittance_minima_csv)"
+    },
+    {
+      "file_id": "F208",
+      "source_id": "zenodo_23645565",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "S3_FTIR-spectrum_KBr-pellet_1.dpt",
+      "rel_path": "ZEN_FTIR_REC10/S3/S3_FTIR-spectrum_KBr-pellet_1.dpt",
+      "download_url": "https://zenodo.org/api/records/23645565/files/ZEN_FTIR_REC10.zip/content#ZEN_FTIR_REC10/S3/S3_FTIR-spectrum_KBr-pellet_1.dpt",
+      "sha256": "fb5fd4f01fe6a610e4dbe047979ce2dda30c813134e37524ee5f300c3acabd47",
+      "size_bytes": 33935,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(verified_against_bundled_transmittance_minima_csv)"
+    },
+    {
+      "file_id": "F209",
+      "source_id": "zenodo_23645565",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "S4_FTIR-spectrum_KBr-pellet_1.dpt",
+      "rel_path": "ZEN_FTIR_REC10/S4/S4_FTIR-spectrum_KBr-pellet_1.dpt",
+      "download_url": "https://zenodo.org/api/records/23645565/files/ZEN_FTIR_REC10.zip/content#ZEN_FTIR_REC10/S4/S4_FTIR-spectrum_KBr-pellet_1.dpt",
+      "sha256": "da4e47952d9a5c1336dbaed9d2cb29e6d8305e57393775fffdda3a4fb30ee13f",
+      "size_bytes": 33935,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(verified_against_bundled_transmittance_minima_csv)"
+    },
+    {
+      "file_id": "F210",
+      "source_id": "zenodo_15594028",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "XeF2_Pt_aHF.dpt",
+      "rel_path": "ATR-IR-data/XeF2_Pt_aHF.dpt",
+      "download_url": "https://zenodo.org/api/records/15594028/files/ATR-IR-data.zip/content#ATR-IR-data/XeF2_Pt_aHF.dpt",
+      "sha256": "46b56a853e48bc1caedb606d91f9690007bb0f482e3be0beef818a9ca996b759",
+      "size_bytes": 34628,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(ATR_absorbance_verified)"
+    },
+    {
+      "file_id": "F211",
+      "source_id": "zenodo_15594028",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "XePd2F10.dpt",
+      "rel_path": "ATR-IR-data/XePd2F10.dpt",
+      "download_url": "https://zenodo.org/api/records/15594028/files/ATR-IR-data.zip/content#ATR-IR-data/XePd2F10.dpt",
+      "sha256": "4b464733bff0143bc1ec4cebcab2df4aee5332b9044ad38d71902fbf57d9dc13",
+      "size_bytes": 34628,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(ATR_absorbance_verified)"
+    },
+    {
+      "file_id": "F212",
+      "source_id": "zenodo_15594028",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "XePdF6.dpt",
+      "rel_path": "ATR-IR-data/XePdF6.dpt",
+      "download_url": "https://zenodo.org/api/records/15594028/files/ATR-IR-data.zip/content#ATR-IR-data/XePdF6.dpt",
+      "sha256": "c732d16bf604fedefe904a033ff3dbac57e8e300fbea0bd6b74adc9a01e5cdd3",
+      "size_bytes": 34628,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(ATR_absorbance_verified)"
+    },
+    {
+      "file_id": "F213",
+      "source_id": "zenodo_15012049",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "Chit-LAC.dpt",
+      "rel_path": "Chit-LAC.dpt",
+      "download_url": "https://zenodo.org/api/records/15012049/files/Chit-LAC.dpt/content",
+      "sha256": "b4eee37b086175bf56160118eda02adad29c0ab5c0e686799fb76b420f58f170",
+      "size_bytes": 61315,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(ATR_absorbance_verified)"
+    },
+    {
+      "file_id": "F214",
+      "source_id": "zenodo_15012049",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Bruker",
+      "format": "OPUS DPT (.dpt)",
+      "filename": "Chit.dpt",
+      "rel_path": "Chit.dpt",
+      "download_url": "https://zenodo.org/api/records/15012049/files/Chit.dpt/content",
+      "sha256": "f181aa86919b56ac1e61579782deef31d7064c2b52d9e1916c97bf16778e1f64",
+      "size_bytes": 62353,
+      "truth_type": "author_table_export",
+      "truth_provenance": "bruker_opus_dpt_text(ATR_absorbance_verified)"
+    },
+    {
+      "file_id": "F215",
+      "source_id": "zenodo_13879849",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "GO.SPA",
+      "rel_path": "FTIR/GO.SPA",
+      "download_url": "https://zenodo.org/api/records/13879849/files/FTIR.zip/content#FTIR/GO.SPA",
+      "sha256": "f3c7a25536bb1b163f601deb4860ebd686f8925f63b8b8109564b6844e492ce9",
+      "size_bytes": 9132,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F216",
+      "source_id": "zenodo_13879849",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "rGO.SPA",
+      "rel_path": "FTIR/rGO.SPA",
+      "download_url": "https://zenodo.org/api/records/13879849/files/FTIR.zip/content#FTIR/rGO.SPA",
+      "sha256": "567cb76efee2051dded0811f3fc68c7f73abe641bf0b0ed7cda5e925a785cac8",
+      "size_bytes": 9132,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F217",
+      "source_id": "zenodo_13879849",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "GO-AuNP-GQD.SPA",
+      "rel_path": "FTIR/GO-AuNP-GQD.SPA",
+      "download_url": "https://zenodo.org/api/records/13879849/files/FTIR.zip/content#FTIR/GO-AuNP-GQD.SPA",
+      "sha256": "8652a75a1231531c416ee069cc78d18068cba420a9175feab5232143b7ffb9a9",
+      "size_bytes": 9132,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F218",
+      "source_id": "zenodo_13879849",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "rGO-AuNP-GQD.SPA",
+      "rel_path": "FTIR/rGO-AuNP-GQD.SPA",
+      "download_url": "https://zenodo.org/api/records/13879849/files/FTIR.zip/content#FTIR/rGO-AuNP-GQD.SPA",
+      "sha256": "b63be4120c41f29a1273ef5a9eb23da0ba776ea4d51b944461b60fe6123d9d95",
+      "size_bytes": 9132,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F219",
+      "source_id": "zenodo_21096098",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "FTIR_Raw_original-P1J.SPA",
+      "rel_path": "001_Data_Raw/FTIR_Raw_original-P1J.SPA",
+      "download_url": "https://zenodo.org/api/records/21096098/files/001_Data_Raw.zip/content#001_Data_Raw/FTIR_Raw_original-P1J.SPA",
+      "sha256": "7d620cfdcd1c8108f4483b550bda962b7a9f819570b9a0849329484d39bf8033",
+      "size_bytes": 34772,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=absorbance,units=a.u.)"
+    },
+    {
+      "file_id": "F220",
+      "source_id": "zenodo_21096098",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "FTIR_Raw_original-P1T.SPA",
+      "rel_path": "001_Data_Raw/FTIR_Raw_original-P1T.SPA",
+      "download_url": "https://zenodo.org/api/records/21096098/files/001_Data_Raw.zip/content#001_Data_Raw/FTIR_Raw_original-P1T.SPA",
+      "sha256": "5377727a1990aa2d47ac63b44fbf57604ef4fe26862c825402618949efe5a871",
+      "size_bytes": 34772,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=absorbance,units=a.u.)"
+    },
+    {
+      "file_id": "F221",
+      "source_id": "zenodo_21096098",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "FTIR_Raw_original-P3J.SPA",
+      "rel_path": "001_Data_Raw/FTIR_Raw_original-P3J.SPA",
+      "download_url": "https://zenodo.org/api/records/21096098/files/001_Data_Raw.zip/content#001_Data_Raw/FTIR_Raw_original-P3J.SPA",
+      "sha256": "181c40271c74bda24b8db4e907fe632f298f75aa7f775c36546056adee922cca",
+      "size_bytes": 34772,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=absorbance,units=a.u.)"
+    },
+    {
+      "file_id": "F222",
+      "source_id": "zenodo_21096098",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "FTIR_Raw_original-P3T.SPA",
+      "rel_path": "001_Data_Raw/FTIR_Raw_original-P3T.SPA",
+      "download_url": "https://zenodo.org/api/records/21096098/files/001_Data_Raw.zip/content#001_Data_Raw/FTIR_Raw_original-P3T.SPA",
+      "sha256": "489829cc4c6a98ca0b75231db9c202b1de20488e87c60c534755fca861c6cf6e",
+      "size_bytes": 34772,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=absorbance,units=a.u.)"
+    },
+    {
+      "file_id": "F223",
+      "source_id": "zenodo_21096098",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "FTIR_Raw_original-X1J.SPA",
+      "rel_path": "001_Data_Raw/FTIR_Raw_original-X1J.SPA",
+      "download_url": "https://zenodo.org/api/records/21096098/files/001_Data_Raw.zip/content#001_Data_Raw/FTIR_Raw_original-X1J.SPA",
+      "sha256": "21dd2f0dc396fd43ee9bf0c92c7839c118ffa39f60130df82e9c44d727488e02",
+      "size_bytes": 35660,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=absorbance,units=a.u.)"
+    },
+    {
+      "file_id": "F224",
+      "source_id": "zenodo_4110814",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "1125_C2H2_C6H6_-129.SPA",
+      "rel_path": "C2H2-C6H6 Co-Crystal FTIR Spectra Version 1.0/C2H2-C6H6_co-crystal_exp/1125_C2H2_C6H6_-129.SPA",
+      "download_url": "https://zenodo.org/api/records/4110814/files/C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra.zip/content#C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra%20Version%201.0/C2H2-C6H6_co-crystal_exp/1125_C2H2_C6H6_-129.SPA",
+      "sha256": "f9f27f0b4a9a0683991e7345c9d55a6a3268b001be588e5e5be95b5d2e58cadb",
+      "size_bytes": 80024,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F225",
+      "source_id": "zenodo_4110814",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "1151_C2H2_C6H6_-173.SPA",
+      "rel_path": "C2H2-C6H6 Co-Crystal FTIR Spectra Version 1.0/C2H2-C6H6_co-crystal_exp/1151_C2H2_C6H6_-173.SPA",
+      "download_url": "https://zenodo.org/api/records/4110814/files/C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra.zip/content#C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra%20Version%201.0/C2H2-C6H6_co-crystal_exp/1151_C2H2_C6H6_-173.SPA",
+      "sha256": "bfa8cfc7af677bb971a120187f550a8cdc1d40d81c73e45866ab3b2feb9f659c",
+      "size_bytes": 80024,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F226",
+      "source_id": "zenodo_4110814",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Thermo OMNIC",
+      "format": "OMNIC SPA (.spa)",
+      "filename": "1157_C2H2_C6H6_-177.SPA",
+      "rel_path": "C2H2-C6H6 Co-Crystal FTIR Spectra Version 1.0/C2H2-C6H6_co-crystal_exp/1157_C2H2_C6H6_-177.SPA",
+      "download_url": "https://zenodo.org/api/records/4110814/files/C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra.zip/content#C2H2-C6H6%20Co-Crystal%20FTIR%20Spectra%20Version%201.0/C2H2-C6H6_co-crystal_exp/1157_C2H2_C6H6_-177.SPA",
+      "sha256": "1f32412c9c44fd42d6bc9631c46bd69edb6190551f1138e17d2060b842a8bdc7",
+      "size_bytes": 80024,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_omnic(title=reflectance,units=%)"
+    },
+    {
+      "file_id": "F227",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "016_Backing_Pristine_1.SPC",
+      "rel_path": "016_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/016_Backing_Pristine_1.SPC/content",
+      "sha256": "d9c6c330a8451dc8d285f06abf7a7c4ca862cb69ff4ba9b17acccb3c5b1c3169",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F228",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "017_Backing_Pristine_1.SPC",
+      "rel_path": "017_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/017_Backing_Pristine_1.SPC/content",
+      "sha256": "ef314eb15b22d461441d99e3797ec7743199081a433f84a3f4cdf43447ce1d3e",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F229",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "018_Backing_Pristine_1.SPC",
+      "rel_path": "018_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/018_Backing_Pristine_1.SPC/content",
+      "sha256": "f543b7c1ee1b87e1d762daea5450d0c247a2b5a5e0fed7d90f33a87ffa0531c9",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F230",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "019_Backing_Pristine_1.SPC",
+      "rel_path": "019_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/019_Backing_Pristine_1.SPC/content",
+      "sha256": "bf06ee3438e6197d6c08ca8bb306739f1ca3fb6f56fe2623f808e7c13dc4dbb8",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F231",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "020_Backing_Pristine_1.SPC",
+      "rel_path": "020_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/020_Backing_Pristine_1.SPC/content",
+      "sha256": "759118de2ec1242c0db3f696156a6f5a76869d6c1643c9156d3f134043b8d0df",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F232",
+      "source_id": "zenodo_20218668",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4B (.spc)",
+      "filename": "021_Backing_Pristine_1.SPC",
+      "rel_path": "021_Backing_Pristine_1.SPC",
+      "download_url": "https://zenodo.org/api/records/20218668/files/021_Backing_Pristine_1.SPC/content",
+      "sha256": "fcf02a531732404c60319f13eecc01b7f85aaa1604289fb40dcaf343faeb858f",
+      "size_bytes": 28344,
+      "truth_type": "open_reader",
+      "truth_provenance": "spc_io(v=0x4b,xtype=XWAVEN,ytype=YABSRB) | scp_xcheck(r=1.000000)"
+    },
+    {
+      "file_id": "F233",
+      "source_id": "zenodo_14601517",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4D old (.spc)",
+      "filename": "AGMAND.SPC",
+      "rel_path": "AGMAND.SPC",
+      "download_url": "https://zenodo.org/api/records/14601517/files/AGMAND.SPC/content",
+      "sha256": "f5ff1e62e0a7ae495778a80df49ceefc9244564a22f3b79f47a7234fd55644e9",
+      "size_bytes": 9808,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_spc(v=0x4d,fx=1_Wavenumber,fy=2_Absorbance)"
+    },
+    {
+      "file_id": "F234",
+      "source_id": "zenodo_14601517",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "Galactic/GRAMS",
+      "format": "GRAMS SPC 0x4D old (.spc)",
+      "filename": "BI183.SPC",
+      "rel_path": "BI183.SPC",
+      "download_url": "https://zenodo.org/api/records/14601517/files/BI183.SPC/content",
+      "sha256": "9584ef4be383ee5dee8f5f103712a388567ac20543e28ccf60849362d2d8800e",
+      "size_bytes": 9808,
+      "truth_type": "open_reader",
+      "truth_provenance": "spectrochempy_spc(v=0x4d,fx=1_Wavenumber,fy=2_Absorbance)"
+    },
+    {
+      "file_id": "F235",
+      "source_id": "zenodo_14850918",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer SP (.sp)",
+      "filename": "Adhesive.sp",
+      "rel_path": "Adhesive.sp",
+      "download_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#Adhesive.sp",
+      "sha256": "62c049ac191c628def93bee47d7b57d03cd18796221b843a85e9c1cfc0aee37f",
+      "size_bytes": 29595,
+      "truth_type": "paired_vendor_export",
+      "truth_provenance": "specio(PE_SP) | paired_vendor_csv(cm-1,A,r=0.999999)",
+      "paired_file_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#Adhesive.csv",
+      "paired_file_sha256": "85412ad403b821d0594e1502bdf412222b015da33148a56b0093078fa2b3dbe6"
+    },
+    {
+      "file_id": "F236",
+      "source_id": "zenodo_14850918",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer SP (.sp)",
+      "filename": "Paper.sp",
+      "rel_path": "Paper.sp",
+      "download_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#Paper.sp",
+      "sha256": "818e0934e3600c2bb38151953a1c3b4c0234f05826bc0d8f2809fa6a06e8a4d9",
+      "size_bytes": 29592,
+      "truth_type": "paired_vendor_export",
+      "truth_provenance": "specio(PE_SP) | paired_vendor_csv(cm-1,A,r=0.999999)",
+      "paired_file_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#Paper.csv",
+      "paired_file_sha256": "4bc210adf2c7dfa2b37bce4cab38fd7e3ce8860278fa7e54d67b4287a4ce867b"
+    },
+    {
+      "file_id": "F237",
+      "source_id": "zenodo_14850918",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer SP (.sp)",
+      "filename": "VWR tissue paper.sp",
+      "rel_path": "VWR tissue paper.sp",
+      "download_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#VWR%20tissue%20paper.sp",
+      "sha256": "077855ba1ebd31129facf541d2ba532550a655824e477940dba2086b77a937a3",
+      "size_bytes": 29605,
+      "truth_type": "paired_vendor_export",
+      "truth_provenance": "specio(PE_SP) | paired_vendor_csv(cm-1,A,r=0.999999)",
+      "paired_file_url": "https://zenodo.org/api/records/14850918/files/FTIR%20data.zip/content#VWR%20tissue%20paper.csv",
+      "paired_file_sha256": "539b5b772aeb5c635f3a6b2c6b5ad6f827f3dc15bc67ce54d661e7a37c24544e"
+    },
+    {
+      "file_id": "F238",
+      "source_id": "zenodo_21233072",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer ASCII (.asc)",
+      "filename": "FTIR_BC3.asc",
+      "rel_path": "001_Data/FTIR/FTIR_BC3.asc",
+      "download_url": "https://zenodo.org/api/records/21233072/files/001_Data.zip/content#001_Data/FTIR/FTIR_BC3.asc",
+      "sha256": "658d8930b14a0e64a7da8fb8253a66306cc0bb045db6f7bcbf98491a382ff78f",
+      "size_bytes": 80925,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_peds_1.60_ascii(header=CM-1,%T)"
+    },
+    {
+      "file_id": "F239",
+      "source_id": "zenodo_21233072",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer ASCII (.asc)",
+      "filename": "FTIR_BC3-DOX.asc",
+      "rel_path": "001_Data/FTIR/FTIR_BC3-DOX.asc",
+      "download_url": "https://zenodo.org/api/records/21233072/files/001_Data.zip/content#001_Data/FTIR/FTIR_BC3-DOX.asc",
+      "sha256": "e0c58ac4ebd063831afedff9bda1fc3c51bfaed65227ffb3c5849bb298a9512e",
+      "size_bytes": 80925,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_peds_1.60_ascii(header=CM-1,%T)"
+    },
+    {
+      "file_id": "F240",
+      "source_id": "zenodo_18758294",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "Palm oil-based Softener.csv",
+      "rel_path": "Palm oil-based Softener.csv",
+      "download_url": "https://zenodo.org/api/records/18758294/files/Palm%20oil-based%20Softener.csv/content",
+      "sha256": "508c7f442f9f7386ab89dcff3257f615169be634dec7025aff8106fb09658674",
+      "size_bytes": 53512,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F241",
+      "source_id": "zenodo_18758294",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "Softener Treated Sample.csv",
+      "rel_path": "Softener Treated Sample.csv",
+      "download_url": "https://zenodo.org/api/records/18758294/files/Softener%20Treated%20Sample.csv/content",
+      "sha256": "15a28454c94d84f9a911b13212669ca9f150d6c6608556d73edfbd06054209fc",
+      "size_bytes": 53510,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F242",
+      "source_id": "zenodo_18758294",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "Untreated Control Sample.csv",
+      "rel_path": "Untreated Control Sample.csv",
+      "download_url": "https://zenodo.org/api/records/18758294/files/Untreated%20Control%20Sample.csv/content",
+      "sha256": "38cd607e9671ba57fee611009dbe8c7ca3a992663633d676d2b1974127a9690b",
+      "size_bytes": 53510,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F243",
+      "source_id": "zenodo_17883227",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "NM C2.csv",
+      "rel_path": "FTIR_Degradation_Repository/raw_data/CA_Raw/NM C2.csv",
+      "download_url": "https://zenodo.org/api/records/17883227/files/FTIR_Degradation_Repository.zip/content#FTIR_Degradation_Repository/raw_data/CA_Raw/NM%20C2.csv",
+      "sha256": "19345000c7bddcfa0de42d8e070728940060bc7e0dbb605a34b6cd807745de2a",
+      "size_bytes": 52809,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F244",
+      "source_id": "zenodo_17883227",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "NM C10.csv",
+      "rel_path": "FTIR_Degradation_Repository/raw_data/CA_Raw/NM C10.csv",
+      "download_url": "https://zenodo.org/api/records/17883227/files/FTIR_Degradation_Repository.zip/content#FTIR_Degradation_Repository/raw_data/CA_Raw/NM%20C10.csv",
+      "sha256": "ac8a87fe7ac430a31f83972b62de3c1e7d160aa11e0152cc4a4c29a7447d5826",
+      "size_bytes": 52809,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F245",
+      "source_id": "zenodo_17883227",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "PerkinElmer",
+      "format": "PerkinElmer Spectrum CSV (.csv)",
+      "filename": "NM C4.csv",
+      "rel_path": "FTIR_Degradation_Repository/raw_data/PET_Raw/NM C4.csv",
+      "download_url": "https://zenodo.org/api/records/17883227/files/FTIR_Degradation_Repository.zip/content#FTIR_Degradation_Repository/raw_data/PET_Raw/NM%20C4.csv",
+      "sha256": "9732fae8adfca8cdd77f033ee0a3ac6ad6b1542ab64614d11bfe44c7f0a5ef2a",
+      "size_bytes": 52809,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "perkinelmer_spectrum_csv(header=cm-1,%T)"
+    },
+    {
+      "file_id": "F246",
+      "source_id": "zenodo_17849820",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JASCO",
+      "format": "JASCO ASCII (.txt)",
+      "filename": "Functionalized CNTs.txt",
+      "rel_path": "Functionalized CNTs.txt",
+      "download_url": "https://zenodo.org/api/records/17849820/files/Functionalized%20CNTs.txt/content",
+      "sha256": "ab98ad76f2fb683cbbe33f03a4a3e6bb0a14262966f455b3b1878f7b971f9274",
+      "size_bytes": 302377,
+      "truth_type": "vendor_ascii_export",
+      "truth_provenance": "jasco_ascii_txt(ORIGIN=JASCO,YUNITS=ABSORBANCE)"
+    },
+    {
+      "file_id": "F247",
+      "source_id": "zenodo_17787891",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "KAsF6.dx",
+      "rel_path": "ATR-IR-data/KAsF6.dx",
+      "download_url": "https://zenodo.org/api/records/17787891/files/ATR-IR-data.zip/content#ATR-IR-data/KAsF6.dx",
+      "sha256": "776ae3e6c37eae43c83f6ae61a4b3a7fb16f9c9a093a5ab6437cecac49e4fe9b",
+      "size_bytes": 17104,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F248",
+      "source_id": "zenodo_17787891",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "[Xe2F3][AsF6].dx",
+      "rel_path": "ATR-IR-data/[Xe2F3][AsF6].dx",
+      "download_url": "https://zenodo.org/api/records/17787891/files/ATR-IR-data.zip/content#ATR-IR-data/%5BXe2F3%5D%5BAsF6%5D.dx",
+      "sha256": "1cdd47055f98222cdc5923e30a8571c3ec67ef2b9a333f4397d06ecc27b663f9",
+      "size_bytes": 17426,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F249",
+      "source_id": "zenodo_17787891",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "[Xe2F3][PdF3(XeF2)3][AsF6]2.dx",
+      "rel_path": "ATR-IR-data/[Xe2F3][PdF3(XeF2)3][AsF6]2.dx",
+      "download_url": "https://zenodo.org/api/records/17787891/files/ATR-IR-data.zip/content#ATR-IR-data/%5BXe2F3%5D%5BPdF3%28XeF2%293%5D%5BAsF6%5D2.dx",
+      "sha256": "2828e514a7e45907d884a558d16d0a0b47133b4a55ed91b884a0caa08a1a78c6",
+      "size_bytes": 17550,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F250",
+      "source_id": "zenodo_17787891",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "[Xe2F3][PtF3(XeF2)3][AsF6]2(aP256).dx",
+      "rel_path": "ATR-IR-data/[Xe2F3][PtF3(XeF2)3][AsF6]2(aP256).dx",
+      "download_url": "https://zenodo.org/api/records/17787891/files/ATR-IR-data.zip/content#ATR-IR-data/%5BXe2F3%5D%5BPtF3%28XeF2%293%5D%5BAsF6%5D2%28aP256%29.dx",
+      "sha256": "781919bb5a57de6d1b02bbae1c8ea174b02ae05d06c5becc36621b7cd00195d5",
+      "size_bytes": 17572,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F251",
+      "source_id": "zenodo_18009054",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "A.dx",
+      "rel_path": "A.dx",
+      "download_url": "https://zenodo.org/api/records/18009054/files/A.dx/content",
+      "sha256": "f9f58e78be88cfda8b1b4f4dc5fb79c9b53b66de6ed8657cfc9bb92b765f3b07",
+      "size_bytes": 10304,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F252",
+      "source_id": "zenodo_18009054",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "CS.dx",
+      "rel_path": "CS.dx",
+      "download_url": "https://zenodo.org/api/records/18009054/files/CS.dx/content",
+      "sha256": "e767cb8304411406e40666eee3c8cf68fa7956f8a5edc7f7f65c80b93e757ae0",
+      "size_bytes": 11353,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F253",
+      "source_id": "zenodo_18009054",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "CS_dissolved.dx",
+      "rel_path": "CS_dissolved.dx",
+      "download_url": "https://zenodo.org/api/records/18009054/files/CS_dissolved.dx/content",
+      "sha256": "f6f985776e6b03051d08d07ed912ddcb0b6d77010a31d4fe683bd9543e4fe251",
+      "size_bytes": 11247,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F254",
+      "source_id": "zenodo_18009054",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "P3.3.dx",
+      "rel_path": "P3.3.dx",
+      "download_url": "https://zenodo.org/api/records/18009054/files/P3.3.dx/content",
+      "sha256": "455b0f8fead93287308899f38dac8ab56da68f321815c5125aeaec7f9ac385af",
+      "size_bytes": 9425,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F255",
+      "source_id": "zenodo_18009054",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.dx)",
+      "filename": "P3.4.dx",
+      "rel_path": "P3.4.dx",
+      "download_url": "https://zenodo.org/api/records/18009054/files/P3.4.dx/content",
+      "sha256": "686225512df052d12c6971cc56b66c42a33c4ad41ab28c0b162c2853242cff30",
+      "size_bytes": 10005,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=ABSORBANCE)"
+    },
+    {
+      "file_id": "F256",
+      "source_id": "bobhanson_jmol_swingjs",
+      "split": "heldout",
+      "r2_new_heldout": true,
+      "maker": "JCAMP-DX",
+      "format": "JCAMP-DX (.jdx)",
+      "filename": "pclanilIR.jdx",
+      "rel_path": "jsv/extras/pclanilIR.jdx",
+      "download_url": "https://raw.githubusercontent.com/BobHanson/Jmol-SwingJS/d4af53b73b5ff900ae334df6bef6c137f12109f6/jsv/extras/pclanilIR.jdx",
+      "sha256": "61bf5712b2b95abf7eefe002887e47275365d2d68e15586418b52bfffe1e045a",
+      "size_bytes": 4775,
+      "truth_type": "open_reader",
+      "truth_provenance": "jcamp(1.2.2,xunits=1/CM,yunits=TRANSMITTANCE)"
     }
   ],
   "excluded_files": [
