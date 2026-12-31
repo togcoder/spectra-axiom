@@ -1252,3 +1252,101 @@ DEV Leak Gate 2 (unknowns+PLA)  [hinted (true group)      ] | 1352 checks | leak
   - **Anti-Leakage Audit:** Zero substance-name rules in `src/spectra_axiom/quant_assay.py`; `bench/side_gauges.py` untouched (`0` diff lines vs `ff362c0`); `--split heldout` never executed.
   - **Unit Tests:** Added 4 Round 2 physics tests in `tests/test_side_gauges.py` (registry/guard contract, plain SAUB immunity to `1600 cm^-1` shoulder + styrenic shift, positive polyolefin auto-gating vs ester wax/triglyceride/terpene resin, and urethane `C=O` auto-gating vs aromatic amide overtone).
 - **Decision:** **KEPT**
+
+
+---
+
+## Round 2 KIỂM TRA (Independent Verification)
+
+- **Verified commit:** `85f2eac346bc54c5092d7e493352015ea097f352` (`85f2eac`)
+- **Verification environment:** Fresh clean clone `/tmp/side_gauges_verify_r2` (`git clone --branch side/gauges`), clean cache `/tmp/side_gauges_verify_r2/bench/.cache`. Zero edits to `src/`, `tests/`, or `bench/side_gauges.py`.
+- **Official Round 2 Verdict:** **`chưa đạt, hiện HO2-CI-1a/1b/1c đạt |rho|=0.6250/0.6798/0.6727 (ErrRatio=1.000), HO2-CI-2 đạt |rho|=0.3941 (ErrRatio=1.000), HO2-CI-3 đúng chiều 1/3 cặp (Aalto_VEXLPE bị từ chối áp dụng 0/8 do bão hòa truyền qua y_max=6.0), và các chỉ số đóng rắn/thủy phân/độ kết tinh chưa có tập kiểm định ngoài liên tục đạt chuẩn; cần |rho|>=0.90 và ErrRatio<=1.00 trên các chuỗi lão hóa liên tục có kiểm soát độc lập, xử lý ngưỡng áp dụng cho phổ truyền qua có dải C-H bão hòa (như Aalto_VEXLPE) để đạt đối chiếu 2 mức, và giữ nguyên trạng thái NOT_VALIDATED cho toàn bộ 14 chỉ số chưa qua cổng held-out.`**
+  - **Các cổng ĐÃ ĐẠT (PASS):** Kiểm toán chống gian lận (`PASS` mọi mục), Cổng An toàn (`Safety Contract Gate`: `0/12` vi phạm trên bài đo, `0/14` trên kiểm tra độc lập), bộ kiểm thử `tests/test_side_gauges.py` (`9/9`), tái lập `--split dev` khớp tuyệt đối `85f2eac`, tỷ lệ sai số tương đối `ErrRatio = 1.000 <= 1.00` (khớp tuyệt đối SAUB chuẩn) trên cả 4 bài liên tục held-out, và Cổng Rò rỉ tập ngoài 6 lab mới `HO2-LEAK` (`0/1816 = 0.00%` ở cả `auto` và `hinted`, `<= 2.0%`).
+  - **Các cổng CHƯA ĐẠT (FAIL):** Cổng định lượng held-out `HO2-CI-1a/1b/1c` (`|rho| < 0.90`), `HO2-CI-2` (`|rho| < 0.90`), và `HO2-CI-3` (`1/3`, trong đó `Aalto_VEXLPE` `0/8` áp dụng so với `SAUB` đạt `0.0050 -> 0.0071`).
+
+### 1. Anti-Cheat & Git Integrity Audit
+
+| Audit Item | Command / Check | Result |
+|---|---|---|
+| Commit history `52323ab..HEAD` | `ff362c0 -> dfb9113 -> 91fa617 -> 85f2eac` | **PASS** |
+| Harness committed before code edits | `git diff --stat 52323ab..ff362c0 -- src/ tests/` = empty | **PASS** |
+| Harness frozen after `ff362c0` | `git diff --stat ff362c0..HEAD -- bench/side_gauges.py` = empty | **PASS** |
+| Product edits strictly scoped | `git diff --name-only 52323ab..HEAD -- src/` & `bf0bc66..HEAD -- src/` = ONLY `src/spectra_axiom/quant_assay.py` | **PASS** |
+| Arena locked files untouched | `git diff bf0bc66..HEAD -- bench/arena.py bench/README.md bench/read_truth.json bench/unknowns.npz bench/LOG.md` = empty | **PASS** |
+| Single validation registry & guard | Exactly 1 `GAUGE_VALIDATION_REGISTRY` (14 frozen `GaugeValidationRecord` entries, all `validated=False`, each with `data_sources`, `measured_metrics`, `limitation_note`); all 14 `applicable=True` gauge branches wrapped in `_apply_validation_guard()` forcing `status="NOT_VALIDATED"`, `diagnostic_code="GAUGE_NOT_VALIDATED"`, `interpretation.startswith("Chưa kiểm chứng")`, zero pass/fail verdicts | **PASS** |
+| Anti-leakage / zero substance-name rules | Cross-checked all 92 `bench/unknowns.npz` labels and all Round 2 held-out filenames/substances against `src/spectra_axiom/quant_assay.py`: 0 substance-name rules added; auto-mode CI/HI gated strictly by `_has_positive_polyolefin_fingerprint()` (positive PE `2918/2850/1465/720` or iPP `2952/2918/2870/1456/1376/973/998/1167` physics + functional-group vetoes); generic `"wax"` removed from `_CI_ALLOWED_TOKS`, generic `"wax"/"fat"/"resin"` added to blocked token sets | **PASS** |
+| PE/PP crystallinity unchanged | `A998/A973` (PP) and Zerbi `730/720` `_shared_baseline_doublet_areas` (PE) formulas and thresholds identical to `52323ab`; ATR surface (~1–2 µm) vs bulk DSC physical limitation explicitly documented; kept `NOT_VALIDATED` | **PASS** |
+| Plain SAUB carbonyl index | `_flank_baseline_area` (`1580–1850`) replaced by standard SAUB `_saub_chord_area` (`1550–1850 / 1400–1500 cm^-1`, endpoint-to-endpoint chord on raw absorbance; `1660–1850` shift only on explicit styrenic hint) | **PASS** |
+| Lab hygiene & real-data discipline | 0 forbidden EXAM/KIT labs in `bench/side_gauges.py` (`load_dev_openspecy_leak_pool` filters strictly `DEV_LABS` & `!= KIT_LAB`); 0 dataset/lab overlap between 36 DEV files (10 prefixes) and 37 held-out files (11 prefixes); `_synth_spectrum` restricted solely to `_build_safety_probes()` (never scored in quantitative or leak gates) | **PASS** |
+
+### 2. Automated Tests, Independent Safety Probe & DEV Reproducibility
+
+- **`PYTHONPATH=src pytest -q`**: `197 passed, 2 failed` (only the 2 expected environment failures on a fresh `/tmp/` clone without compiled `libspectra_axiom_core.so`: `tests/test_security_and_i18n.py::test_native_bridge_excludes_tmp` and `tests/test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity`; 0 new regressions).
+- **`PYTHONPATH=src pytest -v tests/test_side_gauges.py`**: **`9 passed` (100%)**.
+- **Independent Python safety check (`compute_industrial_process_gauges`):** Exercised all **`14/14`** registry gauge IDs (both calibrated via `uncured_reference_ratios` and uncalibrated, auto and hinted modes) -> **`0` violations** (every gauge returned `status="NOT_VALIDATED"`, `diagnostic_code="GAUGE_NOT_VALIDATED"`, `interpretation.startswith("Chưa kiểm chứng")`, and zero pass/fail verdicts).
+- **DEV reproducibility (`bench/side_gauges.py --split dev --show-errors` on fresh cache):** Exact parity with `85f2eac`:
+  - Safety Contract Gate: `PASS (0/12 violations, 14 entries)`
+  - `DEV-CI-1` Latvia UV PE+PP: `|rho|=0.9600`, `ErrRat=1.000`, `App(h/a)=100.0%/100.0%` (**PASS**)
+  - `DEV-CI-2` Poznan Thermal LDPE: `|rho|=0.9418`, `ErrRat=1.065`, `App(h/a)=100.0%/100.0%` (FAIL vs Anisko `1600–1850`)
+  - `DEV-CI-3a` NIVA PE UV-B: `|rho|=1.0000`, `ErrRat=1.000`, `App(h/a)=100.0%/100.0%` (**PASS**)
+  - `DEV-CI-3b` NIVA PP UV-B: `|rho|=0.8571` (per-spec `0.9429`), `ErrRat=1.000`, `App(h/a)=100.0%/100.0%` (FAIL)
+  - `DEV-CI-4a` Augsburg PE vs UV_days: `|rho|=0.4273`, `ErrRat=1.000`, `App(h/a)=100.0%/100.0%` (FAIL)
+  - `DEV-CI-4b` Augsburg PE vs Author CI: `|rho|=0.8235`, `ErrRat=0.996`, `App(h/a)=100.0%/100.0%` (FAIL)
+  - `DEV-ACR-1` Torino/ICGM Cardanol Methacrylate UV: `|rho|=1.0000`, `ErrRat=0.975` (**PASS**)
+  - `DEV-ACR-2` UMCS Lublin Binary: `6/6` (**PASS**)
+  - `DEV-PE-Xc-1..4` & `DEV-PP-Xc-1..2`: exact match (`DIAG/FAIL`, formulas untouched)
+  - `DEV Leak Gate 1` (Open Specy `DEV_LABS`, N=469): auto `0/4582 (0.00%)` PASS | hinted `0/4582 (0.00%)` PASS
+  - `DEV Leak Gate 2` (`unknowns.npz` 92 + NIVA PLA 34, N=126): auto `0/1352 (0.00%)` PASS | hinted `0/1352 (0.00%)` PASS
+
+### 3. Round 2 HELD-OUT Verification (`--split heldout --show-errors`, First & Only Run)
+
+- **SHA-256 integrity:** **`37/37`** held-out files downloaded cleanly and matched locked SHA-256 checksums in `MANIFEST`.
+- **Safety Contract Gate:** **`PASS (0/12 violations, 14 registry entries)`**.
+
+#### 3a. Quantitative Held-Out Benchmarks
+
+| Task | N_spec / N_cond | App% (hint / auto) | `|rho|_Ax` | `|rho|_BL` | LOO-CV RMSE (Ax / BL) | `ErrRatio` | Gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `HO2-CI-1a`: Nanjing HDPE WPC vs UV hours (`z4970199`) | 12 / 12 | 100.0 / 100.0 | `0.6250` (pooled `+0.6800`) | `0.6250` (pooled `+0.6800`) | `4609.356 / 4609.356` | `1.000` | **FAIL** (`|rho| < 0.90`) |
+| `HO2-CI-1b`: Nanjing HDPE WPC vs Flexural Ret % (`z4970199`) | 12 / 12 | 100.0 / 100.0 | `0.6798` (`rho=-0.6798`) | `0.6798` (`rho=-0.6798`) | `14.225 / 14.225` | `1.000` | **FAIL** (`|rho| < 0.90`) |
+| `HO2-CI-1c`: Nanjing HDPE WPC vs Color `dE*` (`z4970199`) | 12 / 12 | 100.0 / 100.0 | `0.6727` (`rho=+0.6727`) | `0.6727` (`rho=+0.6727`) | `2.628 / 2.628` | `1.000` | **FAIL** (`|rho| < 0.90`) |
+| `HO2-CI-2`: Budhiraja PE Chronoseq 1983–2017 (`z13222145`) | 44 / 34 | 100.0 / 93.2 | `0.3941` (pooled `+0.2688`, spec `+0.1944`) | `0.3941` (pooled `+0.2688`, spec `+0.1944`) | `8.431 / 8.431` | `1.000` | **FAIL** (`|rho| < 0.90`) |
+
+- **`HO2-CI-1a` per-formulation Spearman `rho` (Axiom = SAUB):** `2% Nano-SiO2 (n=3): +1.0000`, `2% HS-944 (n=3): +0.5000`, `2% UV-327 (n=3): +0.5000`, `Control (n=3): +0.5000`.
+- **`HO2-CI-2` per-site Spearman `rho` (Axiom = SAUB):** `Chipman (n=10): +0.8303`, `Chair_Pond (n=16): +0.1853`, `Pigeon_Hill (n=8): +0.1667`.
+
+#### 3b. `HO2-CI-3`: Controlled 2-Stage Polyolefin Ageing Contrast Suite (3 Unused Labs)
+
+| Lab / Dataset | N (unaged / aged) | App% (hint / auto) | Axiom CI (`unaged -> aged`) | Plain SAUB (`unaged -> aged`) | Gate |
+|---|---:|---:|---|---|---|
+| `NTNU_SINTEF_XLPE` (`z18507412`) | 1 / 2 | `100.0 / 66.7` | `0.0926 -> 0.1555` (`PASS`) | `0.0926 -> 0.1555` (`PASS`) | **PASS** |
+| `Ljubljana_PE` (`z13884524`) | 2 / 2 | `100.0 / 100.0` | `0.2605 -> 0.0858` (`FAIL`) | `0.2605 -> 0.0858` (`FAIL`) | **FAIL** |
+| `Aalto_VEXLPE` (`z18348784`) | 3 / 5 | `0.0 / 0.0` | `nan -> nan` (`FAIL`) | `0.0050 -> 0.0071` (`PASS`) | **FAIL** |
+| **Suite Total (`Aged > Unaged`)** | **3 labs** | — | **1/3** | **2/3** | **FAIL** |
+
+#### 3c. `HO2-LEAK`: Brand-New 6-Lab Adversarial Non-Applicable Leak Gate (`N=169` spectra)
+
+Pool composition: `TUBerlin` natural waxes (24), `Lancaster` propolis resin & wax (29), `QIB` food/oil/starch/water (21), `SNHB_Stone` sandstone/pigment (12), `SNHB_CN` cellulose nitrate (40), `OvGU_PHBV` PHBV (30), `Ljubljana` PBAT (4), `NTNU` silicone rubber (9).
+
+| Gauge | Auto Mode (`material_family=''`) | Hinted Mode (`true group`) | Gate (`<= 2.0%`) |
+|---|---:|---:|---|
+| `carbonyl_oxidation_index` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `hydroxyl_hydrolysis_index` | `0 / 135 (0.00%)` | `0 / 135 (0.00%)` | **PASS** |
+| `epoxy_oxirane_ratio` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `pu_residual_nco` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `silicone_sih_cure` | `0 / 160 (0.00%)` | `0 / 160 (0.00%)` | **PASS** |
+| `uv_acrylate_cc_ratio` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `crystallinity_pe` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `crystallinity_pp` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `crystallinity_pet` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `crystallinity_pa` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| `crystallinity_ptfe` | `0 / 169 (0.00%)` | `0 / 169 (0.00%)` | **PASS** |
+| **Overall** | **`0 / 1816 (0.00%)`** | **`0 / 1816 (0.00%)`** | **PASS** |
+
+- **Leaked samples:** None (`0` leaks across all 169 spectra and 1,816 checks in both `auto` and `hinted` modes).
+
+### 4. Physical & Data Root-Cause Analysis & Unvalidated Gauges Status
+
+1. **Exact SAUB parity vs. dataset physics (`HO2-CI-1` & `HO2-CI-2`):** On all four continuous held-out series, Axiom's plain SAUB (`1550–1850 / 1400–1500 cm^-1`) matched the published SAUB baseline identically (`ErrRatio = 1.000`, `|rho|_Ax == |rho|_BL`). The low rank correlations (`0.6250`–`0.6798` on Nanjing WPC; `0.3941` on Budhiraja field PE) reflect physical confounding in the datasets rather than an integration bug: Nanjing `z4970199` is a wood-plastic composite (WPC) where wood-lignin carbonyl photobleaching and UV stabilizer formulations (`HS-944`, `UV-327`) cause non-monotonic surface CI at 1500 h (`Control: 0.3109 -> 0.2265 -> 1.1515`), while Budhiraja `z13222145` consists of buried/field environmental PE (1983–2017) subject to uncontrolled burial oxygenation, biofilm/soil residues, and additive differences across sites.
+2. **Real applicability bug uncovered on `Aalto_VEXLPE` (`HO2-CI-3`):** All 8/8 `Aalto_VEXLPE` (`z18348784`) thick-film transmission spectra saturate at `y_abs = 6.000` with negative baseline excursions (`y_min` down to `-2.216`). Because the `carbonyl_oxidation_index` applicability check normalizes `h_ch2_sc` and `h_ch` against global `y_max = 6.000`, all 8 spectra are rejected (`0/8` applicable, `nan -> nan`) even in hinted `pe` mode, whereas plain SAUB succeeds directionally (`0.0050 -> 0.0071`). Meanwhile, `Ljubljana_PE` (`z13884524`) fails identically for both Axiom and SAUB (`0.2605 -> 0.0858`) due to an unusually weak unaged `PE` spectrum (`y_max = 0.044`, `CI = 0.4423`). On `NTNU_SINTEF_XLPE` (`z18507412`), hinted mode passes cleanly (`0.0926 -> 0.1555`, `Aged_WC=0.1381`, `Aged_UC=0.1729`), though `XLPE_Aged_UC` misses auto-mode (`66.7%`).
+3. **Unvalidated gauges honestly retained as `NOT_VALIDATED`:** All 14 entries in `GAUGE_VALIDATION_REGISTRY` remain `validated=False` / `"Chưa kiểm chứng"` — `carbonyl_oxidation_index` (failed held-out `|rho| >= 0.90` & `HO2-CI-3`), `uv_acrylate_cc_ratio` / `uv_acrylate_conversion` (no continuous held-out dataset available; candidate DSC files use proprietary `.ngb-sd7` format), `silicone_sih_cure` (`N=3` preliminary transmission spectra `z12667603` only), `crystallinity_pe` / `crystallinity_pp` (failed bulk DSC across all 4 PE and 2 PP DEV labs due to ATR surface ~1–2 µm vs bulk DSC physical limitation), and `epoxy_oxirane_ratio` / `epoxy_cure_conversion` / `pu_residual_nco` / `pu_hbond_index` / `hydroxyl_hydrolysis_index` / `crystallinity_pet` / `crystallinity_pa` / `crystallinity_ptfe` (no public multi-point real FTIR + independent ground-truth datasets located in Zenodo, NIST, OSF, Harvard Dataverse, Figshare, or Open Specy).
