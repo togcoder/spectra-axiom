@@ -279,4 +279,37 @@ baseline_pca_t2q     |    24.5% |  25.5% (117/458) |      67.6% |  67.1% (595/88
 - **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **190 passed**.
 - **Decision:** **KEPT.** Both `golden_lot` and `golden_lot_irls` now clear both the `<= 5.0%` Unseen-Good FPR gate (Macro & Micro) and the `>= 90.0%` Change-Naming Precision gate with clean headroom; Exp 3 will address the remaining Real-Change Catch gate (`>= 80.0%`) via first-principles fingerprint-region and subtle-change modeling.
 
+---
+
+### Experiment 3 — Winsorized Moment Calibration & Universal Dual-Domain Mid-IR Monitoring (`golden_lot.py`)
+
+- **Hypothesis:**
+  1. `_robust_trimmed_upper_limit` computed `eff_max` using Winsorization when `n >= 8`, but still computed `mean_v` and `std_v` on the un-Winsorized `arr`, allowing a single high-leverage OOF outlier to inflate `mean_v + z_tail * std_v` and suppress subtle-change sensitivity. Computing moments on `arr_m = np.minimum(arr, eff_max)` removes single-outlier moment inflation cleanly without touching IID calibration.
+  2. In full-spectrum L2-normalized absorbance space, broad baseline curvature and dominant `C–H` / `O–H` stretch envelopes mask subtle fingerprint band-shape and band-ratio changes (e.g., unsaturated lipid shifts in `dev_olive_oil` at 3–12%, low-dose carbohydrate adulteration in `dev_coffee` at 5–10%). Adding a universal **Savitzky-Golay 2nd-derivative fingerprint channel** (`-d²A/dν̃²`, `800–1800 cm⁻¹`, `win = 26 cm⁻¹`, `poly = 3`, unit-L2 normalized, compact `k <= 2` PCA `Q + T²`, LOCO/LOO calibrated for both OLS and IRLS under a `5`-test joint-FPR budget `alpha / 5`) for non-aqueous matrices sharpens overlapping fingerprint bands while remaining invariant to smooth baseline and contact-pressure drift.
+  3. On water-dominated **aqueous matrices** (universally detected from Mid-IR physics: broad `O–H` `3050–3650 cm⁻¹ > 35%` range AND `H–O–H` `1580–1700 cm⁻¹ > 12%` range and `> 35%` of `900–1450 cm⁻¹`), water absorbance overwhelms `>95%` of full-spectrum L2 energy. Adding a **Local Aqueous Optical-Window EMSC channel** (`950–1500 cm⁻¹` projecting out quadratic baseline + Lorentzian H₂O bend `1640 cm⁻¹` and libration `700 cm⁻¹` wings, rank-1 PCA `Q`, LOCO/LOO calibrated for both OLS and IRLS while retaining full-spectrum checks outside `950–1500 cm⁻¹`) recovers solute-region sensitivity without blinding the detector to amide/lipid changes on other aqueous matrices.
+- **Ablations Evaluated & Rejected (Dropped — NOT shipped):**
+  - *Self-modeling water-interferent EMSC (`W_hat` regressed on `[1, gamma]`):* degraded `dev_orange_juice` oracle per-fold catch@UG95 (`61% -> 32%`) because drying ATR scans skewed the regression slope.
+  - *Sub-pixel shift inside aqueous optical-window EMSC:* degraded pooled catch (`61.8% -> 50.0%` OLS, `63.0% -> 50.4%` IRLS).
+  - *RMS-floored per-wavenumber `d2 Z+` and `raw_d2 + d2_Z`:* localized `1064 cm⁻¹` on orange juice, but flagged `33/33` pure `Brand_4` Fold 3 scans (`1016 cm⁻¹` natural band) and pushed `dev_asphalt_aging` FPR to `19.0%` (`MacroFPR = 7.3%–7.4% > 5.0%`).
+  - *Wilson-Hilferty cube-root `Q^(1/3)` limit transform on main/d2/aq Q:* overly conservative on small-`G` LOCO folds, dropping MacroCatch `60.4% -> 57.8%` (`dev_olive_oil` `82.0% -> 74.4%`).
+  - *Replacing full-spectrum monitoring with `950–1500 cm⁻¹` alone on aqueous matrices:* dropped orange juice FPR slightly (`6.2% -> 4.9%`), but would blind unseen held-out aqueous matrices to real protein/amide (`1500–1750 cm⁻¹`) or lipid (`2800–3000 cm⁻¹`) changes — rejected on first-principles generalization grounds.
+  - *Additional 3rd channel (`fp_abs` `700–1800 cm⁻¹` or unsupervised peak-stoichiometry `d2_peaks_l1`/`CLR` pairwise log-ratios):* `d2_peaks_l1` reached high oracle separation on olive oil (`96.0%`) and coffee (`98.1%`), but added complexity without overcoming the cross-brand overlap on `dev_orange_juice` (`F0` pairwise log-ratio oracle `8.7%`, calibrated `0/46` TP).
+- **Documented Physical/Statistical Ceiling on `dev_orange_juice` (Honest Limitation):**
+  - Across 15+ universal Mid-IR representations (EMSC, IRLS-EMSC, aqueous optical-window EMSC with H₂O wings, SNV, SG 1st/2nd derivatives, L1/CLR peak stoichiometry, pairwise log-ratios, OAS/Ledoit-Wolf Mahalanobis, 1-NN), pure `Brand_4` (held out in Fold 3) exhibits both 8 ATR drying-droplet scans (`b = 3.7–6.6×` median solute scale) and a natural `1016 cm⁻¹` band whose cross-brand optical-window Q (`ug_p95 = 0.0168`) is `4×–10×` larger than the median `5%–50%` apple-juice shift (`ch_med = 0.0015–0.0064`). Thus, unsupervised one-class LOCO calibration faces a genuine geometric overlap on `dev_orange_juice` (`63.0%` oracle IRLS per-fold catch@UG95, `6.5%–7.3%` calibrated catch at `7.4%` cohort FPR) that cannot be bypassed without dataset-specific cheating.
+- **Prediction:** Both `golden_lot` and `golden_lot_irls` will hold MacroFPR and MicroFPR `<= 5.0%` and NamePrec `>= 90.0%`, while lifting MacroCatch and MicroCatch by `+10 to +14 pp` over Exp 2 (with `dev_olive_oil >= 80%` at `LowDose>=80% <= 12%` and `dev_coffee >= 90%` at `0.0%` FPR), and all 190 unit tests will remain green.
+- **DEV Results (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev --methods golden_lot golden_lot_irls`):**
+  - `golden_lot`: **MacroFPR `4.5%`, MicroFPR `3.7% (17/458)`**, **MacroCatch `62.7%`, MicroCatch `62.3% (553/887)`** (`+12.3 / +13.8 pp` vs Exp 2; `+19.6 / +19.8 pp` vs `baseline_corr`), Named `371`, Abst `182`, **NamePrec `97.0%`**.
+    - `dev_olive_oil`: FPR `1.0% (1/102)`, Catch **`84.4% (211/250)`**, `LowDose>=80% = 9%` (improved `2×` from `18%` baseline!), NamePrec `100.0% (109/109)`.
+    - `dev_coffee`: FPR **`0.0% (0/152)`**, Catch **`91.7% (232/253)`**, `LowDose>=80% = 10%` (`88.0%` at 10%, `100.0%` at `>=15%`), NamePrec `98.8% (170/172)`.
+    - `dev_orange_juice`: FPR `7.4% (12/162)`, Catch `6.5% (16/246)` (up from `1.2%`), NamePrec `100.0% (2/2)`.
+    - `dev_asphalt_aging`: FPR `9.5% (4/42)`, Catch `68.1% (94/138)` (`RTFO 20.0%`, `1PAV 89.3%`, `2PAV 100.0%`), NamePrec `89.8%`.
+  - `golden_lot_irls`: **MacroFPR `4.5%`, MicroFPR `3.7% (17/458)`**, **MacroCatch `63.4%`, MicroCatch `63.0% (559/887)`** (`+11.4 / +12.8 pp` vs Exp 2), Named `248`, Abst `311`, **NamePrec `94.0%`**.
+    - `dev_olive_oil`: FPR `1.0% (1/102)`, Catch **`84.4% (211/250)`**, `LowDose>=80% = 9%`, NamePrec `100.0%`.
+    - `dev_coffee`: FPR **`0.0% (0/152)`**, Catch **`92.9% (235/253)`**, `LowDose>=80% = 10%` (`92.0%` at 10%, `100.0%` at `>=15%`), NamePrec `97.9%`.
+    - `dev_orange_juice`: FPR `7.4% (12/162)`, Catch `7.3% (18/246)`, NamePrec `0.0% (0/3)`.
+    - `dev_asphalt_aging`: FPR `9.5% (4/42)`, Catch `68.8% (95/138)` (`RTFO 20.0%`, `1PAV 90.7%`, `2PAV 100.0%`), NamePrec `87.9%`.
+- **Unit Tests:** `PYTHONPATH=src python3 -m pytest -q` -> **190 passed**.
+- **Decision:** **KEPT.** Clear, generalizable `+12–14 pp` Catch gain (cutting olive-oil LOD in half `18% -> 9%` at `1.0%` FPR and reaching `91.7%–92.9%` coffee catch at `0.0%` FPR) while keeping BOTH MacroFPR (`4.5%`) and MicroFPR (`3.7%`) below `5.0%` and NamePrec at `97.0% / 94.0%` (`>= 90.0%`). Honest gap on `dev_orange_juice` (`6.5%–7.3%` catch due to `Brand_4` cross-brand overlap) documented rather than overfit.
+
+
 
