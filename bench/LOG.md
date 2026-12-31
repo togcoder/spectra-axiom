@@ -1170,3 +1170,85 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - Cold offline CLI: `1.432 s` (`< 3.0 s`), `10` lines (`<= 12`), `SCIPY_LOADED=[]`
 - Warm `analyze_spectrum_full` median: `141.9 ms` (`< 250 ms`)
 - Pytest: targeted `33 passed`; full `195 passed, 2 deselected`
+---
+
+## Round 5 Target 3 (`round5/simplify`) — Systematic R2/R3/R4 Switch Ablation & Code Simplification
+
+- **Branch / Base:** `round5/simplify` branched directly from `origin/round5/weak` (`1a83e35`, on `origin/round5/base` @ `2aa51a3`).
+- **Scope:** Exclusive ownership of `unmix.py`, `v5_identify.py`, `_cross_domain_scoring.py`, `v5_bridge.py`, `tests/test_r5_simplify.py`, and `bench/LOG.md`. Zero edits to existing tests, `bench/arena.py`, or library files; zero EXAM/KIT runs.
+- **Methodology:** Exhaustive 3-seed (DEV Seeds 1, 2, 3) Leave-One-Out (`SPECTRA_AXIOM_OFF=<switch>`) ablation of every Round 2, Round 3, Round 4, and core switch across all 6 DEV suites (`axiom` clean, `axiom --stress`, `axiom --cut`, `factory`, `unknown`, `report`), comparing each switch's OFF-vs-ON delta directly against the baseline seed-to-seed spread (`max - min` across Seeds 1–3) and hard gate criteria (`OOD == 0/75`, `KIT >= 96.0%`, `UNKNOWN <= 3.0%`, `REPORT 0/0`).
+
+### 1. Baseline 3-Seed Spreads (`1a83e35`, ALL ON)
+| DEV Suite | Answered spread (pp) | Right spread (pp) | Lab-low spread (pp) | Common spread (pp) | Hard-gate baseline (S1 / S2 / S3) |
+|---|---:|---:|---:|---:|---|
+| `identify --engine axiom --split dev` (clean) | 1.01 | 0.74 | 2.20 | 0.32 | `0/75, 0/75, 0/75` OOD (`STAGE 3/3`) |
+| `identify --engine axiom --split dev --stress` | 0.82 | 0.48 | 1.23 | 0.16 | `0/75, 0/75, 0/75` OOD (`STAGE 3/3`) |
+| `identify --engine axiom --split dev --cut` | 0.96 | 1.19 | 1.54 | 0.86 | `0/75, 0/75, 0/75` OOD (`KIT GATE passed`) |
+| `identify --engine factory --split dev` (official) | 0.90 | 0.60 | 1.30 | 0.70 | `0/75, 0/75, 0/75` OOD (`STAGE 2/3`) |
+| `unknown --engine axiom` | — | — | — | — | hidden `1.2 / 1.8 / 1.2%` (spread `0.58`), outside `1.1%` (`<= 3.0%`) |
+| `report` | — | — | — | — | `0/0, 0/0, 0/0` alarm/leak (`REPORT GATE passed`) |
+
+### 2. Complete Switch-by-Switch 3-Seed LOO Ablation Table (`OFF - ON`, mean pp across Seeds 1–3)
+
+#### A. `v5_identify.py` & `_cross_domain_scoring.py` Switches (`r2`, `r3`, `r4`)
+| Round | Switch | Clean Δans / Δright (OOD) | Stress Δans / Δright (OOD) | Cut Δans / Δright (OOD) | Factory-v5 Δans / Δright | Unknown Δhid / Δout | Decision |
+|---|---|---:|---:|---:|---:|---:|---|
+| R2 | `ric_emsc` | `-6.93 / -1.46` (`[0,0,0]`) | `-6.74 / -1.95` (`[0,0,0]`) | `-1.73 / -2.03` (`[0,0,0]`) | `-11.62 / -0.42` | `+2.53 / +0.00` | **GIỮ (KEEP)** — massive gain across all suites; OFF breaks `unknown` (`3.5–4.1%`) & S2 `cut` |
+| R2 | `peak_constellation` | `-5.52 / -0.75` (`[0,0,0]`) | `-6.16 / -0.71` (`[0,1,0]`) | `-0.19 / -0.01` (`[0,0,0]`) | `-4.17 / -0.20` | `+0.39 / +0.00` | **GIỮ (KEEP)** — `+4.2` to `+6.2 pp` answered; prevents stress OOD |
+| R2 | `prune_single_lab_rules` | `+0.90 / -3.14` (`[6,6,4]`) | `+0.83 / -2.83` (`[6,5,3]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.13 / -2.48` | `+7.02 / +0.00` | **GIỮ (KEEP)** — prevents `4–6` clean/stress OODs and `8.8%` hidden unknown |
+| R2 | `vim_residual_ood` | `-3.98 / -0.14` (`[0,0,0]`) | `-4.11 / -0.16` (`[1,0,1]`) | `-0.19 / -0.01` (`[0,0,0]`) | `-3.27 / -0.07` | `+0.58 / +1.09` | **GIỮ (KEEP)** — `+3.3` to `+4.1 pp` answered; prevents stress OOD & outside jump |
+| R2 | `cut_climb_rlap` | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+6.48 / -6.88` (`[5,6,4]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GIỮ (KEEP)** — prevents `4–6` cut OODs & 3/3 `KIT GATE` failures |
+| R3 | `r3_required_band_veto` | `-0.32 / -0.10` (`[0,0,0]`) | `-0.51 / -0.19` (`[0,0,0]`) | `-0.06 / -0.41` (`[0,0,0]`) | `+0.38 / +0.01` | `+15.01 / +8.70` | **GIỮ (KEEP)** — primary unknown guard (`14.6–18.1%` hidden / `9.8%` outside if OFF) |
+| R3 | `r3_asnorm_cohort` | `+0.13 / +0.00` (`[0,0,0]`) | `+0.39 / -0.07` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.38 / -0.28` | `+1.56 / +2.17` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`3.5%` hidden, `3.3%` outside) |
+| R3 | `r3_mahavar_subspace_ood` | `+0.32 / +0.01` (`[0,0,0]`) | `+0.64 / +0.02` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.58 / +0.01` | `+1.95 / +1.09` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`4.1%` hidden on S2 & S3) |
+| R3 | `r3_unexplained_peak_veto` | `+0.06 / +0.00` (`[0,0,0]`) | `+0.13 / -0.08` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GỠ BỎ (đã loại — standalone runtime gate)** — 0/513 hidden & 0/92 outside effect, 0 diffs on `factory`/`cut`/`report`, 1 false veto on clean (`+0.06 pp` ans when removed), `-0.08 pp` stress right (6× below `0.48 pp` seed spread). Removed post-ViM `bidir_peak_accountability` gate in `_identify_from_query`; retained `_check_group_physics` toggle & helper solely for untouched `tests/test_r3_unknown.py` (`L65, L157, L183–209`) and `r5_weak_organic_mineral_pu_asnorm`. |
+| R4 | `r4_unknown_margin` | `+0.64 / -0.40` (`[0,0,0]`) | `+0.38 / -0.24` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.06 / +0.00` | `+3.12 / +3.26` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`4.1–4.7%` hidden, `4.3%` outside) |
+| R4 | `r4_cut_margin_guard` | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `-1.16 / -2.96` (`[0,1,0]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GIỮ (KEEP)** — `+2.96 pp` cut right, `+1.16 pp` cut ans, prevents S2 cut OOD |
+
+#### B. `unmix.py` & `v5_bridge.py` Switches (Official 3-Seed `factory` & `report`)
+| Round | Switch | Factory OFF vs ON (S1 / S2 / S3 ans / right / com) | Report OFF vs ON (S1 / S2 / S3 alarms/leaks) | Decision |
+|---|---|---|---|---|
+| R4 | `r4_factory_decision_fix` | `54.4/96.1/50.6`, `56.6/95.6/52.1`, `56.3/96.6/51.9` (`-13.6` ans / `-17.1` com, `STAGE 1/3`) | `0/0` (named drops `114/111/112 -> 95/92/87`) | **GIỮ (KEEP)** — core factory fusion gain |
+| R4 | `r4_factory_fallback_vetting` | `68.5/98.3/67.1`, `69.2/97.8/66.2`, `69.0/98.3/65.9` (`-2.23 pp` com vs `0.70 pp` spread) | `0/0` (named `113/110/110`) | **GIỮ (KEEP)** — beats 3× seed spread on `common` |
+| R3 | `unified_verdict` | — | `40/0`, `37/0`, `39/0` (`REPORT GATE NOT passed`) | **GIỮ (KEEP)** — eliminates ~39 report alarms |
+| Core | `v5_identify`, `v5_mix`, `mix_promote`, `evidence_bands` | `0.00 pp` delta on single-material factory/report | `0/0` | **GIỮ (KEEP — core / test-locked)** in `test_round2_app_wiring.py` & `test_r3_report.py` |
+| R5 | 5× `r5_weak_*` switches | Verified load-bearing in Round 5 Target 2 (`+0.53` to `+1.93 pp` ans, `+1.20` to `+3.27 pp` com) | `0/0` | **GIỮ (KEEP — Round 5 Target 2)** |
+
+### 3. Structural Simplifications & LOC Reduction (`origin/round5/weak` `1a83e35` -> `round5/simplify`)
+1. **`de27988` (`v5_identify.py`):** Removed redundant post-ViM `r3_unexplained_peak_veto` / `bidir_peak_accountability` runtime gate from `_identify_from_query`.
+2. **`37f80b1` (`v5_identify.py`, `_cross_domain_scoring.py`):** Hoisted duplicate `vim_residual_ood` lookup once and added lazy per-query memoizers (`_get_strict_inorg`, `_get_zq`, `_get_tnorm`, `_get_pfp`, `_get_sub`, `_get_bidir_f1`) eliminating 5× `cohort_znorm_score`, 6× `shift_tolerant_pos_residual_fp`, 4× `local_subspace_svd_residuals`, 3× `bidir_peak_accountability`, 5× inorganic mineral checks, and 2× class T-norm lookups per query; factored shared `_nnls_residual_setup` and `_extract_unexplained_residual_peaks` in `_cross_domain_scoring.py`.
+3. **`31549fa` (`unmix.py`):** Unified the duplicated 85-line `if use_r4_decision:` / `else:` 7-branch fusion tree into one clean decision chain (preserving exact ON/OFF toggle semantics and hoisting `mix_promote` lookup) and extracted `_rel_band` + `_commit_named_verdict` to eliminate 3× copy-pasted verdict assignment blocks.
+4. **`7ca446e` (`v5_identify.py`, `tests/test_r5_simplify.py`):** Hoisted pre-existing nested `vim_residual_ood` lookup in `_is_strict_inorganic_mineral` (`0` nested `is_feature_off` calls anywhere in owned modules) and added `tests/test_r5_simplify.py`.
+
+| File | BEFORE (`1a83e35`) | AFTER (`HEAD`) | Delta |
+|---|---:|---:|---:|
+| `src/spectra_axiom/v5_identify.py` | 1,978 | 1,876 | **-102 (-5.2%)** |
+| `src/spectra_axiom/unmix.py` | 1,811 | 1,754 | **-57 (-3.1%)** |
+| `src/spectra_axiom/_cross_domain_scoring.py` | 1,502 | 1,480 | **-22 (-1.5%)** |
+| `src/spectra_axiom/v5_bridge.py` | 886 | 886 | 0 (0.0%) |
+| **Total (4 owned modules)** | **6,177** | **5,996** | **-181 (-2.9%)** |
+
+### 4. Exhaustive 3-Seed Official Verification (`HEAD` vs `1a83e35`)
+- **`identify --engine factory --split dev` (S1 / S2 / S3):**
+  - S1: `answered 68.8% | right 98.6% (lab low 97.8%) | common 68.6% | OOD 0/75 | 207 ms | STAGE 2/3` (exact parity)
+  - S2: `answered 69.6% | right 98.3% (lab low 97.2%) | common 68.3% | OOD 0/75 | 227 ms | STAGE 2/3` (exact parity)
+  - S3: `answered 69.7% | right 98.9% (lab low 98.5%) | common 69.0% | OOD 0/75 | 259 ms | STAGE 2/3` (exact parity)
+- **`identify --engine axiom --split dev` Clean (S1 / S2 / S3):**
+  - S1: `answered 76.3% | right 97.2% (lab low 94.6%) | common 75.3% | OOD 0/75 | 418 ms | STAGE 3/3`
+  - S2: `answered 76.1% | right 97.2% (lab low 94.2%) | common 75.4% | OOD 0/75 | 411 ms | STAGE 3/3`
+  - S3: `answered 75.5% (+0.2 pp) | right 98.0% (lab low 96.4%) | common 75.6% | OOD 0/75 | 473 ms | STAGE 3/3`
+- **`identify --engine axiom --split dev --stress` (S1 / S2 / S3):**
+  - S1: `answered 76.2% (+0.2 pp) | right 96.7% (lab low 93.8%) | common 75.2% | OOD 0/75 | 410 ms | STAGE 3/3`
+  - S2: `answered 75.1% | right 97.4% (lab low 94.6%) | common 75.3% | OOD 0/75 | 351 ms | STAGE 3/3`
+  - S3: `answered 75.5% (+0.2 pp) | right 97.4% (lab low 95.2%) | common 75.4% | OOD 0/75 | 358 ms | STAGE 3/3`
+  - 3-seed mean delta vs `1a83e35`: `Δanswered = +0.13 pp`, `Δright = -0.08 pp` (6× inside `0.48 pp` seed spread), `Δcommon = 0.00 pp`, `OOD = 0/75` (3/3), `STAGE 3/3` (3/3).
+- **`identify --engine axiom --split dev --cut` (S1 / S2 / S3):**
+  - S1: `answered 47.5% | right 98.4% (lab low 96.8%) | common 41.2% | OOD 0/75 | 329 ms | KIT GATE passed`
+  - S2: `answered 47.2% | right 97.6% (lab low 96.1%) | common 40.5% | OOD 0/75 | 293 ms | KIT GATE passed`
+  - S3: `answered 48.2% | right 96.8% (lab low 94.2%) | common 41.2% | OOD 0/75 | 315 ms | KIT GATE passed`
+- **`unknown --engine axiom` (S1 / S2 / S3):** `hidden 2/171 = 1.2% / 3/171 = 1.8% / 2/171 = 1.2%`, `outside 1/92 = 1.1%` across all 3 seeds (`UNKNOWN GATE passed`, exact parity)
+- **`report` (S1 / S2 / S3):** `114 / 111 / 112` named, `0/0`, `0/0`, `0/0` alarm/leak (`REPORT GATE passed`)
+- **`read`:** `16/16 files` | **`quant --engine axiom`:** ratios `0.74 / 0.32 / 0.70 / 0.52` (all `<= 1.05`)
+- **Cold offline CLI:** `1.471 s` (`< 3.0 s`), `SCIPY_LOADED=[]`, `10` lines Vietnamese (`<= 12`)
+- **Warm `analyze_spectrum_full` median:** `172.3 ms` (`min 62.1 ms`, `max 413.5 ms`, `n=15`, `< 250 ms`)
+- **AST & Equivalence & Pytest:** `0` nested `is_feature_off`, `0` `if not has_ood*` gates, `0` `== 510` checks, `92/92` exact `has_ood=False` vs inert `has_ood=True` equivalence (full + cut), full `pytest`: `200 passed, 2 deselected` (0 old tests edited).
