@@ -435,7 +435,7 @@ def remove_reference(
     *,
     user_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Remove stored user reference(s) matching `ref_id`, exact `name`, or canonical `group`.
+    """Remove stored user reference(s) matching `ref_id`, exact `name`, canonical `group`, or `'all'`.
 
     Returns the list of removed entry dicts (empty list if nothing matched).
     """
@@ -448,6 +448,13 @@ def remove_reference(
         return []
 
     target_low = target.lower()
+    if target_low == "all":
+        removed = list(entries)
+        _write_store(base, [], [])
+        lib_mod = sys.modules.get("spectra_axiom.library")
+        if lib_mod is not None and hasattr(lib_mod, "_invalidate_user_cache"):
+            lib_mod._invalidate_user_cache()
+        return removed
     target_grp: str | None = None
     try:
         target_grp, _ = canonicalize_material_name(target)
@@ -477,6 +484,70 @@ def remove_reference(
     return removed
 
 
+def _max_shift_spectral_similarity(
+    u: np.ndarray,
+    v: np.ndarray,
+    *,
+    max_shift: int = 1,
+) -> tuple[float, float]:
+    """Return `(max_abs_pearson, max_d1_pearson)` over `±max_shift` grid bins (zero SciPy)."""
+    best_abs = -1.0
+    best_d1 = -1.0
+    for shift in range(-max_shift, max_shift + 1):
+        if shift == 0:
+            a, b = u, v
+        elif shift > 0:
+            a, b = u[shift:], v[:-shift]
+        else:
+            a, b = u[:shift], v[-shift:]
+        m = np.isfinite(a) & np.isfinite(b)
+        if int(np.sum(m)) < 60:
+            continue
+        aa = a[m].astype(np.float64, copy=False)
+        bb = b[m].astype(np.float64, copy=False)
+        da0 = aa - float(np.mean(aa))
+        db0 = bb - float(np.mean(bb))
+        den0 = float(np.linalg.norm(da0) * np.linalg.norm(db0))
+        if den0 > 1e-12:
+            r0 = float(np.dot(da0, db0) / den0)
+            if r0 > best_abs:
+                best_abs = r0
+        m2 = m[:-1] & m[1:]
+        if int(np.sum(m2)) >= 50:
+            da1 = np.diff(a.astype(np.float64, copy=False))[m2]
+            db1 = np.diff(b.astype(np.float64, copy=False))[m2]
+            da1 = da1 - float(np.mean(da1))
+            db1 = db1 - float(np.mean(db1))
+            den1 = float(np.linalg.norm(da1) * np.linalg.norm(db1))
+            if den1 > 1e-12:
+                r1 = float(np.dot(da1, db1) / den1)
+                if r1 > best_d1:
+                    best_d1 = r1
+    return best_abs, best_d1
+
+
+def _conflicts_spectrally_with_same_instrument(
+    same_cols: np.ndarray,
+    cand_col: np.ndarray,
+    *,
+    d1_thresh: float = 0.88,
+    abs_thresh: float = 0.92,
+    abs_d1_floor: float = 0.80,
+) -> bool:
+    """Return True if `cand_col` is spectrally equivalent to any same-instrument reference.
+
+    Catches the real-world shop-floor case where the exact same polymer is enrolled
+    under two different plant names on two different spectrometers (e.g. `resin_alpha`
+    on Bruker Alpha II and `resin_beta` on Thermo Nicolet iS50), preventing zero-margin
+    ties (`None`) while preserving genuinely distinct materials stored on other instruments.
+    """
+    for k in range(same_cols.shape[1]):
+        r_abs, r_d1 = _max_shift_spectral_similarity(same_cols[:, k], cand_col, max_shift=1)
+        if r_d1 >= d1_thresh or (r_abs >= abs_thresh and r_d1 >= abs_d1_floor):
+            return True
+    return False
+
+
 def load_user_reference_arrays(
     *,
     user_dir: str | Path | None = None,
@@ -484,12 +555,16 @@ def load_user_reference_arrays(
 ) -> dict[str, Any] | None:
     """Load user reference arrays ready for merging into `ReferenceLibrary`.
 
-    When `active_instrument` is provided and one or more stored user references
-    were measured on that same instrument (case-insensitive), those same-
-    instrument references are placed first and preferred over user references
-    explicitly tagged with a different instrument (while preserving instrument-
-    agnostic references and falling back to all user references if the active
-    instrument has no dedicated references).
+    Same-instrument preference is applied **per material group** with spectral-alias
+    conflict resolution: when `active_instrument` is provided,
+    1. Any material group that has at least one reference measured on `active_instrument`
+       (case-insensitive) keeps ONLY its same-instrument references (placed first).
+    2. Any non-same-instrument reference group whose spectrum is spectrally equivalent
+       to a same-instrument reference (same polymer enrolled under a different name on
+       another spectrometer) is superseded so the active instrument's label wins cleanly
+       without causing zero-margin abstention (`None`).
+    3. Distinct material groups that have no reference on `active_instrument` preserve
+       their stored references (instrument-agnostic first, then other-instrument refs).
     """
     base, npz_path, manifest_path = _store_paths(Path(user_dir) if user_dir is not None else None)
     if not npz_path.is_file() or not manifest_path.is_file():
@@ -512,13 +587,42 @@ def load_user_reference_arrays(
 
     same_mask = (inst_low == act) if act else np.zeros(n, dtype=bool)
     preferred_groups: set[str] = set()
+    suppressed_alias_groups: set[str] = set()
     if act and bool(np.any(same_mask)):
-        # Keep same-instrument refs FIRST, plus instrument-agnostic refs for groups not covered by same_mask.
-        # Drop user references explicitly tagged with a DIFFERENT instrument so same-instrument plant calibration wins cleanly!
         same_idx = np.where(same_mask)[0]
         preferred_groups = set(group[same_idx].tolist())
-        agnostic_idx = np.where((inst_low == "") & ~np.isin(group, list(preferred_groups)))[0]
-        order = np.concatenate([same_idx, agnostic_idx])
+        same_cols = spectra[:, same_idx]
+
+        # Identify non-same-instrument (group, instrument) pairs that spectrally duplicate
+        # a same-instrument reference under a different label (e.g. two plant names for the same resin).
+        suppressed_pairs: set[tuple[str, str]] = set()
+        for j in range(n):
+            if same_mask[j]:
+                continue
+            g_j = str(group[j])
+            if g_j in preferred_groups:
+                continue
+            pair_j = (g_j, str(inst_low[j]))
+            if pair_j in suppressed_pairs:
+                continue
+            if _conflicts_spectrally_with_same_instrument(same_cols, spectra[:, j]):
+                suppressed_pairs.add(pair_j)
+                suppressed_alias_groups.add(g_j)
+
+        keep_other_mask = np.zeros(n, dtype=bool)
+        for j in range(n):
+            if same_mask[j]:
+                continue
+            g_j = str(group[j])
+            if g_j in preferred_groups:
+                continue
+            if (g_j, str(inst_low[j])) in suppressed_pairs:
+                continue
+            keep_other_mask[j] = True
+
+        agnostic_other_idx = np.where(keep_other_mask & (inst_low == ""))[0]
+        other_inst_other_idx = np.where(keep_other_mask & (inst_low != ""))[0]
+        order = np.concatenate([same_idx, agnostic_other_idx, other_inst_other_idx])
     else:
         order = np.arange(n, dtype=np.int64)
 
@@ -532,6 +636,7 @@ def load_user_reference_arrays(
         "instrument": instrument[order],
         "n_same_instrument": int(np.sum(same_mask)),
         "preferred_groups": sorted(preferred_groups),
+        "suppressed_alias_groups": sorted(suppressed_alias_groups),
         "path": str(npz_path),
     }
 
