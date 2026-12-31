@@ -484,3 +484,30 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
 | Shimadzu | 6 | 6 | 0 | 0 | 0 | 100.0% |
 | Thermo OMNIC | 16 | 16 | 0 | 0 | 0 | 100.0% |
 | **Tổng cộng** | **109** | **93** | **9** | **7** | **0** | **85.3%** |
+---
+
+## 13. Lượt 2 — Bước 1: Kiểm chứng nguyên văn 4 tệp JCAMP-DX PNNL (`F128`–`F131`) & sửa lỗi đáp án DEV cô lập
+
+- **Giả thuyết:** 4 tệp NIST WebBook / PNNL (`F128` `C9002884_IR_0_Polyethylene.jdx`, `F129` `C63423_IR_1_Lactose.jdx`, `F130` `C57501_IR_1_Sucrose.jdx`, `F131` `C9004346_IR_0_Cellulose.jdx`) bị báo `SILENT_WRONG: n_spectra_mismatch: got 2, expected 1` có thể do (A) `_parse_jcamp_dx_blocks` tách nhầm khối phụ, hoặc (B) tệp gốc thực sự là JCAMP-DX ghép nối 2 phổ phản xạ độc lập mà bộ đọc `jcamp` khi tạo đáp án Lượt 1 đã ghi đè khối 1 bằng khối 2.
+- **Bằng chứng nguyên văn từ 4 tệp gốc (trong `/tmp/r1_equiv_cache`):** Cả 4 tệp đều là tệp JCAMP-DX 4.24 (`##ORIGIN=Pacific Northwest National Laboratory Under IARPA Contract`, Bruker Tensor 37 + cầu tích phân `A 562-G`) chứa đúng **2 khối `##DATA TYPE=INFRARED SPECTRUM` đầy đủ, độc lập**, phân tách bởi `##END=` và bắt đầu lại bằng `##TITLE=` mới — một khối đo **phản xạ khuếch tán thuần (`Diffuse-only reflectance`)** và một khối đo **phản xạ bán cầu tổng (`Hemispherical (Total) reflectance`)**:
+  - `F128` (`C9002884_IR_0_Polyethylene.jdx`, 2,135 dòng):
+    - Khối 1 (`L1`–`L1067`): `##TITLE=Polyethylene, low Mw ~4,000 by GPC`, `##DATA TYPE=INFRARED SPECTRUM`, `##YUNITS=Reflectance`, `##YLABEL=Diffuse-only reflectance`, `##YFACTOR=6.7917736e-010`, `##FIRSTY=0.72641945`, `##MAXY=0.72926113`, `##MINY=0.021824986`, `##NPOINTS=7154`, `##XYDATA=(X++(Y..Y))` (1,019 dòng dữ liệu), `##END=`.
+    - Khối 2 (`L1068`–`L2135`): `##TITLE=Polyethylene, low Mw ~4,000 by GPC`, `##DATA TYPE=INFRARED SPECTRUM`, `##YUNITS=Reflectance`, `##YLABEL=Hemispherical (Total) reflectance`, `##YFACTOR=7.3410902e-010`, `##FIRSTY=0.78450114`, `##MAXY=0.78824356`, `##MINY=0.023549685`, `##NPOINTS=7154`, `##XYDATA=(X++(Y..Y))` (1,020 dòng dữ liệu), `##END=`.
+  - `F129` (`C63423_IR_1_Lactose.jdx`, 2,086 dòng):
+    - Khối 1 (`L1`–`L1043`): `##YLABEL=Diffuse-only reflectance`, `##FIRSTY=0.72248203`, `##MAXY=0.72248204`, `##MINY=0.016305685`, `##NPOINTS=7153`, `##END=`.
+    - Khối 2 (`L1044`–`L2086`): `##YLABEL=Hemispherical (Total) reflectance`, `##FIRSTY=0.79541487`, `##MAXY=0.79541485`, `##MINY=0.017102124`, `##NPOINTS=7153`, `##END=`.
+  - `F130` (`C57501_IR_1_Sucrose.jdx`, 2,029 dòng):
+    - Khối 1 (`L1`–`L1013`): `##YLABEL=Diffuse-only reflectance`, `##FIRSTY=0.42201114`, `##MAXY=0.42201115`, `##MINY=0.018012198`, `##NPOINTS=7153`, `##END=`.
+    - Khối 2 (`L1014`–`L2029`): `##YLABEL=Hemispherical (Total) reflectance`, `##FIRSTY=0.47145349`, `##MAXY=0.47145348`, `##MINY=0.018558269`, `##NPOINTS=7153`, `##END=`.
+  - `F131` (`C9004346_IR_0_Cellulose.jdx`, 2,112 dòng):
+    - Khối 1 (`L1`–`L1056`): `##YLABEL=Hemispherical (Total) reflectance`, `##FIRSTY=0.85803354`, `##MAXY=0.85911494`, `##MINY=0.019440429`, `##NPOINTS=7153`, `##END=`.
+    - Khối 2 (`L1057`–`L2112`): `##YLABEL=Diffuse-only reflectance`, `##FIRSTY=0.78982061`, `##MAXY=0.78982061`, `##MINY=0.018348662`, `##NPOINTS=7153`, `##END=`.
+- **Đối chiếu độc lập với đáp án Lượt 1:** Bộ giải mã JCAMP-DX 4.24 `(X++(Y..Y))` độc lập (không import `spectra_axiom`) tái tạo chính xác từng chữ số của đáp án Lượt 1 từ **Khối 2** (`max|Δprobe_y| < 5.0e-7`, `all_spectra_abs_stats` khớp tuyệt đối 5/5 chữ số có nghĩa: `F128=[0.10334, 0.5937, 1.628, 0.7282]`, `F129=[0.099406, 0.58183, 1.7669, 0.88534]`, `F130=[0.32656, 1.3308, 1.7315, 1.2307]`, `F131=[0.10247, 0.37095, 1.7364, 0.75815]`). Nguyên nhân gốc: thư viện tham chiếu `jcamp` khi tạo đáp án Lượt 1 chỉ hỗ trợ tệp compound có vỏ `##DATA TYPE=LINK` / `##BLOCKS=`, nên đã ghi đè Khối 1 bằng Khối 2 và ghi nhầm `n_spectra = 1`.
+- **Phân loại & hành động (Trường hợp B — lỗi đáp án bài đo):** Cập nhật cô lập **duy nhất 4 dòng DEV `F128`–`F131`** trong `bench/side_files_truth.json` (giữ nguyên định dạng 1 dòng gọn, không chạm bất kỳ dòng nào khác hay mục HELD-OUT nào) với `n_spectra = 2`, 2 tập `probes` (`index = 0, 1`), và 2 dòng `all_spectra_abs_stats` tính độc lập từ tệp JCAMP-DX gốc. Không sửa mã trong `src/` ở commit này.
+- **Điểm DEV (`n = 109`) TRƯỚC và SAU sửa đáp án `F128`–`F131` (trên cùng mã `1b83700`):**
+  - **TRƯỚC sửa `F128`–`F131`:** DEV `OK = 93/109 (85.3%)`, `REFUSED = 9`, `SILENT_WRONG = 7`, `CRASH = 0` (`JCAMP-DX: 19/23 = 82.6%`).
+  - **SAU sửa `F128`–`F131`:** DEV `OK = 97/109 (89.0%)`, `REFUSED = 9`, `SILENT_WRONG = 3` (`F020`, `F021`, `F041`), `CRASH = 0` (`JCAMP-DX: 23/23 = 100.0%`).
+  - **`--corrupt` (`seed=20261231, n=59`):** `REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+  - **`bench/arena.py read`:** `16/16`.
+  - **`pytest -q`:** `201 passed`.
+- **Quyết định:** **GIỮ** (tách thành commit sửa đáp án DEV độc lập; chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới).
