@@ -435,7 +435,7 @@ def remove_reference(
     *,
     user_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Remove stored user reference(s) matching `ref_id`, exact `name`, or canonical `group`.
+    """Remove stored user reference(s) matching `ref_id`, exact `name`, canonical `group`, or `'all'`.
 
     Returns the list of removed entry dicts (empty list if nothing matched).
     """
@@ -448,6 +448,14 @@ def remove_reference(
         return []
 
     target_low = target.lower()
+    if target_low == "all":
+        removed = list(entries)
+        _write_store(base, [], [])
+        lib_mod = sys.modules.get("spectra_axiom.library")
+        if lib_mod is not None and hasattr(lib_mod, "_invalidate_user_cache"):
+            lib_mod._invalidate_user_cache()
+        return removed
+
     target_grp: str | None = None
     try:
         target_grp, _ = canonicalize_material_name(target)
@@ -484,12 +492,13 @@ def load_user_reference_arrays(
 ) -> dict[str, Any] | None:
     """Load user reference arrays ready for merging into `ReferenceLibrary`.
 
-    When `active_instrument` is provided and one or more stored user references
-    were measured on that same instrument (case-insensitive), those same-
-    instrument references are placed first and preferred over user references
-    explicitly tagged with a different instrument (while preserving instrument-
-    agnostic references and falling back to all user references if the active
-    instrument has no dedicated references).
+    Same-instrument preference is applied **per material group**: when
+    `active_instrument` is provided, for any material group that has at least
+    one reference measured on that same instrument (case-insensitive), only the
+    same-instrument references are kept for that group and placed first. For
+    other material groups that have no reference on `active_instrument`, their
+    stored references (instrument-agnostic first, then other-instrument
+    references) are preserved rather than globally dropped.
     """
     base, npz_path, manifest_path = _store_paths(Path(user_dir) if user_dir is not None else None)
     if not npz_path.is_file() or not manifest_path.is_file():
@@ -513,12 +522,15 @@ def load_user_reference_arrays(
     same_mask = (inst_low == act) if act else np.zeros(n, dtype=bool)
     preferred_groups: set[str] = set()
     if act and bool(np.any(same_mask)):
-        # Keep same-instrument refs FIRST, plus instrument-agnostic refs for groups not covered by same_mask.
-        # Drop user references explicitly tagged with a DIFFERENT instrument so same-instrument plant calibration wins cleanly!
+        # Apply same-instrument preference PER MATERIAL GROUP:
+        # 1) Groups covered on active_instrument keep ONLY their same-instrument refs (placed first).
+        # 2) Other groups not covered on active_instrument preserve their agnostic + other-instrument refs.
         same_idx = np.where(same_mask)[0]
         preferred_groups = set(group[same_idx].tolist())
-        agnostic_idx = np.where((inst_low == "") & ~np.isin(group, list(preferred_groups)))[0]
-        order = np.concatenate([same_idx, agnostic_idx])
+        other_grp_mask = ~np.isin(group, list(preferred_groups))
+        agnostic_other_idx = np.where(other_grp_mask & (inst_low == ""))[0]
+        other_inst_other_idx = np.where(other_grp_mask & (inst_low != ""))[0]
+        order = np.concatenate([same_idx, agnostic_other_idx, other_inst_other_idx])
     else:
         order = np.arange(n, dtype=np.int64)
 

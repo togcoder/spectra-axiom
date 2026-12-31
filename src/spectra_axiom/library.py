@@ -468,7 +468,7 @@ def library_status() -> dict[str, Any]:
         mode = str(getattr(lib, "origin", "shipped_commercial"))
         path = getattr(lib, "path", str(default_library_path()))
         if mode.startswith("shipped_commercial"):
-            licence = "CC0 / CC-BY-4.0 / MIT / US Govt Public Domain (commercial redistribution permitted; see docs/LIBRARY.md)"
+            licence = "CC0 / CC-BY-4.0 / CC BY 3.0 AU / MIT / US Govt Public Domain (commercial redistribution permitted; see docs/LIBRARY.md)"
             extra = f" + {n_user_refs} plant user reference(s)" if n_user_refs else ""
             msg = f"Loaded bundled commercially redistributable reference library ({grp_arr.size} spectra across {len(non_ood_groups)} material groups + OOD{extra})."
         elif mode == "user_references":
