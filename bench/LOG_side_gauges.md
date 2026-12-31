@@ -290,3 +290,18 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
   - All other DEV benchmarks & leak gates (`0.00%` auto & hinted): unchanged.
   - Pytest: `188 passed` (2 known env failures unchanged, 0 new failures).
 - **Decision**: **KEPT** — prevents a silent safety-critical false-CURED defect on diamond ATR silicone spectra.
+
+---
+
+### Experiment 5 — PE & PP Crystallinity Re-Evaluation (`crystallinity_pe`, `crystallinity_pp`) [DROPPED]
+- **Hypothesis**:
+  1. On `DEV-PE-Xc-1` (Latvia PE), shipped `crystallinity_pe` (raw shared-baseline unequal-width areas `(725.5–738)/(710–725.5)`) had `Raw RMSE = 22.390%` (`ErrRatio = 1.126`) vs. Zerbi peak-height baseline `19.880%`. Testing original Zerbi peak-height `H730/H720` (`726–735` and `728–734`), valley-split areas, equal-width areas, and 2-Lorentzian doublet deconvolution to check if any physically cleaner method improves across BOTH Latvia PE (`DEV-PE-Xc-1`) and Poznań LDPE (`DEV-PE-Xc-2`) without regressing unaged accuracy.
+  2. On `DEV-PP-Xc-1` (Latvia PP, N_c=8), testing Luongo shared-baseline (`952–1018` through `960–1010 cm^-1`) peak heights `H998/H973` and areas vs. shipped separate-baseline `corr A998/A973` (`rho = -0.8333`, `LOO-CV RMSE = 3.994`, `ErrRatio = 0.942`).
+- **Exact Diagnostic Results**:
+  - `crystallinity_pe`:
+    - Shipped raw shared-baseline area: Latvia `rho=-0.1469, Raw=22.39% (Rat=1.126)`, Poznań `rho=-0.4912, Raw=19.58% (Rat=0.664)`. Unaged Latvia ordering **correct** (`HDPE 36.92% > LLDPE 36.51% > LDPE 36.01%`); unaged Poznań `0d` MAE = **`4.1%`** (`-6.15%, +5.63%, -0.63%`).
+    - Zerbi `corr H730/H720 (p25)`: Latvia `rho=-0.4476, Raw=19.80% (Rat=0.996)`, Poznań `rho=-0.4618, Raw=29.44% (Rat=0.998)` — **causes a `+9.86%` Raw RMSE regression on Poznań (`19.58% -> 29.44%`)**, doubles unaged Poznań `0d` MAE (`4.1% -> 8.4%`), **inverts** unaged Latvia grade order (`LDPE 48.1% > HDPE 43.5% > LLDPE 42.1%` due to broad amorphous wing bleed near `726 cm^-1`), and still fails `|rho| >= 0.90` on both labs due to surface ATR chemi-crystallization vs. bulk post-melt DSC physics.
+    - 2-Lorentzian doublet deconvolution: Latvia `Raw=24.02% (Rat=1.208)` (height) / `33.09% (Rat=1.664)` (area); valley-split area: Latvia `Raw=26.08% (Rat=1.312)`.
+  - `crystallinity_pp`:
+    - Shared-baseline `H998/H973` LOO-CV RMSE ratio swings widely across `3 cm^-1` anchor shifts (`952–1018`: `1.263`, `955–1015`: `1.041`, `958–1012`: `0.950`, `960–1010`: `0.993`), whereas shipped separate-baseline `corr A998/A973` already achieves `LOO-CV RMSE = 3.994` vs. Luongo `4.241` (`Rat = 0.942`) and sits one adjacent rank swap from baseline (`-0.8333` vs. `-0.8571` on `n = 8`).
+- **Decision**: **DROPPED** — reverted/unchanged in `src/spectra_axiom/quant_assay.py`. Neither change yields a robust cross-lab physical improvement; the remaining `DEV-PE-Xc-1`, `DEV-PE-Xc-2`, and `DEV-PP-Xc-1` `|rho| < 0.90` failures reflect genuine surface-ATR chemi-crystallization vs. bulk post-melt DSC physics (shared by the published Zerbi and Luongo baselines themselves).
