@@ -278,3 +278,15 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
   - Leak Gate `auto` & `hinted`: unchanged `0 / 4582 (0.00%)` (**PASS**).
   - Pytest: `188 passed` (2 known env failures unchanged, 0 new failures).
 - **Decision**: **KEPT** — clean single spectroscopic SAUB standard passes both independent UV and thermal aging DEV labs simultaneously without regressing gating or unit tests.
+
+---
+
+### Experiment 4 — Diamond ATR Blind-Zone Guard for Silicone Si–H Cure (`silicone_sih_cure`)
+- **Hypothesis**: Under `modality="diamond_atr"`, `opus_io.DIAMOND_ATR_MASK_RANGE = (1900.0, 2235.0)` masks the `2115–2210 cm^-1` Si–H stretch window inside `spec.valid_mask`. Because `_band_area` returned `(0.0, 0.0)` when fewer than 3 valid channels remained, hinted silicone spectra silently returned `value=0.0`, `status="CURED"`, and `diagnostic_code="GAUGE_SILICONE_CURED"` even for uncured hydrosilylation crosslinker (`PDMScopolymer`, true ratio `0.0965`). Explicitly checking `n_sih_valid = sum(valid & (2115 <= wn <= 2210)) < 5` and returning `applicable=False, value=None, status="NOT_APPLICABLE", diagnostic_code="GAUGE_SILICONE_SIH_MASKED"` eliminates silent false-CURED outputs while preserving transmission and Ge/ZnSe ATR behavior.
+- **Prediction**: On `DEV-SIL-SANITY` (`z12667603`, N=3), `transmission` values stay identical (`0.0017`, `0.0965`, `0.0014`), while `diamond_atr` cleanly returns `None` (`NOT_APPLICABLE` / `GAUGE_SILICONE_SIH_MASKED`) instead of `0.0`; all other DEV gates and 188 pytest cases remain unchanged.
+- **Exact DEV Result (Before -> After)**:
+  - `DEV-SIL-SANITY` (`transmission`): `crosslinker=0.0017`, `PDMScopolymer=0.0965`, `CuredNetwork=0.0014` (unchanged).
+  - `DEV-SIL-SANITY` (`diamond_atr`): `0.0 / 0.0 / 0.0` (false `"CURED"`) **-> `None / None / None`** (`applicable=False`, `status="NOT_APPLICABLE"`, `diagnostic_code="GAUGE_SILICONE_SIH_MASKED"`).
+  - All other DEV benchmarks & leak gates (`0.00%` auto & hinted): unchanged.
+  - Pytest: `188 passed` (2 known env failures unchanged, 0 new failures).
+- **Decision**: **KEPT** — prevents a silent safety-critical false-CURED defect on diamond ATR silicone spectra.

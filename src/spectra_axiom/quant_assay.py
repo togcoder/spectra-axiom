@@ -1055,10 +1055,23 @@ def compute_industrial_process_gauges(
         ))
 
     # --- 3. SILICONE HYDROSILYLATION CURE (Si-H 2160 / Si-CH3 1260 cm^-1) ---
+    n_sih_valid = int(np.sum(valid & (wn >= 2115.0) & (wn <= 2210.0)))
     a_sih, h_sih = _band_area(wn, y, valid, 2115.0, 2210.0)
     a_sich3, h_sich3 = _band_area(wn, y, valid, 1242.0, 1278.0)
-    is_sil = bool(toks & {"silicone", "pdms", "siloxane"}) or ((not has_hint) and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
-    if is_sil and a_sich3 > 1e-6:
+    is_sil_hint = bool(toks & {"silicone", "pdms", "siloxane"})
+    is_sil = is_sil_hint or ((not has_hint) and n_sih_valid >= 5 and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
+    if is_sil and n_sih_valid < 5:
+        gauges.append(ProcessGaugeReading(
+            gauge_id="silicone_sih_cure", category="cure", name="Silicone Residual Si-H (2160 cm^-1)",
+            applicable=False, value=None, unit="ratio", target_band_cm1="2115-2210 cm^-1", reference_band_cm1="1242-1278 cm^-1",
+            status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_SILICONE_SIH_MASKED",
+            interpretation=(
+                f"Not applicable: only {n_sih_valid} valid spectral channels in the 2115-2210 cm^-1 Si-H window "
+                "(masked by diamond ATR two-phonon blind zone or missing spectral coverage); "
+                "use Ge/ZnSe ATR or transmission mode to quantify residual Si-H."
+            ),
+        ))
+    elif is_sil and a_sich3 > 1e-6:
         sih_ratio = a_sih / a_sich3
         st_sil = "UNDER_CURED" if (h_sih > 0.02 * y_max or sih_ratio > 0.05) else "CURED"
         gauges.append(ProcessGaugeReading(
