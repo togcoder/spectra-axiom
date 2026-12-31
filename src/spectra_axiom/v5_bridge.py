@@ -82,9 +82,18 @@ V4_FAMILY_TO_CANONICAL: dict[str, str] = {
     "polyimide_pi": "polyimide",
     "vinylester": "vinylester",
     "eva_pvac": "vinylester",
+    "pvac_eva": "vinylester",
     "pvoh": "pvoh",
+    "pva_pvoh": "pvoh",
     "diene": "diene",
     "elastomer_diene": "diene",
+    "chloroprene_rubber": "diene",
+    "biological_protein": "protein",
+    "polyvinyl_fluoride": "fluoro",
+    "polysulfone": "sulfone",
+    "sulfone": "sulfone",
+    "polyaryletherketone": "peek",
+    "peek": "peek",
     "inorganic_carbonate": "carbonate",
     "carbonate": "carbonate",
     "inorganic_silicate": "silicate",
@@ -186,15 +195,32 @@ def assign_vibrational_band(wn_cm1: float) -> str:
     return f"Mid-IR vibrational band near {v:.0f} cm^-1"
 
 
+_R4_ADDED_V4_ALIASES: frozenset[str] = frozenset({
+    "pvac_eva",
+    "pva_pvoh",
+    "chloroprene_rubber",
+    "biological_protein",
+    "polyvinyl_fluoride",
+    "polysulfone",
+    "sulfone",
+    "polyaryletherketone",
+    "peek",
+})
+
+
 def canonicalize_family(family_id: str | None) -> str | None:
     if not family_id:
         return None
     low = str(family_id).strip().lower()
     if "/" in low:
         low = low.split("/", 1)[0]
+    r4_off = is_feature_off("r4_factory_decision_fix")
     if low in V4_FAMILY_TO_CANONICAL:
-        return V4_FAMILY_TO_CANONICAL[low]
+        if not (r4_off and low in _R4_ADDED_V4_ALIASES):
+            return V4_FAMILY_TO_CANONICAL[low]
     for prefix, canon in V4_FAMILY_TO_CANONICAL.items():
+        if r4_off and prefix in _R4_ADDED_V4_ALIASES:
+            continue
         if low.startswith(prefix):
             return canon
     return low
@@ -737,7 +763,7 @@ def run_v5_engines(
     # Pre-check single-component unexplained derivative variance (< 1 ms) before invoking v5_mix.
     # Only run v5_mix when single-component fit leaves >= 28% unexplained derivative energy
     # (or when evidence wasn't computed and mix is explicitly requested).
-    if want_mix and cache is not None and q is not None and pred is not None and fam is not None:
+    if cache is not None and q is not None and pred is not None and fam is not None:
         try:
             unexplained_d1_energy = _compute_unexplained_d1_energy(fam, cache, q)
         except Exception:
