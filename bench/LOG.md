@@ -1088,3 +1088,28 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | KIT GATE passed`.
   - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
 - **Verdict:** **KEPT (lifts `silicate` out of below-half to `52–57%`, adds `+1.1 pp` `common`, `+0.9 to +1.3 pp` `answered`, and `+0.1 to +0.6 pp` `right` across all 3 seeds, zero OOD/unknown regression).**
+
+### Experiment 4 — `r5_weak_organic_mineral_pu_asnorm` (Aromatic-MDI PU Physics, Organic-Mineral Veto, Vetoed-Rival ASNorm & Multi-Exemplar PTFE-on-Silicate)
+- **Root Causes Targeted:**
+  1. Eight Gicquel aromatic-MDI polyurethane misses (`14283, 14326, 14336, 14337, 14349, 14360, 14362, 14370`) exhibit an unmistakable organic aromatic-MDI urethane signature (`1510 cm^-1` aromatic ring + `1536 cm^-1` urethane Amide II + `2825–2985 cm^-1` aliphatic C–H + `1615–1682 cm^-1` H-bonded Amide I + `1690–1805 cm^-1` free urethane C=O; `0/307` currently-answered DEV silicates, `0/103` DEV OOD classes, `0/40` Seed 1 cellulose). Without an organic aromatic-urethane veto on `silicate`/`mineral`, `14362` was misclassified as `mineral`; meanwhile compact-library `pu` templates (`n=12`, `tnorm mu=0.653`) gave `top1=0.651–0.665`, `z_t ≈ 0`, and `sub0=0.50–0.56` despite `z_q=3.2–5.5`, `ood_margin=0.043–0.232`, `q_orth <= 0.21`, and `f1_pk=0.98–1.00`.
+  2. Long-chain aliphatic `polyamide` misses (`17355, 20233, 21479`) had `protein` ranked #1 and cleanly vetoed by `protein_veto_aliphatic_ch2`, yet `r3_asnorm_cohort` (`z_q`) and `r4_unknown_margin` (`sub1_vc`) still penalized `polyamide` against the physics-vetoed `protein` score (`z_q=0.78–0.94` vs valid-cohort `z_q_val=5.0–9.9`, `max_res=0.0`, `q_orth=0.16–0.20`, `pfp=0.07–0.13`, `f1_pk=0.98–1.00`).
+  3. On `fluoro 24365` (`ptfe_on_sil=True`), the `0.38` shortlist floor dropped the second `fluoro` template (`0.364`) from `group_entries["fluoro"]`, leaving `_check_residual_veto` with only 1 column (`max_res=0.625`, fail) instead of both `fluoro` templates (`max_res=0.000`, pass).
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_organic_mineral_pu_asnorm`):**
+  1. Add `_is_aromatic_mdi_urethane(q)` (`ar1510 >= 0.23`, `am1536 >= 0.25`, `ch2900 >= 0.045`, `am1 >= 0.28`, `co_all >= 0.18`); veto `silicate`/`mineral` and `cellulose` when True.
+  2. Add `pu_mdi_ok` in Gate 2 (`g == "pu"`, `_is_aromatic_mdi_urethane(q)`, `top1 >= 0.635, r1_0 >= 0.52, rb_0 >= 0.78, rfp_0 >= 0.64, margin_g >= 0.05, ood_margin >= 0.03`) with ViM/subspace/r4 verification requiring `q_orth < 0.25, d_loc < 0.26, n_fg <= 1, n_fp == 0, z_q >= 2.5, f1_pk >= 0.96`.
+  3. When `top1_overall_vetoed` and the winning valid polymer has zero-residual ViM (`res_ok, max_res == 0.0, q_orth <= 0.22, d_loc <= 0.17, n_fg == 0, n_fp == 0`), strong valid margin (`margin >= 0.18, ood_margin >= 0.17`), `z_q_val >= 2.2`, `pfp <= 0.15`, and `f1_pk >= 0.96`, evaluate ASNorm with `max(z_q, z_q_val)` and bypass the `vgap_r4 >= 0.045` `sub1_vc` veto; also allow Gate 2 `top1 >= 0.675` when `top1_overall_vetoed` and `margin_g >= 0.20, ood_margin >= 0.18`.
+  4. In `ptfe_on_sil`, assemble the residual-veto basis from all `fluoro` columns in `cand_idx` (top 3 by `best_score`), not only those `>= 0.38`.
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `pu` jumps from `31–38%` to `~60–75%` (`+25–35 pp`), `polyamide` rises from `72–75%` to `~78–82%`, `fluoro` rises from `92%` to `96%`, `common` rises by `~+2.2–2.8 pp` (to `~67.5–68.6%`), `answered` rises by `~+1.5–2.0 pp` (to `~68.5–69.8%`), `right` improves (`14362` PU->mineral fixed), `OOD` stays `0/75` across all 3 seeds.
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+  - `tests/test_r4_margin.py` (AST + 92/92 `has_ood` equivalence) remains 100% green.
+- **Observed (`r5_weak_organic_mineral_pu_asnorm` ON, cumulative with Experiments 1–3):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 67.9% (+1.0 pp) | right 98.6% (+0.3 pp, lab low 97.8%) | common 67.5% (+2.4 pp) | OOD 0/75 | 180 ms | STAGE 2/3` (`pu 31% -> 62%`, `fluoro 92% -> 96%`, `polyamide 72% -> 75%`, `polyester 85% -> 88%`, `gicquel 97% right`, `below half` reduced to `pvc, acrylic, epoxy`)
+    - Seed 2: `answered 68.8% (+0.8 pp) | right 98.3% (+0.3 pp, lab low 97.2%) | common 67.3% (+1.5 pp) | OOD 0/75 | 178 ms | STAGE 2/3` (`pu 38% -> 54%`, `fluoro 92% -> 96%`, `polyamide 75% -> 80%`)
+    - Seed 3: `answered 68.6% (+1.0 pp) | right 98.9% (lab low 98.4%) | common 67.4% (+1.9 pp) | OOD 0/75 | 170 ms | STAGE 2/3` (`pu 38% -> 62%`, `fluoro 92% -> 96%`, `polyamide 75% -> 78%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 297 ms | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
+- **Verdict:** **KEPT (lifts `pu` out of below-half to `54–62%`, `fluoro` to `96%`, `polyamide` to `75–80%`, adds `+1.5 to +2.4 pp` `common` and `+0.8 to +1.0 pp` `answered` plus `+0.3 pp` `right` across all 3 seeds, zero OOD/unknown/cut regression).**
