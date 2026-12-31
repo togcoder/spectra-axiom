@@ -300,3 +300,34 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
   - Đọc trực tiếp header nhị phân của `ftir_test.jws` (định dạng JASCO R2.0.0 phẳng, `12,447` điểm, `999.91–7000.34 cm^-1`, `ymode=0x03` Absorbance, `epoch@0x2C0 = 1780548843` tương ứng `2026-06-04T04:54:03Z`, `y[0] = 0.018803`, `max = 0.3077`), khớp hoàn toàn với `JASCOFiles.jl` (MIT) `test/runtests.jl:96,463`.
   - Trong khi đó, đáp án chuẩn Giai đoạn 1 trong `bench/side_files_truth.json` cho `F093` lại được rút từ `ftir_test.csv` ghi ngày `2023-01-11` (`y[0] = 0.573`, `max = 1.22`) — là **hai mẫu vật lý khác nhau cách nhau 3.5 năm** trong kho nguồn gốc (tương quan hai file gốc chỉ `r = 0.257–0.327`). Đây là lỗi đáp án gốc thực thụ trên DEV `F093`, sẽ được tách thành một commit sửa lỗi bài đo riêng ngay sau Bước 2C (chỉ sửa duy nhất mục DEV `F093`, không đụng bất kỳ dòng HELD-OUT nào, ghi rõ cả điểm trước và sau).
 - **Quyết định:** **GIỮ** (mã sạch không phụ thuộc ngoài, kiểm thử xanh 201/201, arena 16/16, corrupt 59/59, DEV 68/69 = 98.6%; **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và HELD-OUT**).
+
+---
+
+## 10. Commit sửa lỗi đáp án bài đo độc lập (`bench/side_files_truth.json` — duy nhất DEV `F093` `ftir_test.jws`)
+
+- **Phát hiện lỗi nghiêm trọng trong đáp án gốc Giai đoạn 1 (`F093`):**
+  - Đáp án cũ của `F093` (`truth_reader = paired_vendor_export(hdr=TITLE, | DATA TYPE,INFRARED SPECTRUM | ORIGIN,JASC)`) lấy từ `ftir_test.csv` đo ngày `2023-01-11` (`max = 1.22`, `probe_y[0] = 0.317173`).
+  - Trong khi đó, file nhị phân `ftir_test.jws` thực tế thuộc định dạng **JASCO R2.0.0 phẳng** (`b"L~S "`, `SPECMAN`, `R2.0.0`, `epoch32@0x2C0 = 1780548843` = `2026-06-04T04:54:03Z`, `12,447` điểm trên `999.910110–7000.335003 cm⁻¹`, `ymode=0x03` Absorbance, `y[0] = 0.018803`, `min = -0.002295`, `med = 0.0106715`, `max = 0.307736`, `rms = 0.0204053`) — được đối chiếu độc lập với đặc tả nhị phân JASCO R2.0.0 và bộ test của `JASCOFiles.jl` (MIT). Hai file trong kho nguồn gốc là hai mẫu vật lý khác nhau cách nhau 3.5 năm.
+- **Sửa đổi cô lập:** Chỉ cập nhật **duy nhất mục DEV `F093`** trong `bench/side_files_truth.json` (tính độc lập trực tiếp từ chuẩn nhị phân JASCO R2.0.0, không import `spectra_axiom`; `git diff` xác nhận 0 dòng HELD-OUT bị đụng chạm).
+- **Ghi nhận đầy đủ 2 điểm TRƯỚC và SAU khi sửa lỗi đáp án `F093` (trên cùng mã đọc `4aaeefa`):**
+  - **TRƯỚC sửa `F093`:** DEV `OK = 68/69 (98.6%)`, `REFUSED = 0`, `SILENT_WRONG = 1` (`F093`), `CRASH = 0`.
+  - **SAU sửa `F093`:** DEV **`OK = 69/69 (100.0%)`**, **`REFUSED = 0`**, **`SILENT_WRONG = 0`**, **`CRASH = 0`**.
+  - **`--corrupt` (`seed=20261231, n=59`):** **`REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`**.
+  - **`bench/arena.py read`:** **`16/16`** đạt.
+  - **`pytest -q`:** **`201 passed`** (100% xanh).
+
+### Bảng tổng kết đối sánh trên DEV (`n = 69`) sau Giai đoạn 2
+
+| Hãng / Định dạng | Tổng | `spectra_axiom` nền (`bf0bc66`) | `spectrochempy 1.5.1` | Best Open Reader (6 libs) | `spectra_axiom` sau GĐ2 (`4aaeefa` + fix `F093`) |
+|---|---:|---:|---:|---:|---:|
+| Agilent/Varian | 5 | 3/5 (60.0%) | 0/5 (0.0%) | 2/5 (40.0%) | **5/5 (100.0%)** |
+| Bruker | 5 | 4/5 (80.0%) | 4/5 (80.0%) | 5/5 (100.0%) | **5/5 (100.0%)** |
+| Galactic/GRAMS | 8 | 6/8 (75.0%) | 8/8 (100.0%) | 8/8 (100.0%) | **8/8 (100.0%)** |
+| JASCO | 9 | 0/9 (0.0%) | 0/9 (0.0%) | 8/9 (88.9%) | **9/9 (100.0%)** *(8/9 trước fix `F093`)* |
+| JCAMP-DX | 14 | 6/14 (42.9%) | 6/14 (42.9%) | 9/14 (64.3%) | **14/14 (100.0%)** |
+| PerkinElmer | 11 | 3/11 (27.3%) | 0/11 (0.0%) | 2/11 (18.2%) | **11/11 (100.0%)** |
+| Shimadzu | 6 | 6/6 (100.0%) | 0/6 (0.0%) | 0/6 (0.0%) | **6/6 (100.0%)** |
+| Thermo OMNIC | 11 | 10/11 (90.9%) | 11/11 (100.0%) | 11/11 (100.0%) | **11/11 (100.0%)** |
+| **Tổng cộng** | **69** | **38/69 (55.1%, SILENT=14)** | **29/69 (42.0%, SILENT=6)** | **45/69 (65.2%, SILENT=4)** | **69/69 (100.0%, SILENT=0, CRASH=0)** |
+
+- **Trạng thái hiện tại:** Đã hoàn tất Giai đoạn 2 trên tập DEV (`69/69 OK, 0 REFUSED, 0 SILENT_WRONG, 0 CRASH`; `--corrupt`: `59/59 REFUSED, 0 SILENT_NUMBERS, 0 CRASH`; `arena.py read`: `16/16`; `pytest`: `201 passed`) — **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và HELD-OUT**.
