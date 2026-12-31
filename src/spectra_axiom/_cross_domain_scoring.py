@@ -252,7 +252,8 @@ def _check_residual_veto(
 
     diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
     if mask_silicate_substrate:
-        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+        _sil_lo, _sil_hi = (970.0, 1065.0) if is_feature_off("r5_weak_ptfe_silicone_optical") else (940.0, 1115.0)
+        diag &= ~(((w_ov >= _sil_lo) & (w_ov <= _sil_hi)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
     if not np.any(diag):
         return True, 0.0
 
@@ -321,7 +322,8 @@ def _vim_residual_check(
 
     diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
     if mask_silicate_substrate:
-        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+        _sil_lo, _sil_hi = (970.0, 1065.0) if is_feature_off("r5_weak_ptfe_silicone_optical") else (940.0, 1115.0)
+        diag &= ~(((w_ov >= _sil_lo) & (w_ov <= _sil_hi)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
     if not np.any(diag):
         return True, 0.0, 0.0, 0.0, 0, 0
 
@@ -904,8 +906,19 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
         kk_mfull = np.zeros(q["wn"].size, dtype=np.float32)
         kk_full[fp_idx] = K_bc[:, j1].astype(np.float32)
         kk_mfull[fp_idx] = K_mbc[:, j1].astype(np.float32)
-        ex_bc = np.column_stack([kk_full, cache["BC"][:, src_j]])
-        ex_mbc = np.column_stack([kk_mfull, cache["MBC"][:, src_j]])
+        if not is_feature_off("r5_weak_ptfe_silicone_optical"):
+            src_cols_g: list[int] = [src_j]
+            for j_g in kb["group_rows"].get(g1, ()):
+                sc_g = int(kb["src_col"][int(j_g)])
+                if sc_g not in src_cols_g:
+                    src_cols_g.append(sc_g)
+                if len(src_cols_g) >= 5:
+                    break
+            ex_bc = np.column_stack([kk_full] + [cache["BC"][:, sc_g] for sc_g in src_cols_g])
+            ex_mbc = np.column_stack([kk_mfull] + [cache["MBC"][:, sc_g] for sc_g in src_cols_g])
+        else:
+            ex_bc = np.column_stack([kk_full, cache["BC"][:, src_j]])
+            ex_mbc = np.column_stack([kk_mfull, cache["MBC"][:, src_j]])
         res_ok, max_res = _check_residual_veto(Q_bc[si1], Q_mbc[si1], ex_bc, ex_mbc, q["wn"], q["sigma"])
         if not res_ok:
             return None, 0.0

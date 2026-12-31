@@ -1041,3 +1041,24 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py`: `9 passed` (incl. AST + 92/92 `has_ood` equivalence).
 - **Diagnosis of Why Gains Were Partial:** Removing 28/77 contaminated OOD decoys immediately unlocked `pc` (`100%`) and cleared Gate 1 on `silicone 35590–35592` (`zq_kk=11.35, gap=0.288`), `fluoro 24350–24377` (`best_ood=0.46–0.56`), and `pu 14326–14370`, exposing the exact downstream bottlenecks: (a) `_score_fresnel_kk` residual check uses only 1 absorbance column instead of top group exemplars (`silicone` `max_res=0.794 -> 0.398` with multi-exemplar); (b) `mask_silicate_substrate` cuts off at `970–1065 cm^-1`, missing Si–O–Si wings at `966` and `1068–1098 cm^-1` (`fluoro`); (c) `silicate` lacks organic aromatic/amide2 veto (`14362` PU mis-ranked under `silicate`).
 - **Verdict:** **KEPT (foundational; full gain verified in 3-seed leave-one-out ablation after downstream bottlenecks are fixed).**
+
+### Experiment 2 — `r5_weak_ptfe_silicone_optical` (PTFE-on-Silicate Envelope & Fresnel-KK Multi-Exemplar Residual)
+- **Root Causes Targeted:**
+  1. In `_check_residual_veto` and `_vim_residual_check`, `mask_silicate_substrate=True` masked only `970–1065 cm^-1`, cutting off inside the physical amorphous-silica/quartz/clay Si–O–Si asymmetric stretch envelope (`940–1115 cm^-1`). On 5/6 DEV `fluoro` misses (`24350, 24357, 24358, 24365, 24377`), `_is_ptfe_on_silicate` fired cleanly (`f_top1=0.55–0.71`, `best_ood=0.46–0.56` after Experiment 1), but the Si–O–Si stretch wing at `966` and `1068–1098 cm^-1` caused `_check_residual_veto` to fail (`mr=0.57–0.86`).
+  2. In `_score_fresnel_kk`, the full-spectrum `_check_residual_veto` projected the specular-reflection query onto `kk_full` plus only a single absorbance column `src_j`, causing all 3 Primpke specular `silicone` spectra (`35590–35592`, `zq_kk=11.35`, `gap=0.288`, `silicone` #1) to fail residual vetting (`max_res=0.794`), whereas projecting onto `kk_full` plus up to 5 distinct absorbance exemplars of the winning group `g1` drops `max_res` to `0.398` (`True`).
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_ptfe_silicone_optical`):**
+  1. When `mask_silicate_substrate=True` and `not is_feature_off("r5_weak_ptfe_silicone_optical")`, widen the masked Si–O–Si stretch band from `(970.0, 1065.0)` to `(940.0, 1115.0)` (strictly below PTFE's `1152 cm^-1` C–F band).
+  2. In `_score_fresnel_kk`, when `not is_feature_off("r5_weak_ptfe_silicone_optical")`, construct the residual-veto reference matrix from `kk_full` plus up to 5 distinct absorbance exemplars of `g1` (`src_j` first, followed by other unique `kb["src_col"]` of `g1`).
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `fluoro` rises from `71–75%` to `96%`; `silicone` rises from `77%` to `100%`; `common` rises by `~+2.8–3.0 pp` (to `~64.5–64.8%`); `answered` rises by `~+1.5 pp` (to `~66.0–67.0%`); `OOD` stays `0/75` across all 3 seeds; `right` improves (`+0.1–0.2 pp`).
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+- **Observed (`r5_weak_ptfe_silicone_optical` ON, cumulative with Experiment 1):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 65.8% (+1.4 pp) | right 98.0% (lab low 96.7%) | common 64.0% (+2.4 pp) | OOD 0/75 | 188 ms | STAGE 2/3` (`fluoro 75% -> 92%`, `silicone 77% -> 100%`, `pc 100%`, `rachel kozloski 100%/89%`)
+    - Seed 2: `answered 67.1% (+1.6 pp) | right 97.4% (lab low 95.7%) | common 64.7% (+2.8 pp) | OOD 0/75 | 195 ms | STAGE 2/3` (`fluoro 71% -> 92%`, `silicone 77% -> 100%`, `pc 96%`)
+    - Seed 3: `answered 66.3% (+1.6 pp) | right 98.8% (lab low 98.4%) | common 64.4% (+2.7 pp) | OOD 0/75 | 197 ms | STAGE 2/3` (`fluoro 75% -> 92%`, `silicone 77% -> 100%`, `pc 100%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 300 ms | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py`: `9 passed`.
+- **Verdict:** **KEPT (strong, consistent +2.4 to +2.8 pp `common` and +1.4 to +1.6 pp `answered` gain across all 3 seeds, zero OOD/unknown regression).**
