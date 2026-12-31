@@ -872,13 +872,28 @@ _CI_BLOCKED_TOKS = frozenset({
     "caco3", "alumina", "hydroxide", "ptfe", "pvdf", "fkm", "fluoropolymer", "polysulfone", "psu", "pes", "peek",
 })
 
+_HI_ALLOWED_TOKS = frozenset({
+    "pe", "hdpe", "ldpe", "lldpe", "polyethylene", "pp", "polypropylene", "ipp", "polyolefin",
+    "pet", "pbt", "pen", "polyester", "pla", "pcl", "pga",
+    "pc", "polycarbonate", "pmma", "acrylic", "acrylate", "methacrylate",
+    "ps", "polystyrene", "styrenic", "abs", "san",
+    "pvc", "vinyl", "eva", "pvac", "vinylester", "pom", "acetal",
+    "epdm", "sbr", "sbs", "nbr", "rubber", "diene", "elastomer", "pib", "butyl",
+    "pan", "polyacrylonitrile",
+})
+
 _HI_NATIVE_OH_NH_BLOCKED = frozenset({
     "pa", "pa6", "pa66", "pa12", "nylon", "polyamide", "pu", "polyurethane", "urethane", "tpu",
-    "pva", "pvoh", "pvb", "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate",
-    "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "melamine", "urea",
-    "hydroxide", "ath", "alumina", "inorganic", "silicate", "carbonate", "caco3", "sulfate", "phosphate",
-    "ptfe", "fep", "pvdf", "fkm", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes",
-    "silicone", "pdms",
+    "pva", "pvoh", "pvb", "peg", "peo", "glycol", "polyether",
+    "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate", "cotton", "linen", "wood", "lignin",
+    "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "silk", "wool", "keratin", "chitin", "melamine", "urea",
+    "hydroxide", "ath", "alumina", "inorganic", "mineral", "oxide", "silicate", "silica", "quartz", "talc", "kaolinite", "clay",
+    "mica", "feldspar", "opal", "corundum", "hematite", "goethite", "rutile", "glass", "ceramic",
+    "carbonate", "caco3", "calcite", "aragonite", "dolomite", "magnesite",
+    "sulfate", "gypsum", "barite", "anhydrite", "phosphate", "fluorite", "sulfur", "salt", "metal",
+    "unknown", "nonpolymer", "ood",
+    "ptfe", "fep", "pvdf", "fkm", "fluoro", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes",
+    "silicone", "pdms", "siloxane",
 })
 
 
@@ -964,10 +979,20 @@ def compute_industrial_process_gauges(
     a_nco, h_nco = _band_area(wn, y, valid, 2240.0, 2298.0)
     a_co_hb, _ = _band_area(wn, y, valid, 1685.0, 1715.0)
     a_co_free, _ = _band_area(wn, y, valid, 1718.0, 1752.0)
-    a_pu_ar, _ = _band_area(wn, y, valid, 1580.0, 1620.0)
+    a_pu_ar, h_pu_ar = _band_area(wn, y, valid, 1580.0, 1620.0)
     pu_ref_area = a_ch if a_ch > 1e-6 else a_pu_ar
     pu_ref_lbl = "2810-2990 cm^-1" if a_ch > 1e-6 else "1580-1620 cm^-1 (aromatic)"
-    is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or ((not has_hint) and h_nco > 0.06 * y_max)
+    sigma_n = max(float(getattr(spec, "sigma_noise", 0.0) or 0.0), 1e-6)
+    m_nco = valid & (wn >= 2240.0) & (wn <= 2298.0)
+    pk_nco = float(wn[m_nco][int(np.argmax(y[m_nco]))]) if np.any(m_nco) else 0.0
+    is_pu_auto = (
+        (not has_hint)
+        and h_nco > 0.06 * y_max
+        and h_nco >= 8.0 * sigma_n
+        and (2256.0 <= pk_nco <= 2285.0)  # Reject PAN nitrile (2242-2246) & CO2 shoulder (>2290)
+        and (h_co_all >= 0.08 * y_max or h_pu_ar >= 0.08 * y_max or h_am2 >= 0.05 * y_max)
+    )
+    is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or is_pu_auto
     if is_pu and pu_ref_area > 1e-6:
         nco_ratio = a_nco / pu_ref_area
         st_nco = "UNDER_CURED" if (h_nco > 0.025 * y_max or nco_ratio > 0.02) else "CURED"
@@ -1051,15 +1076,32 @@ def compute_industrial_process_gauges(
     a_co_ox, h_co_ox = _band_area(wn, y, valid, 1685.0, 1765.0)
     a_ch2_sc, h_ch2_sc = _band_area(wn, y, valid, 1435.0, 1485.0)
     is_non_co_hint = bool(toks & _CI_ALLOWED_TOKS) and not bool(toks & _CI_BLOCKED_TOKS)
+    # Acetate/ester veto (e.g. EVA): sharp ester C=O apex >= 1735 cm^-1 dominating ketone 1715 cm^-1 + localized 1235 cm^-1 C-O
+    m_co_win = valid & (wn >= 1685.0) & (wn <= 1765.0)
+    pk_co_ox = float(wn[m_co_win][int(np.argmax(y[m_co_win]))]) if np.any(m_co_win) else 0.0
+    m_1735 = valid & (wn >= 1728.0) & (wn <= 1752.0)
+    y_1735 = float(np.max(y[m_1735])) if np.any(m_1735) else 0.0
+    m_1715 = valid & (wn >= 1700.0) & (wn <= 1726.0)
+    y_1715 = float(np.max(y[m_1715])) if np.any(m_1715) else 0.0
+    _, h_1235_ac = _band_area(wn, y, valid, 1205.0, 1265.0)
+    looks_acetate_ester = (
+        pk_co_ox >= 1735.0
+        and h_co_ox >= 0.15 * y_max
+        and y_1735 >= 1.15 * max(y_1715, 1e-6)
+        and h_1235_ac >= 0.05 * y_max
+    )
     # Spectral veto for native carbonyl polymers / fatty acids / esters / phenolics
     looks_native_carbonyl = (
-        h_co_ox >= 0.35 * y_max
-        and (
-            h_ester_co >= 0.30 * y_max
-            or h_am2 >= 0.14 * y_max
-            or h_ar1600 >= 0.20 * y_max
-            or h_acid_940 >= 0.12 * y_max
+        (
+            h_co_ox >= 0.35 * y_max
+            and (
+                h_ester_co >= 0.30 * y_max
+                or h_am2 >= 0.14 * y_max
+                or h_ar1600 >= 0.20 * y_max
+                or h_acid_940 >= 0.12 * y_max
+            )
         )
+        or looks_acetate_ester
     )
     if has_hint:
         is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and (h_ch2_sc >= 0.12 * y_max) and (h_ch >= 0.15 * y_max)
@@ -1091,11 +1133,40 @@ def compute_industrial_process_gauges(
             interpretation="Not applicable: native carbonyl-bearing polymer, fatty acid/ester, or non-polyolefin matrix.",
         ))
 
-    # Hydroxyl / Hydrolysis Index: exclude native-OH/NH matrices AND require real aliphatic C-H reference (>=15% y_max)
+    # Hydroxyl / Hydrolysis Index:
+    # - Hinted mode: require explicit non-OH organic polymer family allowlist (excluding native-OH/NH, PEG, minerals/OOD)
+    #   plus real aliphatic C-H reference band (>=15% y_max).
+    # - Auto mode: require genuine localized aliphatic C-H stretch (2840-2970 cm^-1, SNR >= 8) + C-H bending (1445-1480 cm^-1),
+    #   and veto inorganic carbonates (855-892 / 1390-1435 cm^-1), silicates/ethers/PEG (980-1150 cm^-1), amides, and native-OH.
     has_real_ch_ref = (h_ch >= 0.15 * y_max) and (a_ch > 1e-3)
-    hi_ok = has_real_ch_ref and not bool(toks & _HI_NATIVE_OH_NH_BLOCKED)
-    if (not has_hint) and (h_am2 >= 0.18 * y_max or h_oh >= 0.65 * y_max):
-        hi_ok = False
+    if has_hint:
+        is_hi_allowed_hint = bool(toks & _HI_ALLOWED_TOKS) and not bool(toks & _HI_NATIVE_OH_NH_BLOCKED)
+        hi_ok = has_real_ch_ref and is_hi_allowed_hint
+    else:
+        a_ch_n, h_ch_n = _band_area(wn, y, valid, 2840.0, 2970.0)
+        _, h_ether_inorg = _band_area(wn, y, valid, 980.0, 1150.0)
+        _, h_carb875 = _band_area(wn, y, valid, 855.0, 892.0)
+        m_1415 = valid & (wn >= 1390.0) & (wn <= 1435.0)
+        y_1415 = float(np.max(y[m_1415])) if np.any(m_1415) else 0.0
+        m_1465 = valid & (wn >= 1445.0) & (wn <= 1480.0)
+        y_1465 = float(np.max(y[m_1465])) if np.any(m_1465) else 0.0
+        is_carb_like = (h_carb875 >= 0.05 * y_max) or (y_1415 > 1.15 * y_1465 and y_1415 >= 0.15 * y_max)
+        _, h_coo_soap = _band_area(wn, y, valid, 1525.0, 1595.0)
+        hi_ok = (
+            h_ch_n >= 0.30 * y_max
+            and a_ch_n > 1e-3
+            and h_ch_n >= 8.0 * sigma_n
+            and h_ch2_sc >= 0.15 * y_max
+            and y_1465 >= 0.18 * y_max
+            and (not is_carb_like)
+            and (not looks_native_carbonyl)
+            and h_ether_inorg < 0.35 * y_max
+            and h_ester_co < 0.30 * y_max
+            and h_am2 < 0.12 * y_max
+            and h_coo_soap < 0.15 * y_max
+            and h_oh < 0.45 * y_max
+            and h_acid_940 < 0.12 * y_max
+        )
     if hi_ok:
         hi = a_oh / a_ch
         st_hi = "HYDROLYZED" if hi >= 0.25 else "NOMINAL"

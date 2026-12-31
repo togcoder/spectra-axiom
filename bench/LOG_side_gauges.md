@@ -223,3 +223,29 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
 - `zenodo.24730834`: `81.68 MB` `.rar` archive (exceeds HTTP proxy size cap and sandbox lacks `unrar`).
 - Mendeley Data datasets blocked by Cloudflare HTTP 403 automated-download protection: `gx9mbxvnf2`, `nd6fd96wnt`, `5f6fym89zm`, `5kmd69g767`, `mhmzb2ssv7`, `5vrk23ng3c`.
 - FRDR `10.20383/103.0897`: inaccessible/restricted bulk retrieval.
+
+---
+
+## 7. Phase 2 Iterative Physics-Grounded Experiments (`side/gauges`)
+
+### Step 0 — Frozen Harness DSC Audit (`DEV-PE-Xc-1`, `DEV-PE-Xc-2`, `DEV-PP-Xc-1`)
+- **Question**: Is the negative Spearman correlation between FTIR crystallinity and DSC crystallinity on Latvia (`-0.1469` PE, `-0.8333` PP) and Poznań (`-0.4912` LDPE) caused by a DSC parsing bug in `bench/side_gauges.py` or genuine polymer physics?
+- **Verification**: Audited raw `z14591484/DSC_set1_cryst_temp.xlsx` and `z18946029/DSC.zip` headers, columns, and units:
+  - Latvia `DSC_set1_cryst_temp.xlsx`: column `t [s]`, `Tr [°C]` cooling `200 -> 25 °C` at `10 °C/min`, `Heatflow [mW]`, and column 5 `Heatflow / mass_mg [W/g]`. Integrating `W/g * dt [s]` and dividing by `293 J/g` (PE) / `207 J/g` (PP) yields physically textbook crystallinities (`HDPE 0h = 78.11%`, `LLDPE 0h = 61.34%`, `LDPE 0h = 28.25%`, `PP1 0h = 49.60%`, `PP2 0h = 46.85%`).
+  - Poznań `DSC.zip`: NETZSCH `SEG. 7: -30°C/10.0(K/min)/200°C` (2nd heating scan, `mW/mg = W/g` vs `Time/min * 60 = s`), yielding `~38–45%` unaged LDPE dropping to `13.7–20.8%` after severe `110 °C / 20 d` thermal oxidation/cross-linking.
+- **Verdict**: **Zero bench parsing bug — `bench/side_gauges.py` stays strictly frozen.** Negative correlations are genuine polymer physics (surface ATR chemi-crystallization in the top ~1–2 µm oxidized skin vs. bulk post-melt DSC enthalpy loss from chain scission/cross-linking), matching the published Zerbi (`-0.4056`, `-0.4597`) and Luongo (`-0.8571`) baselines.
+
+---
+
+### Experiment 1 — Physics-Grounded Non-Applicable Material Gating (`hydroxyl_hydrolysis_index`, `pu_residual_nco`, `carbonyl_oxidation_index`)
+- **Hypothesis**:
+  1. `hydroxyl_hydrolysis_index` leaked `47/221 (21.27%)` in auto mode and `37/221 (16.74%)` in hinted mode because hinted mode used an incomplete blocklist missing hydrophilic polyethers (`peg` = 25/37 hinted leaks) and inorganic minerals/OOD (`oxide` = 6, `carbonate`/`calcite` = 3, `OOD`/`unknown` = 2, `sulfate`/`gypsum` = 1), while auto mode accepted any peak `>= 0.15 * y_max` in `2810–2990 cm^-1` without verifying aliphatic `CH2` scissoring (`1445–1480 cm^-1`), `SNR >= 8 * sigma_noise`, or rejecting ether/silicate (`980–1150 cm^-1`), carbonate (`855–892` / `1390–1435 cm^-1`), ester, or carboxylate/amide bands.
+  2. `pu_residual_nco` leaked `5/446 (1.12%)` in auto mode because PAN/acrylic nitrile `-C≡N` (`2244 cm^-1`, 4/5 leaks) and atmospheric `CO2` edge shoulder (`2294 cm^-1`, 1/5 leaks) fell inside `2240–2298 cm^-1`; true isocyanate `-N=C=O` peaks strictly inside `2256–2285 cm^-1` alongside urethane carbonyl/aromatic/amide co-bands.
+  3. `carbonyl_oxidation_index` leaked `3/325 (0.92%)` in auto mode on low-VA `EVA` (`vinylester`) whose sharp ester `C=O` apex (`1740 cm^-1`, `y_1735 / y_1715 >= 1.21`) paired with localized acetate `C–O` (`1205–1265 cm^-1`, `h_1235 >= 0.07 * y_max`) sat below the broad `h_ester_co >= 0.25` threshold, whereas all 277 real aged PE/PP spectra in Latvia + Poznań had `y_1735 / y_1715 <= 1.02` and `h_1235 <= 0.03`.
+- **Prediction**: Replacing the HI hinted blocklist with an explicit non-OH organic polymer allowlist (`_HI_ALLOWED_TOKS`) minus expanded `_HI_NATIVE_OH_NH_BLOCKED`, enforcing aliphatic CH/CH2 + mineral/ether/ester/soap vetoes in auto-HI, restricting auto-NCO peak apex to `2256–2285 cm^-1` with SNR & co-band checks, and adding the paired ester-apex + acetate-C–O veto to CI will drop BOTH auto and hinted leak gates to `<= 2.0%` overall and per gauge (`~0.00%`) with zero loss of applicability on real DEV cohorts and 0 new pytest failures.
+- **Exact DEV Result (Before -> After)**:
+  - Leak Gate `auto`: `55 / 4582 (1.20%)` [max `hydroxyl_hydrolysis_index` `47/221 = 21.27%`, `pu_residual_nco` `5/446 = 1.12%`, `carbonyl_oxidation_index` `3/325 = 0.92%`] **-> `0 / 4582 (0.00%)`** across all 11 gauges (**PASS**).
+  - Leak Gate `hinted`: `37 / 4582 (0.81%)` [max `hydroxyl_hydrolysis_index` `37/221 = 16.74%`] **-> `0 / 4582 (0.00%)`** across all 11 gauges (**PASS**).
+  - Real DEV applicability: unchanged (`100.0%` hinted across all 6 quantitative tasks; `100.0%` auto on `DEV-CI-1`, `99.5%` auto on `DEV-CI-2`).
+  - Pytest: `188 passed` (only the 2 known `/tmp` & C11 `.so` env failures unchanged, 0 new failures).
+- **Decision**: **KEPT** — eliminates the largest Phase 1 failure (`21.27%` / `16.74%` -> `0.00%` / `0.00%`) using general vibrational spectroscopy physics.
