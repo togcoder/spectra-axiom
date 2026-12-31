@@ -1861,14 +1861,6 @@ def _identify_from_query(
                 ):
                     return None, 0.0
 
-    if not is_feature_off("r3_unexplained_peak_veto") and (out_g not in _MINERAL_ALL) and top1 < 0.94 and q["q_wn_min"] <= 950.0:
-        q2r_pk, r2q_pk, f1_pk = bidir_peak_accountability(
-            Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
-        )
-        if f1_pk < 0.89 or q2r_pk > 0.175 or r2q_pk > 0.19:
-            return None, 0.0
-
     if not is_feature_off("r4_unknown_margin") and (out_g not in _MINERAL_ALL) and q["q_wn_min"] <= 950.0:
         rival_scores_r4 = [
             float(item[1]) for item in ranked_groups
