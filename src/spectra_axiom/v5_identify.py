@@ -75,109 +75,6 @@ _LIB_CACHE: dict[int, dict[str, Any]] = {}
 # ---------------------------------------------------------------------------
 
 
-def _compute_clean_ood_mask(
-    wn: np.ndarray,
-    D1: np.ndarray,
-    D1_sq: np.ndarray,
-    M1: np.ndarray,
-    BC: np.ndarray,
-    BC_sq: np.ndarray,
-    MBC: np.ndarray,
-    wn_min: np.ndarray,
-    groups: np.ndarray,
-    is_ood: np.ndarray,
-) -> np.ndarray:
-    """Return boolean mask of genuine OOD rows, excluding in-scope spectral decoys.
-
-    An OOD library row is excluded from OOD-rejection gates only when it is both
-    spectroscopically indistinguishable from a specific named in-scope class
-    (high dual-view or 1st-derivative similarity) AND satisfies every mandatory
-    vibrational-physics rule of that class (while genuine OODs like ester waxes
-    or non-target inorganics fail in-scope physics vetoes and are preserved).
-    """
-    is_ood_clean = is_ood.copy()
-    ood_rows = np.flatnonzero(is_ood)
-    in_rows = np.flatnonzero((~is_ood) & (groups != "mineral"))
-    if ood_rows.size == 0 or in_rows.size == 0:
-        return is_ood_clean
-
-    # Fast 2x-strided normalized float32 prefilter (2 BLAS matmuls instead of 8),
-    # followed by exact full-grid mutual-overlap verification on the top-5 hits per OOD row.
-    O_d1_s = D1[::2, ood_rows]
-    O_bc_s = BC[::2, ood_rows]
-    I_d1_s = D1[::2, in_rows]
-    I_bc_s = BC[::2, in_rows]
-
-    O_d1_n = O_d1_s / np.maximum(np.linalg.norm(O_d1_s, axis=0, keepdims=True), np.float32(1e-6))
-    I_d1_n = I_d1_s / np.maximum(np.linalg.norm(I_d1_s, axis=0, keepdims=True), np.float32(1e-6))
-    O_bc_n = O_bc_s / np.maximum(np.linalg.norm(O_bc_s, axis=0, keepdims=True), np.float32(1e-6))
-    I_bc_n = I_bc_s / np.maximum(np.linalg.norm(I_bc_s, axis=0, keepdims=True), np.float32(1e-6))
-
-    approx_r1 = O_d1_n.T @ I_d1_n
-    approx_rb = O_bc_n.T @ I_bc_n
-    approx_comb = np.float32(0.55) * approx_r1 + np.float32(0.45) * approx_rb
-
-    n_in = in_rows.size
-    k_top = min(5, n_in)
-    for k in range(ood_rows.size):
-        ac_k = approx_comb[k]
-        ar1_k = approx_r1[k]
-        if float(np.max(ac_k)) < 0.62 and float(np.max(ar1_k)) < 0.78:
-            continue
-        top_c = np.argpartition(ac_k, -k_top)[-k_top:] if n_in > k_top else np.arange(n_in)
-        top_r = np.argpartition(ar1_k, -k_top)[-k_top:] if n_in > k_top else np.arange(n_in)
-        cand_in = in_rows[np.unique(np.concatenate([top_c, top_r]))]
-
-        oi = int(ood_rows[k])
-        od1 = D1[:, oi].astype(np.float64, copy=False)
-        om1 = M1[:, oi].astype(np.float64, copy=False)
-        obc = BC[:, oi].astype(np.float64, copy=False)
-        ombc = MBC[:, oi].astype(np.float64, copy=False)
-
-        c_m1 = M1[:, cand_in].astype(np.float64, copy=False)
-        c_d1 = D1[:, cand_in].astype(np.float64, copy=False)
-        c_d1sq = D1_sq[:, cand_in].astype(np.float64, copy=False)
-        n1 = om1 @ c_m1
-        r1 = np.where(n1 >= 80.0, (od1 @ c_d1) / np.sqrt(np.maximum(((od1 * od1) @ c_m1) * (om1 @ c_d1sq), 1e-12)), -1.0)
-
-        c_mbc = MBC[:, cand_in].astype(np.float64, copy=False)
-        c_bc = BC[:, cand_in].astype(np.float64, copy=False)
-        c_bcsq = BC_sq[:, cand_in].astype(np.float64, copy=False)
-        nb = ombc @ c_mbc
-        rb = np.where(nb >= 80.0, (obc @ c_bc) / np.sqrt(np.maximum(((obc * obc) @ c_mbc) * (ombc @ c_bcsq), 1e-12)), -1.0)
-
-        comb = np.where((n1 >= 80.0) & (nb >= 80.0), 0.55 * r1 + 0.45 * rb, -1.0)
-        bi_c = int(np.argmax(comb))
-        bi_r1 = int(np.argmax(r1))
-        dual_hit = bool(comb[bi_c] >= 0.72 and r1[bi_c] >= 0.55 and rb[bi_c] >= 0.85)
-        d1_hit = bool(r1[bi_r1] >= 0.85 and comb[bi_r1] >= 0.70)
-        if not (dual_hit or d1_hit):
-            continue
-
-        valid_o = ombc > 0.5
-        if not np.any(valid_o):
-            continue
-        q_o = {
-            "wn": wn,
-            "bc_clean": obc,
-            "valid_good": valid_o,
-            "q_wn_min": float(wn_min[oi]),
-        }
-        flagged = False
-        if dual_hit:
-            g_c = str(groups[cand_in[bi_c]])
-            if _check_group_physics(g_c, q_o, is_kk=False)[0]:
-                flagged = True
-        if (not flagged) and d1_hit:
-            g_r = str(groups[cand_in[bi_r1]])
-            if _check_group_physics(g_r, q_o, is_kk=False)[0]:
-                flagged = True
-        if flagged:
-            is_ood_clean[oi] = False
-
-    return is_ood_clean
-
-
 def _build_cache(lib) -> dict[str, Any]:
     wn = np.asarray(lib.wn, dtype=np.float64)
     n_wn = wn.size
@@ -268,10 +165,6 @@ def _build_cache(lib) -> dict[str, Any]:
             continue
         group_rows[str(g)] = np.flatnonzero(groups == g)
     ood_rows = np.flatnonzero(is_ood)
-    is_ood_clean = _compute_clean_ood_mask(
-        wn, D1, np.ascontiguousarray(D1 * D1), M1, BC, np.ascontiguousarray(BC * BC), MBC, wn_min, groups, is_ood
-    )
-    ood_rows_clean = np.flatnonzero(is_ood_clean)
 
     return dict(
         wn=wn,
@@ -291,10 +184,8 @@ def _build_cache(lib) -> dict[str, Any]:
         group=groups,
         mcls=mcls,
         is_ood=is_ood,
-        is_ood_clean=is_ood_clean,
         group_rows=group_rows,
         ood_rows=ood_rows,
-        ood_rows_clean=ood_rows_clean,
         user_groups=user_groups,
         fresnel_kk=None,
         fresnel_kk_built=False,
@@ -392,28 +283,6 @@ def _prepare_query(wn: np.ndarray, y: np.ndarray, cache: dict[str, Any]) -> dict
 # ---------------------------------------------------------------------------
 # Stage 2: Axiom Vibrational Physics Checks & Vetoes
 # ---------------------------------------------------------------------------
-
-
-def _is_aromatic_mdi_urethane(q: dict[str, Any]) -> bool:
-    """Detect aromatic-MDI polyurethane signature (1510 Ar + 1536 Amide II + 2900 CH + 1650/1720 C=O)."""
-    wn = q["wn"]
-    bc = q["bc_clean"]
-    valid = q["valid_good"]
-    scale = float(np.max(bc[valid]))
-    if scale <= 1e-8:
-        return False
-    ar1510, _ = local_band_peak_prom(wn, bc, valid, scale, 1495.0, 1525.0, 1470.0, 1555.0)
-    am1536, _ = local_band_peak_prom(wn, bc, valid, scale, 1515.0, 1560.0, 1485.0, 1585.0)
-    ch2900, _ = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
-    am1, _ = _band_max(wn, bc, valid, scale, 1615.0, 1682.0)
-    co_all, _ = _band_max(wn, bc, valid, scale, 1690.0, 1805.0)
-    return bool(
-        ar1510 >= 0.23
-        and am1536 >= 0.25
-        and ch2900 >= 0.045
-        and am1 >= 0.28
-        and co_all >= 0.18
-    )
 
 
 def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
@@ -575,9 +444,6 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
         if pom_894 >= 0.40 and pom_1090 >= 0.40 and pom_1235 >= 0.08 and obs_ch_loc and ch_loc >= 0.035:
             return False, "mineral_veto_polyacetal_pom"
 
-    if not is_feature_off("r5_weak_organic_mineral_pu_asnorm") and _is_aromatic_mdi_urethane(q):
-        return False, "mineral_veto_aromatic_urethane"
-
     return True, "ok"
 
 def _check_ir_activity(q: dict[str, Any]) -> tuple[bool, str]:
@@ -659,9 +525,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     use_r3_req = not is_feature_off("r3_required_band_veto")
     use_r3_unexp = not is_feature_off("r3_unexplained_peak_veto")
     use_r4_unk = not is_feature_off("r4_unknown_margin")
-    use_r5_sil = not is_feature_off("r5_weak_silicate_physics_fusion")
-    use_r5_org_pu = not is_feature_off("r5_weak_organic_mineral_pu_asnorm")
-    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -942,8 +805,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "styrenic_veto_ester_no_ch"
 
     elif group == "cellulose":
-        if use_r5_org_pu and _is_aromatic_mdi_urethane(q):
-            return False, "cellulose_veto_aromatic_urethane"
         coc_cel, obs_cel = bmax(985.0, 1175.0)
         no2_1275, _ = bmax(1255.0, 1295.0)
         ch3_ac, _ = bmax(1355.0, 1392.0)
@@ -1046,8 +907,6 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     elif group == "silicate":
         if _is_ptfe_on_silicate(q):
             return False, "silicate_veto_ptfe"
-        if use_r5_org_pu and _is_aromatic_mdi_urethane(q):
-            return False, "silicate_veto_aromatic_urethane"
         if obs_sio and sio < 0.35:
             return False, "silicate_no_sio"
         if sich3 > 0.20 and (not obs_ch2962 or ch_2962 >= 0.05):
@@ -1061,13 +920,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             b_780_p, _ = bprom(740.0, 825.0)
             b_oh_p, _ = bprom(3580.0, 3720.0)
             co3_v3_s, _ = bmax(1380.0, 1510.0)
-            has_siosi_bend = False
-            if use_r5_sil:
-                b_415_p, _ = bprom(415.0, 525.0)
-                b_545_lo = 595.0 if use_r5_wv else 545.0
-                b_545_p, _ = bprom(b_545_lo, 675.0)
-                has_siosi_bend = (b_415_p >= 0.25 and b_545_p < 0.14)
-            if (not has_siosi_bend) and b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
+            if b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
                 return False, "silicate_lone_1030_ambiguous"
 
     elif group == "sulfate":
@@ -1199,8 +1052,6 @@ def _identify_from_query(
 
     pruned = not is_feature_off("prune_single_lab_rules")
     use_vim = not is_feature_off("vim_residual_ood")
-    use_r5_org_pu = not is_feature_off("r5_weak_organic_mineral_pu_asnorm")
-    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
     _strict_inorg_cache: list[bool] = []
 
     def _get_strict_inorg() -> bool:
@@ -1275,8 +1126,7 @@ def _identify_from_query(
         cand_parts.append(top_s)
         cand_parts.append(top_b)
 
-    use_clean_ood = not is_feature_off("r5_weak_ood_self_consistency")
-    ood_rows = cache["ood_rows_clean"] if use_clean_ood else cache["ood_rows"]
+    ood_rows = cache["ood_rows"]
     if ood_rows.size > 0:
         k_o = min(24, ood_rows.size)
         cand_parts.append(ood_rows[np.argpartition(screen[ood_rows], -k_o)[-k_o:]])
@@ -1400,9 +1250,8 @@ def _identify_from_query(
     c_groups = cache["group"][cand_idx]
     c_mcls = cache["mcls"][cand_idx]
     c_is_ood = cache["is_ood"][cand_idx]
-    c_is_ood_gate = cache["is_ood_clean"][cand_idx] if use_clean_ood else c_is_ood
 
-    ood_scores = best_score[c_is_ood_gate]
+    ood_scores = best_score[c_is_ood]
     has_ood_lib = bool(ood_scores.size)
     best_ood = float(np.max(ood_scores)) if has_ood_lib else -1.0
 
@@ -1437,15 +1286,9 @@ def _identify_from_query(
         f_top1 = float(best_score[f_p0])
         if f_top1 >= 0.48 and best_ood < 0.72:
             si_f = int(best_shift[f_p0])
-            if use_r5_org_pu:
-                f_all = [pos for pos in range(cand_idx.size) if (not c_is_ood[pos]) and str(c_groups[pos]) == "fluoro" and best_score[pos] > 0.0]
-                f_all.sort(key=lambda p: best_score[p], reverse=True)
-                f_basis = f_all[:3] if f_all else f_pos[:3]
-            else:
-                f_basis = f_pos[:3]
             res_ok, max_res = _check_residual_veto(
                 Q_bc[si_f], Q_mbc[si_f],
-                c_bc[:, f_basis], c_mbc[:, f_basis],
+                c_bc[:, f_pos[:3]], c_mbc[:, f_pos[:3]],
                 q["wn"], q["sigma"],
                 mask_silicate_substrate=True,
             )
@@ -1554,8 +1397,6 @@ def _identify_from_query(
     margin_g = g_score - rival_gscore
     ood_margin = top1 - best_ood
 
-    pu_mdi_ok = False
-
     # Gate 2: Dual-view similarity floor
     is_min_group = g in _MINERAL_ALL
     if is_min_group:
@@ -1583,23 +1424,8 @@ def _identify_from_query(
             and top1 >= 0.72 and r1_0 >= 0.75 and rb_0 >= 0.80 and rfp_0 >= 0.42
             and margin_g >= 0.10 and ood_margin >= 0.25
         )
-        pu_mdi_ok = (
-            use_r5_org_pu
-            and g == "pu"
-            and _is_aromatic_mdi_urethane(q)
-            and top1 >= 0.635 and r1_0 >= 0.52 and rb_0 >= 0.78 and rfp_0 >= 0.64
-            and margin_g >= 0.05 and ood_margin >= 0.03
-        )
-        vetoed_rival_hi_margin = (
-            use_r5_org_pu
-            and top1_overall_vetoed
-            and top1 >= 0.675 and r1_0 >= 0.54 and rb_0 >= 0.78 and rfp_0 >= 0.68
-            and margin_g >= 0.20 and ood_margin >= 0.18
-        )
-        if (not (olefin_ch_ok or pu_mdi_ok or vetoed_rival_hi_margin)) and (top1 < min_top1 or rfp_0 < min_rfp or rb_0 < min_rb or r1_0 < min_r1):
+        if (not olefin_ch_ok) and (top1 < min_top1 or rfp_0 < min_rfp or rb_0 < min_rb or r1_0 < min_r1):
             return None, 0.0
-
-    use_r5_sil_g4 = not is_feature_off("r5_weak_silicate_physics_fusion")
 
     # Gate 4: Rival-group separation margin
     if is_min_group:
@@ -1622,7 +1448,6 @@ def _identify_from_query(
                 and rfp_0 >= 0.72
                 and (g_score - rival_min >= 0.05 or rival_min < 0.68)
                 and (best_ood < top1 - 0.06)
-                and ((not use_r5_sil_g4) or g != "sulfate" or q["q_wn_min"] <= 700.0)
             )
             if fine_ok:
                 out_g = g
@@ -1725,21 +1550,7 @@ def _identify_from_query(
                         pc_weather_ok = (cf1_v >= 0.55 and ufp_v <= 0.05)
                     elif n_fg == 0 and n_fp <= 1 and top1 >= 0.78 and r1_0 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.08 and ood_margin >= 0.12 and q_orth < 0.38 and d_loc < 0.52:
                         pc_weather_ok = (_get_pc(p0)[0] >= 0.60)
-                pu_mdi_vim_ok = (
-                    pu_mdi_ok and n_fg <= 1 and n_fp == 0 and q_orth < 0.25 and d_loc < 0.26
-                    and _get_bidir_f1() >= 0.96
-                )
-                r5_vim_ok = (
-                    use_r5_wv
-                    and not (poly_relief or minor_add_ok or pc_weather_ok or pu_mdi_vim_ok)
-                    and (
-                        (n_fg == 1 and n_fp == 0 and top1 >= 0.78 and rfp_0 >= 0.72 and rb_0 >= 0.85 and r1_0 >= 0.78
-                         and margin >= 0.28 and ood_margin >= 0.16 and q_orth < 0.50 and d_loc < 0.42)
-                        or (n_fg <= 1 and n_fp <= 1 and top1 >= 0.84 and rfp_0 >= 0.84 and margin >= 0.10
-                            and ood_margin >= 0.30 and max_res < 0.46 and q_orth < 0.20 and d_loc < 0.25)
-                    )
-                )
-                if not (poly_relief or minor_add_ok or pc_weather_ok or pu_mdi_vim_ok or r5_vim_ok):
+                if not (poly_relief or minor_add_ok or pc_weather_ok):
                     return None, 0.0
             else:
                 min_poly_ok = (
@@ -1774,29 +1585,10 @@ def _identify_from_query(
                 return None, 0.0
             out_g = "mineral"
 
-    pu_mdi_verified = False
-    clean_vetoed_rival_ok = False
-    z_q_valid_override: float | None = None
-    if use_r5_org_pu and (out_g not in _MINERAL_ALL) and use_vim:
-        if pu_mdi_ok and n_fg <= 1 and n_fp == 0 and q_orth < 0.25 and d_loc < 0.26:
-            pu_mdi_verified = (_get_zq(out_g) >= 2.5 and _get_bidir_f1() >= 0.96)
-        if (
-            top1_overall_vetoed and res_ok and max_res == 0.0
-            and q_orth <= 0.22 and d_loc <= 0.17 and n_fg == 0 and n_fp == 0
-            and margin >= 0.18 and ood_margin >= 0.17
-        ):
-            _valid_riv = [float(item[1]) for item in valid_ranked[1:] if item[2] not in _MINERAL_ALL]
-            _zq_val = cohort_znorm_score(top1, _valid_riv, top_k=10, min_std=0.025) if _valid_riv else 9.9
-            if _zq_val >= 2.2 and _get_pfp() <= 0.15 and _get_bidir_f1() >= 0.96:
-                clean_vetoed_rival_ok = True
-                z_q_valid_override = _zq_val
-
     vgap_raw = top1_overall - top1
 
     if not is_feature_off("r3_asnorm_cohort") and (out_g not in _MINERAL_ALL):
         z_q = _get_zq(out_g)
-        if clean_vetoed_rival_ok and z_q_valid_override is not None:
-            z_q = max(z_q, z_q_valid_override)
 
         if top1_overall_vetoed and (ranked_groups[0][2] not in _MINERAL_ALL) and top1 < 0.85 and vgap_raw > 0.020:
             if (vgap_raw > 0.12 and z_q < 1.0) or (z_q < 1.68 and _get_pfp() > 0.15):
@@ -1814,7 +1606,7 @@ def _identify_from_query(
                 if s_as < 1.30 and (z_t < 1.35 or z_q < 1.10) and (_get_pfp() > 0.15 or s_as < 0.80):
                     return None, 0.0
 
-    if not is_feature_off("r3_mahavar_subspace_ood") and (out_g not in _MINERAL_ALL) and (not pu_mdi_verified) and top1 < 0.90 and q["q_wn_min"] <= 950.0:
+    if not is_feature_off("r3_mahavar_subspace_ood") and (out_g not in _MINERAL_ALL) and top1 < 0.90 and q["q_wn_min"] <= 950.0:
         z_q_sub = _get_zq(out_g)
         if z_q_sub < 4.5:
             sub0, sub1 = _get_sub()
@@ -1832,12 +1624,12 @@ def _identify_from_query(
         tnorm_r4 = _get_tnorm()
         z_t_r4 = (top1 - tnorm_r4[out_g][0]) / tnorm_r4[out_g][1] if out_g in tnorm_r4 else 9.9
         s_as_r4 = 0.5 * (z_q_r4 + z_t_r4)
-        if top1_overall_vetoed and (not clean_vetoed_rival_ok) and vgap_raw >= 0.045 and z_q_r4 < 1.50:
+        if top1_overall_vetoed and vgap_raw >= 0.045 and z_q_r4 < 1.50:
             if _get_sub()[1] >= 0.55:
                 return None, 0.0
         if (z_t_r4 < 1.25 and s_as_r4 < 1.85) or (top1_overall_vetoed and vgap_raw > 0.008 and z_q_r4 < 3.5):
             pfp_r4 = _get_pfp()
-            if (not pu_mdi_verified) and z_t_r4 < 1.25 and s_as_r4 < 1.85 and pfp_r4 > 0.26:
+            if z_t_r4 < 1.25 and s_as_r4 < 1.85 and pfp_r4 > 0.26:
                 return None, 0.0
             if top1_overall_vetoed and vgap_raw > 0.008 and z_q_r4 < 3.5 and pfp_r4 >= 0.17:
                 sub0_r4, sub1_r4 = _get_sub()

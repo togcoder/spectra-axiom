@@ -506,16 +506,7 @@ def _compute_unexplained_d1_energy(
     q: dict[str, Any],
 ) -> float | None:
     """Compute 1 - best_shift_r1^2 against all library spectra of `fam` (< 1 ms)."""
-    use_r5_sil = not is_feature_off("r5_weak_silicate_physics_fusion")
-    if fam == "mineral" and use_r5_sil:
-        parts = [
-            cache["group_rows"][g]
-            for g in _MINERAL_SET
-            if g in cache["group_rows"] and cache["group_rows"][g].size > 0
-        ]
-        rows = np.concatenate(parts) if parts else None
-    else:
-        rows = cache["group_rows"].get(fam)
+    rows = cache["group_rows"].get(fam)
     if rows is None or rows.size == 0:
         return None
     D1 = cache["D1"][:, rows]

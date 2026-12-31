@@ -1343,3 +1343,25 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `pytest -q tests/test_r3_library.py tests/test_r5_sources.py tests/test_round2_app_wiring.py tests/test_r5_weak.py tests/test_r5_simplify.py`: **31 passed** (ALL ON) and **31 passed** (ALL 5 `r5_weak_*` OFF).
   - In-process `plant_ptfe_seal`: `('plant_ptfe_seal', 0.8719)` both with ALL ON and ALL 5 `r5_weak_*` OFF.
   - Zero diff on all locked files and all pre-existing tests.
+
+---
+
+## Round 5 Merged — Step (2): Nested 2-Half Cross-Lab Validation of All 5 `r5_weak_*` Ideas (DEV Seeds 1, 2, 3 | `engine=factory`)
+
+- **Protocol:** Fixed disjoint 2-half split of all 7 DEV laboratories covering 21/24 shared non-OOD material groups in both halves:
+  - **Half A (3 labs; 177 in-scope, 7 OOD per seed):** `primpke` (107/3), `kimmel_center` (23/4), `flopp` (47/0). Baseline ALL-OFF `right_overall`: `[68.36%, 69.49%, 68.93%]` (mean `68.93%`, spread `1.13 pp`, precision `99.73%`, OOD `0/7`).
+  - **Half B (4 labs; 216 in-scope, 68 OOD per seed):** `gicquel et al. 2024` (108/8), `moore institute for plastic pollution research` (65/60), `julia, davidson` (26/0), `rachel kozloski` (17/0). Baseline ALL-OFF `right_overall`: `[59.26%, 59.72%, 59.26%]` (mean `59.41%`, spread `0.46 pp`, precision `98.97%`, OOD `0/68`).
+  - **Full DEV ALL-OFF baseline (393 in-scope, 75 OOD per seed):** `ans = 64.12%`, `prec = 99.34%`, `right_overall = 63.70%` (`[63.36, 64.12, 63.61]`, spread `0.76 pp`), `common = 62.02%`, `OOD = [0, 0, 0]`.
+  - **Nested Selection Rule:** For each `r5_weak_*` idea, choose its threshold from a clean 4–5 point physical grid (`off`, `strict`, `shipped`, `loose`) strictly maximizing `right_overall + common` on the training half subject to `0` added OOD and `precision >= 97.0%`, then evaluate frozen on the held-out half across Seeds 1, 2, 3. Swap halves. Keep ONLY if held-out gain generalizes across both halves (beating seed spread with zero precision collapse and not collapsing to a single lab).
+
+| # | Mechanism (`r5_weak_*`) | Fold 1 (Train Half A -> Held-out Half B, 3-seed) | Fold 2 (Train Half B -> Held-out Half A, 3-seed) | Per-Lab 3-Seed Diagnosis | Verdict |
+|---|---|---|---|---|---|
+| 1 | `r5_weak_ood_self_consistency` | `sel=shipped`: `Δro=+0.31 pp` (`[+0.46, +0.47, 0.00]`, `<0.46 pp` B spread), `Δcom=+0.32 pp`, **`Δprec=-0.49 pp`**, `OOD=[0,0,0]` | `sel=mod_85`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), **`Δcom=+0.00 pp`**, **`Δprec=-0.27 pp`**, `OOD=[0,0,0]` | Adds `+1W` on `flopp(A)` and `+2W` on `gicquel(B)` for only `+6R` standalone; degrades precision on both held-out halves and yields `0.00 pp` RO on Fold 2. | **đã loại (removed)** |
+| 2 | `r5_weak_ptfe_silicone_optical` | `sel=off`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `sel=wide_k8`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | 100% single-lab overfit (`rachel kozloski +14R/0W` only; `0` hits across all other 6 DEV labs). | **đã loại (removed)** |
+| 3 | `r5_weak_silicate_physics_fusion` | `sel=shipped`: `Δro=+0.31 pp` (`[+0.46, 0.00, +0.46]`, `<0.46 pp` B spread), `Δcom=+0.28 pp`, `OOD=[0,0,0]` | `sel=shipped`: `Δro=+2.26 pp` (`[+2.26, +2.26, +2.26]`), `Δcom=+2.78 pp`, `OOD=[0,0,0]` | Sub-rule decomposition reveals 2 disjoint single-lab rules: Si–O–Si 415–525 bend fires ONLY on 4 `kimmel_center` spectra (`0` on `moore`), mineral fusion fires ONLY on 1 single `moore` spectrum (`0.00` on Seed 2, below Half-B spread `0.46 pp`), and sulfate Gate 4 fires on `0` spectra. | **đã loại (removed)** |
+| 4 | `r5_weak_organic_mineral_pu_asnorm` | `sel=off`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `sel=strict`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `0` hits on all of Half A across all 3 seeds and all thresholds (both standalone and LOO); fires only on `rachel kozloski` (+17R standalone) / `gicquel` (+11R LOO). | **đã loại (removed)** |
+| 5 | `r5_weak_weathered_vim_and_silicate_clay` | `sel=shipped`: `Δro=+1.08 pp` (`[+0.93, +0.93, +1.39]`), `Δcom=+1.53 pp`, `OOD=[0,0,0]` | `sel=shipped`: `Δro=+0.19 pp` (`[+0.57, 0.00, 0.00]`, 6× below `1.13 pp` A spread), `Δcom=+0.16 pp`, `OOD=[0,0,0]` | 7/8 hits in one lab (`gicquel`: 4 `pom`, 3 `olefin`) and 1 single `flopp` `vinylester` spectrum in Seed 1 only (`0` in Seeds 2–3); alternate 2-half split (`A2={primpke,moore,davidson,kozloski}`) yields `+0.00 pp` across all 3 seeds. | **đã loại (removed)** |
+
+- **Cleanup & Verification:**
+  - All 5 non-generalizing `r5_weak_*` rules (`_compute_clean_ood_mask`, `_is_aromatic_mdi_urethane`, `is_ood_clean`, silicate bend/fusion, weathered ViM, F2-only copolymer override) removed cleanly from `v5_identify.py`, `_cross_domain_scoring.py`, `v5_bridge.py`, and `unmix.py` while retaining all `round5/simplify` refactorings and Step (1)'s user-enrolled shortcut guard.
+  - Full `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **202 passed, 0 failed** (including untouched `tests/test_r3_library.py`, `tests/test_r5_sources.py`, `tests/test_round2_app_wiring.py`).

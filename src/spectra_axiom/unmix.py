@@ -1245,8 +1245,6 @@ def _apply_v5_engines(
 
     # Default shipped-library mode: combine v5_identify with v4.2.0 backwards-compatible ontology & custom classes
     use_r4_decision = not is_feature_off("r4_factory_decision_fix")
-    use_r5_sil_fusion = not is_feature_off("r5_weak_silicate_physics_fusion")
-    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
     ep_named = ep.verdict_tier[:2] in ("T3", "T4") and not ep.should_abstain
     v4_canon = canonicalize_family(ep.family_id) if ep.family_id else None
     v4_top_fam = (
@@ -1264,18 +1262,9 @@ def _apply_v5_engines(
     if v5_res.name is not None:
         if use_r4_decision:
             d1_cos = ud.get("dual_space_d1_cos")
-            v5_struct_verified = (
-                use_r5_sil_fusion
-                and v5_res.unexplained_d1_energy is not None
-                and (
-                    (v5_res.name == "mineral" and float(v5_res.unexplained_d1_energy) <= 0.45)
-                    or (d1_cos is not None and float(d1_cos) <= 0.10 and float(v5_res.unexplained_d1_energy) <= 0.42)
-                )
-            )
             is_phys_t2_cap = bool(ud.get("v30_nc_filter_drowned", False)) or (
                 bool(ud.get("v30_low_dof_inorganic_capped", False))
                 and (d1_cos is None or float(d1_cos) < 0.25)
-                and not v5_struct_verified
             )
             v4_comp_substantiated = (
                 ep.verdict_tier == "T3_COMPOSITE_BLEND"
@@ -1394,29 +1383,13 @@ def _apply_v5_engines(
                 top_raw_fid = str(tc[0]["family_id"])
                 top_low = top_raw_fid.strip().lower().split("/", 1)[0]
                 top_canon = V4_FAMILY_TO_CANONICAL.get(top_low, canonicalize_family(top_raw_fid) or top_low)
-                non_pass_checks = [
-                    getattr(f, "check_id", "") for f in (ep.falsification_checks or [])
-                    if getattr(f, "status", "PASS") != "PASS"
-                ]
-                f2_only_copolymer_ok = (
-                    use_r5_wv and has_falsif_fail and len(non_pass_checks) >= 1
-                    and all(cid == "F2_UNEXPLAINED_INNOVATION" for cid in non_pass_checks)
-                    and float(tc[0].get("mandatory_observed_frac", 0.0) or 0.0) >= 0.99
-                    and float(tc[0].get("forbidden_penalty", 1.0) or 0.0) == 0.0
-                    and tc0_sup >= 0.84 and tc_margin >= 0.30
-                    and env_cos is not None and float(env_cos) >= 0.76
-                    and d1_cos is not None and float(d1_cos) >= 0.48
-                    and unexp_en is not None and float(unexp_en) <= 0.24
-                )
-                std_outlib_ok = (
-                    (not has_falsif_fail) and float(ep.calibrated_reliability) >= 0.60
+                if (
+                    top_canon and top_canon not in lib_groups
+                    and (not has_falsif_fail) and float(ep.calibrated_reliability) >= 0.60
                     and tc0_sup >= 0.85 and tc_margin >= 0.30
                     and env_cos is not None and float(env_cos) >= 0.78
                     and d1_cos is not None and float(d1_cos) >= 0.48
-                )
-                if top_canon and top_canon not in lib_groups and (std_outlib_ok or f2_only_copolymer_ok):
-                    if f2_only_copolymer_ok:
-                        ep.calibrated_reliability = max(float(ep.calibrated_reliability), 0.70)
+                ):
                     disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(top_canon, (top_raw_fid, top_raw_fid))
                     _commit_named_verdict(
                         top_raw_fid, None, disp_en, disp_vi, "T3 — Xác định họ vật liệu (v4 physics)",
