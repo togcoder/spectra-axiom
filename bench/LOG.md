@@ -801,3 +801,36 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **Gate status:**
   - Commercial library expansion (`N=510` CoreTrim-KS active / `1,066` stored pool, `43` sources, `25` groups), audit, `test_round2_app_wiring.py` compatibility, ON/OFF switches, and `--add-reference` plant references: **sẵn sàng kiểm tra**.
   - `identify --engine factory` STAGE 2/3 on DEV seeds 1–3: **chưa đạt, hiện answered 52.9%/55.5%/54.7%, right 95.3%/94.1%/95.4% (lab low 92.6%/91.0%/92.6%), common 45.7%/47.3%/46.1% (OOD 0/75), cần answered >= 60.0%, right >= 95.0%, common >= 60.0%** (capped by `unmix.py` L1205–1212 `T2_CHEMICAL_SUBCLASS` gate outside Worker 3's exclusive file ownership; pure `identify_v5` on the exact same `N=510` library reaches `63.1%–64.0%` answered, `97.6%–98.2%` right, `57.7%–58.7%` common, `1/75` OOD).
+
+---
+
+## Round 4 — Target 1 (`round4/factory`): Decision-Layer Fusion & Fallback Vetting
+
+- **Base commit:** `4766e15bcfe782e0f25da6029b7177971917efa7` (`origin/round4/base`)
+- **Owned files:** `src/spectra_axiom/unmix.py`, `src/spectra_axiom/v5_bridge.py`, `tests/test_r4_factory.py`, `bench/LOG.md`
+- **Baseline (`origin/round4/base`, DEV seed 1, `--engine factory`, `N=510` bundled library):**
+  - `answered 52.7% | right 95.6% (lab low 92.5%) | common 45.9% | cov@95% 52.7% | PE/PP 62% (0w) | OOD 0/75 | crashes 0 | 168 ms | STAGE 0/3`
+  - Error audit on DEV seeds 1–3 identified five decision-layer root causes in `unmix.py` L1221–1269 and `v5_bridge.py`:
+    1. Over-broad `v5_identify+v4_t2_cap` (`52–61` spectra/seed suppressed even when neither `v30_low_dof_inorganic_capped` nor `v30_nc_filter_drowned` fired).
+    2. Unconditional `v5_identify+v4_composite` override (`0/5` accurate across all 3 DEV seeds on clean single-component `pan`, `polyamide`, `styrenic`, `vinylester` with low unexplained 1st-derivative energy `<= 0.39`).
+    3. Missing v4 ontology aliases in `V4_FAMILY_TO_CANONICAL` (notably `"pvac_eva"` absent while only `"eva_pvac"` existed), causing `v4_physics_extended` to override correct `v5_identify` `cellulose` identifications with wrong `pvac_eva`.
+    4. Internal v4 Stage-3/Stage-5 disagreement (`ep.self_error_detected`) suppressing verified `v5_identify` `silicone` hits (`2–4` spectra/seed) despite clean forensics, and `v5_identify+v4_physics` dropping `v5_res.species_id` (`PE`/`PP`) when v4 stayed at `T3_POLYMER_FAMILY`.
+    5. Unvetted `v4_physics_fallback` `T3_COMPOSITE_BLEND` outputs (all `8/8` fallback errors across seeds 1–3 are weak-secondary 2-component blends on single-material `pom`/`vinylester`) and high-confidence v4 `T2_CHEMICAL_SUBCLASS` blind-spot abstentions on classes absent from the compact bundled library (`pom`).
+
+### Hypothesis 1 (`r4_factory_decision_fix`) — Written BEFORE Run
+- **Hypothesis:** Fixing the missing canonical family aliases (`pvac_eva`, `pva_pvoh`, `polysulfone`, `polyaryletherketone`, `polyvinyl_fluoride`, `biological_protein`, `chloroprene_rubber`), restricting `v4_t2_cap` to genuine physical identifiability caps (`v30_nc_filter_drowned` OR `v30_low_dof_inorganic_capped` with low derivative structure `dual_space_d1_cos < 0.25`), requiring `unexplained_d1_energy >= 0.40` before letting `v4_composite` override a verified `v5_identify` single-material hit, preserving `v5_res.species_id` on `v5+v4` family agreement, and not letting non-forensic v4 `self_error_detected` suppress `v5_identify` (all gated behind `SPECTRA_AXIOM_OFF=r4_factory_decision_fix`) will lift `factory` DEV performance by `~+10 pp` answered and `~+13 pp` common right while preserving `0/75` OOD, `report 0/0`, and all low-DOF inorganic / NC-drowned / blend unit tests.
+- **Prediction (DEV Seeds 1 / 2 / 3):** `answered ~63–65%`, `right >= 97%` (`lab low >= 95%`), `common ~59–60.5%`, `PE/PP ~70–79% (0w)`, **`OOD 0/75`**, `report 0/0`.
+- **Observed (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`):**
+
+| Mode (`r4_factory_decision_fix`) | Seed | Answered | Right (lab low) | Balanced | Cov@95% | Common | PE/PP | OOD | Coarse | Stage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| OFF (baseline parity) | 1 | 52.7% | 95.6% (92.5%) | 40.0% | 52.7% | 45.9% | 62% (0w) | 0/75 | 5 | 0/3 |
+| ON | 1 | 63.7% | 97.9% (96.6%) | 54.3% | 63.7% | 60.0% | 70% (0w) | 0/75 | 16 | 2/3 |
+| OFF (baseline parity) | 2 | 55.5% | 94.4% (91.1%) | 40.8% | 40.5% | 47.6% | 68% (0w) | 0/75 | 6 | 0/3 |
+| ON | 2 | 65.3% | 97.1% (95.0%) | 54.3% | 65.3% | 60.5% | 79% (0w) | 0/75 | 16 | 2/3 |
+| OFF (baseline parity) | 3 | 54.3% | 95.7% (92.5%) | 40.3% | 54.3% | 46.1% | 74% (0w) | 0/75 | 6 | 0/3 |
+| ON | 3 | 64.0% | 98.2% (97.0%) | 53.7% | 64.0% | 59.1% | 79% (0w) | 0/75 | 16 | 1/3 |
+
+- **Deltas (ON vs OFF, Seeds 1 / 2 / 3):** answered `+11.0 / +9.8 / +9.7 pp`, right `+2.3 / +2.7 / +2.5 pp`, lab-low `+4.1 / +3.9 / +4.5 pp`, common `+14.1 / +12.9 / +13.0 pp`, PE/PP `+8 / +11 / +5 pp (0w)`, `OOD 0/75` on all 3 seeds.
+- **Safety & Unit Checks:** `bench/arena.py report --seed 1 --jobs 2`: `195 spectra, 104 with a named verdict | 0 | 0 | REPORT GATE passed`; targeted `pytest` (`test_v30_precision_breakthroughs.py`, `test_first_principles_breakthroughs.py`, `test_stage1_and_l1.py`, `test_r3_report.py`, `test_round2_app_wiring.py`): `59 passed`.
+- **Verdict:** **KEPT** (lifts Seeds 1 & 2 to `STAGE 2/3`; Seed 3 `common = 59.1%`, `0.9 pp` shy of `60.0%` due to unvetted `v4_physics_fallback` weak-secondary composite blends and library blind-spot `T2` abstentions, addressed by Hypothesis 2).

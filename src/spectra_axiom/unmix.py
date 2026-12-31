@@ -1219,6 +1219,7 @@ def _apply_v5_engines(
         return
 
     # Default shipped-library mode: combine v5_identify with v4.2.0 backwards-compatible ontology & custom classes
+    use_r4_decision = not is_feature_off("r4_factory_decision_fix")
     ep_named = ep.verdict_tier[:2] in ("T3", "T4") and not ep.should_abstain
     v4_canon = canonicalize_family(ep.family_id) if ep.family_id else None
     v4_top_fam = (
@@ -1227,34 +1228,85 @@ def _apply_v5_engines(
         else v4_canon
     )
     lib_groups = set(str(g) for g in np.unique(lib.group)) - {"", "OOD"}
+    ud = ep.uncertainty_decomposition or {}
+    forensics_blocked = bool(
+        decision.forensics is not None
+        and (decision.forensics.ir_inactive_suspect or decision.forensics.low_snr_unreliable)
+    )
 
     if v5_res.name is not None:
-        if ep.verdict_tier == "T3_COMPOSITE_BLEND":
-            # Preserve verified Stage-5.2 composite blends
-            ep.identified_name = _ep_current_name() or v5_res.name
-            ep.engine_source = "v5_identify+v4_composite"
-        elif ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and families_agree(v4_top_fam, v5_res.family_id):
-            # Preserve Vibrational-DOF T2_CHEMICAL_SUBCLASS cap (e.g., broad amorphous Si-O glass) while surfacing v5 evidence
-            ep.identified_name = _ep_current_name()
-            ep.engine_source = "v5_identify+v4_t2_cap"
-        elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
-            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
-        elif ep_named and families_agree(v4_canon, v5_res.family_id):
-            # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs while surfacing v5 evidence
-            ep.identified_name = v5_res.name
-            ep.engine_source = "v5_identify+v4_physics"
-        elif ep_named and v4_canon not in lib_groups:
-            # v4.2.0 matched a class not present in the shipped commercial library (e.g. ATH, TiO2, PU, PC, PTFE)
-            ep.identified_name = _ep_current_name()
-            ep.engine_source = "v4_physics_extended"
-        elif not ep.self_error_detected and not (
-            decision.forensics is not None
-            and (decision.forensics.ir_inactive_suspect or decision.forensics.low_snr_unreliable)
-        ):
-            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+        if use_r4_decision:
+            # Genuine physical identifiability T2 caps only:
+            #  - NC filter-drowned substrate (>94% filter energy), OR
+            #  - Low-DOF broad amorphous inorganic with collapsed 1st-derivative structure (d1_cos < 0.25)
+            d1_cos = ud.get("dual_space_d1_cos")
+            is_phys_t2_cap = bool(ud.get("v30_nc_filter_drowned", False)) or (
+                bool(ud.get("v30_low_dof_inorganic_capped", False))
+                and (d1_cos is None or float(d1_cos) < 0.25)
+            )
+            # Only let v4 Stage-5.2 composite blend override a verified v5 single-material hit
+            # when single-component v5 fit still leaves >= 40% unexplained 1st-derivative energy
+            v4_comp_substantiated = (
+                ep.verdict_tier == "T3_COMPOSITE_BLEND"
+                and v5_res.unexplained_d1_energy is not None
+                and float(v5_res.unexplained_d1_energy) >= 0.40
+            )
+            if ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and is_phys_t2_cap and families_agree(v4_top_fam, v5_res.family_id):
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v5_identify+v4_t2_cap"
+            elif v4_comp_substantiated:
+                ep.identified_name = _ep_current_name() or v5_res.name
+                ep.engine_source = "v5_identify+v4_composite"
+            elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
+                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+            elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and families_agree(v4_canon, v5_res.family_id):
+                # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs
+                # while promoting v5 fine species (e.g., PE vs PP) when v4 stopped at family tier
+                if v5_res.species_id is not None and not ep.species_id:
+                    ep.species_id = v5_res.species_id
+                    ep.verdict_tier = "T4_EXACT_SPECIES"
+                    ep.verdict_tier_vi = "T4 — Xác định loài vật liệu (v5+v4)"
+                    disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(
+                        v5_res.name, GROUP_DISPLAY_NAMES.get(v5_res.family_id, (v5_res.name, v5_res.name))
+                    )
+                    ep.verdict_label_en = disp_en
+                    ep.verdict_label_vi = disp_vi
+                    ep.calibrated_reliability = round(max(float(ep.calibrated_reliability), float(v5_res.confidence)), 4)
+                ep.identified_name = v5_res.name
+                ep.engine_source = "v5_identify+v4_physics"
+            elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and v4_canon not in lib_groups:
+                # v4.2.0 matched a class absent from the shipped commercial library (e.g., ATH, TiO2, POM)
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v4_physics_extended"
+            elif not forensics_blocked:
+                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+            else:
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v4_physics_guarded"
         else:
-            ep.identified_name = _ep_current_name()
-            ep.engine_source = "v4_physics_guarded"
+            if ep.verdict_tier == "T3_COMPOSITE_BLEND":
+                # Preserve verified Stage-5.2 composite blends
+                ep.identified_name = _ep_current_name() or v5_res.name
+                ep.engine_source = "v5_identify+v4_composite"
+            elif ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and families_agree(v4_top_fam, v5_res.family_id):
+                # Preserve Vibrational-DOF T2_CHEMICAL_SUBCLASS cap (e.g., broad amorphous Si-O glass) while surfacing v5 evidence
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v5_identify+v4_t2_cap"
+            elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
+                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+            elif ep_named and families_agree(v4_canon, v5_res.family_id):
+                # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs while surfacing v5 evidence
+                ep.identified_name = v5_res.name
+                ep.engine_source = "v5_identify+v4_physics"
+            elif ep_named and v4_canon not in lib_groups:
+                # v4.2.0 matched a class not present in the shipped commercial library (e.g. ATH, TiO2, PU, PC, PTFE)
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v4_physics_extended"
+            elif not ep.self_error_detected and not forensics_blocked:
+                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+            else:
+                ep.identified_name = _ep_current_name()
+                ep.engine_source = "v4_physics_guarded"
     else:
         # v5_identify abstained on the compact shipped library; keep v4.2.0 physics verdict if valid
         ep.identified_name = _ep_current_name()
