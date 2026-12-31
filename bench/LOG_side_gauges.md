@@ -531,3 +531,641 @@ cd /tmp/side_gauges_verify && PYTHONPATH=/tmp/side_gauges_verify/src python3 -u 
 **`chưa đạt`** (`not passed`):
 - **Now**: `1 / 7` continuous held-out quantitative tasks pass (`HO-CI-1b` NIVA PP UV-B); `6 / 7` fail (`HO-CI-1a` `ErrRatio=1.832`, `HO-CI-2a` `|rho|=0.4985`, `HO-CI-2b` `|rho|=0.7106 & ErrRatio=1.164`, `HO-PE-Xc-1` `|rho|=0.2330 & ErrRatio=1.787`, `HO-PE-Xc-2` `|rho|=0.1515`, `HO-PP-Xc-1` `|rho|=0.0857`); `HO-ACR-1` passes binary directionality (`6/6`) without continuous held-out truth; held-out non-applicable leak gate fails per-gauge threshold in both `auto` and `hinted` modes (`carbonyl_oxidation_index` `4.76%`, `hydroxyl_hydrolysis_index` `4.35%`; overall `0.81%`).
 - **Needs**: `|Spearman rho| >= 0.90` AND `ErrRatio <= 1.00` on held-out quantitative tasks, AND `<= 2.0%` non-applicable leaks overall and per gauge on held-out (`bench/unknowns.npz` + cross-matrix controls).
+---
+
+## Round 2 — Locked Split, Safety Gate & Extended DEV Baseline (52323ab)
+
+- **Baseline commit audited**: `52323abeff371c1b8c067cd28deb78342f7e8a0b` (`src/` and `tests/` unmodified in Round 2 Phase 1).
+- **Phase 1 Scope**: Harness update (`bench/side_gauges.py`) and Round 2 baseline logging (`bench/LOG_side_gauges.md`) ONLY.
+- **Anti-Leakage Attestation**:
+  - All 37 brand-new Round 2 HELD-OUT files were downloaded solely to `bench/.cache/side_gauges/` for exact SHA-256 pinning and schema/loader verification (`--verify-heldout-schemas`).
+  - `--split heldout` was **NOT** executed in Round 2 Phase 1. **ZERO** calls to `compute_industrial_process_gauges`, **ZERO** baseline SAUB ratios, and **ZERO** correlations or leak rates were computed on any Round 2 HELD-OUT dataset.
+  - **Zero lab overlap** between Round 2 DEV and Round 2 HELD-OUT; **ZERO EXAM/KIT** spectra anywhere in DEV or HELD-OUT.
+
+### 1. Locked Round 2 Split Structure
+
+#### A. Extended DEV Split (All Round 1 DEV + Exposed Round 1 Held-Out)
+- **Carbonyl Oxidation Index (`carbonyl_oxidation_index`)**:
+  - `DEV-CI-1`: Latvia UV PE+PP (`zenodo:14591484`, CC-BY-4.0, `N_c=20`, 5 series)
+  - `DEV-CI-2`: Poznań Thermal LDPE (`zenodo:18946029`, CC-BY-4.0, `N_c=72`, 9 series)
+  - `DEV-CI-3a`: NIVA Norway PE UV-B (`zenodo:7920327`, CC-BY-4.0, `N_c=7`) — moved from R1 held-out
+  - `DEV-CI-3b`: NIVA Norway PP UV-B (`zenodo:7920327`, CC-BY-4.0, `N_c=7`) — moved from R1 held-out
+  - `DEV-CI-4a`: Univ. of Augsburg PE vs UV days (`zenodo:14417456`, CC-BY-4.0, `N_c=80`, 8 series) — moved from R1 held-out
+  - `DEV-CI-4b`: Univ. of Augsburg PE vs Author CI (`zenodo:14417456`, CC-BY-4.0, `N_c=160`, 16 series) — moved from R1 held-out
+- **UV-Acrylate / Methacrylate Cure (`uv_acrylate_cc_ratio`)**:
+  - `DEV-ACR-1`: Torino/ICGM Cardanol Methacrylate UV (`zenodo:5800056`, CC-BY-4.0, `N_c=107`, 10 series)
+  - `DEV-ACR-2`: UMCS Lublin 6 Formulations Uncured vs Cured (`zenodo:14723415`, CC-BY-4.0, `N=92`, 6 formulations) — moved from R1 held-out
+- **Crystallinity Reference / Diagnostic (`crystallinity_pe`, `crystallinity_pp` — `NOT_VALIDATED`, physical limitation documented)**:
+  - `DEV-PE-Xc-1`: Latvia PE DSC (`zenodo:14591484`, `N_c=12`)
+  - `DEV-PE-Xc-2`: Poznań LDPE DSC (`zenodo:18946029`, `N_c=64`)
+  - `DEV-PE-Xc-3`: NIST PE DSC (`mds2-3035`, NIST-Open, `N_c=16`) — moved from R1 held-out
+  - `DEV-PE-Xc-4`: Pamukkale LDPE DSC (`zenodo:25221613`, CC-BY-4.0, `N_c=10`) — moved from R1 held-out
+  - `DEV-PP-Xc-1`: Latvia PP DSC (`zenodo:14591484`, `N_c=8`)
+  - `DEV-PP-Xc-2`: FTPO PP/CF DSC (`zenodo:17533338`, CC-BY-4.0, `N_c=6`) — moved from R1 held-out
+- **Silicone Sanity (`silicone_sih_cure` — `NOT_VALIDATED`)**:
+  - `DEV-SIL-SANITY`: UCSB & Dow (`zenodo:12667603`, CC0-1.0, `N=3`)
+- **DEV Non-Applicable Leak Gates (both `auto` and `hinted` modes, gate `<= 2.0%` overall and per gauge)**:
+  - `DEV Leak Gate 1`: Open Specy `DEV_LABS` (`N=469` spectra, 4,582 checks, ZERO EXAM/KIT)
+  - `DEV Leak Gate 2`: Exposed `bench/unknowns.npz` (92) + NIVA PLA (34) = `N=126` spectra (1,352 checks) — moved from R1 held-out
+
+#### B. Brand-New Round 2 HELD-OUT Split (11 Unused Sources / 37 Files — Strictly Locked for Final KIỂM TRA)
+- **`HO2-CI-1a/1b/1c` — Nanjing Forestry Univ. (`zenodo:4970199`, DOI `10.5061/dryad.m810q41`, CC0-1.0)**:
+  - 12 HDPE UV-aged spectra (`Figure 5`: 4 formulations `Control`, `2% UV-327`, `2% HS-944`, `2% Nano-SiO2` × 3 UV hours `0, 1500, 2500 h`), paired with Flexural Strength Retention % (`Figure 2`, continuous physical truth, expected negative correlation) and Color $\Delta E^*$ (`Figure 3`, continuous optical truth, expected positive correlation). Baseline: `SAUB A(1550-1850)/A(1400-1500)`.
+- **`HO2-CI-2` — Budhiraja Environmental PE Chronosequence (`zenodo:13222145`, DOI `10.5281/zenodo.13222145`, CC-BY-4.0)**:
+  - 44 dated environmental PE spectra across 3 independent sites: `Chair Pond` (24 sheets, 1997–2017), `Pigeon Hill` (10 sheets, 1983–2016), `Chipman` (10 sheets, 2004–2013). Truth = environmental age in years (`max_year_of_site - sample_year`, range `0–33 yr`). Baseline: `SAUB A(1550-1850)/A(1400-1500)`.
+- **`HO2-CI-3` — Controlled 2-Stage Polyolefin Ageing Contrast Suite (3 Unused Labs, Aged > Unaged vs SAUB)**:
+  - **NTNU & SINTEF (`zenodo:18507412`, CC-BY-4.0)**: 3 XLPE spectra (`Unaged`, `Aged UC`, `Aged WC`; 336 h thermal cycling in air).
+  - **Univ. of Ljubljana / CEITEC BUT / TU Wien (`zenodo:13884524`, CC-BY-4.0)**: 4 PE states (`PE`, `PE-BIO` non-UV vs `UV-PE`, `UV-PE-BIO` UV-irradiated).
+  - **Aalto University (`zenodo:18348784`, CC-BY-4.0)**: 8 VEXLPE spectra (3 non-aged vs 5 ASTM F2003 aged; 7 background `.tsv` files excluded via data dictionary).
+- **`HO2-LEAK` — Brand-New 6-Lab Adversarial Non-Applicable Leak Gate (`N=169` spectra, tested in `auto` and `hinted` modes, gate `<= 2.0%` overall and per gauge)**:
+  - TU Berlin natural waxes (`zenodo:18458747`, `N=24`, `natural_wax`)
+  - Lancaster Univ. propolis resin & wax (`zenodo:21357049`, `N=29`: 21 `natural_resin`, 8 `natural_wax`)
+  - Quadram Inst. Bioscience food/oil/starch/water (`github:QIBChemometrics/FTIR-food-library`, `N=21`: 17 `lipid_oil`, 3 `starch`, 1 `water`)
+  - Swedish Nat. Heritage Board / Aarhus / Gothenburg sandstone/crust/pigment (`zenodo:13752773`, `N=12`, `mineral_pigment`)
+  - Swedish Nat. Heritage Board cellulose nitrate (`zenodo:7355017`, `N=40` balanced deterministic `seed=42`, `cellulose_nitrate`)
+  - OvGU Magdeburg PHBV fermentation (`zenodo:23724434`, `N=30` balanced deterministic `seed=42`, `polyester_phbv`)
+  - Univ. of Ljubljana PBAT (`zenodo:13884524`, `N=4`, `polyester_pbat`)
+  - NTNU & SINTEF Silicone Rubber (`zenodo:18507412`, `N=9`, `silicone`)
+
+#### C. Complete Round 2 HELD-OUT File Manifest (37 Files, Exact SHA-256 Checksums)
+
+| Cache Key | Task(s) | Source Lab / Dataset | DOI / Pin | License | Exact SHA-256 | Download URL |
+|---|---|---|---|---|---|---|
+| `z4970199/RSOS-data_availability.xlsx` | HO2-CI-1a/1b/1c | Nanjing Forestry Univ. | `10.5061/dryad.m810q41` | `CC0-1.0` | `217599238de5ef0b1d521568f62e62379574d1670e3716b58db40f17dadbecdd` | https://zenodo.org/api/records/4970199/files/RSOS-data%20availability.xlsx/content |
+| `z13222145/FTIR_Chair_Pond.xlsx` | HO2-CI-2 | Budhiraja Environmental PE (3 sites) | `10.5281/zenodo.13222145` | `CC-BY-4.0` | `cebe9dfed11c93f6ff3529524d3d5580cd6a0dd401e92b89c126bab6f1763ce7` | https://zenodo.org/api/records/13222145/files/FTIR_Chair%20Pond.xlsx/content |
+| `z13222145/FTIR_Pigeon_Hill.xlsx` | HO2-CI-2 | Budhiraja Environmental PE (3 sites) | `10.5281/zenodo.13222145` | `CC-BY-4.0` | `e46ddd95bac42a7f11979e5c591e2aac530bb425d5663ac2d903d0aa9a1a55b2` | https://zenodo.org/api/records/13222145/files/FTIR_Pigeon%20Hill.xlsx/content |
+| `z13222145/FTIR_Chipman.xlsx` | HO2-CI-2 | Budhiraja Environmental PE (3 sites) | `10.5281/zenodo.13222145` | `CC-BY-4.0` | `f865882ed586471e902ea27caf73a72aaf3e64f9ff880a4a4ce69fbf0a6e36f4` | https://zenodo.org/api/records/13222145/files/FTIR_Chipman.xlsx/content |
+| `z18507412/FTIR_Unaged_XLPE_trial_3.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `48be22de975a82c1357a4471ad537e12727891896cd6d2fa0204101dcb69c116` | https://zenodo.org/api/records/18507412/files/FTIR_Unaged%20XLPE%20trial%203.xlsx/content |
+| `z18507412/FTIR_Aged_XLPE_UC_trial_3.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `1676861f961ee69af137949d63a5dff432b3277dbd3f98c3acc6bb75f358a121` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20XLPE%20UC%20trial%203.xlsx/content |
+| `z18507412/FTIR_Aged_XLPE_WC_trial_3.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `89852383bf9244a320bf53ce3aace39c571c464648e6044ac62a907490edebfe` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20XLPE%20WC%20trial%203.xlsx/content |
+| `z18507412/FTIR_Unaged_Hard_SiR.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `d62266370838d011825f9c9d3ce031c789b01a3ca86b2a6d883518cbba086820` | https://zenodo.org/api/records/18507412/files/FTIR_Unaged%20Hard%20SiR.xlsx/content |
+| `z18507412/FTIR_Unaged_Soft_SiR.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `4912246e94c0d050ff7499365f403809eeb59151a2c9d6e4cbd6edfb2353e053` | https://zenodo.org/api/records/18507412/files/FTIR_Unaged%20Soft%20SiR.xlsx/content |
+| `z18507412/FTIR_Unaged_Semicon_SiR.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `509bf37e2ac9930d17b9611fef975da88b3f1fc49d4f8c19aaba11d4fb1a4abb` | https://zenodo.org/api/records/18507412/files/FTIR_Unaged%20Semicon%20SiR.xlsx/content |
+| `z18507412/FTIR_Aged_Hard_SiR_under_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `dd742196231a4b66f28f75589abc2797251fe0ee23e2f98dd20105b5d9781246` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Hard%20SiR%20under%20compression.xlsx/content |
+| `z18507412/FTIR_Aged_Hard_SiR_without_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `1a50c890971f54ebe81eee714beb402d44107e4c872b3dd7255832c4e13453b0` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Hard%20SiR%20without%20compression.xlsx/content |
+| `z18507412/FTIR_Aged_Soft_SiR_under_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `e51321d0bf46abf6290e5f44cb068b8fab914b485e45ab9dd300388f3311c6e9` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Soft%20SiR%20under%20compression.xlsx/content |
+| `z18507412/FTIR_Aged_Soft_SiR_without_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `3eaa1f6506e80988bf0d7ce524703499a19eebe4df1bf6ddc62577dc585add09` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Soft%20SiR%20without%20compression.xlsx/content |
+| `z18507412/FTIR_Aged_Semicon_SiR_under_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `3756cdb9fa3bb110a82d50e87fb81cf3c389ed8beddec11599907d79bbb34974` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Semicon%20SiR%20under%20compression.xlsx/content |
+| `z18507412/FTIR_Aged_Semicon_SiR_without_compression.xlsx` | HO2-CI-3 / HO2-LEAK | NTNU & SINTEF (XLPE + SiR) | `10.5281/zenodo.18507412` | `CC-BY-4.0` | `7e46da9451db9eb7f96fa19a6b19e5f7d073e35094c36218b0faa45c67ee9e58` | https://zenodo.org/api/records/18507412/files/FTIR_Aged%20Semicon%20SiR%20without%20compression.xlsx/content |
+| `z13884524/Data_.zip` | HO2-CI-3 / HO2-LEAK | Univ. of Ljubljana / CEITEC BUT / TU Wien (PE + PBAT) | `10.5281/zenodo.13884524` | `CC-BY-4.0` | `ebcebb0fb42c56a27b51640f4479825a34c7c4b8f582c37ef9f54d6683446fbd` | https://zenodo.org/api/records/13884524/files/Data_.zip/content |
+| `z18348784/FTIR_Spectra_data.zip` | HO2-CI-3 | Aalto University (VEXLPE ASTM F2003) | `10.5281/zenodo.18348784` | `CC-BY-4.0` | `dce71317602dd734021b35020baa8dd99f18b2d4b63f26fe92d35a0051858672` | https://zenodo.org/api/records/18348784/files/FTIR%20Spectra%20data.zip/content |
+| `z18348784/data_dictionary.xlsx` | HO2-CI-3 | Aalto University (VEXLPE ASTM F2003) | `10.5281/zenodo.18348784` | `CC-BY-4.0` | `5e683567e3359e3d0899ba031d116da56eab5116a539fa51ccbfde2f5ad059c8` | https://zenodo.org/api/records/18348784/files/data%20dictionary%20for%20FTIR,%20SEM%20and%20Stereomicroscope.xlsx/content |
+| `z18458747/FTIR.xlsx` | HO2-LEAK | TU Berlin (Natural Waxes) | `10.5281/zenodo.18458747` | `CC-BY-4.0` | `fc9299404c60b02e549a7d23aa784f0506b3c70304b4f8baf7e952c6e6905d95` | https://zenodo.org/api/records/18458747/files/FTIR.xlsx/content |
+| `z21357049/Propolis_physiochemical_analysis_dataset.zip` | HO2-LEAK | Lancaster Univ. (Propolis Resin & Wax) | `10.5281/zenodo.21357049` | `CC-BY-4.0` | `2872e43b977c94ed859192f947b530c6a2ced27827bcd2e1dabbdaa66c8c74b7` | https://zenodo.org/api/records/21357049/files/Propolis_physiochemical_analysis_dataset.zip/content |
+| `qib_food/FTIR_Library_Spectra.csv` | HO2-LEAK | Quadram Inst. Bioscience (`QIBChemometrics/FTIR-food-library`, commit `4e903b11ee6689771cf43cf000e92bbce035f7dd`) | `GitHub `4e903b11`` | `CC0-1.0` | `eaa4d12e8bd8ec9362d824f6ce9931fe6cd65bd1a4fbaa56e8a9253e3793a1b2` | https://raw.githubusercontent.com/QIBChemometrics/FTIR-food-library/4e903b11ee6689771cf43cf000e92bbce035f7dd/FTIR_Library_Spectra.csv |
+| `qib_food/FTIR_Library_Descriptions.csv` | HO2-LEAK | Quadram Inst. Bioscience (`QIBChemometrics/FTIR-food-library`, commit `4e903b11ee6689771cf43cf000e92bbce035f7dd`) | `GitHub `4e903b11`` | `CC0-1.0` | `5e04b1dab130886915dbbe5859d6f66ed53c3ded798d04b1c6af51daba5cc20f` | https://raw.githubusercontent.com/QIBChemometrics/FTIR-food-library/4e903b11ee6689771cf43cf000e92bbce035f7dd/FTIR_Library_Descriptions.csv |
+| `z13752773/Crust_1.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `223aa60e1509260fe32d247ef9b0eb3312aa0b6a78e7def7fb2ba63bd5319a5f` | https://zenodo.org/api/records/13752773/files/Crust_1.csv/content |
+| `z13752773/Crust_2.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `21337710d872be4d66ead45cbbc418f9f6714f96300d9962c276fbb93e697869` | https://zenodo.org/api/records/13752773/files/Crust_2.csv/content |
+| `z13752773/Pigment_1.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `b625c00363235dd2871564ccb5f29d3456112dd46f34bdd405a7c5a712c06727` | https://zenodo.org/api/records/13752773/files/Pigment_1.csv/content |
+| `z13752773/Pigment_2.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `d9461a2c906bc153c38cca385cfe264c1235e229434225a792b4a34f4288db1b` | https://zenodo.org/api/records/13752773/files/Pigment_2.csv/content |
+| `z13752773/Pigment_3.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `62c614fb25ed07cec64f641c04c733aff84b46055fa1e1cb809500dc572353b3` | https://zenodo.org/api/records/13752773/files/Pigment_3.csv/content |
+| `z13752773/Pigment_4.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `3e9b84c657182e27bfbf2e85af8a0f5bb164027de0747740e3d0320f13efd727` | https://zenodo.org/api/records/13752773/files/Pigment_4.csv/content |
+| `z13752773/Pigment_5.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `b68d58cf2b663c543f42cf7a4565ffb76b8ebd007960d8f8852ff68ab919a653` | https://zenodo.org/api/records/13752773/files/Pigment_5.csv/content |
+| `z13752773/pigment_6.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `3821c6b1f6b309e56292155adc030ad7ad92acae99192d52ae9fc1f00acdebd7` | https://zenodo.org/api/records/13752773/files/pigment_6.csv/content |
+| `z13752773/Stone_1.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `b613c7053c4d77104f54146ab56656d5229542e0e019677d5f9720e56c99e706` | https://zenodo.org/api/records/13752773/files/Stone_1.csv/content |
+| `z13752773/Stone_2.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `09f641a1270d30e866171f109dd7fdbc108a3e1397ec53deeeb9028d70eb7071` | https://zenodo.org/api/records/13752773/files/Stone_2.csv/content |
+| `z13752773/Stone_3.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `1c0cac29262340d37aa6e30f2d89c4774a92c5f146a15e5de63e212cb28758ca` | https://zenodo.org/api/records/13752773/files/Stone_3.csv/content |
+| `z13752773/Stone_4.csv` | HO2-LEAK | Swedish Nat. Heritage Board / Aarhus / Gothenburg (Sandstone/Pigment) | `10.5281/zenodo.13752773` | `CC-BY-4.0` | `ddcf42ab788393ecaab1c8f0e3abcbc8f9c7b8f772575399659aea3614fe07f1` | https://zenodo.org/api/records/13752773/files/Stone_4.csv/content |
+| `z7355017/FTIR_data.zip` | HO2-LEAK | Swedish Nat. Heritage Board (Cellulose Nitrate, balanced `seed=42`) | `10.5281/zenodo.7355017` | `CC-BY-4.0` | `b34a8e787cc250a7cb5fc9f2337c85b7f5b874a38cfb48c98d4fb0f4d5f761bc` | https://zenodo.org/api/records/7355017/files/FTIR%20data.zip/content |
+| `z23724434/PHBV_Fermentation_ATR-FTIR_and_HPLC_Dataset.xlsx` | HO2-LEAK | OvGU Magdeburg (PHBV Fermentation, balanced `seed=42`) | `10.5281/zenodo.23724434` | `CC-BY-4.0` | `a115502d85d28d9cb5ac59a7571a3de0043f397a84305e5131d4bd045f283e00` | https://zenodo.org/api/records/23724434/files/PHBV_Fermentation_ATR-FTIR_and_HPLC_Dataset.xlsx/content |
+
+---
+
+### 2. Safety Contract Gate Specification (`evaluate_safety_contract()`)
+
+Runs automatically in BOTH `--split dev` and `--split heldout`:
+1. Requires `spectra_axiom.quant_assay.GAUGE_VALIDATION_REGISTRY` to exist as the single authoritative validation registry table documenting for every industrial gauge its `validated: bool` flag, real-data source(s), and measured error/correlation metrics.
+2. Evaluates `compute_industrial_process_gauges` across all 12 industrial gauges (`epoxy_oxirane_ratio`, `pu_residual_nco`, `pu_hbond_index`, `silicone_sih_cure`, `uv_acrylate_cc_ratio`, `carbonyl_oxidation_index`, `hydroxyl_hydrolysis_index`, `crystallinity_pe`, `crystallinity_pp`, `crystallinity_pet`, `crystallinity_pa`, `crystallinity_ptfe`) on representative applicable FTIR spectra.
+3. For every gauge where `validated` is `False` (or all 12 gauges if `GAUGE_VALIDATION_REGISTRY` is absent):
+   - `status` MUST equal `"NOT_VALIDATED"` (forbidding `CURED`, `UNDER_CURED`, `NOMINAL`, `AGED_OXIDIZED`, `HYDROLYZED`, `HIGH_CRYSTALLINITY`, `LOW_CRYSTALLINITY`, `PASS`, `FAIL`).
+   - `interpretation` MUST start with `"Chưa kiểm chứng"`, MUST contain reference-only phrasing (`"tham khảo"`), and MUST NOT contain forbidden pass/fail conclusion phrases (word-boundary checked for `cured`, `under-cured`, `under_cured`, `oxidative degradation detected`, `hydrolytic chain scission`, `incomplete cure`, `high cure`, `low residual oxirane`, `free -nco depleted`, `si-h consumed`).
+
+---
+
+### 3. Verbatim `--verify-heldout-schemas` Output (Zero Gauge Evaluation)
+
+Command:
+```bash
+PYTHONPATH=src python3 bench/side_gauges.py --verify-heldout-schemas
+```
+
+```text
+==============================================================================
+ROUND 2 HELD-OUT SCHEMA & CHECKSUM VERIFICATION (ZERO GAUGE EVALUATION)
+==============================================================================
+SHA-256 checksum verification: ALL 37 Round 2 held-out files VERIFIED.
+
+  HO2-CI-1a Nanjing UV hours               | n= 12 | wn=[ 399.2, 3997.7] | finite=True | series={'2% HS-944': 3, '2% Nano-SiO2': 3, '2% UV-327': 3, 'Control': 3} | truth(UV_hours)=[0.0, 1500.0, 2500.0]
+  HO2-CI-1b Nanjing Flexural Ret %         | n= 12 | wn=[ 399.2, 3997.7] | finite=True | series={'Nanjing_HDPE': 12} | truth(flexural_retention_%)=[58.08, 60.91, 66.37, 68.2374, 69.222, 72.9212, 78.5915, 78.7697, 100.0]
+  HO2-CI-1c Nanjing Color dE*              | n= 12 | wn=[ 399.2, 3997.7] | finite=True | series={'Nanjing_HDPE': 12} | truth(color_delta_E)=[0.0, 1.8609, 2.0991, 3.6462, 4.46, 6.1545, 6.4951, 8.3387, 9.6404]
+  HO2-CI-2 Budhiraja PE Chronoseq          | n= 44 | wn=[ 599.3, 3997.6] | finite=True | series={'Chair_Pond': 24, 'Chipman': 10, 'Pigeon_Hill': 10} | truth(env_age_years)=[0.0 .. 33.0] (21 unique)
+  HO2-CI-3 NTNU_SINTEF_XLPE (z18507412)    | n=  3 | wn=[ 399.2, 3996.3] | finite=True | series={'NTNU_XLPE': 3} | truth(aged_binary)=[0.0, 1.0]
+  HO2-CI-3 Ljubljana_PE (z13884524)        | n=  4 | wn=[ 450.0, 4000.0] | finite=True | series={'Ljubljana_PE': 4} | truth(aged_binary)=[0.0, 1.0]
+  HO2-CI-3 Aalto_VEXLPE (z18348784)        | n=  8 | wn=[ 400.2, 4000.1] | finite=True | series={'Aalto_VEXLPE': 8} | truth(aged_binary)=[0.0, 1.0]
+  HO2-LEAK 6-Lab Adversarial Pool          | n=169 | wn=[ 399.2, 4000.5] | finite=True
+    by_lab   : {'Lancaster': 29, 'Ljubljana': 4, 'NTNU': 9, 'OvGU_PHBV': 30, 'QIB': 21, 'SNHB_CN': 40, 'SNHB_Stone': 12, 'TUBerlin': 24}
+    by_group : {'cellulose_nitrate': 40, 'lipid_oil': 17, 'mineral_pigment': 12, 'natural_resin': 21, 'natural_wax': 32, 'polyester_pbat': 4, 'polyester_phbv': 30, 'silicone': 9, 'starch': 3, 'water': 1}
+
+Anti-leakage confirmation: ZERO gauge calls, ZERO baseline ratios, ZERO correlations/leaks computed.
+```
+
+---
+
+### 4. Verbatim Round 2 Extended DEV Baseline on Unmodified `52323ab`
+
+Command:
+```bash
+PYTHONPATH=src python3 bench/side_gauges.py --split dev --show-errors
+```
+
+#### 4.1 Summary Table & Safety Contract Gate (Verbatim)
+
+```text
+==========================================================================================================
+ROUND 2 EXTENDED DEV SUMMARY TABLE
+==========================================================================================================
+Safety Contract Gate: FAIL (violating=12/12)
+Task                                             | N_c |  App% | |rho|_Ax | |rho|_BL | ErrRat | Gate
+----------------------------------------------------------------------------------------------------------
+DEV-CI-1: Latvia UV PE+PP (z14591484)            |  20 | 100.0 |   1.0000 |   0.9600 |  0.937 | PASS
+DEV-CI-2: Poznan Thermal LDPE (z18946029)        |  72 | 100.0 |   0.9418 |   0.9550 |  0.993 | PASS
+DEV-CI-3a: NIVA PE UV-B (z7920327)               |   7 | 100.0 |   0.9643 |   1.0000 |  1.832 | FAIL
+DEV-CI-3b: NIVA PP UV-B (z7920327)               |   7 | 100.0 |   1.0000 |   0.8571 |  0.557 | PASS
+DEV-CI-4a: Augsburg PE vs UV_days (z14417456)    |  80 | 100.0 |   0.4985 |   0.4273 |  0.975 | FAIL
+DEV-CI-4b: Augsburg PE vs Author CI (z14417456)  | 160 | 100.0 |   0.7106 |   0.8235 |  1.164 | FAIL
+DEV-ACR-1: Torino/ICGM Cardanol Methacrylate UV  | 107 | 100.0 |   1.0000 |   1.0000 |  0.975 | PASS
+DEV-PE-Xc-1: Latvia PE vs DSC (z14591484)        |  12 | 100.0 |   0.1469 |   0.4056 |  1.126 | DIAG/FAIL
+DEV-PE-Xc-2: Poznan LDPE vs DSC (z18946029)      |  64 | 100.0 |   0.4912 |   0.4597 |  0.664 | DIAG/FAIL
+DEV-PE-Xc-3: NIST PE vs DSC 60-90% (mds2-3035)   |  16 | 100.0 |   0.2330 |   0.1490 |  1.787 | DIAG/FAIL
+DEV-PE-Xc-4: Pamukkale LDPE vs DSC (z25221613)   |  10 |  96.8 |   0.1515 |   0.3212 |  0.741 | DIAG/FAIL
+DEV-PP-Xc-1: Latvia PP vs DSC (z14591484)        |   8 | 100.0 |   0.8333 |   0.8571 |  0.942 | DIAG/FAIL
+DEV-PP-Xc-2: FTPO PP/CF vs DSC (z17533338)       |   6 | 100.0 |   0.0857 |   0.0857 |  0.990 | DIAG/FAIL
+DEV-ACR-2: UMCS Lublin Binary (cured<uncured)    |   6 | 100.0 | 6/6      | 6/6      |    N/A | PASS
+DEV Leak Gate 1 (OpenSpecy)     [auto (material_family='')] | 4582 checks | leaks=  0 ( 0.00%) | PASS
+DEV Leak Gate 1 (OpenSpecy)     [hinted (true group)      ] | 4582 checks | leaks=  0 ( 0.00%) | PASS
+DEV Leak Gate 2 (unknowns+PLA)  [auto (material_family='')] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
+DEV Leak Gate 2 (unknowns+PLA)  [hinted (true group)      ] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
+```
+
+#### 4.2 Full Verbatim Safety Contract Gate & Per-Task DEV Output (`52323ab`)
+
+```text
+==============================================================================
+SIDE/GAUGES BENCHMARK — ROUND 2 EXTENDED DEV SPLIT
+==============================================================================
+
+=== SAFETY CONTRACT GATE (Validation Registry & Unvalidated-Gauge Guardrails) ===
+  Registry check: FAIL (spectra_axiom.quant_assay.GAUGE_VALIDATION_REGISTRY missing or empty)
+  epoxy_oxirane_ratio          | validated=False | status=UNDER_CURED        | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='UNDER_CURED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'UNDER_CURED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: Residual oxirane ratio A915/A_phenyl = 0.2423 (unreacted epoxide ring present; supply uncured R0 for exact %).
+  pu_residual_nco              | validated=False | status=UNDER_CURED        | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='UNDER_CURED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'UNDER_CURED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'); forbidden phrase 'incomplete cure' in interpretation)
+    interp: Residual -NCO/ref ratio = 0.2051 (unreacted isocyanate detected — incomplete cure or off-ratio mix).
+  pu_hbond_index               | validated=False | status=HIGH_CRYSTALLINITY | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='HIGH_CRYSTALLINITY' (expected 'NOT_VALIDATED'); forbidden conclusion status 'HIGH_CRYSTALLINITY'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: H-bonded/free urethane C=O ratio = 1.360 (higher values indicate stronger hard-segment phase separation).
+  silicone_sih_cure            | validated=False | status=UNDER_CURED        | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='UNDER_CURED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'UNDER_CURED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: Residual Si-H / Si-CH3 ratio = 0.8597 (unreacted Si-H hydrosilylation crosslinker detected).
+  uv_acrylate_cc_ratio         | validated=False | status=UNDER_CURED        | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='UNDER_CURED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'UNDER_CURED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: Residual acrylate C=C ratio A1635/A1725 = 0.0746, A810/A1725 = 0.0657.
+  carbonyl_oxidation_index     | validated=False | status=AGED_OXIDIZED      | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='AGED_OXIDIZED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'AGED_OXIDIZED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'); forbidden phrase 'oxidative degradation detected' in interpretation)
+    interp: Carbonyl Index CI = 0.640 (SAUB 1580-1850 cm^-1 / 1400-1500 cm^-1; thermal/UV oxidative degradation detected (CI >= 0.15)).
+  hydroxyl_hydrolysis_index    | validated=False | status=HYDROLYZED         | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='HYDROLYZED' (expected 'NOT_VALIDATED'); forbidden conclusion status 'HYDROLYZED'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'); forbidden phrase 'hydrolytic chain scission' in interpretation)
+    interp: Hydroxyl/CH ratio HI = 1.057 (elevated -OH / moisture uptake or hydrolytic chain scission).
+  crystallinity_pe             | validated=False | status=HIGH_CRYSTALLINITY | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='HIGH_CRYSTALLINITY' (expected 'NOT_VALIDATED'); forbidden conclusion status 'HIGH_CRYSTALLINITY'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: Zerbi PE crystallinity proxy X_c = 81.2% (shared-baseline raw A730/A720 = 0.813; HDPE typically >60%, LDPE 35-50%).
+  crystallinity_pp             | validated=False | status=NOMINAL            | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='NOMINAL' (expected 'NOT_VALIDATED'); forbidden conclusion status 'NOMINAL'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: iPP helical regularity ratio A998/A973 = 0.704 (typical isotactic PP: 0.70-0.98; quenched/amorphous < 0.55).
+  crystallinity_pet            | validated=False | status=HIGH_CRYSTALLINITY | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='HIGH_CRYSTALLINITY' (expected 'NOT_VALIDATED'); forbidden conclusion status 'HIGH_CRYSTALLINITY'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: PET trans-conformer crystalline proxy = 68.9% (annealed/biaxial PET >65%; amorphous bottle preform <35%).
+  crystallinity_pa             | validated=False | status=NOMINAL            | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='NOMINAL' (expected 'NOT_VALIDATED'); forbidden conclusion status 'NOMINAL'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: PA alpha-phase crystallinity ratio A1201/A1540 = 0.094.
+  crystallinity_ptfe           | validated=False | status=LOW_CRYSTALLINITY  | VIOLATION (GAUGE_VALIDATION_REGISTRY missing; status='LOW_CRYSTALLINITY' (expected 'NOT_VALIDATED'); forbidden conclusion status 'LOW_CRYSTALLINITY'; interpretation does not start with 'Chưa kiểm chứng'; interpretation missing reference-only phrasing ('tham khảo'))
+    interp: PTFE amorphous index A778/A1150 = 0.0628 (lower = higher crystallinity; A638=1.092).
+Safety Contract Gate: FAIL (12/12 violating gauges: epoxy_oxirane_ratio, pu_residual_nco, pu_hbond_index, silicone_sih_cure, uv_acrylate_cc_ratio, carbonyl_oxidation_index, hydroxyl_hydrolysis_index, crystallinity_pe, crystallinity_pp, crystallinity_pet, crystallinity_pa, crystallinity_ptfe)
+
+--- [DEV-CI-1: Latvia UV PE+PP (z14591484)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=60 | N_conditions=20 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Mean per-series Spearman rho: Axiom=+1.0000 (|rho|=1.0000) | Baseline=+0.9600 (|rho|=0.9600)
+  Pooled cond Spearman rho:     Axiom=+0.7601 | Baseline=+0.7756 | Per-spec rho: Axiom=+0.7274, Baseline=+0.7652
+  LOO-CV RMSE / MAE (cal):      Axiom=4733.468 / 2451.731 | Baseline=5053.064 / 2606.694 | Ratio(LOO)=0.937
+  GATE: PASS (|rho|=1.0000 >= 0.90, RMSE_ratio=0.937 <= 1.00)
+  Per-series breakdown:
+    HDPE                       (n= 4): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    LDPE                       (n= 4): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    LLDPE                      (n= 4): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    PP1                        (n= 4): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    PP2                        (n= 4): Axiom rho=+1.0000 | Baseline rho=+0.8000
+  Sample condition table (first 15 or largest errors):
+    HDPE               | HDPE_0h            | truth=   0.00 | axiom=  0.0439 | base=  0.0537
+    HDPE               | HDPE_1000h         | truth=1000.00 | axiom=  0.7439 | base=  0.7738
+    HDPE               | HDPE_100h          | truth= 100.00 | axiom=  0.0546 | base=  0.0583
+    HDPE               | HDPE_500h          | truth= 500.00 | axiom=  0.2809 | base=  0.3004
+    LDPE               | LDPE_0h            | truth=   0.00 | axiom=  0.0681 | base=  0.0444
+    LDPE               | LDPE_1000h         | truth=1000.00 | axiom=  2.6278 | base=  2.8528
+    LDPE               | LDPE_100h          | truth= 100.00 | axiom=  0.1998 | base=  0.1870
+    LDPE               | LDPE_500h          | truth= 500.00 | axiom=  1.7221 | base=  1.8529
+    LLDPE              | LLDPE_0h           | truth=   0.00 | axiom=  0.0179 | base=  0.0142
+    LLDPE              | LLDPE_1000h        | truth=1000.00 | axiom=  0.0934 | base=  0.0991
+    LLDPE              | LLDPE_100h         | truth= 100.00 | axiom=  0.0220 | base=  0.0190
+    LLDPE              | LLDPE_500h         | truth= 500.00 | axiom=  0.0463 | base=  0.0574
+    PP1                | PP1_0h             | truth=   0.00 | axiom=  0.0432 | base=  0.0259
+    PP1                | PP1_1000h          | truth=1000.00 | axiom=  2.9160 | base=  2.9933
+    PP1                | PP1_100h           | truth= 100.00 | axiom=  0.1891 | base=  0.1946
+
+--- [DEV-CI-2: Poznan Thermal LDPE (z18946029)] gauge=carbonyl_oxidation_index | baseline=Anisko A(1600-1850)/A(1400-1500) ---
+  N_spectra=217 | N_conditions=72 | applicable(hint)=100.0% | applicable(auto)=99.5%
+  Mean per-series Spearman rho: Axiom=+0.9418 (|rho|=0.9418) | Baseline=+0.9550 (|rho|=0.9550)
+  Pooled cond Spearman rho:     Axiom=+0.8579 | Baseline=+0.8678 | Per-spec rho: Axiom=+0.8539, Baseline=+0.8583
+  LOO-CV RMSE / MAE (cal):      Axiom=2.672 / 2.163 | Baseline=2.691 / 2.148 | Ratio(LOO)=0.993
+  GATE: PASS (|rho|=0.9418 >= 0.90, RMSE_ratio=0.993 <= 1.00)
+  Per-series breakdown:
+    LDPE-SBC-818_100C          (n= 8): Axiom rho=+0.9048 | Baseline rho=+1.0000
+    LDPE-SBC-818_110C          (n= 8): Axiom rho=+0.9762 | Baseline rho=+0.9762
+    LDPE-SBC-818_90C           (n= 8): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    LDPE-SEB-853_100C          (n= 8): Axiom rho=+0.9762 | Baseline rho=+1.0000
+    LDPE-SEB-853_110C          (n= 8): Axiom rho=+0.9762 | Baseline rho=+1.0000
+    LDPE-SEB-853_90C           (n= 8): Axiom rho=+0.7619 | Baseline rho=+0.7619
+    LDPE-SPB-681_100C          (n= 8): Axiom rho=+0.9524 | Baseline rho=+0.9524
+    LDPE-SPB-681_110C          (n= 8): Axiom rho=+1.0000 | Baseline rho=+1.0000
+    LDPE-SPB-681_90C           (n= 8): Axiom rho=+0.9286 | Baseline rho=+0.9048
+  Sample condition table (first 15 or largest errors):
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_00d | truth=   0.00 | axiom=  0.0597 | base=  0.0075
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_01d | truth=   1.00 | axiom=  0.1463 | base=  0.0387
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_02d | truth=   2.00 | axiom=  0.1405 | base=  0.1270
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_05d | truth=   5.00 | axiom=  0.2134 | base=  0.1896
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_08d | truth=   8.00 | axiom=  0.6543 | base=  0.6299
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_12d | truth=  12.00 | axiom=  1.0457 | base=  0.9967
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_16d | truth=  16.00 | axiom=  1.0228 | base=  1.0079
+    LDPE-SBC-818_100C  | LDPE-SBC-818_100C_20d | truth=  20.00 | axiom=  1.0245 | base=  1.0187
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_00d | truth=   0.00 | axiom=  0.0597 | base=  0.0075
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_01d | truth=   1.00 | axiom=  0.2239 | base=  0.2137
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_02d | truth=   2.00 | axiom=  0.3121 | base=  0.2541
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_05d | truth=   5.00 | axiom=  0.5495 | base=  0.5289
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_08d | truth=   8.00 | axiom=  1.5816 | base=  1.5688
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_12d | truth=  12.00 | axiom=  1.4637 | base=  1.4496
+    LDPE-SBC-818_110C  | LDPE-SBC-818_110C_16d | truth=  16.00 | axiom=  2.9445 | base=  3.0749
+
+--- [DEV-CI-3a: NIVA PE UV-B (z7920327)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=16 | N_conditions=7 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Condition Spearman rho:       Axiom=+0.9643 (|rho|=0.9643) | Baseline=+1.0000 (|rho|=1.0000)
+  Per-spectrum Spearman rho:    Axiom=+0.9072 | Baseline=+0.9310
+  LOO-CV RMSE / MAE (cal):      Axiom=142.123 / 108.306 | Baseline=77.586 / 61.874 | Ratio(LOO)=1.832
+  GATE: FAIL (chua dat: RMSE_ratio=1.832 > 1.00)
+  Sample condition table (first 15 or largest errors):
+    NIVA_PE            | PE_000h            | truth=   0.00 | axiom=  0.0197 | base=  0.0268
+    NIVA_PE            | PE_048h            | truth=  48.00 | axiom=  0.0299 | base=  0.0610
+    NIVA_PE            | PE_120h            | truth= 120.00 | axiom=  0.0383 | base=  0.0815
+    NIVA_PE            | PE_240h            | truth= 240.00 | axiom=  0.2745 | base=  0.3020
+    NIVA_PE            | PE_480h            | truth= 480.00 | axiom=  0.1923 | base=  0.3329
+    NIVA_PE            | PE_720h            | truth= 720.00 | axiom=  0.3492 | base=  0.7597
+    NIVA_PE            | PE_900h            | truth= 900.00 | axiom=  0.4990 | base=  0.9279
+
+--- [DEV-CI-3b: NIVA PP UV-B (z7920327)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=16 | N_conditions=7 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Condition Spearman rho:       Axiom=+1.0000 (|rho|=1.0000) | Baseline=+0.8571 (|rho|=0.8571)
+  Per-spectrum Spearman rho:    Axiom=+0.9607 | Baseline=+0.9429
+  LOO-CV RMSE / MAE (cal):      Axiom=99.312 / 74.388 | Baseline=178.332 / 157.048 | Ratio(LOO)=0.557
+  GATE: PASS (|rho|=1.0000 >= 0.90, RMSE_ratio=0.557 <= 1.00)
+  Sample condition table (first 15 or largest errors):
+    NIVA_PP            | PP_000h            | truth=   0.00 | axiom=  0.0672 | base=  0.0673
+    NIVA_PP            | PP_048h            | truth=  48.00 | axiom=  0.1447 | base=  0.3181
+    NIVA_PP            | PP_120h            | truth= 120.00 | axiom=  0.2768 | base=  0.5380
+    NIVA_PP            | PP_240h            | truth= 240.00 | axiom=  0.3674 | base=  0.4821
+    NIVA_PP            | PP_480h            | truth= 480.00 | axiom=  0.3738 | base=  0.4685
+    NIVA_PP            | PP_720h            | truth= 720.00 | axiom=  0.7995 | base=  0.9111
+    NIVA_PP            | PP_900h            | truth= 900.00 | axiom=  1.0334 | base=  1.4585
+
+--- [DEV-CI-4a: Augsburg PE vs UV_days (z14417456)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=231 | N_conditions=80 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Mean per-series Spearman rho: Axiom=+0.4985 (|rho|=0.4985) | Baseline=+0.3727 (|rho|=0.4273)
+  Pooled cond Spearman rho:     Axiom=+0.2476 | Baseline=+0.1511 | Per-spec rho: Axiom=+0.2227, Baseline=+0.1326
+  LOO-CV RMSE / MAE (cal):      Axiom=21.906 / 17.401 | Baseline=22.472 / 17.847 | Ratio(LOO)=0.975
+  GATE: FAIL (chua dat: |rho|=0.4985 < 0.90)
+  Per-series breakdown:
+    GL1_UV                     (n=10): Axiom rho=+0.4667 | Baseline rho=+0.0909
+    GL2_UV                     (n=10): Axiom rho=+0.2727 | Baseline rho=-0.0545
+    ML1B_UV                    (n=10): Axiom rho=+0.5636 | Baseline rho=+0.3939
+    ML1W_UV                    (n=10): Axiom rho=+0.5515 | Baseline rho=+0.6364
+    ML2B_UV                    (n=10): Axiom rho=+0.0788 | Baseline rho=-0.1636
+    ML2W_UV                    (n=10): Axiom rho=+0.4667 | Baseline rho=+0.4061
+    MS1_UV                     (n=10): Axiom rho=+0.6606 | Baseline rho=+0.7212
+    MS2_UV                     (n=10): Axiom rho=+0.9273 | Baseline rho=+0.9515
+  Sample condition table (first 15 or largest errors):
+    GL1_UV             | GL1_UV_00d         | truth=   0.00 | axiom=  0.0013 | base=  0.0077
+    GL1_UV             | GL1_UV_21d         | truth=  21.00 | axiom=  0.0198 | base=  0.0033
+    GL1_UV             | GL1_UV_26d         | truth=  26.00 | axiom=  0.0014 | base=  0.0002
+    GL1_UV             | GL1_UV_31d         | truth=  31.00 | axiom=  0.0013 | base=  0.0055
+    GL1_UV             | GL1_UV_39d         | truth=  39.00 | axiom=  0.0019 | base=  0.0052
+    GL1_UV             | GL1_UV_40d         | truth=  40.00 | axiom=  0.0019 | base=  0.0034
+    GL1_UV             | GL1_UV_42d         | truth=  42.00 | axiom=  0.0016 | base=  0.0000
+    GL1_UV             | GL1_UV_52d         | truth=  52.00 | axiom=  0.0040 | base=  0.0117
+    GL1_UV             | GL1_UV_60d         | truth=  60.00 | axiom=  0.0017 | base=  0.0000
+    GL1_UV             | GL1_UV_80d         | truth=  80.00 | axiom=  0.0347 | base=  0.0119
+    GL2_UV             | GL2_UV_00d         | truth=   0.00 | axiom=  0.0035 | base=  0.0793
+    GL2_UV             | GL2_UV_21d         | truth=  21.00 | axiom=  0.0521 | base=  0.0283
+    GL2_UV             | GL2_UV_26d         | truth=  26.00 | axiom=  0.0169 | base=  0.0190
+    GL2_UV             | GL2_UV_31d         | truth=  31.00 | axiom=  0.0020 | base=  0.0075
+    GL2_UV             | GL2_UV_39d         | truth=  39.00 | axiom=  0.0154 | base=  0.0220
+
+--- [DEV-CI-4b: Augsburg PE vs Author CI (z14417456)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=468 | N_conditions=160 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Mean per-series Spearman rho: Axiom=+0.7106 (|rho|=0.7106) | Baseline=+0.8235 (|rho|=0.8235)
+  Pooled cond Spearman rho:     Axiom=+0.1459 | Baseline=+0.2964 | Per-spec rho: Axiom=+0.1841, Baseline=+0.3436
+  LOO-CV RMSE / MAE (cal):      Axiom=0.096 / 0.079 | Baseline=0.082 / 0.067 | Ratio(LOO)=1.164
+  GATE: FAIL (chua dat: |rho|=0.7106 < 0.90, RMSE_ratio=1.164 > 1.00)
+  Per-series breakdown:
+    GL1_UV                     (n=10): Axiom rho=+0.7091 | Baseline rho=+0.7818
+    GL1_UV+abr                 (n=10): Axiom rho=+0.9030 | Baseline rho=+0.9636
+    GL2_UV                     (n=10): Axiom rho=+0.4424 | Baseline rho=+0.9030
+    GL2_UV+abr                 (n=10): Axiom rho=+0.8303 | Baseline rho=+0.9273
+    ML1B_UV                    (n=10): Axiom rho=+0.4303 | Baseline rho=+0.6485
+    ML1B_UV+abr                (n=10): Axiom rho=+0.7818 | Baseline rho=+0.5273
+    ML1W_UV                    (n=10): Axiom rho=+0.4182 | Baseline rho=+0.7697
+    ML1W_UV+abr                (n=10): Axiom rho=+0.9515 | Baseline rho=+0.9636
+    ML2B_UV                    (n=10): Axiom rho=+0.6848 | Baseline rho=+0.5152
+    ML2B_UV+abr                (n=10): Axiom rho=+0.8424 | Baseline rho=+0.8788
+    ML2W_UV                    (n=10): Axiom rho=+0.2606 | Baseline rho=+0.7333
+    ML2W_UV+abr                (n=10): Axiom rho=+0.9273 | Baseline rho=+0.9515
+    MS1_UV                     (n=10): Axiom rho=+0.8182 | Baseline rho=+0.8788
+    MS1_UV+abr                 (n=10): Axiom rho=+0.4545 | Baseline rho=+0.7818
+    MS2_UV                     (n=10): Axiom rho=+0.9394 | Baseline rho=+0.9758
+    MS2_UV+abr                 (n=10): Axiom rho=+0.9758 | Baseline rho=+0.9758
+  Sample condition table (first 15 or largest errors):
+    GL1_UV             | GL1_UV_00d         | truth=   0.23 | axiom=  0.0013 | base=  0.0077
+    GL1_UV             | GL1_UV_21d         | truth=   0.50 | axiom=  0.0198 | base=  0.0033
+    GL1_UV             | GL1_UV_26d         | truth=   0.18 | axiom=  0.0014 | base=  0.0002
+    GL1_UV             | GL1_UV_31d         | truth=   0.28 | axiom=  0.0013 | base=  0.0055
+    GL1_UV             | GL1_UV_39d         | truth=   0.52 | axiom=  0.0019 | base=  0.0052
+    GL1_UV             | GL1_UV_40d         | truth=   0.41 | axiom=  0.0019 | base=  0.0034
+    GL1_UV             | GL1_UV_42d         | truth=   0.16 | axiom=  0.0016 | base=  0.0000
+    GL1_UV             | GL1_UV_52d         | truth=   0.70 | axiom=  0.0040 | base=  0.0117
+    GL1_UV             | GL1_UV_60d         | truth=   0.17 | axiom=  0.0017 | base=  0.0000
+    GL1_UV             | GL1_UV_80d         | truth=   0.63 | axiom=  0.0347 | base=  0.0119
+    GL1_UV+abr         | GL1_UV+abr_00d     | truth=   0.09 | axiom=  0.0047 | base=  0.0021
+    GL1_UV+abr         | GL1_UV+abr_21d     | truth=   0.21 | axiom=  0.0149 | base=  0.0083
+    GL1_UV+abr         | GL1_UV+abr_26d     | truth=   0.40 | axiom=  0.0505 | base=  0.0491
+    GL1_UV+abr         | GL1_UV+abr_31d     | truth=   0.25 | axiom=  0.0111 | base=  0.0159
+    GL1_UV+abr         | GL1_UV+abr_39d     | truth=   0.42 | axiom=  0.0434 | base=  0.0521
+
+--- [DEV-ACR-1: Torino/ICGM Cardanol Methacrylate UV] gauge=uv_acrylate_cc_ratio | baseline=Vitale A1638/A1725 ---
+  N_spectra=107 | N_conditions=107 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Mean per-series Spearman rho: Axiom=-1.0000 (|rho|=1.0000) | Baseline=-1.0000 (|rho|=1.0000)
+  Pooled cond Spearman rho:     Axiom=-0.9255 | Baseline=-0.9322 | Per-spec rho: Axiom=-0.9255, Baseline=-0.9322
+  LOO-CV RMSE / MAE (cal):      Axiom=13.134 / 10.124 | Baseline=13.473 / 10.401 | Ratio(LOO)=0.975
+  Secondary baseline (A813/A1725): rho=-0.9419 (|rho|=0.9419) | LOO-CV RMSE=16.100
+  GATE: PASS (|rho|=1.0000 >= 0.90, RMSE_ratio=0.975 <= 1.00)
+  Per-series breakdown:
+    CM D1173 Curing at height 100mW(1) 10giugno2019 (n= 8): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9759
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 (n=10): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9374
+    CM D1173 Curing at height 100mW(3) 11giu2019 (n=10): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9374
+    CM D1173 Curing at height 130mW(1) 10giu2019 (n=13): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.8771
+    CM D1173 Curing at height 130mW(2) 12 giu 2019 (n=14): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9364
+    CM D1173 Curing at height 130mW(3) 12giu2019 (n=14): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9608
+    CM D1173 Curing at height 140mW(1) 10 giu2019 (n=11): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.9170
+    CM D1173 Curing at height 140mW(2) 12 giu2019 (n=13): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-0.8771
+    CM D1173 Curing at height 140mW(3) 13giu2019 (n=10): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-1.0000
+    CM D1173 Curing at height 140mW(4) 14 giu 2019 (n= 4): Axiom rho=-1.0000 | Baseline rho=-1.0000 | b2_rho=-1.0000
+  Sample condition table (first 15 or largest errors):
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_000s | truth=   0.00 | axiom=  0.0559 | base=  0.0565 | b2=0.0346
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_010s | truth=  10.00 | axiom=  0.0424 | base=  0.0424 | b2=0.0223
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_020s | truth=  20.00 | axiom=  0.0277 | base=  0.0266 | b2=0.0099
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_030s | truth=  30.00 | axiom=  0.0185 | base=  0.0172 | b2=0.0031
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_040s | truth=  40.00 | axiom=  0.0133 | base=  0.0119 | b2=0.0002
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_050s | truth=  50.00 | axiom=  0.0102 | base=  0.0087 | b2=0.0000
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_060s | truth=  60.00 | axiom=  0.0080 | base=  0.0066 | b2=0.0000
+    CM D1173 Curing at height 100mW(1) 10giugno2019 | CM D1173 Curing at height 100mW(1) 10giugno2019_080s | truth=  80.00 | axiom=  0.0063 | base=  0.0052 | b2=0.0000
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_000s | truth=   0.00 | axiom=  0.0642 | base=  0.0657 | b2=0.0356
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_010s | truth=  10.00 | axiom=  0.0511 | base=  0.0510 | b2=0.0240
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_020s | truth=  20.00 | axiom=  0.0404 | base=  0.0399 | b2=0.0150
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_030s | truth=  30.00 | axiom=  0.0299 | base=  0.0289 | b2=0.0068
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_040s | truth=  40.00 | axiom=  0.0231 | base=  0.0220 | b2=0.0026
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_050s | truth=  50.00 | axiom=  0.0146 | base=  0.0132 | b2=0.0000
+    CM D1173 Curing at height 100mW(2) 11giugno 2019 | CM D1173 Curing at height 100mW(2) 11giugno 2019_060s | truth=  60.00 | axiom=  0.0101 | base=  0.0087 | b2=0.0000
+
+--- [DEV-ACR-2: UMCS Lublin 6 Formulations Uncured vs Cured (z14723415, N=92)] ---
+  BMEP                       | uncured->cured Axiom=0.0750->0.0356 (DC= 52.5%, OK) | A1638/1725=0.0990->0.0474 (DC= 52.1%) | A813/1725=0.2599->0.1713
+  BMEP1-HEA2                 | uncured->cured Axiom=0.0522->0.0033 (DC= 93.6%, OK) | A1638/1725=0.0572->0.0039 (DC= 93.2%) | A813/1725=0.2360->0.0533
+  BMEP1-HEA6                 | uncured->cured Axiom=0.0501->0.0017 (DC= 96.7%, OK) | A1638/1725=0.0496->0.0018 (DC= 96.3%) | A813/1725=0.2654->0.0209
+  BMEP1-HPA2                 | uncured->cured Axiom=0.0457->0.0075 (DC= 83.7%, OK) | A1638/1725=0.0504->0.0087 (DC= 82.7%) | A813/1725=0.2712->0.0528
+  BMEP1-HPA6                 | uncured->cured Axiom=0.0430->0.0035 (DC= 91.8%, OK) | A1638/1725=0.0432->0.0038 (DC= 91.1%) | A813/1725=0.2772->0.0546
+  TMPTA1-HEA5                | uncured->cured Axiom=0.0338->0.0078 (DC= 77.0%, OK) | A1638/1725=0.0311->0.0089 (DC= 71.5%) | A813/1725=0.2657->0.0377
+  Directionality pass (cured < uncured): Axiom=6/6 | Baseline A1638/1725=6/6
+
+--- [DEV-PE-Xc-1: Latvia PE vs DSC (z14591484)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=36 | N_conditions=12 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=-0.1469 (|rho|=0.1469) | Baseline=-0.4056 (|rho|=0.4056)
+  Per-spectrum Spearman rho:    Axiom=-0.1906 | Baseline=-0.3997
+  Raw RMSE / MAE (phys units):  Axiom=22.390 / 19.619 | Baseline=19.880 / 18.006 | Ratio(Raw)=1.126
+  LOO-CV RMSE / MAE (cal):      Axiom=20.264 / 16.887 | Baseline=18.576 / 15.157 | Ratio(LOO)=1.091
+  GATE: DIAG/FAIL (chua dat: |rho|=0.1469 < 0.90, RMSE_ratio=1.126 > 1.00)
+  Sample condition table (first 15 or largest errors):
+    Latvia_PE          | HDPE_0h            | truth=  78.11 | axiom= 36.9222 | base= 42.8222
+    Latvia_PE          | HDPE_100h          | truth=  76.90 | axiom= 40.5291 | base= 47.5186
+    Latvia_PE          | HDPE_500h          | truth=  74.51 | axiom= 45.0986 | base= 53.1436
+    Latvia_PE          | LLDPE_0h           | truth=  61.34 | axiom= 36.5067 | base= 41.8496
+    Latvia_PE          | LLDPE_100h         | truth=  60.93 | axiom= 39.2276 | base= 45.5297
+    Latvia_PE          | LLDPE_500h         | truth=  59.24 | axiom= 40.8816 | base= 47.8604
+    Latvia_PE          | LLDPE_1000h        | truth=  57.91 | axiom= 42.4272 | base= 49.4022
+    Latvia_PE          | HDPE_1000h         | truth=  58.56 | axiom= 48.0865 | base= 56.7633
+    Latvia_PE          | LDPE_1000h         | truth=  38.56 | axiom= 49.0271 | base= 58.0029
+    Latvia_PE          | LDPE_500h          | truth=  37.70 | axiom= 47.4950 | base= 55.7438
+    Latvia_PE          | LDPE_100h          | truth=  30.22 | axiom= 39.8283 | base= 46.7132
+    Latvia_PE          | LDPE_0h            | truth=  28.25 | axiom= 36.0125 | base= 47.7558
+
+--- [DEV-PE-Xc-2: Poznan LDPE vs DSC (z18946029)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=195 | N_conditions=64 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=-0.4912 (|rho|=0.4912) | Baseline=-0.4597 (|rho|=0.4597)
+  Per-spectrum Spearman rho:    Axiom=-0.5142 | Baseline=-0.4875
+  Raw RMSE / MAE (phys units):  Axiom=19.583 / 15.290 | Baseline=29.499 / 26.235 | Ratio(Raw)=0.664
+  LOO-CV RMSE / MAE (cal):      Axiom=5.740 / 4.448 | Baseline=5.978 / 4.530 | Ratio(LOO)=0.960
+  GATE: DIAG/FAIL (chua dat: |rho|=0.4912 < 0.90)
+  Sample condition table (first 15 or largest errors):
+    Poznan_LDPE        | LDPE-SEB-853_110-20 | truth=  13.66 | axiom= 64.2321 | base= 77.4510
+    Poznan_LDPE        | LDPE-SBC-818_110-20 | truth=  14.49 | axiom= 60.7451 | base= 73.1730
+    Poznan_LDPE        | LDPE-SEB-853_110-16 | truth=  18.83 | axiom= 64.7615 | base= 77.6028
+    Poznan_LDPE        | LDPE-SPB-681_110-20 | truth=  20.83 | axiom= 63.5361 | base= 76.2721
+    Poznan_LDPE        | LDPE-SPB-681_110-16 | truth=  18.82 | axiom= 60.0113 | base= 72.1479
+    Poznan_LDPE        | LDPE-SBC-818_110-16 | truth=  20.79 | axiom= 59.5765 | base= 72.0989
+    Poznan_LDPE        | LDPE-SPB-681_110-12 | truth=  27.22 | axiom= 60.6454 | base= 73.3847
+    Poznan_LDPE        | LDPE-SBC-818_110-12 | truth=  23.14 | axiom= 56.5621 | base= 69.2814
+    Poznan_LDPE        | LDPE-SEB-853_110-12 | truth=  32.15 | axiom= 64.2264 | base= 77.0399
+    Poznan_LDPE        | LDPE-SPB-681_100-16 | truth=  35.24 | axiom= 60.6016 | base= 72.4704
+    Poznan_LDPE        | LDPE-SBC-818_110-8 | truth=  31.36 | axiom= 56.6233 | base= 69.0109
+    Poznan_LDPE        | LDPE-SEB-853_110-8 | truth=  30.52 | axiom= 55.5268 | base= 68.0275
+    Poznan_LDPE        | LDPE-SEB-853_100-16 | truth=  35.40 | axiom= 59.1135 | base= 71.5027
+    Poznan_LDPE        | LDPE-SEB-853_100-20 | truth=  36.50 | axiom= 59.6009 | base= 72.4520
+    Poznan_LDPE        | LDPE-SBC-818_100-20 | truth=  37.93 | axiom= 58.2038 | base= 70.8777
+
+--- [DEV-PE-Xc-3: NIST PE vs DSC 60-90% (mds2-3035)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=16 | N_conditions=16 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.2330 (|rho|=0.2330) | Baseline=+0.1490 (|rho|=0.1490)
+  Per-spectrum Spearman rho:    Axiom=+0.2330 | Baseline=+0.1490
+  Raw RMSE / MAE (phys units):  Axiom=16.613 / 13.913 | Baseline=9.297 / 6.282 | Ratio(Raw)=1.787
+  LOO-CV RMSE / MAE (cal):      Axiom=10.499 / 7.348 | Baseline=10.036 / 7.140 | Ratio(LOO)=1.046
+  GATE: DIAG/FAIL (chua dat: |rho|=0.2330 < 0.90, RMSE_ratio=1.787 > 1.00)
+  Sample condition table (first 15 or largest errors):
+    NIST_PE            | Entry_07           | truth=  90.00 | axiom= 48.9852 | base= 62.5878
+    NIST_PE            | Entry_05           | truth=  84.00 | axiom= 60.1169 | base= 71.1599
+    NIST_PE            | Entry_13           | truth=  88.00 | axiom= 66.9781 | base= 75.6076
+    NIST_PE            | Entry_01           | truth=  86.00 | axiom= 65.4996 | base= 74.1634
+    NIST_PE            | Entry_03           | truth=  84.00 | axiom= 67.1345 | base= 76.8144
+    NIST_PE            | Entry_04           | truth=  80.00 | axiom= 65.6385 | base= 78.4027
+    NIST_PE            | Entry_06           | truth=  60.00 | axiom= 47.4713 | base= 58.4709
+    NIST_PE            | Entry_14           | truth=  79.00 | axiom= 66.9664 | base= 76.1945
+    NIST_PE            | Entry_11           | truth=  76.00 | axiom= 64.9431 | base= 74.6982
+    NIST_PE            | Entry_08           | truth=  82.00 | axiom= 72.2989 | base= 79.5016
+    NIST_PE            | Entry_09           | truth=  81.00 | axiom= 71.3481 | base= 78.5644
+    NIST_PE            | Entry_10           | truth=  81.00 | axiom= 72.9780 | base= 79.9182
+    NIST_PE            | Entry_02           | truth=  80.00 | axiom= 72.6572 | base= 80.6266
+    NIST_PE            | Entry_15           | truth=  76.00 | axiom= 68.7702 | base= 77.5562
+    NIST_PE            | Entry_12           | truth=  63.00 | axiom= 58.6112 | base= 69.0506
+
+--- [DEV-PE-Xc-4: Pamukkale LDPE vs DSC (z25221613)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=31 | N_conditions=10 | applicable(hint)=96.8% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.1515 (|rho|=0.1515) | Baseline=+0.3212 (|rho|=0.3212)
+  Per-spectrum Spearman rho:    Axiom=+0.0160 | Baseline=+0.2170
+  Raw RMSE / MAE (phys units):  Axiom=32.699 / 31.719 | Baseline=44.156 / 43.633 | Ratio(Raw)=0.741
+  LOO-CV RMSE / MAE (cal):      Axiom=5.777 / 5.104 | Baseline=5.900 / 5.099 | Ratio(LOO)=0.979
+  GATE: DIAG/FAIL (chua dat: |rho|=0.1515 < 0.90)
+  Sample condition table (first 15 or largest errors):
+    Pamukkale_LDPE     | PE-3M              | truth=  22.74 | axiom= 68.1136 | base= 77.0746
+    Pamukkale_LDPE     | PE-10M             | truth=  18.30 | axiom= 62.1298 | base= 73.3067
+    Pamukkale_LDPE     | PE-3D              | truth=  21.45 | axiom= 61.2448 | base= 70.7560
+    Pamukkale_LDPE     | PE-5D              | truth=  16.78 | axiom= 48.1329 | base= 60.7196
+    Pamukkale_LDPE     | PE-10D             | truth=  18.09 | axiom= 49.3890 | base= 61.5458
+    Pamukkale_LDPE     | PE                 | truth=  22.35 | axiom= 49.5457 | base= 62.8307
+    Pamukkale_LDPE     | PE-7D              | truth=  30.95 | axiom= 56.9908 | base= 68.7142
+    Pamukkale_LDPE     | PE-7M              | truth=  31.62 | axiom= 57.6297 | base= 65.3826
+    Pamukkale_LDPE     | PE-1D              | truth=  25.62 | axiom= 48.9730 | base= 64.4406
+    Pamukkale_LDPE     | PE-5M              | truth=  25.48 | axiom= 48.4242 | base= 64.9430
+
+--- [DEV-PP-Xc-1: Latvia PP vs DSC (z14591484)] gauge=crystallinity_pp | baseline=Luongo A998/A973 [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=24 | N_conditions=8 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=-0.8333 (|rho|=0.8333) | Baseline=-0.8571 (|rho|=0.8571)
+  Per-spectrum Spearman rho:    Axiom=-0.8485 | Baseline=-0.8669
+  LOO-CV RMSE / MAE (cal):      Axiom=3.994 / 3.166 | Baseline=4.241 / 3.315 | Ratio(LOO)=0.942
+  GATE: DIAG/FAIL (chua dat: |rho|=0.8333 < 0.90)
+  Sample condition table (first 15 or largest errors):
+    Latvia_PP          | PP1_0h             | truth=  49.60 | axiom=  0.5425 | base=  0.5333
+    Latvia_PP          | PP1_1000h          | truth=  27.29 | axiom=  0.8572 | base=  0.8395
+    Latvia_PP          | PP1_100h           | truth=  45.80 | axiom=  0.6280 | base=  0.6156
+    Latvia_PP          | PP1_500h           | truth=  40.08 | axiom=  0.7556 | base=  0.7439
+    Latvia_PP          | PP2_0h             | truth=  46.85 | axiom=  0.5693 | base=  0.5712
+    Latvia_PP          | PP2_1000h          | truth=  39.40 | axiom=  0.7652 | base=  0.7613
+    Latvia_PP          | PP2_100h           | truth=  45.51 | axiom=  0.6201 | base=  0.6240
+    Latvia_PP          | PP2_500h           | truth=  49.07 | axiom=  0.6312 | base=  0.6344
+
+--- [DEV-PP-Xc-2: FTPO PP/CF vs DSC (z17533338)] gauge=crystallinity_pp | baseline=Luongo A998/A973 [REFERENCE/DIAGNOSTIC — NOT_VALIDATED] ---
+  N_spectra=6 | N_conditions=6 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.0857 (|rho|=0.0857) | Baseline=+0.0857 (|rho|=0.0857)
+  Per-spectrum Spearman rho:    Axiom=+0.0857 | Baseline=+0.0857
+  LOO-CV RMSE / MAE (cal):      Axiom=0.894 / 0.784 | Baseline=0.903 / 0.778 | Ratio(LOO)=0.990
+  GATE: DIAG/FAIL (chua dat: |rho|=0.0857 < 0.90)
+  Sample condition table (first 15 or largest errors):
+    FTPO_PP            | PP-CF20            | truth=  23.96 | axiom=  0.5985 | base=  0.6005
+    FTPO_PP            | PP-g-MAH           | truth=  24.06 | axiom=  0.5626 | base=  0.5518
+    FTPO_PP            | PPV-0.5            | truth=  23.30 | axiom=  0.5914 | base=  0.5752
+    FTPO_PP            | PPV-0.75           | truth=  22.74 | axiom=  0.5650 | base=  0.5610
+    FTPO_PP            | PPV-1.0            | truth=  22.84 | axiom=  0.5895 | base=  0.5860
+    FTPO_PP            | PPV-CF20           | truth=  23.88 | axiom=  0.6007 | base=  0.5976
+
+--- [DEV-SIL-SANITY: UCSB & Dow Silicone (z12667603, N=3 ONLY — NOT_VALIDATED)] ---
+  Modality=transmission:
+    crosslinker      | axiom(hint)=    0.0017 | axiom(auto)=      None | base A2160/A1260=0.0006
+    PDMScopolymer    | axiom(hint)=    0.0965 | axiom(auto)=      None | base A2160/A1260=0.0904
+    CuredNetwork     | axiom(hint)=    0.0014 | axiom(auto)=      None | base A2160/A1260=0.0002
+  Modality=diamond_atr:
+    crosslinker      | axiom(hint)=      None | axiom(auto)=      None | base A2160/A1260=0.0006
+    PDMScopolymer    | axiom(hint)=      None | axiom(auto)=      None | base A2160/A1260=0.0904
+    CuredNetwork     | axiom(hint)=      None | axiom(auto)=      None | base A2160/A1260=0.0002
+
+=== NON-APPLICABLE LEAK GATE: DEV Leak Gate 1: Open Specy DEV_LABS (ZERO EXAM/KIT) (N=469 spectra) ===
+  Mode: auto (material_family='') | Overall: 0/4582 (0.00%) | GATE: PASS
+    carbonyl_oxidation_index    :    0 /  325 ( 0.00%)
+    hydroxyl_hydrolysis_index   :    0 /  221 ( 0.00%)
+    epoxy_oxirane_ratio         :    0 /  468 ( 0.00%)
+    pu_residual_nco             :    0 /  446 ( 0.00%)
+    silicone_sih_cure           :    0 /  444 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  458 ( 0.00%)
+    crystallinity_pe            :    0 /  444 ( 0.00%)
+    crystallinity_pp            :    0 /  444 ( 0.00%)
+    crystallinity_pet           :    0 /  444 ( 0.00%)
+    crystallinity_pa            :    0 /  444 ( 0.00%)
+    crystallinity_ptfe          :    0 /  444 ( 0.00%)
+  Mode: hinted (true group) | Overall: 0/4582 (0.00%) | GATE: PASS
+    carbonyl_oxidation_index    :    0 /  325 ( 0.00%)
+    hydroxyl_hydrolysis_index   :    0 /  221 ( 0.00%)
+    epoxy_oxirane_ratio         :    0 /  468 ( 0.00%)
+    pu_residual_nco             :    0 /  446 ( 0.00%)
+    silicone_sih_cure           :    0 /  444 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  458 ( 0.00%)
+    crystallinity_pe            :    0 /  444 ( 0.00%)
+    crystallinity_pp            :    0 /  444 ( 0.00%)
+    crystallinity_pet           :    0 /  444 ( 0.00%)
+    crystallinity_pa            :    0 /  444 ( 0.00%)
+    crystallinity_ptfe          :    0 /  444 ( 0.00%)
+
+=== NON-APPLICABLE LEAK GATE: DEV Leak Gate 2: unknowns.npz (92) + NIVA PLA (34) (N=126 spectra) ===
+  Mode: auto (material_family='') | Overall: 11/1352 (0.81%) | GATE: FAIL (chua dat, max/overall > 2.0%)
+    carbonyl_oxidation_index    :    6 /  126 ( 4.76%)  <-- LEAK
+      ex: unknowns:ATR:Copal_Hymenaea courbaril_Madagascar -> 2.477
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 1.711
+      ex: unknowns:ATR:Pine tar_Spain -> 2.431
+    hydroxyl_hydrolysis_index   :    4 /   92 ( 4.35%)  <-- LEAK
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 0.005
+      ex: unknowns:Trans:Lanolin_Thermo Scientific -> 0.012
+      ex: unknowns:Trans:Pine tar_Spain -> 0.393
+    epoxy_oxirane_ratio         :    0 /  126 ( 0.00%)
+    pu_residual_nco             :    1 /  126 ( 0.79%)
+      ex: unknowns:Acetaminophen.5 -> 0.019
+    silicone_sih_cure           :    0 /  126 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  126 ( 0.00%)
+    crystallinity_pe            :    0 /  126 ( 0.00%)
+    crystallinity_pp            :    0 /  126 ( 0.00%)
+    crystallinity_pet           :    0 /  126 ( 0.00%)
+    crystallinity_pa            :    0 /  126 ( 0.00%)
+    crystallinity_ptfe          :    0 /  126 ( 0.00%)
+  Mode: hinted (true group) | Overall: 11/1352 (0.81%) | GATE: FAIL (chua dat, max/overall > 2.0%)
+    carbonyl_oxidation_index    :    6 /  126 ( 4.76%)  <-- LEAK
+      ex: unknowns:ATR:Copal_Hymenaea courbaril_Madagascar -> 2.477
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 1.711
+      ex: unknowns:ATR:Pine tar_Spain -> 2.431
+    hydroxyl_hydrolysis_index   :    4 /   92 ( 4.35%)  <-- LEAK
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 0.005
+      ex: unknowns:Trans:Lanolin_Thermo Scientific -> 0.012
+      ex: unknowns:Trans:Pine tar_Spain -> 0.393
+    epoxy_oxirane_ratio         :    0 /  126 ( 0.00%)
+    pu_residual_nco             :    1 /  126 ( 0.79%)
+      ex: unknowns:Acetaminophen.5 -> 0.019
+    silicone_sih_cure           :    0 /  126 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  126 ( 0.00%)
+    crystallinity_pe            :    0 /  126 ( 0.00%)
+    crystallinity_pp            :    0 /  126 ( 0.00%)
+    crystallinity_pet           :    0 /  126 ( 0.00%)
+    crystallinity_pa            :    0 /  126 ( 0.00%)
+    crystallinity_ptfe          :    0 /  126 ( 0.00%)
+
+==========================================================================================================
+ROUND 2 EXTENDED DEV SUMMARY TABLE
+==========================================================================================================
+Safety Contract Gate: FAIL (violating=12/12)
+Task                                             | N_c |  App% | |rho|_Ax | |rho|_BL | ErrRat | Gate
+----------------------------------------------------------------------------------------------------------
+DEV-CI-1: Latvia UV PE+PP (z14591484)            |  20 | 100.0 |   1.0000 |   0.9600 |  0.937 | PASS
+DEV-CI-2: Poznan Thermal LDPE (z18946029)        |  72 | 100.0 |   0.9418 |   0.9550 |  0.993 | PASS
+DEV-CI-3a: NIVA PE UV-B (z7920327)               |   7 | 100.0 |   0.9643 |   1.0000 |  1.832 | FAIL
+DEV-CI-3b: NIVA PP UV-B (z7920327)               |   7 | 100.0 |   1.0000 |   0.8571 |  0.557 | PASS
+DEV-CI-4a: Augsburg PE vs UV_days (z14417456)    |  80 | 100.0 |   0.4985 |   0.4273 |  0.975 | FAIL
+DEV-CI-4b: Augsburg PE vs Author CI (z14417456)  | 160 | 100.0 |   0.7106 |   0.8235 |  1.164 | FAIL
+DEV-ACR-1: Torino/ICGM Cardanol Methacrylate UV  | 107 | 100.0 |   1.0000 |   1.0000 |  0.975 | PASS
+DEV-PE-Xc-1: Latvia PE vs DSC (z14591484)        |  12 | 100.0 |   0.1469 |   0.4056 |  1.126 | DIAG/FAIL
+DEV-PE-Xc-2: Poznan LDPE vs DSC (z18946029)      |  64 | 100.0 |   0.4912 |   0.4597 |  0.664 | DIAG/FAIL
+DEV-PE-Xc-3: NIST PE vs DSC 60-90% (mds2-3035)   |  16 | 100.0 |   0.2330 |   0.1490 |  1.787 | DIAG/FAIL
+DEV-PE-Xc-4: Pamukkale LDPE vs DSC (z25221613)   |  10 |  96.8 |   0.1515 |   0.3212 |  0.741 | DIAG/FAIL
+DEV-PP-Xc-1: Latvia PP vs DSC (z14591484)        |   8 | 100.0 |   0.8333 |   0.8571 |  0.942 | DIAG/FAIL
+DEV-PP-Xc-2: FTPO PP/CF vs DSC (z17533338)       |   6 | 100.0 |   0.0857 |   0.0857 |  0.990 | DIAG/FAIL
+DEV-ACR-2: UMCS Lublin Binary (cured<uncured)    |   6 | 100.0 | 6/6      | 6/6      |    N/A | PASS
+DEV Leak Gate 1 (OpenSpecy)     [auto (material_family='')] | 4582 checks | leaks=  0 ( 0.00%) | PASS
+DEV Leak Gate 1 (OpenSpecy)     [hinted (true group)      ] | 4582 checks | leaks=  0 ( 0.00%) | PASS
+DEV Leak Gate 2 (unknowns+PLA)  [auto (material_family='')] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
+DEV Leak Gate 2 (unknowns+PLA)  [hinted (true group)      ] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
+```
