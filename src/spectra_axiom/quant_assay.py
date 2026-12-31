@@ -1146,15 +1146,15 @@ def _apply_validation_guard(
 _CI_ALLOWED_TOKS = frozenset({
     "pe", "hdpe", "ldpe", "lldpe", "polyethylene", "pp", "polypropylene", "polyolefin",
     "ps", "polystyrene", "styrenic", "epdm", "sbr", "sbs", "nbr", "abs", "san",
-    "elastomer", "diene", "pvc", "rigid", "rubber", "pib", "butyl", "wax",
+    "elastomer", "diene", "pvc", "rigid", "rubber", "pib", "butyl",
 })
 
 _CI_BLOCKED_TOKS = frozenset({
     "pet", "pbt", "pen", "par", "lcp", "pmma", "pc", "polycarbonate", "polyester", "acrylate", "acrylic",
     "methacrylate", "pu", "polyurethane", "urethane", "tpu", "pa", "pa6", "pa66", "pa12", "nylon", "polyamide",
     "eva", "pvac", "pla", "pva", "pvoh", "alkyd", "polyimide", "pi", "pei", "phthalate", "plasticizer",
-    "plasticized", "phenolic", "ppo", "epoxy", "carboxylate", "stearate", "soap", "lipid", "oil", "cellulose",
-    "starch", "sugar", "protein", "melamine", "urea", "silicone", "pdms", "inorganic", "silicate", "carbonate",
+    "plasticized", "phenolic", "ppo", "epoxy", "carboxylate", "stearate", "soap", "lipid", "oil", "wax", "fat", "resin",
+    "cellulose", "starch", "sugar", "protein", "melamine", "urea", "silicone", "pdms", "inorganic", "silicate", "carbonate",
     "caco3", "alumina", "hydroxide", "ptfe", "pvdf", "fkm", "fluoropolymer", "polysulfone", "psu", "pes", "peek",
 })
 
@@ -1172,15 +1172,158 @@ _HI_NATIVE_OH_NH_BLOCKED = frozenset({
     "pa", "pa6", "pa66", "pa12", "nylon", "polyamide", "pu", "polyurethane", "urethane", "tpu",
     "pva", "pvoh", "pvb", "peg", "peo", "glycol", "polyether",
     "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate", "cotton", "linen", "wood", "lignin",
+    "wax", "fat", "resin", "lipid", "oil",
     "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "silk", "wool", "keratin", "chitin", "melamine", "urea",
     "hydroxide", "ath", "alumina", "inorganic", "mineral", "oxide", "silicate", "silica", "quartz", "talc", "kaolinite", "clay",
     "mica", "feldspar", "opal", "corundum", "hematite", "goethite", "rutile", "glass", "ceramic",
     "carbonate", "caco3", "calcite", "aragonite", "dolomite", "magnesite",
     "sulfate", "gypsum", "barite", "anhydrite", "phosphate", "fluorite", "sulfur", "salt", "metal",
     "unknown", "nonpolymer", "ood",
-    "ptfe", "fep", "pvdf", "fkm", "fluoro", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes",
+    "ptfe", "fep", "pvdf", "fkm", "fluoro", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes", "peek",
     "silicone", "pdms", "siloxane",
 })
+
+
+def _has_positive_polyolefin_fingerprint(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    y_max: float,
+    *,
+    max_oh_ratio: float = 0.25,
+) -> tuple[bool, str]:
+    """Positive vibrational-spectroscopy detector for polyethylene (PE) or isotactic polypropylene (iPP).
+
+    Built strictly from group-frequency vibrational physics (zero material-name rules) so auto-mode
+    aging gauges (CI and HI) fire ONLY when positive polyolefin backbone bands are present and
+    ester-wax / triglyceride / terpene-resin / aromatic / mineral interfering modes are absent.
+
+    Returns ``(is_polyolefin, matched_class)`` where ``matched_class`` is ``"PE"``, ``"iPP"``, or ``""``.
+    """
+    if y_max <= 1e-6:
+        return False, ""
+    yn = y / y_max
+
+    def _mx(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(np.max(yn[m])) if np.any(m) else 0.0
+
+    def _bh(lo: float, hi: float) -> float:
+        _, h = _band_area(wn, yn, valid, lo, hi)
+        return float(h)
+
+    def _pk(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(wn[m][int(np.argmax(yn[m]))]) if np.any(m) else 0.0
+
+    # Aliphatic C-H stretching (CH3 asym 2955, CH2 asym 2918, CH3 sym 2870, CH2 sym 2850) & bending (1465, 1376)
+    y2955 = _mx(2945.0, 2970.0)
+    y2918 = _mx(2905.0, 2932.0)
+    y2850 = _mx(2838.0, 2862.0)
+    y2870 = _mx(2862.0, 2882.0)
+    y1465 = _mx(1445.0, 1482.0)
+    h1465 = _bh(1435.0, 1485.0)
+    y1376 = _mx(1365.0, 1388.0)
+    h1376 = _bh(1355.0, 1398.0)
+
+    # Shared non-polyolefin functional-group vetoes:
+    # - Inorganic carbonate matrix (broad 1415 cm^-1 CO3^2- dominating CH2 1465 cm^-1; preserves minor CaCO3 filler)
+    # - Amide II (1515-1565 cm^-1), carboxylate/soap (1525-1595 cm^-1)
+    # - Localized aromatic/olefinic/terpene C=C stretch (1580-1665 cm^-1)
+    # - Native -OH/-NH stretch (3150-3600 cm^-1), carboxylic acid dimer O-H oop (915-965 cm^-1)
+    # - Native carbonyl matrix (h_co >= 0.45 * y_max)
+    h_oh = _bh(3150.0, 3600.0)
+    h_am2 = _bh(1515.0, 1565.0)
+    h_ar_cc = _bh(1580.0, 1665.0)
+    h_carb875 = _bh(855.0, 892.0)
+    y1415 = _mx(1390.0, 1435.0)
+    is_inorganic_carbonate = (y1415 > 1.15 * max(y1465, 1e-6) and y1415 >= 0.15) or (
+        h_carb875 >= 0.25 and y1415 >= 0.70 * max(y1465, 1e-6)
+    )
+    h_co = _bh(1685.0, 1765.0)
+    pk_co = _pk(1685.0, 1765.0)
+    y1735 = _mx(1728.0, 1758.0)
+    y1715 = _mx(1700.0, 1726.0)
+    h1165_est = _bh(1145.0, 1195.0)
+    h1240_est = _bh(1205.0, 1280.0)
+    h1000_1135 = _bh(1000.0, 1135.0)
+    h_acid940 = _bh(915.0, 965.0)
+    h_coo_soap = _bh(1525.0, 1595.0)
+
+    if (
+        is_inorganic_carbonate
+        or h_am2 >= 0.10
+        or h_ar_cc >= 0.065
+        or h_oh >= max_oh_ratio
+        or h_coo_soap >= 0.15
+        or h_acid940 >= 0.12
+        or h_co >= 0.45
+    ):
+        return False, ""
+
+    # --- Positive Detector A: Polyethylene (PE: HDPE / LDPE / LLDPE) ---
+    # Requires CH2 stretching doublet (2918 & 2850) dominating CH3 (2955), CH2 scissor (1462-1473),
+    # weak CH3 umbrella bend (1376), mandatory long-chain (CH2)_n rocking (710-740 when covered),
+    # and absence of aliphatic ester-wax / triglyceride / acetate C=O (1726-1760) + C-O-C (1145-1280).
+    has_720_coverage = bool(np.any(valid & (wn <= 705.0)))
+    y720 = _mx(710.0, 740.0)
+    h720 = _bh(700.0, 750.0)
+    looks_ester_wax_or_triglyceride = (
+        (h_co >= 0.06 or y1735 >= 0.10)
+        and pk_co >= 1726.0
+        and y1735 >= 1.08 * max(y1715, 1e-6)
+        and (h1165_est >= 0.035 or h1240_est >= 0.045)
+    )
+    looks_non_pe_fingerprint = (
+        looks_ester_wax_or_triglyceride
+        or h1240_est >= 0.08
+        or h1165_est >= 0.14
+        or h1000_1135 >= 0.35
+    )
+    is_pe_pos = (
+        y2918 >= 0.35
+        and y2850 >= 0.25
+        and y2955 <= 0.42 * y2918
+        and y1465 >= 0.18
+        and h1465 >= 0.12
+        and y1376 <= 0.32
+        and (not has_720_coverage or (y720 >= 0.16 and h720 >= 0.10))
+        and (not looks_non_pe_fingerprint)
+    )
+    if is_pe_pos:
+        return True, "PE"
+
+    # --- Positive Detector B: Isotactic Polypropylene (iPP) ---
+    # Requires CH3 (2952) + CH2 (2918) + CH3 sym (2870), strong 1456 & dominant 1376 cm^-1 CH3 umbrella,
+    # mandatory isotactic helical triad (973, 998, 1167 cm^-1), and clean non-iPP fingerprint.
+    h973 = _bh(960.0, 985.0)
+    h998 = _bh(987.0, 1009.0)
+    h1167 = _bh(1152.0, 1182.0)
+    looks_ester_on_pp = (
+        (h_co >= 0.10 or y1735 >= 0.15)
+        and pk_co >= 1732.0
+        and y1735 >= 1.25 * max(y1715, 1e-6)
+        and h1240_est >= 0.08
+    )
+    is_ipp_pos = (
+        y2955 >= 0.22
+        and y2918 >= 0.40
+        and y2870 >= 0.15
+        and y1465 >= 0.20
+        and h1465 >= 0.12
+        and y1376 >= 0.22
+        and h1376 >= 0.12
+        and h973 >= 0.035
+        and h998 >= 0.025
+        and h1167 >= 0.018
+        and h1000_1135 < 0.20
+        and h1240_est < 0.15
+        and (not looks_ester_on_pp)
+    )
+    if is_ipp_pos:
+        return True, "iPP"
+
+    return False, ""
 
 
 def compute_industrial_process_gauges(
@@ -1277,12 +1420,21 @@ def compute_industrial_process_gauges(
     sigma_n = max(float(getattr(spec, "sigma_noise", 0.0) or 0.0), 1e-6)
     m_nco = valid & (wn >= 2240.0) & (wn <= 2298.0)
     pk_nco = float(wn[m_nco][int(np.argmax(y[m_nco]))]) if np.any(m_nco) else 0.0
+    m_ur_co = valid & (wn >= 1690.0) & (wn <= 1755.0)
+    y_ur_co = float(np.max(y[m_ur_co])) if np.any(m_ur_co) else 0.0
+    m_am1_ar = valid & (wn >= 1640.0) & (wn <= 1672.0)
+    y_am1_ar = float(np.max(y[m_am1_ar])) if np.any(m_am1_ar) else 0.0
+    has_urethane_co = (
+        h_co_all >= 0.08 * y_max
+        and y_ur_co >= 0.12 * y_max
+        and y_ur_co >= y_am1_ar  # Reject aromatic amide I (1645-1668 cm^-1) dominating urethane C=O
+    )
     is_pu_auto = (
         (not has_hint)
         and h_nco > 0.06 * y_max
         and h_nco >= 8.0 * sigma_n
         and (2256.0 <= pk_nco <= 2285.0)  # Reject PAN nitrile (2242-2246) & CO2 shoulder (>2290)
-        and (h_co_all >= 0.08 * y_max or h_pu_ar >= 0.08 * y_max or h_am2 >= 0.05 * y_max)
+        and has_urethane_co
     )
     is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or is_pu_auto
     if is_pu and pu_ref_area > 1e-6:
@@ -1444,14 +1596,12 @@ def compute_industrial_process_gauges(
     if has_hint:
         is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and (h_ch2_sc >= 0.12 * y_max) and (h_ch >= 0.15 * y_max)
     else:
+        is_polyolefin_ci, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.25)
         is_ci_ok = (
-            h_ch >= 0.35 * y_max
-            and h_ch2_sc >= 0.20 * y_max
+            is_polyolefin_ci
             and (not looks_native_carbonyl)
-            and h_oh < 0.20 * y_max
-            and h_ester_co < 0.25 * y_max
-            and h_am2 < 0.10 * y_max
-            and h_co_ox < 0.45 * y_max
+            and h_ch >= 0.30 * y_max
+            and h_ch2_sc >= 0.12 * y_max
         )
 
     if is_ci_ok and a_ch2_sc > 1e-6:
@@ -1494,28 +1644,13 @@ def compute_industrial_process_gauges(
         hi_ok = has_real_ch_ref and is_hi_allowed_hint
     else:
         a_ch_n, h_ch_n = _band_area(wn, y, valid, 2840.0, 2970.0)
-        _, h_ether_inorg = _band_area(wn, y, valid, 980.0, 1150.0)
-        _, h_carb875 = _band_area(wn, y, valid, 855.0, 892.0)
-        m_1415 = valid & (wn >= 1390.0) & (wn <= 1435.0)
-        y_1415 = float(np.max(y[m_1415])) if np.any(m_1415) else 0.0
-        m_1465 = valid & (wn >= 1445.0) & (wn <= 1480.0)
-        y_1465 = float(np.max(y[m_1465])) if np.any(m_1465) else 0.0
-        is_carb_like = (h_carb875 >= 0.05 * y_max) or (y_1415 > 1.15 * y_1465 and y_1415 >= 0.15 * y_max)
-        _, h_coo_soap = _band_area(wn, y, valid, 1525.0, 1595.0)
+        is_polyolefin_hi, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.35)
         hi_ok = (
-            h_ch_n >= 0.30 * y_max
+            is_polyolefin_hi
+            and (not looks_native_carbonyl)
+            and h_ch_n >= 0.30 * y_max
             and a_ch_n > 1e-3
             and h_ch_n >= 8.0 * sigma_n
-            and h_ch2_sc >= 0.15 * y_max
-            and y_1465 >= 0.18 * y_max
-            and (not is_carb_like)
-            and (not looks_native_carbonyl)
-            and h_ether_inorg < 0.35 * y_max
-            and h_ester_co < 0.30 * y_max
-            and h_am2 < 0.12 * y_max
-            and h_coo_soap < 0.15 * y_max
-            and h_oh < 0.45 * y_max
-            and h_acid_940 < 0.12 * y_max
         )
     if hi_ok:
         hi = a_oh / a_ch

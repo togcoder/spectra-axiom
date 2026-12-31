@@ -1212,14 +1212,43 @@ DEV Leak Gate 2 (unknowns+PLA)  [hinted (true group)      ] | 1352 checks | leak
 
 | CI Task | Before (`flank 1580-1850`) | After (`plain SAUB 1550-1850`) | Delta |
 |---|---:|---:|---:|
-| DEV-CI-1: Latvia UV PE+PP (`z14591484`) | `\|rho\|=1.0000`, `ErrRat=0.937` (PASS) | `\|rho\|=0.9600`, `ErrRat=1.000` (**PASS**) | `-0.0400` / `+0.063` (exact SAUB parity) |
-| DEV-CI-2: Poznan Thermal LDPE (`z18946029`) | `\|rho\|=0.9418`, `ErrRat=0.993` (PASS) | `\|rho\|=0.9418`, `ErrRat=1.065` (FAIL vs Anisko `1600-1850`) | `0.0000` / `+0.072` |
-| DEV-CI-3a: NIVA PE UV-B (`z7920327`) | `\|rho\|=0.9643`, `ErrRat=1.832` (FAIL) | `\|rho\|=1.0000`, `ErrRat=1.000` (**PASS**) | **`+0.0357` / `-0.832` (RMSE `142.1 -> 77.6`)** |
-| DEV-CI-3b: NIVA PP UV-B (`z7920327`) | `\|rho\|=1.0000`, `ErrRat=0.557` (PASS) | `\|rho\|=0.8571`, `ErrRat=1.000` (FAIL; per-spec `0.9429`) | `-0.1429` / `+0.443` (exact SAUB parity) |
-| DEV-CI-4a: Augsburg PE vs UV_days (`z14417456`) | `\|rho\|=0.4985`, `ErrRat=0.975` (FAIL) | `\|rho\|=0.4273`, `ErrRat=1.000` (FAIL) | `-0.0712` / `+0.025` (exact SAUB parity) |
-| DEV-CI-4b: Augsburg PE vs Author CI (`z14417456`) | `\|rho\|=0.7106`, `ErrRat=1.164` (FAIL) | `\|rho\|=0.8235`, `ErrRat=0.996` (FAIL, `ErrRat <= 1.00`) | **`+0.1129` / `-0.168` (RMSE `0.096 -> 0.082`)** |
+| DEV-CI-1: Latvia UV PE+PP (`z14591484`) | `|rho|=1.0000`, `ErrRat=0.937` (PASS) | `|rho|=0.9600`, `ErrRat=1.000` (**PASS**) | `-0.0400` / `+0.063` (exact SAUB parity) |
+| DEV-CI-2: Poznan Thermal LDPE (`z18946029`) | `|rho|=0.9418`, `ErrRat=0.993` (PASS) | `|rho|=0.9418`, `ErrRat=1.065` (FAIL vs Anisko `1600-1850`) | `0.0000` / `+0.072` |
+| DEV-CI-3a: NIVA PE UV-B (`z7920327`) | `|rho|=0.9643`, `ErrRat=1.832` (FAIL) | `|rho|=1.0000`, `ErrRat=1.000` (**PASS**) | **`+0.0357` / `-0.832` (RMSE `142.1 -> 77.6`)** |
+| DEV-CI-3b: NIVA PP UV-B (`z7920327`) | `|rho|=1.0000`, `ErrRat=0.557` (PASS) | `|rho|=0.8571`, `ErrRat=1.000` (FAIL; per-spec `0.9429`) | `-0.1429` / `+0.443` (exact SAUB parity) |
+| DEV-CI-4a: Augsburg PE vs UV_days (`z14417456`) | `|rho|=0.4985`, `ErrRat=0.975` (FAIL) | `|rho|=0.4273`, `ErrRat=1.000` (FAIL) | `-0.0712` / `+0.025` (exact SAUB parity) |
+| DEV-CI-4b: Augsburg PE vs Author CI (`z14417456`) | `|rho|=0.7106`, `ErrRat=1.164` (FAIL) | `|rho|=0.8235`, `ErrRat=0.996` (FAIL, `ErrRat <= 1.00`) | **`+0.1129` / `-0.168` (RMSE `0.096 -> 0.082`)** |
 | Safety Contract Gate | PASS (`0/12`) | **PASS (`0/12`)** | `0` |
 | DEV Leak Gate 1 / Gate 2 | `0/4582` (PASS) / `11/1352` (FAIL) | `0/4582` (PASS) / `11/1352` (FAIL) | `0` |
 | `pytest -q` | `193 passed` (+2 env) | `193 passed` (+2 env) | `0` regressions |
 
 - **Decision**: **KEPT** — simpler zero-hyperparameter published Almond et al. (2020) SAUB standard directly fixes the NIVA PE `1.832 -> 1.000` and Augsburg Author CI `1.164 -> 0.996` (`|rho|` `+0.1129`) failures without overfitting custom flank parameters.
+
+## Round 2 Experiment 3 — Positive Vibrational-Physics Polyolefin & Urethane Auto-Gating
+- **Hypothesis:** Replacing permissive negative-veto auto-mode gates for `carbonyl_oxidation_index` and `hydroxyl_hydrolysis_index` with a positive vibrational-spectroscopy polyolefin fingerprint detector (`_has_positive_polyolefin_fingerprint`, requiring positive PE `2918/2850/1465/720 cm^-1` or iPP `2952/2918/2870/1456/1376/973/998/1167 cm^-1` backbone bands alongside general aliphatic ester-wax/triglyceride `1726–1760 + 1145–1280 cm^-1`, terpene/aromatic `1580–1665 cm^-1`, and inorganic carbonate exclusions), removing `"wax"` from `_CI_ALLOWED_TOKS` (adding generic `"wax"`, `"fat"`, `"resin"` to blocked lists with zero substance-name rules), and requiring dominant urethane `C=O` (`1690–1755 cm^-1 >= 1640–1672 cm^-1`) on `pu_residual_nco` auto-mode will eliminate DEV Leak Gate 2 leaks while preserving `>= 95%` DEV polyolefin auto-applicability.
+- **Prediction:** DEV Leak Gate 2 drops from `11/1352 (0.81%, FAIL)` to `0/1352 (0.00%, PASS)` in both auto and hinted modes; DEV Leak Gate 1 stays `0/4582 (0.00%, PASS)`; all 6 DEV polyolefin aging cohorts maintain `>= 95%` auto-applicability; Open Specy DEV pure PE/PP auto-recall stays high (`>= 80%`).
+- **Measured DEV Results (Before `91fa617` -> After Exp 3):**
+  - **Safety Contract Gate:** `PASS (0/12 violations, 14 registry entries)` -> `PASS (0/12 violations, 14 registry entries)`
+  - **DEV Leak Gate 1 (Open Specy `DEV_LABS`, N=469):**
+    - Auto (`material_family=''`): `0/4582 (0.00%, PASS)` -> `0/4582 (0.00%, PASS)`
+    - Hinted (`true group`): `0/4582 (0.00%, PASS)` -> `0/4582 (0.00%, PASS)`
+  - **DEV Leak Gate 2 (`unknowns.npz` 92 + `NIVA PLA` 34, N=126):**
+    - Auto (`material_family=''`): `11/1352 (0.81%, FAIL)` -> **`0/1352 (0.00%, PASS)`**
+      - `carbonyl_oxidation_index`: `6/126 (4.76%)` -> `0/126 (0.00%)`
+      - `hydroxyl_hydrolysis_index`: `4/92 (4.35%)` -> `0/92 (0.00%)`
+      - `pu_residual_nco`: `1/126 (0.79%)` -> `0/126 (0.00%)`
+    - Hinted (`true group`): `11/1352 (0.81%, FAIL)` -> **`0/1352 (0.00%, PASS)`**
+  - **DEV Polyolefin Auto-Applicability (`material_family=''`):**
+    - `DEV-CI-1` Latvia UV PE+PP (`z14591484`, N=60): `100.0%` -> **`100.0%`** (`|rho|=0.9600`, `ErrRat=1.000`, PASS)
+    - `DEV-CI-2` Poznan Thermal LDPE (`z18946029`, N=217): `99.5%` -> **`100.0%`** (`|rho|=0.9418`, `ErrRat=1.065`)
+    - `DEV-CI-3a` NIVA PE UV-B (`z7920327`, N=16): `100.0%` -> **`100.0%`** (`|rho|=1.0000`, `ErrRat=1.000`, PASS)
+    - `DEV-CI-3b` NIVA PP UV-B (`z7920327`, N=16): `100.0%` -> **`100.0%`** (`|rho|=0.8571`, `ErrRat=1.000`)
+    - `DEV-CI-4a` Augsburg PE UV_days (`z14417456`, N=231): `100.0%` -> **`100.0%`** (`|rho|=0.4273`, `ErrRat=1.000`)
+    - `DEV-CI-4b` Augsburg PE Author CI (`z14417456`, N=468): `100.0%` -> **`100.0%`** (`|rho|=0.8235`, `ErrRat=0.996`)
+  - **Open Specy `DEV_LABS` True-Positive Auto-Recall Sanity Check (pure PE/PP, `material_family=''`):**
+    - Pure PE (`N=3591`): auto CI recall `2892/3591 (80.5%)`, auto HI recall `2892/3591 (80.5%)`
+    - Pure PP (`N=1122`): auto CI recall `1017/1122 (90.6%)`, auto HI recall `982/1122 (87.5%)`
+  - **Quantitative Stability:** Zero regression on all CI, UV-acrylate (`|rho|=1.0000, ErrRat=0.975`; UMCS `6/6`), and PE/PP crystallinity (untouched) benchmarks.
+  - **Anti-Leakage Audit:** Zero substance-name rules in `src/spectra_axiom/quant_assay.py`; `bench/side_gauges.py` untouched (`0` diff lines vs `ff362c0`); `--split heldout` never executed.
+  - **Unit Tests:** Added 4 Round 2 physics tests in `tests/test_side_gauges.py` (registry/guard contract, plain SAUB immunity to `1600 cm^-1` shoulder + styrenic shift, positive polyolefin auto-gating vs ester wax/triglyceride/terpene resin, and urethane `C=O` auto-gating vs aromatic amide overtone).
+- **Decision:** **KEPT**
