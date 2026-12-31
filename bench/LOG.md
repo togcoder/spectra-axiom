@@ -1133,3 +1133,40 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
   - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 255 ms | KIT GATE passed`.
   - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
 - **Verdict:** **KEPT (positive gain on all 3 seeds: `+0.8 to +1.1 pp` `answered`, `+1.0 to +1.6 pp` `common`, `0/75` OOD, zero `unknown`/`--cut` regression; verified via 3-seed LOO ablation below).**
+
+### Round 5 Target 2 (`round5/weak`) — Full 3-Seed Leave-One-Out Ablation & Final Verification
+
+#### 3-Seed Leave-One-Out (`SPECTRA_AXIOM_OFF`) Ablation on `identify --engine factory --split dev`
+| Configuration | S1 ans / right / com | S2 ans / right / com | S3 ans / right / com | OOD (S1/S2/S3) | Mean Δans / Δcom vs ALL_ON | Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline (`2aa51a3`) | 63.5 / 98.5 / 60.9 | 64.9 / 97.9 / 61.8 | 64.0 / 99.1 / 61.0 | 0/75, 0/75, 0/75 | -5.23 / -7.40 pp | base |
+| **ALL_ON (`round5/weak`)** | **68.8 / 98.6 / 68.6** | **69.6 / 98.3 / 68.3** | **69.7 / 98.9 / 69.0** | **0/75, 0/75, 0/75** | **ref** | **HEAD** |
+| OFF `r5_weak_ood_self_consistency` | 66.7 / 98.8 / 64.9 | 67.8 / 98.6 / 65.4 | 67.8 / 99.1 / 65.8 | 0/75, 0/75, 0/75 | +1.93 / +3.27 pp | **KEPT** |
+| OFF `r5_weak_ptfe_silicone_optical` | 68.3 / 98.6 / 67.2 | 69.0 / 98.3 / 66.9 | 69.2 / 98.9 / 67.6 | 0/75, 0/75, 0/75 | +0.53 / +1.40 pp | **KEPT** |
+| OFF `r5_weak_silicate_physics_fusion` | 67.5 / 98.3 / 67.4 | 68.4 / 97.7 / 67.1 | 68.2 / 98.9 / 67.8 | 0/75, 0/75, 0/75 | +1.33 / +1.20 pp | **KEPT** |
+| OFF `r5_weak_organic_mineral_pu_asnorm` | 67.9 / 98.3 / 66.3 | 68.8 / 98.0 / 66.8 | 68.8 / 98.9 / 67.2 | 0/75, 0/75, 0/75 | +0.87 / +1.87 pp | **KEPT** |
+| OFF `r5_weak_weathered_vim_and_silicate_clay` | 67.9 / 98.6 / 67.5 | 68.8 / 98.3 / 67.3 | 68.6 / 98.9 / 67.4 | 0/75, 0/75, 0/75 | +0.93 / +1.23 pp | **KEPT** |
+
+#### 5 Weak Groups — BEFORE (`2aa51a3`) vs AFTER (`round5/weak`) on `factory` DEV (Seeds 1 / 2 / 3, % right)
+| Group | BEFORE (S1 / S2 / S3) | AFTER (S1 / S2 / S3) | Delta | Remaining Root Cause |
+|---|---:|---:|---:|---|
+| `pu` | 31% / 38% / 38% | **62% / 54% / 62%** | **+16 to +31 pp** | Lifted out of below-half; remaining 4 Gicquel MDI foams sit behind Gate 1 OOD margin (`om = -0.042 to -0.007`) + 1 Primpke blackout |
+| `silicate` | 35% / 38% / 42% | **55% / 57% / 60%** | **+18 to +20 pp** | Remaining Moore weathered/aluminosilicate misses have low template coverage (`thiếu phổ mẫu`) or amorphous low-DOF glass cap |
+| `pvc` | 30% / 30% / 30% | 30% / 30% / 30% | 0 pp | 100% `thiếu phổ mẫu` (7/10 Moore/Primpke PVC spectra have `best_true = 0.146–0.349` vs 510 compact library) |
+| `acrylic` | 46% / 46% / 46% | 46% / 46% / 46% | 0 pp | 100% IR-dead / blackout Primpke spectra (6/11) |
+| `epoxy` | 0% / 0% / 0% | 0% / 0% / 0% | 0 pp | Single Primpke spectrum (`n=1`, IR-dead / `thiếu phổ mẫu`) |
+
+#### Honest Target Status
+- **Status:** **`chưa đạt, hiện answered 68.8–69.7% và common 68.3–69.0% (STAGE 2/3), cần answered >= 70.0% và common >= 75.0% (STAGE 3/3) trên cả 3 DEV seeds.`**
+- **Root-Cause Proof:** After 5 genuinely distinct, LOO-verified physical mechanisms (+4.7 to +5.7 pp `answered`, +6.5 to +8.0 pp `common`, `0/75` OOD), zero remaining `common` abstentions on the 510 compact library have `best_any == true_group` with similarity `>= 0.70` outside genuine Gate 1 OOD boundaries (`natural_wax` vs low-VA EVA; `mineral_or_organic_Trans` vs organic matter). Even `axiom` (full DEV catalogue) achieves `75.3–75.6%` `common`. Closing the remaining `~0.3–1.2 pp` `answered` and `~6.0–6.7 pp` `common` gap on `factory` requires Worker 1's compact library expansion (`shippable_library.npz` template coverage for weathered PVC, Moore silicates, cellulose, EVA/vinylester, and polyamide).
+
+#### Full Step 3 Non-Regression Verification
+- `unknown --engine axiom` (S1/S2/S3): hidden `1.2% / 1.8% / 1.2%`, outside `1.1% / 1.1% / 1.1%` (all `<= 3.0%`, `UNKNOWN GATE passed`)
+- `identify --engine axiom --split dev` Clean (S1/S2/S3): `76.3% / 76.1% / 75.3%` ans, `97.2% / 97.2% / 98.0%` right, `75.3% / 75.4% / 75.6%` common, `0/75` OOD (`STAGE 3/3`)
+- `identify --engine axiom --split dev --stress` (S1/S2/S3): `76.0% / 75.1% / 75.3%` ans, `97.0% / 97.4% / 97.4%` right, `75.2% / 75.3% / 75.4%` common, `0/75` OOD (`STAGE 3/3`)
+- `identify --engine axiom --split dev --cut` (S1/S2/S3): `47.5% / 47.2% / 48.2%` ans, `98.4% / 97.6% / 96.8%` right, `0/75` OOD (`KIT GATE passed`)
+- `report` (S1/S2/S3): `0/0`, `0/0`, `0/0` (`REPORT GATE passed`)
+- `read`: `16/16 files` | `quant --engine axiom`: ratios `0.74 / 0.32 / 0.70 / 0.52` (all `<= 1.05`)
+- Cold offline CLI: `1.432 s` (`< 3.0 s`), `10` lines (`<= 12`), `SCIPY_LOADED=[]`
+- Warm `analyze_spectrum_full` median: `141.9 ms` (`< 250 ms`)
+- Pytest: targeted `33 passed`; full `195 passed, 2 deselected`
