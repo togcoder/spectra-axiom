@@ -49,8 +49,92 @@ def _shift_array(y: np.ndarray, shift_cm1: float, step: float = LAB_GRID_STEP) -
     return np.interp(idx - shift_cm1 / step, idx, y, left=0.0, right=0.0)
 
 
-def _explain_wavenumber_vi(wn: float) -> str:
-    """Concise plain-Vietnamese chemical hint for a diverging wavenumber peak."""
+def _explain_wavenumber_vi(wn: float, context_wns: list[float] | None = None) -> str:
+    """Concise plain-Vietnamese chemical hint with multi-band confirmation and honest abstention."""
+    abstain = "Vùng dấu vân tay đặc thù (cần đối chiếu cấu tử)"
+    if context_wns is not None:
+        pks = list(context_wns)
+
+        def _has(lo: float, hi: float) -> bool:
+            return any(lo <= p <= hi for p in pks)
+
+        has_broad_oh = _has(3180.0, 3580.0)
+        has_sio = _has(980.0, 1120.0)
+        # Phyllosilicate M-OH stretches MUST be confirmed by Si-O (980-1120); guards against atmospheric H2O spikes
+        if 3665.0 <= wn <= 3685.0 and has_sio:
+            return "Mg–OH sắc (Bột tan Talc)"
+        if 3685.0 < wn <= 3705.0 and has_sio:
+            return "Al–OH / Mg(OH)₂ (Kaolin / MgO hút ẩm)"
+        if 3615.0 <= wn <= 3635.0 and has_sio:
+            return "Al–OH lớp (Bột khoáng Mica / Upilex)"
+        # O-H / N-H broad stretch
+        if 3200.0 <= wn <= 3580.0:
+            return "Nhóm O–H / N–H (Ẩm, cồn, cellulose, polyamide, epoxy)"
+        # =C-H / aromatic C-H (3000-3090): cis-alkene 3000-3022 without broad OH water wing; 3025-3090 needs ring stretch
+        if 3000.0 <= wn <= 3022.0 and not has_broad_oh:
+            return "C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)"
+        if 3022.0 < wn <= 3090.0 and (_has(1585.0, 1620.0) or _has(1485.0, 1520.0)):
+            return "C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)"
+        # Aliphatic C-H (2842-2970): require complete hydrocarbon quartet (>=2 C-H + 1450-1475 + 715-735)
+        ch_pks = [p for p in pks if 2842.0 <= p <= 2970.0]
+        has_full_aliphatic = (
+            len(ch_pks) >= 2
+            and (max(ch_pks) - min(ch_pks) >= 25.0)
+            and _has(1450.0, 1475.0)
+            and _has(715.0, 735.0)
+        )
+        if 2842.0 <= wn <= 2970.0 and has_full_aliphatic:
+            return "C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)"
+        # Nitrile / Isocyanate (2225-2285): reject when broad silent-region baseline ripples appear
+        if 2225.0 <= wn <= 2285.0 and not (_has(1810.0, 2200.0) or _has(2400.0, 2790.0)):
+            return "C≡N Nitrile (ABS/NBR) hoặc N=C=O Isocyanate tự do (Keo PU)"
+        # Carbonyls
+        if 1760.0 <= wn <= 1795.0:
+            return "C=O Carbonate / Anhydride / Imide (PC, Polyimide)"
+        if 1705.0 <= wn <= 1758.0:
+            return "C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)"
+        if 1675.0 <= wn < 1705.0:
+            return "C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)"
+        # Amide I / C=C / Water bend (1620-1668): require Amide II, O-H, or methacrylate =CH2 partner
+        if 1620.0 <= wn <= 1668.0 and (_has(1515.0, 1575.0) or has_broad_oh or _has(805.0, 825.0)):
+            return "C=C chưa đóng rắn (1638 cm⁻¹) hoặc Amide I / Nước (1640–1655 cm⁻¹)"
+        # Aromatic C=C (1585-1618) / Amide II (1485-1555): require partner
+        has_arom_pair = (_has(1585.0, 1620.0) or _has(1485.0, 1520.0)) and (
+            sum(1 for lo, hi in [(1585.0, 1620.0), (1485.0, 1520.0), (690.0, 712.0), (735.0, 770.0), (815.0, 845.0), (3025.0, 3090.0)] if _has(lo, hi)) >= 2
+        )
+        if 1585.0 <= wn <= 1618.0 and has_arom_pair:
+            return "Vòng thơm C=C (1600) hoặc Muối kim loại COO⁻ (1580)"
+        if 1485.0 <= wn <= 1555.0 and (has_arom_pair or _has(1620.0, 1675.0)):
+            return "Vòng thơm (1495/1510) hoặc Amide II (1540)"
+        # Carbonate (1395-1475 & 865-885): require full carbonate pair or full aliphatic quartet
+        has_carb = _has(1395.0, 1480.0) and _has(865.0, 885.0)
+        if 1395.0 <= wn <= 1475.0 and (has_carb or has_full_aliphatic):
+            return "CaCO₃ (1420 rộng) hoặc Biến dạng CH₂/CH₃ (1455–1465)"
+        if 865.0 <= wn <= 885.0 and has_carb:
+            return "CaCO₃ đá vôi (đỉnh kim 875 cm⁻¹)"
+        # Silicone Si-CH3 (1245-1272): require Si-O-Si / Si-C or aromatic partner
+        if 1245.0 <= wn <= 1272.0 and (_has(1000.0, 1110.0) or _has(780.0, 820.0) or has_arom_pair):
+            return "Si–CH₃ sắc (Dầu/Cao su Silicone PDMS) hoặc C–O Aryl"
+        # Ester C-O / PTFE C-F (1140-1245): require ester C=O (1726-1758) or CF2 (500-650), and not lone matrix C-O
+        if 1140.0 <= wn <= 1245.0 and (_has(1726.0, 1758.0) or _has(500.0, 650.0)):
+            return "C–O Ester / C–F Teflon / S=O Sulfone"
+        # Carbohydrate C-O-C / Silicate Si-O (980-1140): require second C-O peak, glycosidic 840-950, O-H,
+        # or phyllosilicate M-OH/665 bend; guard against lone sulfoxide (1018-1048 + 1675-1725 carbonyl)
+        coc_pks = [p for p in pks if 980.0 <= p <= 1160.0]
+        has_two_coc = len(coc_pks) >= 2 and (max(coc_pks) - min(coc_pks) >= 30.0)
+        has_ox_only = _has(1675.0, 1725.0) and not has_broad_oh and not has_two_coc
+        if 980.0 <= wn <= 1140.0 and not has_ox_only and (
+            has_two_coc or _has(840.0, 950.0) or has_broad_oh or _has(3615.0, 3705.0) or _has(655.0, 680.0)
+        ):
+            return "Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy"
+        # Phenyl ring out-of-plane (690-712): require aromatic ring stretch
+        if 690.0 <= wn <= 712.0 and has_arom_pair:
+            return "Vòng Phenyl đơn thế (Styrene / PS / ABS / SBR tại 700 cm⁻¹)"
+        # C-Cl PVC (600-645): require partner
+        if 600.0 <= wn <= 645.0 and (_has(680.0, 700.0) or _has(1245.0, 1265.0)):
+            return "Liên kết C–Cl (Nhựa PVC / phụ gia chống cháy Clo)"
+        return abstain
+
     ranges = [
         (3665.0, 3685.0, "Mg–OH sắc (Bột tan Talc)"),
         (3685.0, 3705.0, "Al–OH / Mg(OH)₂ (Kaolin / MgO hút ẩm)"),
@@ -81,7 +165,7 @@ def _explain_wavenumber_vi(wn: float) -> str:
     for lo, hi, desc in ranges:
         if lo <= wn <= hi:
             return desc
-    return "Vùng dấu vân tay đặc thù (cần đối chiếu cấu tử)"
+    return abstain
 
 
 @dataclass
@@ -264,6 +348,7 @@ def subtract_reference_spectrum(
         distance=6,
     )
     top_res_peaks: list[dict[str, Any]] = []
+    all_res_wns = [round(float(grid[i]), 1) for i in pks]
     for idx in sorted(pks, key=lambda i: float(res_pos[i]), reverse=True)[:6]:
         w_val = round(float(grid[idx]), 1)
         z_pk = round(float(res_pos[idx] / max(res_sig, 1e-5)), 2)
@@ -273,7 +358,7 @@ def subtract_reference_spectrum(
                 "absorbance": round(float(res_pos[idx]), 4),
                 "z_score": z_pk,
                 "glrt_significant": bool(z_pk >= 5.0),
-                "hint_vi": _explain_wavenumber_vi(w_val),
+                "hint_vi": _explain_wavenumber_vi(w_val, context_wns=all_res_wns),
             }
         )
 
@@ -675,6 +760,7 @@ def compare_spectra(
         h_thr = max(0.02, 5.0 * sig_eff_norm)
         p_thr = max(0.012, 3.0 * sig_eff_norm)
         pks, _ = find_peaks(sig, height=h_thr, prominence=p_thr, distance=6)
+        ctx_wns = [round(float(grid[i]), 1) for i in pks]
         out: list[dict[str, Any]] = []
         for idx in sorted(pks, key=lambda i: float(sig[i]), reverse=True)[:5]:
             w_val = round(float(grid[idx]), 1)
@@ -684,7 +770,7 @@ def compare_spectra(
                     "wavenumber_cm1": w_val,
                     "delta_norm": round(float(sig[idx]), 3),
                     "z_score": z_pk,
-                    "hint_vi": _explain_wavenumber_vi(w_val),
+                    "hint_vi": _explain_wavenumber_vi(w_val, context_wns=ctx_wns),
                     "direction": direction_tag,
                 }
             )

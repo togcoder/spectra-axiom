@@ -32,20 +32,25 @@ from scipy.signal import find_peaks
 from spectra_axiom.opus_io import Spectrum
 
 
-# Lightweight local chemical clue table for isolated trace-contaminant residual peaks
+# Universal Mid-IR vibrational group-frequency clue table (used with multi-band confirmation in _clue_for_peak)
 _TRACE_CLUE_BANDS: list[tuple[str, str, list[tuple[float, float]]]] = [
     ("silicone_pdms", "Silicone / PDMS (Si-CH3 / Si-O-Si)", [(1250.0, 1272.0), (1000.0, 1110.0), (780.0, 820.0)]),
-    ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)", [(1718.0, 1755.0), (1230.0, 1295.0), (1100.0, 1190.0)]),
-    ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)", [(1695.0, 1732.0)]),
-    ("amide_slip_agent", "Amide / Erucamide / Oleamide Slip Agent (Amide I/II)", [(1625.0, 1665.0), (1530.0, 1570.0), (3250.0, 3380.0)]),
-    ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)", [(3200.0, 3600.0), (1625.0, 1655.0)]),
-    ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)", [(1390.0, 1480.0), (865.0, 885.0), (705.0, 720.0)]),
-    ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)", [(980.0, 1120.0), (655.0, 680.0)]),
-    ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)", [(2220.0, 2255.0)]),
-    ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)", [(2245.0, 2285.0)]),
-    ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue", [(1590.0, 1620.0), (1490.0, 1520.0), (690.0, 710.0)]),
-    ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)", [(1140.0, 1230.0)]),
-    ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)", [(1060.0, 1195.0), (605.0, 645.0)]),
+    ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)", [(1722.0, 1758.0), (1230.0, 1295.0), (1100.0, 1195.0)]),
+    ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)", [(1685.0, 1732.0)]),
+    ("amide_slip_agent", "Amide / Protein / Slip Agent (Amide I/II)", [(1625.0, 1675.0), (1515.0, 1575.0)]),
+    ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)", [(3180.0, 3600.0)]),
+    ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)", [(1390.0, 1480.0), (866.0, 886.0), (705.0, 720.0)]),
+    ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)", [(980.0, 1120.0), (3665.0, 3690.0), (655.0, 682.0), (775.0, 805.0)]),
+    ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)", [(2220.0, 2252.0)]),
+    ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)", [(2255.0, 2285.0)]),
+    ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue", [(1585.0, 1620.0), (1488.0, 1520.0), (690.0, 710.0), (735.0, 770.0), (815.0, 845.0), (3025.0, 3090.0)]),
+    ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)", [(1140.0, 1230.0), (500.0, 650.0)]),
+    ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)", [(1060.0, 1195.0), (600.0, 645.0)]),
+    ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)", [(3000.0, 3022.0), (960.0, 978.0)]),
+    ("carbohydrate_polysaccharide", "Carbohydrate / Starch / Sugar (C-O-C / C-O)", [(985.0, 1160.0), (840.0, 950.0)]),
+    ("sulfoxide_aging", "Sulfoxide Oxidative Aging (S=O)", [(1018.0, 1048.0)]),
+    ("aliphatic_hydrocarbon", "Aliphatic Hydrocarbon (CH2/CH3)", [(2845.0, 2965.0), (1450.0, 1475.0), (1370.0, 1388.0)]),
+    ("organochlorine_pvc", "Organochlorine / PVC (C-Cl)", [(605.0, 645.0), (680.0, 700.0), (1245.0, 1265.0)]),
 ]
 
 
@@ -334,19 +339,169 @@ def _matched_filter_glrt(
     return z_best, w_best
 
 
-def _clue_for_peak(wn_cm1: float, all_peak_wns: list[float]) -> tuple[str, str]:
-    """Return best spectroscopic functional-group clue for a trace anomaly peak."""
-    best_id = "unassigned_trace_band"
-    best_lbl = f"Unknown Trace Band (~{wn_cm1:.0f} cm^-1)"
-    best_hits = 0
-    for cid, label, windows in _TRACE_CLUE_BANDS:
-        if any(lo <= wn_cm1 <= hi for lo, hi in windows):
-            hits = sum(1 for lo, hi in windows if any(lo <= p <= hi for p in all_peak_wns))
-            if hits > best_hits:
-                best_hits = hits
-                best_id = cid
-                best_lbl = label
-    return best_id, best_lbl
+def _clue_for_peak(
+    wn_cm1: float,
+    all_peak_wns: list[float],
+    *,
+    peak_heights: dict[float, float] | None = None,
+) -> tuple[str, str]:
+    """Return spectroscopically confirmed functional-group clue for a trace anomaly peak, or abstain honestly.
+
+    Multi-band chemical families (silicone, ester, amide, carbonate, silicate, aromatic, PTFE, sulfate,
+    carbohydrate, sulfoxide, organochlorine, aliphatic) require obligatory diagnostic anchor + partner
+    confirmation so single ambiguous fingerprint peaks never hallucinate industrial labels.
+    """
+    abstain = ("unassigned_trace_band", f"Unknown Trace Band (~{wn_cm1:.0f} cm^-1)")
+    pks = list(all_peak_wns) if all_peak_wns else [wn_cm1]
+
+    def _has_band(lo: float, hi: float) -> bool:
+        return any(lo <= p <= hi for p in pks)
+
+    def _in(lo: float, hi: float) -> bool:
+        return lo <= wn_cm1 <= hi
+
+    # 1. Silicone / PDMS: obligatory sharp Si-CH3 (1250-1272) + partner (Si-O-Si 1000-1110 OR Si-C 780-820)
+    has_pdms = _has_band(1250.0, 1272.0) and (_has_band(1000.0, 1110.0) or _has_band(780.0, 820.0))
+    if has_pdms and (_in(1250.0, 1272.0) or _in(1000.0, 1110.0) or _in(780.0, 820.0)):
+        return ("silicone_pdms", "Silicone / PDMS (Si-CH3 / Si-O-Si)")
+
+    # 2. Carbonate mineral (CaCO3): obligatory CO3^2- antisym stretch (1390-1480) + sharp out-of-plane bend (866-886)
+    has_carb = _has_band(1390.0, 1480.0) and _has_band(866.0, 886.0)
+    if has_carb and (_in(1390.0, 1480.0) or _in(866.0, 886.0) or _in(705.0, 720.0)):
+        return ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)")
+
+    # 3. Ester / Phthalate / Plasticizer: obligatory ester C=O (1726-1758) + C-O partner (1100-1295),
+    #    OR isolated high-frequency saturated ester C=O (1736-1758). Never solely from C-O without C=O,
+    #    and do not override lower-wavenumber oxidized ketone/acid carbonyls (1685-1725).
+    has_ester_pair = _has_band(1726.0, 1758.0) and _has_band(1100.0, 1295.0)
+    if has_ester_pair and (_in(1726.0, 1758.0) or _in(1100.0, 1295.0)):
+        return ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)")
+    if _in(1736.0, 1758.0):
+        return ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)")
+
+    # 4. Oxidation Carbonyl (ketone / carboxylic acid / conjugated aldehyde C=O: 1685-1735 cm^-1)
+    if _in(1685.0, 1735.0):
+        return ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)")
+
+    # 5. Amide / Protein / Slip Agent: obligatory Amide I (1625-1675) + Amide II (1515-1575)
+    #    (Never solely from 1635 water bend or 1635+3300 liquid water pair!)
+    has_amide = _has_band(1625.0, 1675.0) and _has_band(1515.0, 1575.0)
+    if has_amide and (_in(1625.0, 1675.0) or _in(1515.0, 1575.0)):
+        return ("amide_slip_agent", "Amide / Protein / Slip Agent (Amide I/II)")
+
+    # 6. Aromatic ring: obligatory ring C=C stretch (1585-1620 OR 1488-1520) + >=2 distinct aromatic windows
+    arom_windows = [
+        (1585.0, 1620.0),
+        (1488.0, 1520.0),
+        (690.0, 710.0),
+        (735.0, 770.0),
+        (815.0, 845.0),
+        (3025.0, 3090.0),
+    ]
+    has_ring_stretch = _has_band(1585.0, 1620.0) or _has_band(1488.0, 1520.0)
+    arom_hits = sum(1 for lo, hi in arom_windows if _has_band(lo, hi))
+    if has_ring_stretch and arom_hits >= 2 and any(_in(lo, hi) for lo, hi in arom_windows):
+        return ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue")
+
+    # 7. Alkene / Unsaturated Lipid: sharp cis-=C-H stretch (3000-3022) without aromatic ring stretch
+    #    or broad liquid-water O-H wing (3180-3580), or trans-C=C (960-978) confirmed by 3000-3022/1645-1665
+    has_broad_oh = _has_band(3180.0, 3580.0)
+    if _in(3000.0, 3022.0) and not has_ring_stretch and not has_broad_oh:
+        return ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)")
+    if _in(960.0, 978.0) and (_has_band(3000.0, 3022.0) or _has_band(1645.0, 1665.0)):
+        return ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)")
+
+    # 8. Silicate / Talc / Silica: Si-O (980-1120) + true phyllosilicate partner:
+    #    substantive M-OH (3615-3705, not a tiny vapor/baseline-edge ripple) OR silicate bend (655-680),
+    #    excluding carbohydrate/glycosidic signatures (840-950).
+    has_glycosidic = _has_band(840.0, 950.0)
+    moh_pks = [p for p in pks if 3615.0 <= p <= 3705.0]
+    sio_pks = [p for p in pks if 980.0 <= p <= 1120.0]
+    edge_pks = [p for p in pks if p >= 3800.0]
+    has_mineral_oh = False
+    if moh_pks and sio_pks and not has_glycosidic:
+        if peak_heights is not None:
+            h_moh = max((float(peak_heights.get(p, 0.0)) for p in moh_pks), default=0.0)
+            h_sio = max((float(peak_heights.get(p, 0.0)) for p in sio_pks), default=0.0)
+            h_edge = max((float(peak_heights.get(p, 0.0)) for p in edge_pks), default=0.0)
+            if h_moh >= 0.08 * h_sio and h_moh > h_edge:
+                has_mineral_oh = True
+        else:
+            has_mineral_oh = not edge_pks
+    has_mineral_bend = _has_band(655.0, 680.0) and not has_glycosidic and not has_broad_oh
+    has_mineral_partner = has_mineral_oh or has_mineral_bend
+    if has_mineral_partner and sio_pks and not has_pdms:
+        if _in(980.0, 1120.0) or _in(3615.0, 3705.0) or _in(655.0, 680.0):
+            return ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)")
+
+    # 9. Fluoropolymer / PTFE: C-F stretch (1140-1230) + CF2 wag/rock (500-650)
+    if _has_band(1140.0, 1230.0) and _has_band(500.0, 650.0):
+        if _in(1140.0, 1230.0) or _in(500.0, 650.0):
+            return ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)")
+
+    # 10. Sulfate / BaSO4: SO4^2- stretch (1060-1195) + bend (600-645), without PDMS
+    if _has_band(1060.0, 1195.0) and _has_band(600.0, 645.0) and not has_pdms:
+        if _in(1060.0, 1195.0) or _in(600.0, 645.0):
+            return ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)")
+
+    # 11. Organochlorine / PVC: C-Cl (605-645) + partner (680-700 or 1245-1265), without sulfate/PDMS
+    if _has_band(605.0, 645.0) and (_has_band(680.0, 700.0) or _has_band(1245.0, 1265.0)) and not has_pdms:
+        if not _has_band(1060.0, 1195.0):
+            if _in(605.0, 645.0) or _in(680.0, 700.0) or _in(1245.0, 1265.0):
+                return ("organochlorine_pvc", "Organochlorine / PVC (C-Cl)")
+
+    # 12. Carbohydrate / Polysaccharide / Sugar: C-O-C / C-O (985-1160) confirmed by a second C-O band
+    #     (separated by >= 25 cm^-1), OR glycosidic/anomeric band (840-950), OR broad O-H (3180-3580),
+    #     excluding silicone/mineral signatures.
+    coc_pks = [p for p in pks if 985.0 <= p <= 1160.0]
+    has_two_coc = len(coc_pks) >= 2 and (max(coc_pks) - min(coc_pks) >= 25.0)
+    has_carb_partner = has_two_coc or has_glycosidic or has_broad_oh
+    if _in(985.0, 1160.0) and has_carb_partner and not has_pdms and not has_mineral_partner:
+        return ("carbohydrate_polysaccharide", "Carbohydrate / Starch / Sugar (C-O-C / C-O)")
+
+    # 13. Sulfoxide oxidative aging: S=O (1018-1048) ONLY when confirmed by oxidative carbonyl (1685-1735)
+    #     and without multi-band carbohydrate/silicone/mineral signatures.
+    if _in(1018.0, 1048.0) and _has_band(1685.0, 1735.0) and not has_two_coc and not has_pdms and not has_mineral_partner:
+        return ("sulfoxide_aging", "Sulfoxide Oxidative Aging (S=O)")
+
+    # 14. Nitrile (-C#N, 2220-2252) & Unreacted Isocyanate (-N=C=O, 2255-2285):
+    #     Guard against EMSC silent-region baseline ripples (1810-2200 / 2400-2790) or tiny diamond-edge noise.
+    if _in(2220.0, 2252.0) or _in(2255.0, 2285.0):
+        silent_ripples = [p for p in pks if (1810.0 <= p <= 2200.0) or (2400.0 <= p <= 2790.0)]
+        is_baseline_ripple = False
+        if peak_heights is not None:
+            h_self = float(peak_heights.get(wn_cm1, 0.0))
+            h_max = max((float(v) for v in peak_heights.values()), default=0.0)
+            h_rip = max((float(peak_heights.get(p, 0.0)) for p in silent_ripples), default=0.0)
+            if h_self < 0.015 or (h_max > 0.0 and h_self < 0.20 * h_max):
+                is_baseline_ripple = True
+            elif silent_ripples and h_self < 2.5 * h_rip:
+                is_baseline_ripple = True
+        elif silent_ripples:
+            is_baseline_ripple = True
+        if not is_baseline_ripple:
+            if _in(2220.0, 2252.0):
+                return ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)")
+            return ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)")
+
+    # 15. Moisture / Alcohol / Hydrolysis (-OH stretch 3180-3600; never solely from 1635 water bend)
+    if _in(3180.0, 3600.0) and not has_amide:
+        return ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)")
+
+    # 16. Aliphatic Hydrocarbon (Paraffin/PE/Wax): require full hydrocarbon quartet
+    #     (>=2 C-H stretches in 2845-2965 + CH2 bend 1450-1475 + long-chain rock 715-735)
+    #     so generic organic matrix C-H variations do not misfire.
+    ch_pks = [p for p in pks if 2845.0 <= p <= 2965.0]
+    has_full_aliphatic = (
+        len(ch_pks) >= 2
+        and (max(ch_pks) - min(ch_pks) >= 25.0)
+        and _has_band(1450.0, 1475.0)
+        and _has_band(715.0, 735.0)
+    )
+    if _in(2845.0, 2965.0) and has_full_aliphatic:
+        return ("aliphatic_hydrocarbon", "Aliphatic Hydrocarbon (CH2/CH3)")
+
+    return abstain
 
 
 def _fit_subspace(
@@ -630,6 +785,7 @@ class GoldenLotEnvelope:
 
         total_area = max(float(np.sum(np.abs(x_norm[self.valid_mask]))), 1e-9)
         raw_pks_wn = [float(self.wn_grid[idx]) for idx in pks]
+        raw_pks_heights = {float(self.wn_grid[idx]): float(res_pos[idx]) for idx in pks}
         anomalies: list[TraceAnomalyPeak] = []
         for idx in pks:
             z_val = float(z_curve[idx])
@@ -638,7 +794,7 @@ class GoldenLotEnvelope:
             win_m = self.valid_mask & (np.abs(self.wn_grid - wn_c) <= bw)
             peak_area = float(np.sum(res_pos[win_m]))
             est_pct = min(100.0, (peak_area / total_area) * 100.0)
-            cid, clbl = _clue_for_peak(wn_c, raw_pks_wn)
+            cid, clbl = _clue_for_peak(wn_c, raw_pks_wn, peak_heights=raw_pks_heights)
             anomalies.append(
                 TraceAnomalyPeak(
                     wavenumber_cm1=wn_c,
