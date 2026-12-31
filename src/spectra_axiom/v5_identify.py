@@ -27,6 +27,7 @@ from spectra_axiom._cross_domain_scoring import (
     _check_optical_constellations,
     _check_residual_veto,
     _cut_climb_rlap_gate,
+    _r4_cut_margin_guard,
     _detrend_linear_vec,
     _score_fresnel_kk,
     _snid_group_lap,
@@ -1671,14 +1672,43 @@ def _identify_from_query(
                 if sub0_r4 >= 0.38 and sub1_r4 >= 0.55:
                     return None, 0.0
 
+    cut_abstained = False
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
         strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
         climbed = _cut_climb_rlap_gate(
             q, cache, out_g, top1, r1_0, rfp_0, margin, ood_margin, strict_inorg_cut, valid_ranked
         )
         if climbed is None:
-            return None, 0.0
-        out_g = climbed
+            cut_abstained = True
+        else:
+            out_g = climbed
+
+    if not is_feature_off("r4_cut_margin_guard") and q["q_wn_min"] > 950.0 and (out_g not in _MINERAL_ALL):
+        sub0_cut, sub1_cut = local_subspace_svd_residuals(
+            Q_d1, Q_m1, Q_bc, Q_mbc,
+            c_d1, c_m1, c_bc, c_mbc,
+            best_shift, pos_list,
+            w_atr_to_tr, w_tr_to_atr,
+            use_ric=use_ric_emsc, k_max=5,
+        )
+        _, pfp_cut = shift_tolerant_pos_residual_fp(
+            cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+        )
+        rival_scores_cut = [
+            float(item[1]) for item in ranked_groups
+            if item[2] != out_g and item[2] not in _MINERAL_ALL
+        ]
+        z_q_cut = cohort_znorm_score(top1, rival_scores_cut, top_k=10, min_std=0.025)
+        vgap_cut = top1_overall - top1
+        cut_abstained = _r4_cut_margin_guard(
+            q, cache, out_g, cut_abstained, top1, r1_0,
+            sub0_cut, sub1_cut, pfp_cut, z_q_cut,
+            top1_overall_vetoed, vgap_cut,
+        )
+
+    if cut_abstained:
+        return None, 0.0
 
     conf = float(np.clip(0.55 * top1 + 0.30 * rfp_0 + 0.15 * min(max(margin, 0.0) * 3.0, 0.15) - 0.10 * max_res, 0.0, 1.0))
 

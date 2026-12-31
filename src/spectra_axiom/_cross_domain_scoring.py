@@ -1071,6 +1071,75 @@ def _cut_climb_rlap_gate(
     return out_g
 
 
+def _r4_cut_margin_guard(
+    q: dict[str, Any],
+    cache: dict[str, Any],
+    out_g: str,
+    cut_abstained: bool,
+    top1: float,
+    r1_0: float,
+    sub0: float,
+    sub1: float,
+    pfp: float,
+    z_q: float,
+    top1_overall_vetoed: bool,
+    vgap: float,
+) -> bool:
+    """Round 4 truncated-range (q_wn_min > 950 cm^-1) subspace, veto-cascade & low-residual guard.
+
+    Purely has_ood-agnostic (uses zero ood_margin / has_ood state). Returns True if the
+    truncated prediction should abstain, False if accepted.
+    """
+    if float(q["q_wn_min"]) <= 950.0 or out_g in _MINERAL_ALL:
+        return cut_abstained
+
+    # 1. Reject high-residual / veto-cascade / unexplained-peak truncated false positives
+    if not cut_abstained:
+        if sub1 >= 0.58:
+            return True
+        if top1_overall_vetoed and vgap >= 0.04 and z_q < 1.40 and pfp >= 0.08:
+            return True
+        if out_g == "olefin" and pfp >= 0.18:
+            return True
+        return False
+
+    # 2. High-precision low-residual recovery when cut_climb_rlap abstained on a single hard cutoff
+    #    despite clean dual-subspace fit, strong cohort z_q, valid SNID overlap, and zero physics veto.
+    wn = q["wn"]
+    bc = q["bc_clean"]
+    val = q["valid_good"]
+    sc = max(float(np.max(bc[val])) if np.any(val) else 0.0, 1e-12)
+    lap_diag = _snid_group_lap(cache, val.astype(np.float64), out_g)
+    if (
+        not top1_overall_vetoed
+        and lap_diag >= 0.16
+        and top1 >= 0.87
+        and r1_0 >= 0.83
+        and sub0 <= 0.42
+        and sub1 <= 0.48
+        and z_q >= 1.85
+        and pfp <= 0.22
+    ):
+        co_prom, _ = _band_prom(wn, bc, val, sc, 1705.0, 1775.0)
+        oh_33, _ = _band_max(wn, bc, val, sc, 3180.0, 3500.0)
+        ar_3050, _ = _band_prom(wn, bc, val, sc, 3005.0, 3100.0)
+        cn_22, _ = _band_prom(wn, bc, val, sc, 2215.0, 2265.0)
+        ch_all, _ = _band_max(wn, bc, val, sc, 2820.0, 2980.0)
+        if out_g == "olefin":
+            if co_prom < 0.10 and oh_33 < 0.08 and pfp < 0.16:
+                return False
+        elif out_g == "diene":
+            if oh_33 < 0.08 and (cn_22 >= 0.15 or ar_3050 >= 0.20):
+                return False
+        elif out_g == "styrenic":
+            if ch_all >= 0.15 and (ar_3050 >= 0.05 or cn_22 >= 0.15):
+                return False
+        elif out_g in ("cellulose", "polyamide", "polyester", "vinylester", "acrylic", "pc", "pu", "protein"):
+            if z_q >= 2.20:
+                return False
+    return True
+
+
 
 def _check_optical_constellations(
     q: dict[str, Any],
