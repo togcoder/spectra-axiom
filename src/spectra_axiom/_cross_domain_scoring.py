@@ -872,25 +872,22 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     if g1 in _MINERAL_ALL:
         return None, 0.0
     use_vim = not is_feature_off("vim_residual_ood")
-    use_r3_req = not is_feature_off("r3_required_band_veto")
-    eff_ood_gap = (s1 - ood_kk) if (has_ood_kk or not use_r3_req) else 0.10
+    eff_ood_gap = s1 - ood_kk
     kk_pass = (
-        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= (0.10 if (use_r3_req and not has_ood_kk) else 0.16) and (ranked[0][0] - s1) <= 0.08
+        s1 >= 0.74 and r1_top >= 0.62 and (s1 - s2) >= 0.055 and eff_ood_gap >= 0.16 and (ranked[0][0] - s1) <= 0.08
     ) or (
         use_vim and (ranked[0][0] - s1) <= 0.06 and (
             (s1 >= 0.84 and r1_top >= 0.78 and (s1 - s2) >= 0.07 and eff_ood_gap >= 0.06)
-            or (has_ood_kk and s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
+            or (s1 >= 0.65 and r1_top >= 0.56 and (s1 - s2) >= 0.08 and eff_ood_gap >= 0.25)
         )
     )
     if kk_pass and not is_feature_off("r3_asnorm_cohort"):
         if ranked[0][2] != g1 and (ranked[0][0] - s1) > 0.02:
             return None, 0.0
-        if not has_ood_kk:
-            kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
-            if cohort_znorm_score(s1, kk_rivals, top_k=8) < 2.10 or (s1 < 0.78 and r1_top < 0.68):
-                return None, 0.0
-            if not is_feature_off("r3_unexplained_peak_veto") and (s1 < 0.82 or r1_top < 0.72):
-                return None, 0.0
+        kk_rivals = [item[0] for item in ranked if item[2] != g1 and item[2] not in _MINERAL_ALL]
+        zq_kk = cohort_znorm_score(s1, kk_rivals, top_k=8)
+        if zq_kk < 2.10 or ((s1 - s2) < 0.12 and zq_kk < 5.0 and (s1 < 0.78 or r1_top < 0.72)):
+            return None, 0.0
     if kk_pass:
         # Full-spectrum residual check (combining KK fingerprint + source absorbance template)
         # prevents novel OOD spectra with unexplained peaks outside the fingerprint from bypassing Gate 3.
@@ -1072,6 +1069,75 @@ def _cut_climb_rlap_gate(
                 return None
 
     return out_g
+
+
+def _r4_cut_margin_guard(
+    q: dict[str, Any],
+    cache: dict[str, Any],
+    out_g: str,
+    cut_abstained: bool,
+    top1: float,
+    r1_0: float,
+    sub0: float,
+    sub1: float,
+    pfp: float,
+    z_q: float,
+    top1_overall_vetoed: bool,
+    vgap: float,
+) -> bool:
+    """Round 4 truncated-range (q_wn_min > 950 cm^-1) subspace, veto-cascade & low-residual guard.
+
+    Purely has_ood-agnostic (uses zero ood_margin / has_ood state). Returns True if the
+    truncated prediction should abstain, False if accepted.
+    """
+    if float(q["q_wn_min"]) <= 950.0 or out_g in _MINERAL_ALL:
+        return cut_abstained
+
+    # 1. Reject high-residual / veto-cascade / unexplained-peak truncated false positives
+    if not cut_abstained:
+        if sub1 >= 0.58:
+            return True
+        if top1_overall_vetoed and vgap >= 0.04 and z_q < 1.40 and pfp >= 0.08:
+            return True
+        if out_g == "olefin" and pfp >= 0.18:
+            return True
+        return False
+
+    # 2. High-precision low-residual recovery when cut_climb_rlap abstained on a single hard cutoff
+    #    despite clean dual-subspace fit, strong cohort z_q, valid SNID overlap, and zero physics veto.
+    wn = q["wn"]
+    bc = q["bc_clean"]
+    val = q["valid_good"]
+    sc = max(float(np.max(bc[val])) if np.any(val) else 0.0, 1e-12)
+    lap_diag = _snid_group_lap(cache, val.astype(np.float64), out_g)
+    if (
+        not top1_overall_vetoed
+        and lap_diag >= 0.16
+        and top1 >= 0.87
+        and r1_0 >= 0.83
+        and sub0 <= 0.42
+        and sub1 <= 0.48
+        and z_q >= 1.85
+        and pfp <= 0.22
+    ):
+        co_prom, _ = _band_prom(wn, bc, val, sc, 1705.0, 1775.0)
+        oh_33, _ = _band_max(wn, bc, val, sc, 3180.0, 3500.0)
+        ar_3050, _ = _band_prom(wn, bc, val, sc, 3005.0, 3100.0)
+        cn_22, _ = _band_prom(wn, bc, val, sc, 2215.0, 2265.0)
+        ch_all, _ = _band_max(wn, bc, val, sc, 2820.0, 2980.0)
+        if out_g == "olefin":
+            if co_prom < 0.10 and oh_33 < 0.08 and pfp < 0.16:
+                return False
+        elif out_g == "diene":
+            if oh_33 < 0.08 and (cn_22 >= 0.15 or ar_3050 >= 0.20):
+                return False
+        elif out_g == "styrenic":
+            if ch_all >= 0.15 and (ar_3050 >= 0.05 or cn_22 >= 0.15):
+                return False
+        elif out_g in ("cellulose", "polyamide", "polyester", "vinylester", "acrylic", "pc", "pu", "protein"):
+            if z_q >= 2.20:
+                return False
+    return True
 
 
 
