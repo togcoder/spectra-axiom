@@ -241,3 +241,16 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
   - Cả 3 đều đạt tương quan Pearson **`r = 1.00000`** nhưng sai lệch một hằng số cộng chính xác `+2.00` đơn vị độ hấp thụ (`nrmse = 20.1827, 2.0147, 2.0253`).
   - Kiểm tra header gốc xác nhận cả 3 file đều khai báo `##YUNITS= TRANSMITTANCE` ở thang phân số `0..1` (`FIRSTY = 0.9816, 0.9829, 0.4480`; `probe_y` trong `side_files_truth.json` có `p95 = 1.0087, 1.0253, 0.7779`), nhưng `spectrochempy_jcamp` gán nhãn `title="transmittance %"` khiến `unit_class="TR_PERCENT"`, và hàm `truth_y_to_abs` trong `bench/side_files.py` chia mù `arr / 100.0` (không kiểm tra `p95 > 1.5` như nhánh `REFLECTANCE` ngay bên dưới). Đây là lỗi bài đo thực thụ, sẽ sửa ở commit riêng ngay sau Bước 2A và ghi đầy đủ điểm trước/sau.
 - **Quyết định:** **GIỮ** (sửa chuẩn kỹ thuật 100%, không phụ thuộc ngoài, xanh toàn bộ 190 test và 16/16 arena; chờ commit sửa lỗi bài đo `truth_y_to_abs` riêng).
+
+---
+
+## 7. Commit sửa lỗi bài đo độc lập (`bench/side_files.py::truth_y_to_abs`)
+
+- **Phát hiện lỗi nghiêm trọng trong bài đo:** Hàm `truth_y_to_abs(y, unit_class)` ở nhánh `"TR_PERCENT"` luôn chia cứng `arr / 100.0` trước khi tính `-log10(...)`, trong khi nhánh `"REFLECTANCE"` ngay bên dưới đã kiểm tra `p95 > 1.5` để phân biệt thang `0..100%` với thang phân số `0..1`. Với 3 file JCAMP-DX DEV (`F108` `jtpolys.jdx`, `F111` `sqzdupd1.jdx`, `F115` `xyinc1.jdx`), header gốc ghi `##YUNITS= TRANSMITTANCE` với giá trị thực ở thang `0..1` (`FIRSTY = 0.9816, 0.9829, 0.4480`; `probe_y` có `p95 = 1.0087, 1.0253, 0.7779`), nhưng `spectrochempy` gán nhãn `title="transmittance %"` làm `unit_class="TR_PERCENT"`, khiến bài đo cộng nhầm `+2.00` đơn vị độ hấp thụ vào đáp án chuẩn (dù tương quan `r = 1.00000`).
+- **Sửa đổi:** Thêm kiểm tra `p95 > 1.5` cho nhánh `"TR_PERCENT"` trong `bench/side_files.py::truth_y_to_abs` (không sửa `bench/side_files_truth.json` hay `bench/side_files_manifest.json`).
+- **Ghi nhận đầy đủ 2 điểm TRƯỚC và SAU khi sửa lỗi bài đo (trên cùng mã đọc `fc18e9d`):**
+  - **TRƯỚC sửa bài đo:** DEV `OK = 49/69 (71.0%)`, `REFUSED = 17`, `SILENT_WRONG = 3`, `CRASH = 0` (`JCAMP-DX: 11/14`, `SILENT=3`).
+  - **SAU sửa bài đo:** DEV `OK = 52/69 (75.4%)`, `REFUSED = 17`, **`SILENT_WRONG = 0`**, `CRASH = 0` (`JCAMP-DX: 14/14 = 100%`, `Bruker 5/5`, `Galactic/GRAMS 8/8`, `Shimadzu 6/6`, `Thermo OMNIC 11/11`, `PerkinElmer 5/11`, `Agilent/Varian 3/5`, `JASCO 0/9`).
+  - **`--corrupt`:** giữ nguyên `REFUSED = 49/59`, `SILENT_NUMBERS = 10`, `CRASH = 0`.
+  - **`bench/arena.py read`:** `16/16`; **`pytest -q`:** `190 passed`.
+- **Quyết định:** **GIỮ** (commit riêng tách biệt hoàn toàn với commit sửa mã đọc).

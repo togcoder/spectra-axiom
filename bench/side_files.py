@@ -66,7 +66,10 @@ def sha256_file(path: Path) -> str:
 def truth_y_to_abs(y: np.ndarray, unit_class: str) -> np.ndarray:
     arr = np.asarray(y, dtype=np.float64)
     if unit_class == "TR_PERCENT":
-        return -np.log10(np.clip(arr / 100.0, 1e-6, None))
+        fin = arr[np.isfinite(arr)]
+        p95 = float(np.percentile(fin, 95)) if len(fin) else 0.0
+        scaled = arr / 100.0 if p95 > 1.5 else arr
+        return -np.log10(np.clip(scaled, 1e-6, None))
     if unit_class == "TR_FRACTION":
         return -np.log10(np.clip(arr, 1e-6, None))
     if unit_class == "REFLECTANCE":
