@@ -586,3 +586,19 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
   - **`bench/arena.py read`:** `16/16`.
   - **`pytest -q`:** `207 passed`.
 - **Trạng thái:** Hoàn tất 3 bước Lượt 2 trên DEV (`n = 109`, chưa từng tải hay chạm vào 56 tệp HELD-OUT mới `F201`–`F256`); **chờ tác nhân KIỂM TRA xác minh độc lập trên bản clone mới và 56 tệp HELD-OUT mới**.
+---
+
+## 16. Lượt 2 — Bước 3b: Sửa lỗi đáp án DEV cô lập cho `F041` (`specio/spectra.sp`) theo bằng chứng nhị phân gốc
+
+- **Cơ sở bằng chứng nguyên văn từ tệp nhị phân gốc `F041` (`specio/spectra.sp`, `28,004` byte, SHA-256 `6a244e8d5aab752eb5a436348ddb51ed605665c0dd3345bb3e7833c92f02c745`):**
+  - Giải mã độc lập cấu trúc PEPE (không import `spectra_axiom`):
+    - `MEMBER 35698` (`DataSetAbscissaRange`): `4000.0` → `700.0 cm⁻¹`, `MEMBER 35701` (`DataSetNumPoints`): `3301`, `MEMBER 35703` (`DataSetXAxisUnitType`): `'cm-1'`.
+    - `MEMBER 35704` (`DataSetYAxisUnitType`): byte thô `23 75 01 00 41` → **`'A'` (Absorbance)**.
+    - `MEMBER 35711` (`DataSetHistory`, thứ tự mới nhất trước): thao tác mới nhất lúc `Thu Mar 09 09:19:21 2006` là **`Absorbance`**, thực hiện sau `Atmospheric Correction` (`09:17:56`) và `Created as New Dataset` (`09:17:56`, chế độ thu ban đầu `Spectrum (%T)`).
+    - `MEMBER 35708` (`DataSetData`, `3301` điểm `float64`): `min = -0.044195`, `p05 = -0.023193`, `p50 = 0.022682`, `p95 = 0.151759`, `max = 0.359074`; đường nền gần `0`, đỉnh dương hướng lên tại `1650.0 cm⁻¹` (`0.35907`, Amide I).
+  - So sánh với đáp án Lượt 1: `probe_y` vốn đã lưu đúng mảng `float64` gốc (`max |old probe_y - indep raw y| = 7.04e-07`), nhưng `unit_class` bị gán nhầm `"TR_PERCENT"` (`truth_reader = "specio_pe(st=Spectrum (%T),b35704=A)"`) khiến `all_spectra_abs_stats` bị áp `-log10(y/100)` thành `[2.4448, 3.6443, 6.0, 4.352]`.
+- **Hành động cô lập:** Chỉ cập nhật **duy nhất 1 dòng DEV `F041`** trong `bench/side_files_truth.json` (`unit_class = "AB"`, `truth_reader = "pepe_binary_indep(b35704=A,b35711_latest=Absorbance)"`, `all_spectra_abs_stats = [[-0.044195, 0.022682, 0.35907, 0.065654]]`), không chạm bất kỳ tệp `src/` hay mục HELD-OUT (`F201`–`F256`) nào.
+- **Điểm DEV (`n = 109`) TRƯỚC / SAU sửa đáp án DEV `F041` (trên cùng mã `cc83c68`):**
+  - **TRƯỚC:** `OK = 108/109 (99.1%)`, `REFUSED = 0`, `SILENT_WRONG = 1` (`F041`), `CRASH = 0`.
+  - **SAU:** **`OK = 109/109 (100.0%)`, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0`** (cả 8 hãng đạt `100.0%`); `--corrupt (n = 59)`: **`REFUSED = 59/59 (100.0%)`**, `SILENT_NUMBERS = 0`, `CRASH = 0`; `bench/arena.py read`: **`16/16`**.
+- **Yêu cầu kiểm toán:** Đề nghị tác nhân KIỂM TRA LƯỢT 2 đối chiếu độc lập cả hai lần sửa đáp án DEV (`246058b` cho `F128`–`F131` và commit này cho `F041`) trực tiếp từ tệp gốc trên bản clone mới.
