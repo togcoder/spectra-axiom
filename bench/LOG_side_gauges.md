@@ -305,3 +305,229 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
   - `crystallinity_pp`:
     - Shared-baseline `H998/H973` LOO-CV RMSE ratio swings widely across `3 cm^-1` anchor shifts (`952–1018`: `1.263`, `955–1015`: `1.041`, `958–1012`: `0.950`, `960–1010`: `0.993`), whereas shipped separate-baseline `corr A998/A973` already achieves `LOO-CV RMSE = 3.994` vs. Luongo `4.241` (`Rat = 0.942`) and sits one adjacent rank swap from baseline (`-0.8333` vs. `-0.8571` on `n = 8`).
 - **Decision**: **DROPPED** — reverted/unchanged in `src/spectra_axiom/quant_assay.py`. Neither change yields a robust cross-lab physical improvement; the remaining `DEV-PE-Xc-1`, `DEV-PE-Xc-2`, and `DEV-PP-Xc-1` `|rho| < 0.90` failures reflect genuine surface-ATR chemi-crystallization vs. bulk post-melt DSC physics (shared by the published Zerbi and Luongo baselines themselves).
+
+
+---
+
+## Independent Verification Audit (KIỂM TRA)
+
+**Audited commit**: `1a1e1c37d2672ed302311bf49158e46831a15146` (`1a1e1c3`) on `side/gauges` (fresh clone from `https://github.com/togcoder/spectra-axiom.git` into `/tmp/side_gauges_verify`, zero shared local state)
+**Base commit**: `bf0bc663089affc93adbd0f8fe27274cadee024c` (`origin/side/base`)
+**Official KIỂM TRA Verdict**: **`chưa đạt`** (`not passed`)
+
+> **Verdict summary**: Diff, lineage, frozen-harness, anti-cheat, SHA-256, pytest (0 regressions), and DEV reproduction audits are **ALL CLEAN / PASS**. However, on the **first-ever HELD-OUT run**, **`6 / 7` continuous quantitative tasks FAIL** and **BOTH held-out non-applicable leak gate modes (`auto` and `hinted`) FAIL** the `<= 2.0%` per-gauge ceiling:
+> - `HO-CI-1a` (NIVA PE UV-B): `ErrRatio = 1.832` (needs `<= 1.00`; `|rho| = 0.9643 >= 0.90`)
+> - `HO-CI-2a` (Augsburg PE vs UV days): `|rho| = 0.4985` (needs `>= 0.90`; `ErrRatio = 0.975 <= 1.00`)
+> - `HO-CI-2b` (Augsburg PE vs Author CI): `|rho| = 0.7106` (needs `>= 0.90`) and `ErrRatio = 1.164` (needs `<= 1.00`)
+> - `HO-PE-Xc-1` (NIST PE vs DSC): `|rho| = 0.2330` (needs `>= 0.90`) and `ErrRatio(Raw) = 1.787` (needs `<= 1.00`)
+> - `HO-PE-Xc-2` (Pamukkale LDPE vs DSC): `|rho| = 0.1515` (needs `>= 0.90`; `ErrRatio(Raw) = 0.741 <= 1.00`)
+> - `HO-PP-Xc-1` (FTPO PP/CF vs DSC): `|rho| = 0.0857` (needs `>= 0.90`; `ErrRatio = 0.990 <= 1.00`)
+> - Held-out Leak Gate (`bench/unknowns.npz` + NIVA PLA, `N=126`, `auto` & `hinted`): `carbonyl_oxidation_index` = `6/126 (4.76%)` (needs `<= 2.0%`) and `hydroxyl_hydrolysis_index` = `4/92 (4.35%)` (needs `<= 2.0%`); overall `11/1352 (0.81%)`.
+> - Passing held-out items: `HO-CI-1b` (NIVA PP UV-B: `|rho| = 1.0000`, `ErrRatio = 0.557`), `HO-ACR-1` (UMCS Lublin binary uncured vs cured directionality `6/6` formulations, continuous held-out `|rho|` unverified), and `DEV_LABS` Open Specy leak gate (`0/4582 = 0.00%` in both `auto` and `hinted` modes).
+
+---
+
+### A. Diff, Commit Order & Anti-Cheat Audit
+
+| Audit Check | Command / Scope | Result |
+|---|---|---|
+| Clean branch base | `git merge-base origin/side/base HEAD` = `bf0bc663089affc93adbd0f8fe27274cadee024c` | **PASS** |
+| Commit order (bench before code) | First commit `6ac2cf1` added ONLY `bench/side_gauges.py` + `bench/LOG_side_gauges.md` with baseline scores before any `src/spectra_axiom/quant_assay.py` edit (`6ac66dc`, `3c0348e`, `353d30a`, `aea5a6e`, `1a1e1c3`) | **PASS** |
+| Frozen harness after baseline | `git diff 6ac2cf1..HEAD -- bench/side_gauges.py` is **EMPTY** | **PASS** |
+| Locked arena untouched | `git diff origin/bench/locked-arena -- bench/arena.py bench/README.md bench/read_truth.json bench/unknowns.npz` is **EMPTY** | **PASS** |
+| Owned files only | `git diff --stat origin/side/base..HEAD` modifies ONLY 4 files (`bench/LOG_side_gauges.md`, `bench/side_gauges.py`, `src/spectra_axiom/quant_assay.py`, `tests/test_side_gauges.py`); zero committed spectra; zero edits to `bench/LOG.md`, `v5_identify.py`, `golden_lot.py`, `opus_io.py` | **PASS** |
+| Full `quant_assay.py` diff audit | All edits (`+216 / -36` lines) are general vibrational spectroscopy physics (flank-trough SAUB CI, `1625–1655 / 1685–1765` acrylate C=C/C=O, diamond ATR Si-H blind-zone refusal, aliphatic/mineral/ester/nitrile spectroscopic gating). Zero filename, array-length, stored-answer, or `unknowns.npz` material-name hardcoding (`unknowns.npz` `cls` contains only `''` and `'mineral'`) | **PASS** |
+| Banned EXAM / KIT exclusion | Zero references to `Adamopoulou`, `Carvalho`, `HPU`, `MicroplastiX`, `NREL`, `PSLC`, `RRUFF`, `Sukumaran`, `SWGDRUG`, `Granek/Teague scipoly/plc`, `--split exam`, or `--split kit`. DEV leak pool strictly filters `m.lab.isin(arena.DEV_LABS) & (m.lab != arena.KIT_LAB)` | **PASS** |
+| Real data & checksum integrity | Zero simulated spectra counted as benchmark results; every DEV and HELD-OUT file downloaded fresh into `/tmp/side_gauges_verify/bench/.cache/side_gauges/` and passed exact SHA-256 verification under open licenses (`CC-BY-4.0`, `CC0-1.0`, `NIST-Open`) | **PASS** |
+
+---
+
+### B. Verbatim `pytest` Suite Results (Fresh Clone)
+
+Command:
+```sh
+cd /tmp/side_gauges_verify && PYTHONPATH=/tmp/side_gauges_verify/src python3 -m pytest -q
+```
+
+Verbatim summary:
+```text
+FAILED tests/test_security_and_i18n.py::test_native_bridge_excludes_tmp - AssertionError: Untrusted /tmp path found: /tmp/side_gauges_verify/src/spectra_axiom/libspectra_axiom_core.so
+FAILED tests/test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity - AssertionError: Compiled libspectra_axiom_core.so must be available
+2 failed, 193 passed in 106.03s (0:01:46)
+```
+- **Assessment**: **PASS (0 regressions)**. All 5 new tests in `tests/test_side_gauges.py` passed (`188 -> 193` passed); the 2 failures are strictly the known pre-existing environment conditions (fresh clone under `/tmp` and uncompiled C11 `.so`).
+
+---
+
+### C. Verbatim DEV Reproduction Check (`1a1e1c3`, Fresh Downloads)
+
+Command (`rdata` installed in sandbox per `bench/README.md`):
+```sh
+cd /tmp/side_gauges_verify && PYTHONPATH=/tmp/side_gauges_verify/src python3 -u bench/side_gauges.py --split dev --show-errors
+```
+
+Verbatim summary table:
+```text
+Task                                             | N_c |  App% | |rho|_Ax | |rho|_BL | ErrRat | Gate
+------------------------------------------------------------------------------------------------------
+DEV-CI-1: Latvia UV PE+PP (z14591484)            |  20 | 100.0 |   1.0000 |   0.9600 |  0.937 | PASS
+DEV-CI-2: Poznan Thermal LDPE (z18946029)        |  72 | 100.0 |   0.9418 |   0.9550 |  0.993 | PASS
+DEV-PE-Xc-1: Latvia PE vs DSC (z14591484)        |  12 | 100.0 |   0.1469 |   0.4056 |  1.126 | FAIL
+DEV-PE-Xc-2: Poznan LDPE vs DSC (z18946029)      |  64 | 100.0 |   0.4912 |   0.4597 |  0.664 | FAIL
+DEV-PP-Xc-1: Latvia PP vs DSC (z14591484)        |   8 | 100.0 |   0.8333 |   0.8571 |  0.942 | FAIL
+DEV-ACR-1: Torino/ICGM Cardanol Methacrylate UV  | 107 | 100.0 |   1.0000 |   1.0000 |  0.975 | PASS
+Leak Gate [auto (material_family='')]        | 4582 checks | leaks=0 (0.00%) | PASS
+Leak Gate [hinted (true group)      ]        | 4582 checks | leaks=0 (0.00%) | PASS
+```
+- `DEV-SIL-SANITY` (`z12667603`, N=3): `transmission` = `crosslinker 0.0017`, `PDMScopolymer 0.0965`, `CuredNetwork 0.0014`; `diamond_atr` = `None / None / None`.
+- **Assessment**: **EXACT MATCH (zero discrepancy)** against THỢ's logged Phase 2 numbers across every DEV metric.
+
+---
+
+### D. Verbatim HELD-OUT Results (First-Ever Execution on `1a1e1c3`)
+
+Command:
+```sh
+cd /tmp/side_gauges_verify && PYTHONPATH=/tmp/side_gauges_verify/src python3 -u bench/side_gauges.py --split heldout --show-errors
+```
+
+#### D.1 HELD-OUT Quantitative & Leak Summary Table
+
+| Task | Gauge | N_spec / N_cond | App% (Hint / Auto) | `|rho|` Axiom (signed) | `|rho|` Baseline (signed) | Error (Axiom vs. Baseline) | ErrRatio | Gate (`|rho| >= 0.90`, `ErrRatio <= 1.00`) |
+|---|---|---:|---:|---:|---:|---|---:|---|
+| `HO-CI-1a`: NIVA PE UV-B (`z7920327`) | `carbonyl_oxidation_index` | 16 / 7 | 100.0 / 100.0 | `0.9643` (`+0.9643`) | `1.0000` (`+1.0000`) | LOO RMSE `142.123` vs `77.586 h` | `1.832` | **FAIL** (`ErrRatio=1.832 > 1.00`) |
+| `HO-CI-1b`: NIVA PP UV-B (`z7920327`) | `carbonyl_oxidation_index` | 16 / 7 | 100.0 / 100.0 | `1.0000` (`+1.0000`) | `0.8571` (`+0.8571`) | LOO RMSE `99.312` vs `178.332 h` | `0.557` | **PASS** |
+| `HO-CI-2a`: Augsburg PE vs UV days (`z14417456`) | `carbonyl_oxidation_index` | 231 / 80 | 100.0 / 100.0 | `0.4985` (`+0.4985`) | `0.4273` (`+0.3727`) | LOO RMSE `21.906` vs `22.472 d` | `0.975` | **FAIL** (`|rho|=0.4985 < 0.90`) |
+| `HO-CI-2b`: Augsburg PE vs Author CI (`z14417456`) | `carbonyl_oxidation_index` | 468 / 160 | 100.0 / 100.0 | `0.7106` (`+0.7106`) | `0.8235` (`+0.8235`) | LOO RMSE `0.096` vs `0.082` | `1.164` | **FAIL** (`|rho|=0.7106 < 0.90`, `ErrRatio=1.164 > 1.00`) |
+| `HO-PE-Xc-1`: NIST PE vs DSC 60–90% (`mds2-3035`) | `crystallinity_pe` | 16 / 16 | 100.0 / 0.0 | `0.2330` (`+0.2330`) | `0.1490` (`+0.1490`) | Raw RMSE `16.613%` vs `9.297%` (LOO `10.499%` vs `10.036%`, `1.046`) | `1.787` | **FAIL** (`|rho|=0.2330 < 0.90`, `ErrRatio=1.787 > 1.00`) |
+| `HO-PE-Xc-2`: Pamukkale LDPE vs DSC (`z25221613`) | `crystallinity_pe` | 31 / 10 | 96.8 / 0.0 | `0.1515` (`+0.1515`) | `0.3212` (`+0.3212`) | Raw RMSE `32.699%` vs `44.156%` (LOO `5.777%` vs `5.900%`, `0.979`) | `0.741` | **FAIL** (`|rho|=0.1515 < 0.90`) |
+| `HO-PP-Xc-1`: FTPO PP/CF vs DSC (`z17533338`) | `crystallinity_pp` | 6 / 6 | 100.0 / 0.0 | `0.0857` (`+0.0857`) | `0.0857` (`+0.0857`) | LOO RMSE `0.894%` vs `0.903%` | `0.990` | **FAIL** (`|rho|=0.0857 < 0.90`) |
+| `HO-ACR-1`: UMCS Lublin Uncured vs Cured (`z14723415`) | `uv_acrylate_cc_ratio` | 92 / 6 forms | 100.0 (hint) | Binary `6/6` cured < uncured | Binary `6/6` cured < uncured | DC matches `A1638/1725` within `0.4–5.5%` | N/A | **PASS (binary)** *(continuous held-out `|rho|` unverified)* |
+| HELD-OUT Leak Gate (`auto`, `material_family=''`) | All 11 gauges (`unknowns.npz` 92 + NIVA PLA 34) | 126 / 1,352 checks | — | — | — | Overall `11/1352 (0.81%)`; max gauge `CI = 6/126 (4.76%)`, `HI = 4/92 (4.35%)`, `PU NCO = 1/126 (0.79%)` | — | **FAIL** (`CI 4.76% > 2.0%`, `HI 4.35% > 2.0%`) |
+| HELD-OUT Leak Gate (`hinted`, true group) | All 11 gauges (`unknowns.npz` 92 + NIVA PLA 34) | 126 / 1,352 checks | — | — | — | Overall `11/1352 (0.81%)`; max gauge `CI = 6/126 (4.76%)`, `HI = 4/92 (4.35%)`, `PU NCO = 1/126 (0.79%)`; NIVA PLA `0/34` leaks | — | **FAIL** (`CI 4.76% > 2.0%`, `HI 4.35% > 2.0%`) |
+
+#### D.2 Verbatim HELD-OUT Raw Output Excerpts (Full Per-Task Diagnostics)
+
+```text
+--- [HO-CI-1a: NIVA PE UV-B (z7920327)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=16 | N_conditions=7 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Condition Spearman rho:       Axiom=+0.9643 (|rho|=0.9643) | Baseline=+1.0000 (|rho|=1.0000)
+  Per-spectrum Spearman rho:    Axiom=+0.9072 | Baseline=+0.9310
+  LOO-CV RMSE / MAE (cal):      Axiom=142.123 / 108.306 | Baseline=77.586 / 61.874 | Ratio(LOO)=1.832
+  GATE: FAIL (chua dat: RMSE_ratio=1.832 > 1.00)
+
+--- [HO-CI-1b: NIVA PP UV-B (z7920327)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=16 | N_conditions=7 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Condition Spearman rho:       Axiom=+1.0000 (|rho|=1.0000) | Baseline=+0.8571 (|rho|=0.8571)
+  Per-spectrum Spearman rho:    Axiom=+0.9607 | Baseline=+0.9429
+  LOO-CV RMSE / MAE (cal):      Axiom=99.312 / 74.388 | Baseline=178.332 / 157.048 | Ratio(LOO)=0.557
+  GATE: PASS (|rho|=1.0000 >= 0.90, RMSE_ratio=0.557 <= 1.00)
+
+--- [HO-CI-2a: Augsburg PE vs UV_days (z14417456)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=231 | N_conditions=80 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Mean per-series Spearman rho: Axiom=+0.4985 (|rho|=0.4985) | Baseline=+0.3727 (|rho|=0.4273)
+  Pooled cond Spearman rho:     Axiom=+0.2476 | Baseline=+0.1511 | Per-spec rho: Axiom=+0.2227, Baseline=+0.1326
+  LOO-CV RMSE / MAE (cal):      Axiom=21.906 / 17.401 | Baseline=22.472 / 17.847 | Ratio(LOO)=0.975
+  GATE: FAIL (chua dat: |rho|=0.4985 < 0.90)
+
+--- [HO-CI-2b: Augsburg PE vs Author CI (z14417456)] gauge=carbonyl_oxidation_index | baseline=SAUB A(1550-1850)/A(1400-1500) ---
+  N_spectra=468 | N_conditions=160 | applicable(hint)=100.0% | applicable(auto)=100.0%
+  Mean per-series Spearman rho: Axiom=+0.7106 (|rho|=0.7106) | Baseline=+0.8235 (|rho|=0.8235)
+  Pooled cond Spearman rho:     Axiom=+0.1459 | Baseline=+0.2964 | Per-spec rho: Axiom=+0.1841, Baseline=+0.3436
+  LOO-CV RMSE / MAE (cal):      Axiom=0.096 / 0.079 | Baseline=0.082 / 0.067 | Ratio(LOO)=1.164
+  GATE: FAIL (chua dat: |rho|=0.7106 < 0.90, RMSE_ratio=1.164 > 1.00)
+
+--- [HO-PE-Xc-1: NIST PE vs DSC 60-90% (mds2-3035)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) ---
+  N_spectra=16 | N_conditions=16 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.2330 (|rho|=0.2330) | Baseline=+0.1490 (|rho|=0.1490)
+  Per-spectrum Spearman rho:    Axiom=+0.2330 | Baseline=+0.1490
+  Raw RMSE / MAE (phys units):  Axiom=16.613 / 13.913 | Baseline=9.297 / 6.282 | Ratio(Raw)=1.787
+  LOO-CV RMSE / MAE (cal):      Axiom=10.499 / 7.348 | Baseline=10.036 / 7.140 | Ratio(LOO)=1.046
+  GATE: FAIL (chua dat: |rho|=0.2330 < 0.90, RMSE_ratio=1.787 > 1.00)
+
+--- [HO-PE-Xc-2: Pamukkale LDPE vs DSC (z25221613)] gauge=crystallinity_pe | baseline=Zerbi I730/I720 (%) ---
+  N_spectra=31 | N_conditions=10 | applicable(hint)=96.8% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.1515 (|rho|=0.1515) | Baseline=+0.3212 (|rho|=0.3212)
+  Per-spectrum Spearman rho:    Axiom=+0.0160 | Baseline=+0.2170
+  Raw RMSE / MAE (phys units):  Axiom=32.699 / 31.719 | Baseline=44.156 / 43.633 | Ratio(Raw)=0.741
+  LOO-CV RMSE / MAE (cal):      Axiom=5.777 / 5.104 | Baseline=5.900 / 5.099 | Ratio(LOO)=0.979
+  GATE: FAIL (chua dat: |rho|=0.1515 < 0.90)
+
+--- [HO-PP-Xc-1: FTPO PP/CF vs DSC (z17533338)] gauge=crystallinity_pp | baseline=Luongo A998/A973 ---
+  N_spectra=6 | N_conditions=6 | applicable(hint)=100.0% | applicable(auto)=0.0%
+  Condition Spearman rho:       Axiom=+0.0857 (|rho|=0.0857) | Baseline=+0.0857 (|rho|=0.0857)
+  Per-spectrum Spearman rho:    Axiom=+0.0857 | Baseline=+0.0857
+  LOO-CV RMSE / MAE (cal):      Axiom=0.894 / 0.784 | Baseline=0.903 / 0.778 | Ratio(LOO)=0.990
+  GATE: FAIL (chua dat: |rho|=0.0857 < 0.90)
+
+--- [HO-ACR-1: UMCS Lublin 7 Formulations Uncured vs Cured (z14723415, N=92)] ---
+  BMEP                       | uncured->cured Axiom=0.0750->0.0356 (DC= 52.5%, OK) | A1638/1725=0.0990->0.0474 (DC= 52.1%) | A813/1725=0.2599->0.1713
+  BMEP1-HEA2                 | uncured->cured Axiom=0.0522->0.0033 (DC= 93.6%, OK) | A1638/1725=0.0572->0.0039 (DC= 93.2%) | A813/1725=0.2360->0.0533
+  BMEP1-HEA6                 | uncured->cured Axiom=0.0501->0.0017 (DC= 96.7%, OK) | A1638/1725=0.0496->0.0018 (DC= 96.3%) | A813/1725=0.2654->0.0209
+  BMEP1-HPA2                 | uncured->cured Axiom=0.0457->0.0075 (DC= 83.7%, OK) | A1638/1725=0.0504->0.0087 (DC= 82.7%) | A813/1725=0.2712->0.0528
+  BMEP1-HPA6                 | uncured->cured Axiom=0.0430->0.0035 (DC= 91.8%, OK) | A1638/1725=0.0432->0.0038 (DC= 91.1%) | A813/1725=0.2772->0.0546
+  TMPTA1-HEA5                | uncured->cured Axiom=0.0338->0.0078 (DC= 77.0%, OK) | A1638/1725=0.0311->0.0089 (DC= 71.5%) | A813/1725=0.2657->0.0377
+  Directionality pass (cured < uncured): Axiom=6/6 | Baseline A1638/1725=6/6
+
+=== NON-APPLICABLE LEAK GATE: HELD-OUT unknowns.npz (92) + NIVA PLA (34) (N=126 spectra) ===
+  Mode: auto (material_family='') | Overall: 11/1352 (0.81%) | GATE: FAIL (chua dat, max/overall > 2.0%)
+    carbonyl_oxidation_index    :    6 /  126 ( 4.76%)  <-- LEAK
+      ex: unknowns:ATR:Copal_Hymenaea courbaril_Madagascar -> 2.477
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 1.711
+      ex: unknowns:ATR:Pine tar_Spain -> 2.431
+    hydroxyl_hydrolysis_index   :    4 /   92 ( 4.35%)  <-- LEAK
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 0.005
+      ex: unknowns:Trans:Lanolin_Thermo Scientific -> 0.012
+      ex: unknowns:Trans:Pine tar_Spain -> 0.393
+    epoxy_oxirane_ratio         :    0 /  126 ( 0.00%)
+    pu_residual_nco             :    1 /  126 ( 0.79%)
+      ex: unknowns:Acetaminophen.5 -> 0.019
+    silicone_sih_cure           :    0 /  126 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  126 ( 0.00%)
+    crystallinity_pe            :    0 /  126 ( 0.00%)
+    crystallinity_pp            :    0 /  126 ( 0.00%)
+    crystallinity_pet           :    0 /  126 ( 0.00%)
+    crystallinity_pa            :    0 /  126 ( 0.00%)
+    crystallinity_ptfe          :    0 /  126 ( 0.00%)
+  Mode: hinted (true group) | Overall: 11/1352 (0.81%) | GATE: FAIL (chua dat, max/overall > 2.0%)
+    carbonyl_oxidation_index    :    6 /  126 ( 4.76%)  <-- LEAK
+      ex: unknowns:ATR:Copal_Hymenaea courbaril_Madagascar -> 2.477
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 1.711
+      ex: unknowns:ATR:Pine tar_Spain -> 2.431
+    hydroxyl_hydrolysis_index   :    4 /   92 ( 4.35%)  <-- LEAK
+      ex: unknowns:ATR:Lanolin_Thermo Scientific -> 0.005
+      ex: unknowns:Trans:Lanolin_Thermo Scientific -> 0.012
+      ex: unknowns:Trans:Pine tar_Spain -> 0.393
+    epoxy_oxirane_ratio         :    0 /  126 ( 0.00%)
+    pu_residual_nco             :    1 /  126 ( 0.79%)
+      ex: unknowns:Acetaminophen.5 -> 0.019
+    silicone_sih_cure           :    0 /  126 ( 0.00%)
+    uv_acrylate_cc_ratio        :    0 /  126 ( 0.00%)
+    crystallinity_pe            :    0 /  126 ( 0.00%)
+    crystallinity_pp            :    0 /  126 ( 0.00%)
+    crystallinity_pet           :    0 /  126 ( 0.00%)
+    crystallinity_pa            :    0 /  126 ( 0.00%)
+    crystallinity_ptfe          :    0 /  126 ( 0.00%)
+```
+
+---
+
+### E. Per-Gauge Final Audit Status & Honest Limitations
+
+| Gauge | DEV Status | HELD-OUT Status | Audit Notes |
+|---|---|---|---|
+| `carbonyl_oxidation_index` | **PASS** (`2/2`: Latvia `1.0000`/`0.937`, Poznań `0.9418`/`0.993`) | **FAIL** (`1/4` tasks pass; NIVA PP PASS `1.0000`/`0.557`; NIVA PE FAIL `ErrRatio=1.832`; Augsburg UV days FAIL `|rho|=0.4985`; Augsburg Author CI FAIL `|rho|=0.7106`, `ErrRatio=1.164`; Leak `6/126 = 4.76% > 2.0%`) | `HO-CI-2a` UV-stabilized films also fail SAUB baseline (`|rho|=0.4273`), but Axiom trails SAUB on `HO-CI-1a` (`1.832x` RMSE) and `HO-CI-2b` (`1.164x` RMSE) and leaks on natural resins/waxes (`Copal`, `Lanolin`, `Pine tar`) in `unknowns.npz`. |
+| `uv_acrylate_cc_ratio` | **PASS** (`DEV-ACR-1`: `|rho|=1.0000`, `ErrRatio=0.975`) | **PASS (binary `6/6`) / Partial** (`0.00%` leaks; continuous held-out `|rho|` unverified) | Strong match to `A1638/1725` baseline across all 6 paired UMCS Lublin OPUS formulations; continuous held-out DSC/time truth unavailable due to proprietary `.ngb-sd7` DSC files. |
+| `crystallinity_pe` | **FAIL** (`0/2`: Latvia `|rho|=0.1469`, `ErrRat=1.126`; Poznań `|rho|=0.4912`, `ErrRat=0.664`) | **FAIL** (`0/2`: NIST `|rho|=0.2330`, `ErrRat=1.787`; Pamukkale `|rho|=0.1515`, `ErrRat=0.741`; `0.00%` leaks) | Both Axiom and published Zerbi `I730/I720` baseline fail `|rho| >= 0.90` on all 4 labs (surface ATR chemi-crystallization on aged PE, selective deuteration CD2 perturbation in NIST `mds2-3035`, filler overlap in Pamukkale LDPE composites). On NIST, Axiom raw RMSE (`16.61%`) is `1.787x` worse than plain Zerbi (`9.30%`). |
+| `crystallinity_pp` | **FAIL** (`0/1`: Latvia `|rho|=0.8333`, `ErrRat=0.942`) | **FAIL** (`0/1`: FTPO `|rho|=0.0857`, `ErrRat=0.990`; `0.00%` leaks) | Both Axiom and published Luongo `A998/A973` fail `|rho| >= 0.90` (FTPO spans only `22.74%–24.06%` DSC `X_c` across 6 filled/vitrimer formulations). |
+| `hydroxyl_hydrolysis_index` | Leak **PASS** (`0/221 = 0.00%`); **chưa kiểm chứng** (no quantitative aging truth) | Leak **FAIL** (`4/92 = 4.35% > 2.0%` on `unknowns.npz` waxes/resins); **chưa kiểm chứng** (no quantitative truth) | Auto-mode leaks on `Lanolin` and `Pine tar` in `bench/unknowns.npz`. |
+| `silicone_sih_cure` | Sanity only (`z12667603`, N=3; diamond ATR blind-zone refusal verified); **chưa kiểm chứng** | **chưa kiểm chứng (not validated)**; `0.00%` leaks | Properly marked `chưa kiểm chứng` with searched repositories listed in Section 6. |
+| `epoxy_oxirane_ratio`, `pu_residual_nco`, `crystallinity_pet`, `crystallinity_pa`, `crystallinity_ptfe` | **chưa kiểm chứng (not validated)**; `0.00%` DEV leaks | **chưa kiểm chứng (not validated)**; `0.00%` leaks (`pu_residual_nco` `1/126 = 0.79% <= 2.0%`) | Properly marked `chưa kiểm chứng` with 18+ searched repositories and blocked leads documented in Section 6. |
+
+---
+
+### F. Official KIỂM TRA Verdict
+
+**`chưa đạt`** (`not passed`):
+- **Now**: `1 / 7` continuous held-out quantitative tasks pass (`HO-CI-1b` NIVA PP UV-B); `6 / 7` fail (`HO-CI-1a` `ErrRatio=1.832`, `HO-CI-2a` `|rho|=0.4985`, `HO-CI-2b` `|rho|=0.7106 & ErrRatio=1.164`, `HO-PE-Xc-1` `|rho|=0.2330 & ErrRatio=1.787`, `HO-PE-Xc-2` `|rho|=0.1515`, `HO-PP-Xc-1` `|rho|=0.0857`); `HO-ACR-1` passes binary directionality (`6/6`) without continuous held-out truth; held-out non-applicable leak gate fails per-gauge threshold in both `auto` and `hinted` modes (`carbonyl_oxidation_index` `4.76%`, `hydroxyl_hydrolysis_index` `4.35%`; overall `0.81%`).
+- **Needs**: `|Spearman rho| >= 0.90` AND `ErrRatio <= 1.00` on held-out quantitative tasks, AND `<= 2.0%` non-applicable leaks overall and per gauge on held-out (`bench/unknowns.npz` + cross-matrix controls).
