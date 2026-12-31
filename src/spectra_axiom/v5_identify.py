@@ -75,6 +75,109 @@ _LIB_CACHE: dict[int, dict[str, Any]] = {}
 # ---------------------------------------------------------------------------
 
 
+def _compute_clean_ood_mask(
+    wn: np.ndarray,
+    D1: np.ndarray,
+    D1_sq: np.ndarray,
+    M1: np.ndarray,
+    BC: np.ndarray,
+    BC_sq: np.ndarray,
+    MBC: np.ndarray,
+    wn_min: np.ndarray,
+    groups: np.ndarray,
+    is_ood: np.ndarray,
+) -> np.ndarray:
+    """Return boolean mask of genuine OOD rows, excluding in-scope spectral decoys.
+
+    An OOD library row is excluded from OOD-rejection gates only when it is both
+    spectroscopically indistinguishable from a specific named in-scope class
+    (high dual-view or 1st-derivative similarity) AND satisfies every mandatory
+    vibrational-physics rule of that class (while genuine OODs like ester waxes
+    or non-target inorganics fail in-scope physics vetoes and are preserved).
+    """
+    is_ood_clean = is_ood.copy()
+    ood_rows = np.flatnonzero(is_ood)
+    in_rows = np.flatnonzero((~is_ood) & (groups != "mineral"))
+    if ood_rows.size == 0 or in_rows.size == 0:
+        return is_ood_clean
+
+    # Fast 2x-strided normalized float32 prefilter (2 BLAS matmuls instead of 8),
+    # followed by exact full-grid mutual-overlap verification on the top-5 hits per OOD row.
+    O_d1_s = D1[::2, ood_rows]
+    O_bc_s = BC[::2, ood_rows]
+    I_d1_s = D1[::2, in_rows]
+    I_bc_s = BC[::2, in_rows]
+
+    O_d1_n = O_d1_s / np.maximum(np.linalg.norm(O_d1_s, axis=0, keepdims=True), np.float32(1e-6))
+    I_d1_n = I_d1_s / np.maximum(np.linalg.norm(I_d1_s, axis=0, keepdims=True), np.float32(1e-6))
+    O_bc_n = O_bc_s / np.maximum(np.linalg.norm(O_bc_s, axis=0, keepdims=True), np.float32(1e-6))
+    I_bc_n = I_bc_s / np.maximum(np.linalg.norm(I_bc_s, axis=0, keepdims=True), np.float32(1e-6))
+
+    approx_r1 = O_d1_n.T @ I_d1_n
+    approx_rb = O_bc_n.T @ I_bc_n
+    approx_comb = np.float32(0.55) * approx_r1 + np.float32(0.45) * approx_rb
+
+    n_in = in_rows.size
+    k_top = min(5, n_in)
+    for k in range(ood_rows.size):
+        ac_k = approx_comb[k]
+        ar1_k = approx_r1[k]
+        if float(np.max(ac_k)) < 0.62 and float(np.max(ar1_k)) < 0.78:
+            continue
+        top_c = np.argpartition(ac_k, -k_top)[-k_top:] if n_in > k_top else np.arange(n_in)
+        top_r = np.argpartition(ar1_k, -k_top)[-k_top:] if n_in > k_top else np.arange(n_in)
+        cand_in = in_rows[np.unique(np.concatenate([top_c, top_r]))]
+
+        oi = int(ood_rows[k])
+        od1 = D1[:, oi].astype(np.float64, copy=False)
+        om1 = M1[:, oi].astype(np.float64, copy=False)
+        obc = BC[:, oi].astype(np.float64, copy=False)
+        ombc = MBC[:, oi].astype(np.float64, copy=False)
+
+        c_m1 = M1[:, cand_in].astype(np.float64, copy=False)
+        c_d1 = D1[:, cand_in].astype(np.float64, copy=False)
+        c_d1sq = D1_sq[:, cand_in].astype(np.float64, copy=False)
+        n1 = om1 @ c_m1
+        r1 = np.where(n1 >= 80.0, (od1 @ c_d1) / np.sqrt(np.maximum(((od1 * od1) @ c_m1) * (om1 @ c_d1sq), 1e-12)), -1.0)
+
+        c_mbc = MBC[:, cand_in].astype(np.float64, copy=False)
+        c_bc = BC[:, cand_in].astype(np.float64, copy=False)
+        c_bcsq = BC_sq[:, cand_in].astype(np.float64, copy=False)
+        nb = ombc @ c_mbc
+        rb = np.where(nb >= 80.0, (obc @ c_bc) / np.sqrt(np.maximum(((obc * obc) @ c_mbc) * (ombc @ c_bcsq), 1e-12)), -1.0)
+
+        comb = np.where((n1 >= 80.0) & (nb >= 80.0), 0.55 * r1 + 0.45 * rb, -1.0)
+        bi_c = int(np.argmax(comb))
+        bi_r1 = int(np.argmax(r1))
+        dual_hit = bool(comb[bi_c] >= 0.72 and r1[bi_c] >= 0.55 and rb[bi_c] >= 0.85)
+        d1_hit = bool(r1[bi_r1] >= 0.85 and comb[bi_r1] >= 0.70)
+        if not (dual_hit or d1_hit):
+            continue
+
+        valid_o = ombc > 0.5
+        if not np.any(valid_o):
+            continue
+        q_o = {
+            "wn": wn,
+            "bc_clean": obc,
+            "valid_good": valid_o,
+            "q_wn_min": float(wn_min[oi]),
+        }
+        flagged = False
+        if dual_hit:
+            g_c = str(groups[cand_in[bi_c]])
+            if _check_group_physics(g_c, q_o, is_kk=False)[0]:
+                flagged = True
+        if (not flagged) and d1_hit:
+            g_r = str(groups[cand_in[bi_r1]])
+            if _check_group_physics(g_r, q_o, is_kk=False)[0]:
+                flagged = True
+        if flagged:
+            is_ood_clean[oi] = False
+
+    return is_ood_clean
+
+
 def _build_cache(lib) -> dict[str, Any]:
     wn = np.asarray(lib.wn, dtype=np.float64)
     n_wn = wn.size
@@ -155,6 +258,10 @@ def _build_cache(lib) -> dict[str, Any]:
             continue
         group_rows[str(g)] = np.flatnonzero(groups == g)
     ood_rows = np.flatnonzero(is_ood)
+    is_ood_clean = _compute_clean_ood_mask(
+        wn, D1, np.ascontiguousarray(D1 * D1), M1, BC, np.ascontiguousarray(BC * BC), MBC, wn_min, groups, is_ood
+    )
+    ood_rows_clean = np.flatnonzero(is_ood_clean)
 
     return dict(
         wn=wn,
@@ -174,8 +281,10 @@ def _build_cache(lib) -> dict[str, Any]:
         group=groups,
         mcls=mcls,
         is_ood=is_ood,
+        is_ood_clean=is_ood_clean,
         group_rows=group_rows,
         ood_rows=ood_rows,
+        ood_rows_clean=ood_rows_clean,
         fresnel_kk=None,
         fresnel_kk_built=False,
         w_atr_to_tr=np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
@@ -1107,7 +1216,8 @@ def _identify_from_query(
         cand_parts.append(top_s)
         cand_parts.append(top_b)
 
-    ood_rows = cache["ood_rows"]
+    use_clean_ood = not is_feature_off("r5_weak_ood_self_consistency")
+    ood_rows = cache["ood_rows_clean"] if use_clean_ood else cache["ood_rows"]
     if ood_rows.size > 0:
         k_o = min(24, ood_rows.size)
         cand_parts.append(ood_rows[np.argpartition(screen[ood_rows], -k_o)[-k_o:]])
@@ -1231,8 +1341,9 @@ def _identify_from_query(
     c_groups = cache["group"][cand_idx]
     c_mcls = cache["mcls"][cand_idx]
     c_is_ood = cache["is_ood"][cand_idx]
+    c_is_ood_gate = cache["is_ood_clean"][cand_idx] if use_clean_ood else c_is_ood
 
-    ood_scores = best_score[c_is_ood]
+    ood_scores = best_score[c_is_ood_gate]
     has_ood_lib = bool(ood_scores.size)
     best_ood = float(np.max(ood_scores)) if has_ood_lib else -1.0
 

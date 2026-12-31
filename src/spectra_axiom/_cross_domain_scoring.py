@@ -812,10 +812,16 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
     if q["q_wn_min"] > 750.0:
         return None, 0.0
     if not cache.get("fresnel_kk_built", False):
-        cache["fresnel_kk"] = _build_fresnel_kk_bank(
+        kb_built = _build_fresnel_kk_bank(
             cache["wn"], cache["BC"], cache["MBC"], cache["group"], cache["mcls"],
             cache["wn_min"], cache["fp_wn"], cache["t_norm"],
         )
+        if kb_built is not None and "is_ood_clean" in cache:
+            src_col_arr = kb_built["src_col"]
+            ood_raw = kb_built["ood_rows"]
+            is_ood_clean_arr = cache["is_ood_clean"]
+            kb_built["ood_rows_clean"] = ood_raw[is_ood_clean_arr[src_col_arr[ood_raw]]]
+        cache["fresnel_kk"] = kb_built
         cache["fresnel_kk_built"] = True
     kb = cache.get("fresnel_kk")
     if kb is None:
@@ -853,7 +859,8 @@ def _score_fresnel_kk(q: dict[str, Any], cache: dict[str, Any], check_group_phys
         best_r1 = np.where(better, r1, best_r1)
         best_si = np.where(better, si, best_si)
 
-    ood_rows = kb["ood_rows"]
+    use_clean_ood_kk = not is_feature_off("r5_weak_ood_self_consistency")
+    ood_rows = kb.get("ood_rows_clean", kb["ood_rows"]) if use_clean_ood_kk else kb["ood_rows"]
     has_ood_kk = bool(ood_rows.size)
     ood_kk = float(np.max(best_s[ood_rows])) if has_ood_kk else -1.0
     ranked: list[tuple[float, float, str, int]] = []
