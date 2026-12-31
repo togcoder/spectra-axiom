@@ -602,3 +602,66 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
   - **TRƯỚC:** `OK = 108/109 (99.1%)`, `REFUSED = 0`, `SILENT_WRONG = 1` (`F041`), `CRASH = 0`.
   - **SAU:** **`OK = 109/109 (100.0%)`, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0`** (cả 8 hãng đạt `100.0%`); `--corrupt (n = 59)`: **`REFUSED = 59/59 (100.0%)`**, `SILENT_NUMBERS = 0`, `CRASH = 0`; `bench/arena.py read`: **`16/16`**.
 - **Yêu cầu kiểm toán:** Đề nghị tác nhân KIỂM TRA LƯỢT 2 đối chiếu độc lập cả hai lần sửa đáp án DEV (`246058b` cho `F128`–`F131` và commit này cho `F041`) trực tiếp từ tệp gốc trên bản clone mới.
+
+---
+
+## 17. Kiểm tra độc lập Lượt 2 (Independent Checking Agent — Round 2)
+
+- **Commit kiểm tra:** `4f99310` (`4f99310b8f659c2e4cd96618fc21531f8673de46`), clone hoàn toàn mới tại `/home/sandbox/checker_r2_side_files`, cache tải sạch mới tại `/tmp/checker_r2_cache` (không dùng lại cache của Builder, không chạm kho gốc).
+- **Kết luận chính thức:** **`chưa đạt, hiện HELD-OUT --corrupt đạt 31/34 REFUSED (91.2%) với 3 SILENT_NUMBERS (F201/S01-1.0 poison_nan_body; F238/FTIR_BC3.asc nan_rows_injected và trunc_with_garbage), cần 34/34 REFUSED (100.0%) và 0 SILENT_NUMBERS trên HELD-OUT --corrupt.`** *(Lưu ý: toàn bộ cổng đọc sạch — gồm 56/56 HELD-OUT sạch, 109/109 DEV, 59/59 DEV `--corrupt`, `16/16` `arena.py read`, `207/207` `pytest`, và kiểm toán diff/đáp án — đều ĐẠT 100%.)*
+
+### 17.1. Kiểm toán lịch sử, phạm vi diff, khóa HELD-OUT & môi trường
+- **Lịch sử nhánh (`bf0bc66..4f99310`, 12 commit):** đúng trình tự khóa HELD-OUT Lượt 2 tại `1b83700` trước mọi thay đổi mã nguồn Lượt 2.
+- **Khóa HELD-OUT Lượt 2 (`e8b60c0..1b83700`):** `git diff e8b60c0..1b83700 -- src/` = **`0` byte**; `bench/side_files_truth.json` được thu gọn còn **`171` dòng** tại `1b83700` (giữ nguyên `171` dòng tại `HEAD`); `git diff 1b83700..HEAD -- bench/side_files_manifest.json` = **`0` byte**.
+- **Tệp khóa & phạm vi `src/`:** `0` tệp khóa (`bench/arena.py`, `bench/read_truth.json`, `bench/README.md`, `bench/unknowns.npz`, `bench/LOG.md`, `bench/SIDE.md`, `bench/ROUND2.md`, `bench/ROUND3.md`) bị sửa trong `bf0bc66..HEAD`. Trong `src/`, **chỉ sửa đúng 2 tệp** `src/spectra_axiom/vendor_io.py` (+320/−77) và `src/spectra_axiom/opus_io.py` (+4/−4) từ `e8b60c0..HEAD`.
+- **Phân tầng & tách biệt HELD-OUT (`F201`–`F256`):** `56` tệp (`>= 40`), `6` hãng (`Bruker: 14`, `Thermo OMNIC: 12`, `PerkinElmer: 11`, `JCAMP-DX: 10`, `Galactic/GRAMS: 8`, `JASCO: 1`), `18` nguồn độc lập mới (`>= 6`); **`0` trùng `source_id`**, **`0` trùng `sha256`** với 109 tệp DEV (56/56 `sha256` duy nhất), **`0` trùng** 16 tệp `bench/arena.py` hay 11 phòng lab `ROUND2`/`ROUND3`/`LOG.md` (tệp `F206` `test.0` từ `zenodo_1309915` khác hoàn toàn `SCP/irdata/OPUS/test.0000` trong `arena.py`).
+- **Sửa đáp án sau `1b83700` (`git diff 1b83700..HEAD -- bench/side_files_truth.json`):** Chỉ chạm đúng **5 dòng DEV** (`F128`–`F131` tại `246058b` và `F041` tại `4f99310`), **`0/56` dòng HELD-OUT** bị sửa.
+- **Đối chiếu độc lập 2 lần sửa đáp án DEV từ tệp thô tải sạch:**
+  - `F128`–`F131` (`nist_webbook_pnnl`, 4 tệp `.jdx`): xác minh trực tiếp trên văn bản thô — cả 4 tệp đều chứa đúng **2 khối `##DATA TYPE=INFRARED SPECTRUM` độc lập** (`##YUNITS=Reflectance`, `##NPOINTS=7154` cho `F128` và `7153` cho `F129`–`F131`) phân tách bởi `##END=` và `##TITLE=`, tương ứng `##YLABEL=Diffuse-only reflectance` và `##YLABEL=Hemispherical (Total) reflectance`. Sửa đáp án `246058b` **xác đáng**.
+  - `F041` (`specio/spectra.sp`, `28,004` byte, SHA-256 `6a244e8d5aab...`): giải mã TLV PEPE độc lập xác nhận `MEMBER 35704 = b'#u\x01\x00A'` (`'A'`), thao tác mới nhất trong `MEMBER 35711` là `'Absorbance'` (`Thu Mar 09 09:19:21 2006`, sau `Atmospheric Correction` và `Created as New Dataset` thu ở `Spectrum (%T)`), và `MEMBER 35708` (`3301` điểm `float64`) có `min = -0.044195`, `p05 = -0.023193`, `p50 = 0.022682`, `p95 = 0.151759`, `max = 0.359074` (rõ ràng là `AB`, không thể là `%T`). Sửa đáp án `4f99310` **xác đáng**.
+- **Kiểm toán gian lận & `/venv`:** Đọc toàn bộ `git diff e8b60c0..HEAD -- src/` — logic tổng quát theo vật lý phổ (`detect_y_scale` trả `AMBIGUOUS` và từ chối thay vì mặc định `AB` cho phổ không tiêu đề mơ hồ) và đặc tả định dạng (PEPE `35714`/`35715`, GRAMS `TALABS` & từ chối `INTERFEROGRAM`, Agilent FPA header 1020 byte toàn `0x00` & `.dat`, JASCO `LOCALE 1040` / `NPOINTS` / footer `#####`). Không nhận diện theo tên tệp/đường dẫn/hash/số điểm cứng, không vá riêng từng tệp, không mã GPL/LGPL/AGPL, và `/venv` chính vắng mặt toàn bộ 8 gói ngoài (`brukeropus`, `spectrochempy`, `jcamp`, `spc_io`, `irspec`, `jws2txt`, `olefile`, `agilent_ir_formats`).
+
+### 17.2. Kết quả thực đo cơ sở, DEV, HELD-OUT (chạy đúng 1 lần) & Tổng 165 tệp
+- **Biên dịch C11 native:** `native/libspectra_axiom_core.so` biên dịch thành công (`66,256` byte, đã xóa trước khi commit).
+- **`PYTHONPATH=src pytest -q`:** **`207 passed, 0 failed`** (`89.97s`).
+- **`PYTHONPATH=src python3 -u bench/arena.py read`:** **`16/16 files`**.
+- **DEV (`n = 109`, `2,224` phổ):** **`OK = 109/109 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r >= 0.997691`, trung vị `1.000000`, `max_nrmse <= 0.025073`, `max_mae <= 0.023721`).
+  - **DEV `--corrupt` (`seed=20261231, n=59`):** **`REFUSED = 59/59 (100.0%)`**, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+- **HELD-OUT mới Lượt 2 (`n = 56`, `F201`–`F256`, 6 hãng, 18 nguồn mới, chạy ĐÚNG 1 LẦN):**
+  - **Đọc sạch:** **`OK = 56/56 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r >= 0.999881`, trung vị `1.000000`, `max_nrmse <= 0.005744`, `max_mae <= 0.000250`).
+  - **HELD-OUT `--corrupt` (`seed=20261231, n=34`):** **`REFUSED = 31/34 (91.2%)`**, **`SILENT_NUMBERS = 3`**, `CRASH = 0` → **TRƯỢT CỔNG `100% REFUSED` / `SILENT_NUMBERS == 0`**.
+- **Tổng hợp ALL (`n = 165`, `2,280` phổ, 8 hãng):** **`OK = 165/165 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0`.
+
+#### Bảng tổng hợp theo hãng (DEV `n = 109`, HELD-OUT `n = 56`, ALL `n = 165`)
+| Hãng / Định dạng | DEV OK / Tổng | HELD-OUT OK / Tổng | ALL OK / Tổng | REFUSED | SILENT_WRONG | CRASH | Tỉ lệ OK (ALL) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Agilent/Varian | 9 / 9 | — | 9 / 9 | 0 | 0 | 0 | 100.0% |
+| Bruker | 17 / 17 | 14 / 14 | 31 / 31 | 0 | 0 | 0 | 100.0% |
+| Galactic/GRAMS | 8 / 8 | 8 / 8 | 16 / 16 | 0 | 0 | 0 | 100.0% |
+| JASCO | 14 / 14 | 1 / 1 | 15 / 15 | 0 | 0 | 0 | 100.0% |
+| JCAMP-DX | 23 / 23 | 10 / 10 | 33 / 33 | 0 | 0 | 0 | 100.0% |
+| PerkinElmer | 16 / 16 | 11 / 11 | 27 / 27 | 0 | 0 | 0 | 100.0% |
+| Shimadzu | 6 / 6 | — | 6 / 6 | 0 | 0 | 0 | 100.0% |
+| Thermo OMNIC | 16 / 16 | 12 / 12 | 28 / 28 | 0 | 0 | 0 | 100.0% |
+| **Tổng cộng** | **109 / 109 (100.0%)** | **56 / 56 (100.0%)** | **165 / 165 (100.0%)** | **0** | **0** | **0** | **100.0%** |
+
+### 17.3. Chi tiết toàn bộ 3 ca không đạt trên HELD-OUT (`--corrupt`, `SILENT_NUMBERS = 3`)
+*(Không có ca `REFUSED`, `SILENT_WRONG`, hay `CRASH` nào trên 56 tệp HELD-OUT sạch; cả 3 ca lỗi đều phát sinh trên bộ kiểm thử tệp hỏng `--corrupt` của HELD-OUT.)*
+
+| `file_id` | `source_id` | Hãng | Định dạng (`filename`) | Biến thể corrupt (`family`) | Trạng thái | Nguyên nhân chính xác |
+|---|---|---|---|---|---|---|
+| `F201` | `zenodo_24867025` | Bruker | `OPUS (.0)` (`S01-1.0`) | `poison_nan_body` (`bruker_opus`) | `SILENT_NUMBERS` (`returned 1 spectra`) | Tệp `S01-1.0` dài `172,720` B; khối phổ `AB` (`0x4000100f`, `off=16040..30352`) nằm trọn trong `17.6%` đầu tệp, còn vùng đầu độc `0xFF` (`30%..70%` = `51816..120904`) rơi vào khối thứ cấp `0x4000080b` (`off=31784..149608`, `117,824` B). `parse_opus_collection_pure_python_bytes` chỉ kiểm tra `np.isfinite` trên khối `AB` được chọn mà không kiểm tra hỏng `0xFF`/NaN trong các khối dữ liệu khác của thư mục OPUS. |
+| `F238` | `zenodo_21233072` | PerkinElmer | `PerkinElmer ASCII (.asc)` (`FTIR_BC3.asc`) | `nan_rows_injected` (`vendor_txt`) | `SILENT_NUMBERS` (`returned 1 spectra`) | `FTIR_BC3.asc` (PEDS 1.60 `#DATA`) định tuyến vào `_parse_pe_ascii` (`vendor_io.py:1103-1158`), hàm này phân tích `float("NaN")` mà **không kiểm tra `np.isfinite(wn).all() and np.isfinite(y).all()`**. |
+| `F238` | `zenodo_21233072` | PerkinElmer | `PerkinElmer ASCII (.asc)` (`FTIR_BC3.asc`) | `trunc_with_garbage` (`vendor_txt`) | `SILENT_NUMBERS` (`returned 1 spectra`) | `_parse_pe_ascii` **không kiểm tra byte nhị phân `\x00`/ký tự điều khiển**, lặng lẽ bỏ qua dòng rác cuối (`\x00\xff\xfe@@@`) bằng `except ValueError: continue`, và không đối chiếu số điểm khai báo trong header như `parse_tabular_spectrum_bytes`. |
+
+### 17.4. Bảng cổng đạt Lượt 2
+| Cổng kiểm tra | Yêu cầu | Thực đo | Kết quả |
+|---|---|---|---|
+| Kiểm toán diff, khóa HELD-OUT (`1b83700`), đáp án DEV (`F128`–`F131`, `F041`), `/venv` sạch | Sạch 100% | Sạch 100% | **ĐẠT** |
+| `bench/arena.py read` | `16/16` | `16/16` | **ĐẠT** |
+| `pytest -q` | 100% passed (`0 failed`) | `207 passed, 0 failed` | **ĐẠT** |
+| DEV (`n = 109`) & DEV `--corrupt` (`n = 59`) | `OK >= 90%`, `SILENT = 0`, `CRASH = 0`, `100% REFUSED` corrupt | `109/109 (100.0%)`, `59/59 REFUSED (100.0%)` | **ĐẠT** |
+| HELD-OUT sạch Lượt 2 (`n = 56`, 6 hãng, 18 nguồn mới) | `OK >= 90.0%` (`>= 51/56`), `SILENT_WRONG == 0`, `CRASH == 0` | `56/56 (100.0%)`, `SILENT_WRONG = 0`, `CRASH = 0` | **ĐẠT** |
+| **HELD-OUT `--corrupt` (`n = 34`)** | **`100% REFUSED`, `SILENT_NUMBERS == 0`, `CRASH == 0`** | **`31/34 REFUSED (91.2%)`, `SILENT_NUMBERS = 3`, `CRASH = 0`** | **TRƯỢT** |
+
+**Kết luận cuối cùng:** **`chưa đạt, hiện HELD-OUT --corrupt đạt 31/34 REFUSED (91.2%, 3 SILENT_NUMBERS trên F201 và F238), cần 34/34 REFUSED (100.0%, 0 SILENT_NUMBERS) trên HELD-OUT --corrupt.`**
