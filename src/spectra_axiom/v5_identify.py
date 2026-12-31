@@ -649,6 +649,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     use_r4_unk = not is_feature_off("r4_unknown_margin")
     use_r5_sil = not is_feature_off("r5_weak_silicate_physics_fusion")
     use_r5_org_pu = not is_feature_off("r5_weak_organic_mineral_pu_asnorm")
+    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -1051,7 +1052,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             has_siosi_bend = False
             if use_r5_sil:
                 b_415_p, _ = bprom(415.0, 525.0)
-                b_545_p, _ = bprom(545.0, 675.0)
+                b_545_lo = 595.0 if use_r5_wv else 545.0
+                b_545_p, _ = bprom(b_545_lo, 675.0)
                 has_siosi_bend = (b_415_p >= 0.25 and b_545_p < 0.14)
             if (not has_siosi_bend) and b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
                 return False, "silicate_lone_1030_ambiguous"
@@ -1185,6 +1187,7 @@ def _identify_from_query(
 
     pruned = not is_feature_off("prune_single_lab_rules")
     use_r5_org_pu = not is_feature_off("r5_weak_organic_mineral_pu_asnorm")
+    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
 
     D1, D1_sq, M1 = cache["D1"], cache["D1_sq"], cache["M1"]
     BC, BC_sq, MBC = cache["BC"], cache["BC_sq"], cache["MBC"]
@@ -1689,7 +1692,24 @@ def _identify_from_query(
                         w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
                     )
                     pu_mdi_vim_ok = (f1_pu_v >= 0.96)
-                if not (poly_relief or minor_add_ok or pc_weather_ok or pu_mdi_vim_ok):
+                r5_vim_ok = False
+                if use_r5_wv and (not (poly_relief or minor_add_ok or pc_weather_ok or pu_mdi_vim_ok)):
+                    # (a) Single weathered FG band (e.g., photo-oxidized C=O on polyolefin) with zero FP innovation
+                    # and large rival + OOD margins; (b) tight local-manifold minor-additive hit.
+                    r5_vim_ok = (
+                        (
+                            n_fg == 1 and n_fp == 0
+                            and top1 >= 0.78 and rfp_0 >= 0.72 and rb_0 >= 0.85 and r1_0 >= 0.78
+                            and margin >= 0.28 and ood_margin >= 0.16
+                            and q_orth < 0.50 and d_loc < 0.42
+                        )
+                        or (
+                            n_fg <= 1 and n_fp <= 1
+                            and top1 >= 0.84 and rfp_0 >= 0.84 and margin >= 0.10 and ood_margin >= 0.30
+                            and max_res < 0.46 and q_orth < 0.20 and d_loc < 0.25
+                        )
+                    )
+                if not (poly_relief or minor_add_ok or pc_weather_ok or pu_mdi_vim_ok or r5_vim_ok):
                     return None, 0.0
             else:
                 # Mineral polymorph relief: strict inorganic mineral with bounded ViM & D-KNN residual and zero FG band

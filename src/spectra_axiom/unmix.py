@@ -1235,6 +1235,7 @@ def _apply_v5_engines(
     )
 
     use_r5_sil_fusion = not is_feature_off("r5_weak_silicate_physics_fusion")
+    use_r5_wv = not is_feature_off("r5_weak_weathered_vim_and_silicate_clay")
     if v5_res.name is not None:
         if use_r4_decision:
             # Genuine physical identifiability T2 caps only:
@@ -1418,16 +1419,35 @@ def _apply_v5_engines(
                 and not bool(ud.get("v30_low_dof_inorganic_capped", False))
                 and not bool(ud.get("v30_nc_filter_drowned", False))
                 and not forensics_blocked
-                and not has_falsif_fail
                 and len(tc) >= 1
                 and tc[0].get("family_id")
             ):
                 top_raw_fid = str(tc[0]["family_id"])
                 top_low = top_raw_fid.strip().lower().split("/", 1)[0]
                 top_canon = V4_FAMILY_TO_CANONICAL.get(top_low, canonicalize_family(top_raw_fid) or top_low)
-                if (
-                    top_canon
-                    and top_canon not in lib_groups
+                non_pass_checks = [
+                    getattr(f, "check_id", "")
+                    for f in (ep.falsification_checks or [])
+                    if getattr(f, "status", "PASS") != "PASS"
+                ]
+                f2_only_copolymer_ok = (
+                    use_r5_wv
+                    and has_falsif_fail
+                    and len(non_pass_checks) >= 1
+                    and all(cid == "F2_UNEXPLAINED_INNOVATION" for cid in non_pass_checks)
+                    and float(tc[0].get("mandatory_observed_frac", 0.0) or 0.0) >= 0.99
+                    and float(tc[0].get("forbidden_penalty", 1.0) or 0.0) == 0.0
+                    and tc0_sup >= 0.84
+                    and tc_margin >= 0.30
+                    and env_cos is not None
+                    and float(env_cos) >= 0.76
+                    and d1_cos is not None
+                    and float(d1_cos) >= 0.48
+                    and unexp_en is not None
+                    and float(unexp_en) <= 0.24
+                )
+                std_outlib_ok = (
+                    (not has_falsif_fail)
                     and float(ep.calibrated_reliability) >= 0.60
                     and tc0_sup >= 0.85
                     and tc_margin >= 0.30
@@ -1435,7 +1455,10 @@ def _apply_v5_engines(
                     and float(env_cos) >= 0.78
                     and d1_cos is not None
                     and float(d1_cos) >= 0.48
-                ):
+                )
+                if top_canon and top_canon not in lib_groups and (std_outlib_ok or f2_only_copolymer_ok):
+                    if f2_only_copolymer_ok:
+                        ep.calibrated_reliability = max(float(ep.calibrated_reliability), 0.70)
                     disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(top_canon, (top_raw_fid, top_raw_fid))
                     ep.family_id = top_raw_fid
                     ep.species_id = None
