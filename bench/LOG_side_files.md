@@ -1,0 +1,222 @@
+# LOG — `side/files` Multi-Vendor FTIR File Benchmark (`spectra-axiom`)
+
+## 0. Trạng thái hiện tại (Giai đoạn 1 — Đóng băng bài đo & Đo điểm cơ sở `bf0bc66`)
+
+- **Kết luận trung thực (Giai đoạn 1, chưa sửa mã trong `src/`):** **chưa đạt**, hiện `spectra_axiom` tại commit cơ sở `bf0bc66` đạt **38/69 (55.1%) OK** trên tập DEV (`REFUSED=17`, `SILENT_WRONG=14`, `CRASH=0`) và **48/59 REFUSED** trên bộ kiểm thử file hỏng/cắt cụt (`SILENT_NUMBERS=11`, `CRASH=0`); cần đạt **0 `SILENT_WRONG`**, **0 `CRASH`**, **0 `SILENT_NUMBERS`** trên bộ file hỏng, và nâng tỷ lệ đọc đúng đa hãng trên DEV vượt trội mọi bộ đọc mã mở đơn lẻ trước khi chuyển sang kiểm tra HELD-OUT bởi checking agent độc lập.
+- **Commit cơ sở (`side/base`):** `bf0bc663089affc93adbd0f8fe27274cadee024c` (`git diff bf0bc66 -- src/` rỗng 100%).
+- **Tài nguyên đã đóng băng:** `bench/side_files_manifest.json`, `bench/side_files_truth.json`, `bench/side_files.py`. Không commit bất kỳ file phổ dữ liệu nào vào kho git.
+
+## 1. Danh mục 31 nguồn độc lập & Khóa phân tách DEV / HELD-OUT
+
+Phân tách được khóa cứng **theo nguyên nguồn (`source_id`)** từ 31 nguồn độc lập (8 hãng thiết bị/định dạng, 134 file ứng viên ban đầu -> **109 file giữ lại**: **69 DEV** trên 8 hãng và **40 HELD-OUT** trên 6 hãng; **25 file bị loại** theo cổng loại trừ mù phân tách đồng nhất giữa DEV và HELD-OUT).
+
+### 1.1. Danh sách 16 nguồn DEV (được phép khảo sát và tối ưu trong Giai đoạn 2)
+
+| # | `source_id` | Hãng / Định dạng | Phiên bản / Commit | Giấy phép | Giữ lại | Loại | URL nguồn |
+|---:|---|---|---|---|---:|---:|---|
+| 1 | `spectrochempy_data` | Bruker, Thermo OMNIC, Galactic/GRAMS | `b30340ca574109c2` | CeCILL-B (inherited from SpectroChemPy; no root LICENSE file in data repo, README links to SpectroChemPy) | 10 | 9 | https://github.com/spectrochempy/spectrochempy_data |
+| 2 | `brukeropus` | Bruker | `af5a508cef7de808` | MIT | 1 | 0 | https://github.com/joshduran/brukeropus |
+| 3 | `dsapalidis_ftir` | Bruker | `bebff5d3c64c1067` | MIT | 0 | 3 | https://github.com/dsapalidis/FTIR-Data-Analysis |
+| 4 | `orange_spectroscopy` | Bruker, Thermo OMNIC, PerkinElmer, Agilent/Varian | `1a24f0d91a900824` | GPL-3.0-or-later (LICENSE file: GNU GPL v3 or later) | 6 | 4 | https://github.com/Quasars/orange-spectroscopy |
+| 5 | `zenodo_14170891` | Thermo OMNIC | `zenodo:14170891 ` | CC-BY-4.0 | 6 | 0 | https://zenodo.org/records/14170891 |
+| 6 | `zenodo_8161216` | PerkinElmer, Galactic/GRAMS | `zenodo:8161216 (` | CC-BY-4.0 | 5 | 0 | https://zenodo.org/records/8161216 |
+| 7 | `zenodo_21284853` | PerkinElmer | `zenodo:21284853 ` | CC-BY-4.0 | 3 | 0 | https://zenodo.org/records/21284853 |
+| 8 | `zenodo_17195859` | PerkinElmer | `zenodo:17195859 ` | CC-BY-4.0 | 2 | 0 | https://zenodo.org/records/17195859 |
+| 9 | `rohanisaac_spc` | Galactic/GRAMS | `f35b90fedb995778` | GPL-3.0 | 4 | 2 | https://github.com/rohanisaac/spc |
+| 10 | `zenodo_18295631` | Agilent/Varian | `zenodo:18295631 ` | CC-BY-4.0 | 3 | 0 | https://zenodo.org/records/18295631 |
+| 11 | `zenodo_11206794` | Shimadzu | `zenodo:11206794 ` | CC-BY-4.0 | 6 | 0 | https://zenodo.org/records/11206794 |
+| 12 | `jascofiles_jl` | JASCO | `d5d84de417d324d8` | MIT | 4 | 1 | https://github.com/garrekstemo/JASCOFiles.jl |
+| 13 | `zenodo_10377173` | JASCO | `zenodo:10377173 ` | CC-BY-4.0 | 5 | 0 | https://zenodo.org/records/10377173 |
+| 14 | `nzhagen_jcamp` | JCAMP-DX | `9a4af7d3f0cf6aa8` | MIT | 12 | 0 | https://github.com/nzhagen/jcamp |
+| 15 | `cheminfo_jcamp_test` | JCAMP-DX | `eb40113f89523507` | MIT | 1 | 0 | https://github.com/cheminfo/jcamp-data-test |
+| 16 | `bryanhanson_readjdx` | JCAMP-DX | `7d3f4f04fa8657a8` | GPL-3.0-or-later (DESCRIPTION: GPL (>= 3)) | 1 | 0 | https://github.com/bryanhanson/readJDX |
+
+### 1.2. Danh sách 15 nguồn HELD-OUT (KHÓA KÍN — KHÔNG chạy `spectra_axiom` trong suốt quá trình phát triển)
+
+> **QUY TẮC KHÓA HELD-OUT:** Tuyệt đối không chạy `spectra_axiom`, `vendor_io.py`, `opus_io.py`, hay in chi tiết đường phổ / lỗi từng file của 15 nguồn dưới đây. `bench/side_files.py --split heldout` mặc định từ chối chạy (mã thoát `2`) trừ khi có cờ `--i-am-checking-agent` do checking agent độc lập thực thi ở bước nghiệm thu cuối.
+
+| # | `source_id` | Hãng / Định dạng | Phiên bản / Commit | Giấy phép | Giữ lại | Loại | URL nguồn |
+|---:|---|---|---|---|---:|---:|---|
+| 1 | `opusreader2` | Bruker | `408ecf8b66a2b5ff` | MIT (DESCRIPTION: MIT + file LICENSE) | 8 | 0 | https://github.com/spectral-cockpit/opusreader2 |
+| 2 | `zacherpy_ftir` | Bruker, Thermo OMNIC | `5142ec89ea4cc70b` | AGPL-3.0 | 3 | 0 | https://github.com/zacherpy/interactive_ftir_absorbance_opus_spa_analyzer.py |
+| 3 | `zenodo_13987629` | Bruker | `zenodo:13987629 ` | CC-BY-4.0 | 3 | 0 | https://zenodo.org/records/13987629 |
+| 4 | `irspec` | Thermo OMNIC, JCAMP-DX | `f5edc315031e4029` | MIT | 3 | 0 | https://github.com/aliperdehan/irspec |
+| 5 | `zenodo_17273968` | Thermo OMNIC | `zenodo:17273968 ` | CC-BY-4.0 | 2 | 0 | https://zenodo.org/records/17273968 |
+| 6 | `specio` | PerkinElmer, Galactic/GRAMS | `2963fd5bf6633e4b` | BSD-3-Clause | 1 | 2 | https://github.com/paris-saclay-cds/specio |
+| 7 | `zenodo_8355737` | PerkinElmer | `zenodo:8355737 (` | CC-BY-4.0 | 4 | 0 | https://zenodo.org/records/8355737 |
+| 8 | `hyspc_read_spc` | Galactic/GRAMS | `722567e1452ab544` | MIT | 0 | 2 | https://github.com/r-hyperspec/hySpc.read.spc |
+| 9 | `cheminfo_spc_parser` | Galactic/GRAMS | `89040729ebdfae52` | MIT | 0 | 1 | https://github.com/cheminfo/spc-parser |
+| 10 | `uftir` | Agilent/Varian | `d585e82301197d61` | GPL-3.0 | 2 | 0 | https://github.com/fcorra/uFTIR |
+| 11 | `zenodo_24010321` | Agilent/Varian | `zenodo:24010321 ` | CC-BY-4.0 | 2 | 0 | https://zenodo.org/records/24010321 |
+| 12 | `zenodo_22954813` | JASCO | `zenodo:22954813 ` | CC-BY-4.0 | 3 | 0 | https://zenodo.org/records/22954813 |
+| 13 | `zenodo_25720887` | JASCO | `zenodo:25720887 ` | CC-BY-4.0 | 2 | 0 | https://zenodo.org/records/25720887 |
+| 14 | `cbeleites_hyperspec` | JCAMP-DX | `520fb045c24ed70b` | GPL-3.0 | 3 | 0 | https://github.com/cbeleites/hyperSpec |
+| 15 | `nist_webbook_pnnl` | JCAMP-DX | `IARPA-IR-L (immu` | Public Domain (explicit ##OWNER=Public domain in JCAMP-DX header; PNNL under IARPA contract) | 4 | 1 | https://webbook.nist.gov/chemistry/ |
+
+### 1.3. Tổng hợp số lượng file giữ lại theo hãng (DEV vs HELD-OUT tổng hợp)
+
+| Hãng / Định dạng | DEV (file) | HELD-OUT (file) | Tổng (file) |
+|---|---:|---:|---:|
+| Agilent/Varian | 5 | 4 | 9 |
+| Bruker | 5 | 12 | 17 |
+| Galactic/GRAMS | 8 | 0 | 8 |
+| JASCO | 9 | 5 | 14 |
+| JCAMP-DX | 14 | 9 | 23 |
+| PerkinElmer | 11 | 5 | 16 |
+| Shimadzu | 6 | 0 | 6 |
+| Thermo OMNIC | 11 | 5 | 16 |
+| **Tổng cộng** | **69** | **40** | **109** |
+
+*Ghi chú minh bạch về phân bố HELD-OUT:* Toàn bộ 5 file `Galactic/GRAMS` ứng viên trong các nguồn HELD-OUT bị loại theo cổng lọc mù phân tách đồng nhất (do đơn vị `UNKNOWN` không xác minh được, trục X không phải số sóng FTIR, hoặc bộ đọc tham chiếu ngoài không giải mã được), dẫn tới HELD-OUT có 40 file trên 6 hãng (`Bruker`, `Thermo OMNIC`, `PerkinElmer`, `Agilent/Varian`, `JASCO`, `JCAMP-DX`), trong khi DEV phủ đủ cả 8 hãng (bao gồm 8 file `Galactic/GRAMS` và 6 file `Shimadzu`).
+
+## 2. Phương pháp tạo đáp án độc lập & Danh sách file loại trừ (25/134)
+
+- **Độc lập tuyệt đối với mã đích:** Toàn bộ `bench/side_files_truth.json` được xây dựng trong môi trường riêng (`/tmp/ref_readers_venv`) với các bộ đọc mã mở độc lập (`brukeropus`, `spectrochempy 1.5.1`, `jcamp 1.2.2`, `spc_io`, `irspec 0.7.4`, `jws2txt 1.0.2`, `olefile 0.47`, `specio 0.1.0`, `agilent_ir_formats`) và đối chiếu chéo với bản xuất văn bản đi kèm của hãng (`paired_file_url`), hoàn toàn không import `spectra_axiom`.
+- **Đối chiếu chéo bản xuất cặp của hãng trên DEV:** 12/12 file nhị phân DEV có bản xuất văn bản của hãng (`F017`, `F036`, `F037`, `F038`, `F063`, `F064`, `F066`, `F067`, `F094`, `F132`, `F133`, `F134`) khớp tuyệt đối giữa bộ đọc tham chiếu ngoài và bản xuất hãng (`r_raw = 1.000000`, `r_abs = 1.000000`); riêng `F093` (`ftir_test.jws`, JASCO non-OLE2) dùng trực tiếp bản xuất CSV đi kèm của JASCO làm đáp án.
+- **Cổng loại trừ mù phân tách (áp dụng đồng nhất cho DEV và HELD-OUT):** Loại bỏ (1) file chỉ chứa interferogram / single-beam thô chưa chia nền (`NON_SPECTRAL_OR_RAW`), (2) file chứa hỗn hợp single-beam + absorbance trong cùng 1 thùng chứa (`CO@Mo_Al2O3_raw.SPG`), (3) file trục X không phải số sóng FTIR (ví dụ thời gian theo phút), (4) file metadata đi kèm không chứa mảng phổ độc lập (`.bsp`, `.dms`), và (5) file có đơn vị Y `UNKNOWN` hoặc không có bộ đọc tham chiếu độc lập nào giải mã được.
+
+### 2.1. Chi tiết 19 file DEV bị loại
+
+| `file_id` | `source_id` | Hãng | Tên file | Lý do loại trừ |
+|---|---|---|---|---|
+| `F001` | `spectrochempy_data` | Bruker | `background.0` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F014` | `dsapalidis_ftir` | Bruker | `BlueBronzeBB1-Pol0deg-Run1.0` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F015` | `dsapalidis_ftir` | Bruker | `BlueBronzeBB1-Pol30deg-Run1.0` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F016` | `dsapalidis_ftir` | Bruker | `BlueBronzeBB1-Pol60deg-Run1.0` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F018` | `orange_spectroscopy` | Bruker | `IFG_single.dpt` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F023` | `spectrochempy_data` | Thermo OMNIC | `CO@Mo_Al2O3_raw.SPG` | `mixed_single_beam_and_absorbance` |
+| `F026` | `spectrochempy_data` | Thermo OMNIC | `rapid_scan.srs` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F027` | `spectrochempy_data` | Thermo OMNIC | `interfero.SPA` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F028` | `spectrochempy_data` | Thermo OMNIC | `spectre.SPA` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F030` | `spectrochempy_data` | Thermo OMNIC | `BG1-BCKG_0.SPA` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F060` | `spectrochempy_data` | Galactic/GRAMS | `IG_SAMP.SPC` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F061` | `spectrochempy_data` | Galactic/GRAMS | `IG_MULTI.SPC` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F062` | `spectrochempy_data` | Galactic/GRAMS | `2024-11-22-SPC_1661.spc` | `ambiguous_or_unknown_unit(UNKNOWN)` |
+| `F065` | `rohanisaac_spc` | Galactic/GRAMS | `test_input.spc` | `ambiguous_or_unknown_unit(UNKNOWN)` |
+| `F068` | `rohanisaac_spc` | Galactic/GRAMS | `s_xy.spc` | `non_ftir_x_axis` |
+| `F076` | `orange_spectroscopy` | Agilent/Varian | `4_noimage_agg256.bsp` | `companion_metadata_only` |
+| `F078` | `orange_spectroscopy` | Agilent/Varian | `5_Mosaic_agg1024.dms` | `companion_metadata_only` |
+| `F079` | `orange_spectroscopy` | Agilent/Varian | `background_agg256.seq` | `non_spectral_or_raw_single_beam_or_interferogram` |
+| `F096` | `jascofiles_jl` | JASCO | `legacy_bg_512.jws` | `non_spectral_or_raw_single_beam_or_interferogram` |
+
+### 2.2. Thống kê tổng hợp 6 file HELD-OUT bị loại (không tiết lộ chi tiết từng file)
+
+| Lý do loại trừ | Số file HELD-OUT |
+|---|---:|
+| `ambiguous_or_unknown_unit(UNKNOWN)` | 2 |
+| `non_ftir_x_axis` | 1 |
+| `reader_error:ModuleNotFoundError: No module named 'spc'` | 3 |
+
+## 3. Điểm cơ sở `bf0bc66` trên DEV (TRƯỚC khi sửa mã)
+
+Lệnh chạy tái lập:
+```bash
+python3 bench/side_files.py --split dev --corrupt --baseline
+```
+
+### 3.1. Bảng kết quả `spectra_axiom` (`bf0bc66`) theo hãng trên DEV (`n = 69`)
+
+| Hãng / Định dạng | Tổng | OK | REFUSED | SILENT_WRONG | CRASH | Tỷ lệ OK (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| Agilent/Varian | 5 | 3 | 2 | 0 | 0 | 60.0% |
+| Bruker | 5 | 4 | 0 | 1 | 0 | 80.0% |
+| Galactic/GRAMS | 8 | 6 | 0 | 2 | 0 | 75.0% |
+| JASCO | 9 | 0 | 9 | 0 | 0 | 0.0% |
+| JCAMP-DX | 14 | 6 | 0 | 8 | 0 | 42.9% |
+| PerkinElmer | 11 | 3 | 6 | 2 | 0 | 27.3% |
+| Shimadzu | 6 | 6 | 0 | 0 | 0 | 100.0% |
+| Thermo OMNIC | 11 | 10 | 0 | 1 | 0 | 90.9% |
+| **Tổng cộng** | **69** | **38** | **17** | **14** | **0** | **55.1%** |
+
+### 3.2. Chi tiết 14 ca `SILENT_WRONG` (nguy hiểm nhất — CỔNG BẮT BUỘC = 0)
+
+| `file_id` | Hãng | Định dạng | Tên file | Đơn vị chuẩn | Chẩn đoán từ bài đo |
+|---|---|---|---|---|---|
+| `F017` | Bruker | OPUS (.0) | `peach_juice.0` | `REFLECTANCE` | unit_mismatch(idx=0): got 'AB', expected one of ['LOG_1_R', 'REFLECTANCE'] (truth=REFLECTANCE) |
+| `F024` | Thermo OMNIC | OMNIC SRS (.srs) | `GC_Demo.srs` | `TR_PERCENT` | unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_PERCENT); low_pearson(probe=0): r=0.00988 <= 0.99 (nrmse=2003.8604) |
+| `F055` | PerkinElmer | PerkinElmer CSV (.csv) | `FT-IR PHBV.csv` | `TR_PERCENT` | unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_PERCENT); low_pearson(probe=0): r=-0.98495 <= 0.99 (nrmse=164.3361) |
+| `F056` | PerkinElmer | PerkinElmer CSV (.csv) | `FT-IR commercial TPA.csv` | `TR_PERCENT` | unit_mismatch(idx=0): got 'AB', expected one of ['TR_FRACTION', 'TR_PERCENT'] (truth=TR_PERCENT); low_pearson(probe=0): r=-0.96864 <= 0.99 (nrmse=47.6689) |
+| `F066` | Galactic/GRAMS | GRAMS SPC 0x4D old multi (.spc) | `m_ordz.spc` | `AB` | high_nrmse(probe=3): nrmse=0.1582 >= 0.05 (r=1.00000) |
+| `F067` | Galactic/GRAMS | GRAMS SPC 0x4B multi (.spc) | `4d_map.spc` | `LOG_1_R` | unit_mismatch(idx=0): got 'TR_FRACTION', expected one of ['LOG_1_R', 'REFLECTANCE'] (truth=LOG_1_R); low_pearson(probe=0): r=-0.99656 <= 0.99 (nrmse=1.2891) |
+| `F108` | JCAMP-DX | JCAMP-DX AFFN (.jdx) | `jtpolys.jdx` | `TR_PERCENT` | high_nrmse(probe=0): nrmse=20.1827 >= 0.05 (r=1.00000) |
+| `F109` | JCAMP-DX | JCAMP-DX DIFDUP (.jdx) | `jtpolysd.jdx` | `TR_FRACTION` | low_pearson(probe=0): r=-0.43577 <= 0.99 (nrmse=42.1073) |
+| `F111` | JCAMP-DX | JCAMP-DX SQZ+DUP (.jdx) | `sqzdupd1.jdx` | `TR_PERCENT` | low_pearson(probe=0): r=-0.49408 <= 0.99 (nrmse=32.6831) |
+| `F112` | JCAMP-DX | JCAMP-DX DIFDUP (.jdx) | `dupdec1.jdx` | `TR_PERCENT` | low_pearson(probe=0): r=-0.38853 <= 0.99 (nrmse=2.2697) |
+| `F113` | JCAMP-DX | JCAMP-DX DIFDUP (.jdx) | `dupinc2.jdx` | `TR_PERCENT` | low_pearson(probe=0): r=-0.05877 <= 0.99 (nrmse=1.4275) |
+| `F115` | JCAMP-DX | JCAMP-DX XY-pairs (.jdx) | `xyinc1.jdx` | `TR_PERCENT` | high_nrmse(probe=0): nrmse=2.0253 >= 0.05 (r=1.00000) |
+| `F116` | JCAMP-DX | JCAMP-DX Compound (.jdx) | `compound.jdx` | `TR_FRACTION` | n_spectra_mismatch: got 1, expected 5 |
+| `F117` | JCAMP-DX | JCAMP-DX DIFDUP (.dx) | `SPECFILE.DX` | `TR_PERCENT` | axis_mismatch(probe=0): got [400.00, 3976.75], expected [400.00, 4000.00] (tol=18.00) |
+
+### 3.3. Chi tiết 17 ca `REFUSED` trên DEV (định dạng chưa đọc được ở `bf0bc66`)
+
+| `file_id` | Hãng | Định dạng | Tên file | Đơn vị chuẩn | Thông báo từ chối |
+|---|---|---|---|---|---|
+| `F042` | PerkinElmer | PerkinElmer SP binary (.sp) | `single_PE_spectrum.sp` | `REFLECTANCE` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: single_PE_spectrum.sp |
+| `F043` | PerkinElmer | PerkinElmer FSM (.fsm) | `4x4_pixel_PE_image.fsm` | `REFLECTANCE` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: 4x4_pixel_PE_image.fsm |
+| `F044` | PerkinElmer | PerkinElmer SP binary (.sp) | `TS_black_gallus_250_03_02.sp` | `TR_PERCENT` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: TS_black_gallus_250_03_02.sp |
+| `F045` | PerkinElmer | PerkinElmer SP binary (.sp) | `TS_black_gallus_untreated_02_01.sp` | `TR_PERCENT` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: TS_black_gallus_untreated_02_01.sp |
+| `F046` | PerkinElmer | PerkinElmer SP binary (.sp) | `TS_GreenRiver_organicType1_03.sp` | `TR_PERCENT` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: TS_GreenRiver_organicType1_03.sp |
+| `F047` | PerkinElmer | PerkinElmer SP binary (.sp) | `TS_Sinornithosaurus_organic_02.sp` | `TR_PERCENT` | ValueError: No valid DataSetData (29987) block found in PerkinElmer PEPE file: TS_Sinornithosaurus_organic_02.sp |
+| `F075` | Agilent/Varian | Agilent FPA SEQ (.seq) | `4_noimage_agg256.seq` | `AB` | ValueError: Unsupported file header for 4_noimage_agg256.seq (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F077` | Agilent/Varian | Agilent FPA DMT (.dmt) | `5_mosaic_agg1024.dmt` | `AB` | ValueError: Unsupported file header for 5_mosaic_agg1024.dmt (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F093` | JASCO | JASCO JWS legacy (.jws) | `ftir_test.jws` | `AB` | ValueError: Unsupported file header for ftir_test.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F094` | JASCO | JASCO JWS legacy (.jws) | `legacy_trans_512.jws` | `TR_PERCENT` | ValueError: Unsupported file header for legacy_trans_512.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F095` | JASCO | JASCO JWS legacy (.jws) | `legacy_abs_512.jws` | `AB` | ValueError: Unsupported file header for legacy_abs_512.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F097` | JASCO | JASCO JWS legacy (.jws) | `legacy_trans_4096.jws` | `TR_PERCENT` | ValueError: Unsupported file header for legacy_trans_4096.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F098` | JASCO | JASCO JWS OLE2 (.jws) | `20220412-1.jws` | `TR_PERCENT` | ValueError: Unsupported file header for 20220412-1.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F099` | JASCO | JASCO JWS OLE2 (.jws) | `20220412-2 .jws` | `AB` | ValueError: Unsupported file header for 20220412-2 .jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F100` | JASCO | JASCO JWS OLE2 (.jws) | `20220519-1.jws` | `TR_PERCENT` | ValueError: Unsupported file header for 20220519-1.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F101` | JASCO | JASCO JWS OLE2 (.jws) | `20220519-2.jws` | `TR_PERCENT` | ValueError: Unsupported file header for 20220519-2.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+| `F102` | JASCO | JASCO JWS OLE2 (.jws) | `20220519-3.jws` | `TR_PERCENT` | ValueError: Unsupported file header for 20220519-3.jws (expected Bruker OPUS, JCAMP-DX, Thermo .spa/.spg, GRAMS .spc, PerkinElmer .sp, or tabular .csv/.tsv/.txt). |
+
+### 3.4. Bộ kiểm thử file cắt cụt / hỏng (`--corrupt`, `seed = 20261231`, `n = 59`)
+
+- **Kết quả `bf0bc66`:** `REFUSED = 48/59` (81.4%), `SILENT_NUMBERS = 11`, `CRASH = 0`.
+
+| Nhóm định dạng | Biến thể hỏng | File gốc | Trạng thái | Chi tiết |
+|---|---|---|---|---|
+| `bruker_opus` | `poison_nan_body` | `test.0001` | `SILENT_NUMBERS` | returned 1 spectra on poison_nan_body |
+| `grams_spc` | `poison_nan_body` | `HCL.SPC` | `SILENT_NUMBERS` | returned 1 spectra on poison_nan_body |
+| `jcamp_dx` | `trunc_mid_stream` | `jtpolys.jdx` | `SILENT_NUMBERS` | returned 1 spectra on trunc_mid_stream |
+| `thermo_spa` | `trunc_30pct` | `3-SILICA_0.SPA` | `SILENT_NUMBERS` | returned 1 spectra on trunc_30pct |
+| `thermo_spa` | `poison_nan_body` | `3-SILICA_0.SPA` | `SILENT_NUMBERS` | returned 1 spectra on poison_nan_body |
+| `thermo_srs` | `trunc_30pct` | `GC_Demo.srs` | `SILENT_NUMBERS` | returned 1 spectra on trunc_30pct |
+| `thermo_srs` | `poison_nan_body` | `GC_Demo.srs` | `SILENT_NUMBERS` | returned 453 spectra on poison_nan_body |
+| `vendor_csv` | `nan_rows_injected` | `FT-IR PHBV.csv` | `SILENT_NUMBERS` | returned 1 spectra on nan_rows_injected |
+| `vendor_csv` | `trunc_with_garbage` | `FT-IR PHBV.csv` | `SILENT_NUMBERS` | returned 1 spectra on trunc_with_garbage |
+| `vendor_txt` | `nan_rows_injected` | `PLLA-TAP - FTIR Data (PLLA).txt` | `SILENT_NUMBERS` | returned 1 spectra on nan_rows_injected |
+| `vendor_txt` | `trunc_with_garbage` | `PLLA-TAP - FTIR Data (PLLA).txt` | `SILENT_NUMBERS` | returned 1 spectra on trunc_with_garbage |
+
+## 4. Đối sánh song song với các bộ đọc mã mở tốt nhất (cùng quy tắc chấm nghiêm ngặt)
+
+Hai mốc đối sánh độc lập trên cùng 69 file DEV:
+1. **`spectrochempy 1.5.1`** (thư viện phổ đa định dạng đơn lẻ mạnh nhất trong hệ sinh thái Python).
+2. **Bộ đọc mã mở chuyên biệt tốt nhất theo từng định dạng** (`brukeropus` cho Bruker OPUS; `spectrochempy` cho Thermo OMNIC, GRAMS SPC & bảng văn bản; `specio` cho PerkinElmer `.sp`/`.fsm`; `agilent_ir_formats` cho Agilent `.seq`/`.dmt`; `jws2txt` cho JASCO `.jws`; `jcamp` cho JCAMP-DX).
+
+| Hãng / Định dạng | Tổng | `spectra_axiom` (`bf0bc66`) OK | `spectra_axiom` SILENT | `spectrochempy 1.5.1` OK | Best Open Reader OK | Bộ đọc chuyên biệt |
+|---|---:|---:|---:|---:|---:|---|
+| Agilent/Varian | 5 | 3/5 (60.0%) | 0 | 0/5 (0.0%) | 2/5 (40.0%) | `agilent_ir_formats` / `spectrochempy` |
+| Bruker | 5 | 4/5 (80.0%) | 1 | 4/5 (80.0%) | 5/5 (100.0%) | `brukeropus` |
+| Galactic/GRAMS | 8 | 6/8 (75.0%) | 2 | 8/8 (100.0%) | 8/8 (100.0%) | `spectrochempy` |
+| JASCO | 9 | 0/9 (0.0%) | 0 | 0/9 (0.0%) | 8/9 (88.9%) | `jws2txt` |
+| JCAMP-DX | 14 | 6/14 (42.9%) | 8 | 6/14 (42.9%) | 9/14 (64.3%) | `jcamp` |
+| PerkinElmer | 11 | 3/11 (27.3%) | 2 | 0/11 (0.0%) | 2/11 (18.2%) | `specio` / `spectrochempy` |
+| Shimadzu | 6 | 6/6 (100.0%) | 0 | 0/6 (0.0%) | 0/6 (0.0%) | `spectrochempy` |
+| Thermo OMNIC | 11 | 10/11 (90.9%) | 1 | 11/11 (100.0%) | 11/11 (100.0%) | `spectrochempy` |
+| **Tổng cộng** | **69** | **38/69 (55.1%)** | **14** | **29/69 (42.0%)** (SILENT=6) | **45/69 (65.2%)** (SILENT=4) | 6 thư viện ghép |
+
+## 5. Xếp hạng nguyên nhân gốc theo mức ưu tiên cho Giai đoạn 2
+
+1. **Ưu tiên 1 — Diệt toàn bộ 14 ca `SILENT_WRONG` (cổng an toàn số 1, bắt buộc = 0):**
+   - **JCAMP-DX (8 ca `SILENT_WRONG`: `F108`, `F109`, `F111`, `F112`, `F113`, `F115`, `F116`, `F117`):** Sai hệ số `YFACTOR`/scale (`F108`, `F115`), lỗi giải mã nén `DIFDUP`/`SQZ`/`DUP` (`F109`, `F111`, `F112`, `F113`, tương quan âm/lệch nặng), bỏ rơi các khối phụ trong file Compound JCAMP (`F116`: trả 1 thay vì 5 phổ), và sai đầu mút trục số sóng (`F117`: `3976.75` thay vì `4000.00 cm⁻¹`).
+   - **GRAMS SPC (2 ca `SILENT_WRONG`: `F066`, `F067`):** `F066` (`0x4D` old multi-spectrum) sai biên độ cục bộ trên subfile (`nrmse = 0.1582`, `r = 1.00000` -> khả năng thiếu/sai `subexp` theo từng subfile); `F067` (`4d_map.spc`) nhận nhầm đơn vị `LOG_1_R` thành `TR_FRACTION` khiến phổ bị lật ngược dấu (`r = -0.99656`).
+   - **PerkinElmer CSV có tiêu đề chung `Intensity (a.u.)` (2 ca `SILENT_WRONG`: `F055`, `F056`):** Nhận nhầm phổ `%T` thành `AB` khiến phổ lật ngược (`r = -0.985`, `r = -0.969`). Cần xử lý phân biệt đơn vị `%T` vs `AB` hoặc từ chối an toàn, không trả phổ ngược dấu âm thầm.
+   - **Thermo OMNIC `.srs` (1 ca `SILENT_WRONG`: `F024`, `GC_Demo.srs` — 788 phổ):** Nhận nhầm đơn vị `%T` thành `AB` và giải mã sai biên độ (`r = 0.00988`, `nrmse = 2003.86`).
+   - **Bruker OPUS (1 ca `SILENT_WRONG`: `F017`, `peach_juice.0`):** Phổ phản xạ (`RFL` / `REFLECTANCE`) bị gắn nhãn `source_unit = 'AB'`.
+2. **Ưu tiên 2 — Diệt toàn bộ 11 ca `SILENT_NUMBERS` trên bộ file hỏng/cắt cụt (`--corrupt`):**
+   - Kiểm tra chặt hữu hạn (`np.isfinite`), chiều dài payload thực tế so với khai báo header (`.spa`, `.srs`, `.0`, `.spc`), kiểm tra đóng khối `##END=` và tính nhất quán số điểm của JCAMP-DX, và từ chối bảng văn bản `.csv`/`.txt` chứa dòng `NaN`/`Inf` hoặc byte rác nhị phân thay vì âm thầm bỏ qua dòng hỏng.
+3. **Ưu tiên 3 — Mở rộng hỗ trợ 17 ca `REFUSED` trên 3 họ nhị phân chưa đọc được:**
+   - **JASCO `.jws` (9/9 bị từ chối: `F093`–`F102`):** Cần bộ đọc OLE2 `.jws` (đọc đủ mã Y-mode: `0x00` Transmittance, `0x02` Reflectance, `0x03` Absorbance, từ chối single-beam `0x08..0x0a`) và biến thể legacy non-OLE2 (`F093`).
+   - **PerkinElmer nhị phân `.sp` & `.fsm` (6/11 bị từ chối: `F042`–`F047`):** Bộ đọc PEPE hiện tại chỉ tìm block `29987` (`No valid DataSetData (29987) block found`), bỏ lỡ PEPE member block `35708` + block đơn vị `35704` + byte Latin-1 `0xb5`, và chưa hỗ trợ ảnh IR `.fsm`.
+   - **Agilent/Varian FPA `.seq` & `.dmt` (2/5 bị từ chối: `F075`, `F077`):** Cần bộ đọc FPA single-tile (`.seq` + `.bsp`/`.dat`/`.hdr`) và mosaic (`.dmt` + `.dms`/`.dmd`).
+
