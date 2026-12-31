@@ -37,7 +37,9 @@ def test_silicone_sih_refuses_diamond_atr_blind_zone() -> None:
     assert rep_tr["silicone_sih_cure"].applicable is True
     assert rep_tr["silicone_sih_cure"].value is not None
     assert rep_tr["silicone_sih_cure"].value > 0.10
-    assert rep_tr["silicone_sih_cure"].status == "UNDER_CURED"
+    assert rep_tr["silicone_sih_cure"].status == "NOT_VALIDATED"
+    assert rep_tr["silicone_sih_cure"].diagnostic_code == "GAUGE_NOT_VALIDATED"
+    assert rep_tr["silicone_sih_cure"].interpretation.startswith("Chưa kiểm chứng")
 
     spec_atr = condition_spectrum(wn, y, modality="diamond_atr")
     rep_atr = _gauge_map(compute_industrial_process_gauges(spec_atr, material_family="silicone"))
@@ -75,7 +77,9 @@ def test_pu_nco_auto_rejects_pan_nitrile_and_detects_isocyanate() -> None:
     assert rep_pu["pu_residual_nco"].applicable is True
     assert rep_pu["pu_residual_nco"].value is not None
     assert rep_pu["pu_residual_nco"].value > 0.05
-    assert rep_pu["pu_residual_nco"].status == "UNDER_CURED"
+    assert rep_pu["pu_residual_nco"].status == "NOT_VALIDATED"
+    assert rep_pu["pu_residual_nco"].diagnostic_code == "GAUGE_NOT_VALIDATED"
+    assert rep_pu["pu_residual_nco"].interpretation.startswith("Chưa kiểm chứng")
 
 
 def test_hydroxyl_index_rejects_inorganics_and_peg_in_both_modes() -> None:

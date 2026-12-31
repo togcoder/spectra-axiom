@@ -1169,3 +1169,32 @@ DEV Leak Gate 1 (OpenSpecy)     [hinted (true group)      ] | 4582 checks | leak
 DEV Leak Gate 2 (unknowns+PLA)  [auto (material_family='')] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
 DEV Leak Gate 2 (unknowns+PLA)  [hinted (true group)      ] | 1352 checks | leaks= 11 ( 0.81%) | FAIL
 ```
+
+---
+
+## Round 2 Experiment 1 — AN TOÀN TRƯỚC: Single `GAUGE_VALIDATION_REGISTRY` + `NOT_VALIDATED` + PE/PP Crystallinity Limitation
+
+- **Hypothesis**: Enforcing a single authoritative `GAUGE_VALIDATION_REGISTRY` (`GaugeValidationRecord(dict)` frozen dataclass) and a central `_apply_validation_guard()` on every `applicable=True` gauge emitted by `compute_industrial_process_gauges()` will eliminate all 12/12 Safety Contract violations (removing unvalidated pass/fail verdicts and explicitly documenting the ATR surface vs bulk DSC physical limitation for `crystallinity_pe` and `crystallinity_pp`) while keeping every numeric gauge value and calibration flag intact.
+- **Prediction**: Safety Contract Gate transitions from `FAIL (12/12 violations)` to `PASS (0/12 violations)`; all DEV quantitative metrics (`|rho|`, `ErrRat`, `App%`) and leak-gate counts remain unchanged; all 193 non-env pytest tests pass.
+- **Changes**:
+  - `src/spectra_axiom/quant_assay.py`: Added frozen `GaugeValidationRecord(dict)`, single authoritative `GAUGE_VALIDATION_REGISTRY` (14 entries covering all 12 safety gauges plus `epoxy_cure_conversion` and `uv_acrylate_conversion`, all `validated=False` pending independent Round 2 held-out certification, with explicit DEV sources, measured metrics, and PE/PP ATR-vs-DSC physical limitation notes), and `_apply_validation_guard()` enforcing `status="NOT_VALIDATED"`, `diagnostic_code="GAUGE_NOT_VALIDATED"`, and reference-only `"Chưa kiểm chứng — ..."` interpretation with zero verdict phrases.
+  - `tests/test_side_gauges.py`: Updated Round-1 `status == "UNDER_CURED"` assertions on lines 40 & 78 to verify `status == "NOT_VALIDATED"`, `diagnostic_code == "GAUGE_NOT_VALIDATED"`, and `interpretation.startswith("Chưa kiểm chứng")`.
+- **DEV Results (Before `ff362c0` -> After Exp 1)**:
+
+| Check / Task | Before (`ff362c0`) | After (R2 Exp 1) | Delta |
+|---|---:|---:|---:|
+| Safety Contract Gate | FAIL (`12/12` violating) | **PASS (`0/12` violating, 14 entries)** | **-12 violations** |
+| DEV-CI-1 Latvia UV PE+PP (`|rho|` / `ErrRat`) | `1.0000` / `0.937` (PASS) | `1.0000` / `0.937` (PASS) | `0.0000` / `0.000` |
+| DEV-CI-2 Poznan Thermal LDPE (`|rho|` / `ErrRat`) | `0.9418` / `0.993` (PASS) | `0.9418` / `0.993` (PASS) | `0.0000` / `0.000` |
+| DEV-CI-3a NIVA PE UV-B (`|rho|` / `ErrRat`) | `0.9643` / `1.832` (FAIL) | `0.9643` / `1.832` (FAIL) | `0.0000` / `0.000` |
+| DEV-CI-3b NIVA PP UV-B (`|rho|` / `ErrRat`) | `1.0000` / `0.557` (PASS) | `1.0000` / `0.557` (PASS) | `0.0000` / `0.000` |
+| DEV-CI-4a Augsburg PE vs UV_days (`|rho|` / `ErrRat`) | `0.4985` / `0.975` (FAIL) | `0.4985` / `0.975` (FAIL) | `0.0000` / `0.000` |
+| DEV-CI-4b Augsburg PE vs Author CI (`|rho|` / `ErrRat`) | `0.7106` / `1.164` (FAIL) | `0.7106` / `1.164` (FAIL) | `0.0000` / `0.000` |
+| DEV-ACR-1 Torino Cardanol Methacrylate (`|rho|` / `ErrRat`) | `1.0000` / `0.975` (PASS) | `1.0000` / `0.975` (PASS) | `0.0000` / `0.000` |
+| DEV-ACR-2 UMCS Lublin Binary | `6/6` (PASS) | `6/6` (PASS) | `0` |
+| DEV PE/PP Crystallinity (6 cohorts, DIAG/FAIL) | Unchanged (formulas untouched) | Unchanged (formulas untouched) | `0` |
+| DEV Leak Gate 1 OpenSpecy (auto / hinted) | `0/4582` / `0/4582` (PASS) | `0/4582` / `0/4582` (PASS) | `0` |
+| DEV Leak Gate 2 unknowns+PLA (auto / hinted) | `11/1352` / `11/1352` (FAIL) | `11/1352` / `11/1352` (FAIL) | `0` |
+| `pytest -q` | `193 passed` (+2 env `/tmp`/`.so`) | `193 passed` (+2 env `/tmp`/`.so`) | `0` regressions |
+
+- **Decision**: **KEPT**.
