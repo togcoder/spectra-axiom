@@ -1234,15 +1234,30 @@ def _apply_v5_engines(
         and (decision.forensics.ir_inactive_suspect or decision.forensics.low_snr_unreliable)
     )
 
+    use_r5_sil_fusion = not is_feature_off("r5_weak_silicate_physics_fusion")
     if v5_res.name is not None:
         if use_r4_decision:
             # Genuine physical identifiability T2 caps only:
             #  - NC filter-drowned substrate (>94% filter energy), OR
-            #  - Low-DOF broad amorphous inorganic with collapsed 1st-derivative structure (d1_cos < 0.25)
+            #  - Low-DOF broad amorphous inorganic with collapsed 1st-derivative structure
+            #    (d1_cos < 0.25 and not library-verified with >= 55% explained 1st-derivative variance)
             d1_cos = ud.get("dual_space_d1_cos")
+            v5_struct_verified = (
+                use_r5_sil_fusion
+                and v5_res.unexplained_d1_energy is not None
+                and (
+                    (v5_res.name == "mineral" and float(v5_res.unexplained_d1_energy) <= 0.45)
+                    or (
+                        d1_cos is not None
+                        and float(d1_cos) <= 0.10
+                        and float(v5_res.unexplained_d1_energy) <= 0.42
+                    )
+                )
+            )
             is_phys_t2_cap = bool(ud.get("v30_nc_filter_drowned", False)) or (
                 bool(ud.get("v30_low_dof_inorganic_capped", False))
                 and (d1_cos is None or float(d1_cos) < 0.25)
+                and not v5_struct_verified
             )
             # Only let v4 Stage-5.2 composite blend override a verified v5 single-material hit
             # when single-component v5 fit still leaves >= 40% unexplained 1st-derivative energy

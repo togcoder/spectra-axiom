@@ -622,6 +622,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     use_r3_req = not is_feature_off("r3_required_band_veto")
     use_r3_unexp = not is_feature_off("r3_unexplained_peak_veto")
     use_r4_unk = not is_feature_off("r4_unknown_margin")
+    use_r5_sil = not is_feature_off("r5_weak_silicate_physics_fusion")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -1017,7 +1018,12 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             b_780_p, _ = bprom(740.0, 825.0)
             b_oh_p, _ = bprom(3580.0, 3720.0)
             co3_v3_s, _ = bmax(1380.0, 1510.0)
-            if b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
+            has_siosi_bend = False
+            if use_r5_sil:
+                b_415_p, _ = bprom(415.0, 525.0)
+                b_545_p, _ = bprom(545.0, 675.0)
+                has_siosi_bend = (b_415_p >= 0.25 and b_545_p < 0.14)
+            if (not has_siosi_bend) and b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
                 return False, "silicate_lone_1030_ambiguous"
 
     elif group == "sulfate":
@@ -1511,6 +1517,8 @@ def _identify_from_query(
         if (not olefin_ch_ok) and (top1 < min_top1 or rfp_0 < min_rfp or rb_0 < min_rb or r1_0 < min_r1):
             return None, 0.0
 
+    use_r5_sil_g4 = not is_feature_off("r5_weak_silicate_physics_fusion")
+
     # Gate 4: Rival-group separation margin
     if is_min_group:
         rival_non_min = non_min_rivals[0][0] if non_min_rivals else 0.0
@@ -1533,6 +1541,7 @@ def _identify_from_query(
                 and rfp_0 >= 0.72
                 and (g_score - rival_min >= 0.05 or rival_min < 0.68)
                 and (best_ood < top1 - 0.06)
+                and ((not use_r5_sil_g4) or g != "sulfate" or q["q_wn_min"] <= 700.0)
             )
             if fine_ok:
                 out_g = g
