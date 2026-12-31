@@ -215,6 +215,7 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
         spectrum_name = np.asarray(d["spectrum_name"], dtype=str) if "spectrum_name" in d else None
         batch_tag = np.asarray(d["batch_tag"], dtype=str) if "batch_tag" in d else None
         coreset_keep = np.asarray(d["coreset_keep"], dtype=bool) if "coreset_keep" in d else None
+        coreset_keep_r5 = np.asarray(d["coreset_keep_r5"], dtype=bool) if "coreset_keep_r5" in d else None
 
     if spectra.ndim != 2 or spectra.shape[0] != wn.size or spectra.shape[1] != group.size:
         raise ValueError(
@@ -224,9 +225,19 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
     keep = np.ones(group.size, dtype=bool)
     off_exp = is_feature_off("r3_factory_expansion")
     off_cs = is_feature_off("r3_factory_coreset")
+    off_r5_exp = is_feature_off("r5_sources_expansion")
+    off_r5_cs = is_feature_off("r5_sources_coreset")
     if batch_tag is not None and off_exp:
         keep &= batch_tag == "r2_base"
-    elif coreset_keep is not None and not off_cs:
+    elif off_r5_cs:
+        if batch_tag is not None and off_r5_exp:
+            keep &= batch_tag != "r5_new"
+    elif off_cs:
+        if batch_tag is not None:
+            keep &= batch_tag != "r5_new"
+    elif coreset_keep_r5 is not None and not off_r5_exp:
+        keep &= coreset_keep_r5
+    elif coreset_keep is not None:
         keep &= coreset_keep
 
     if not np.all(keep):
@@ -238,7 +249,7 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
         if spectrum_name is not None:
             spectrum_name = spectrum_name[keep]
 
-    flag_tag = f"exp={int(not off_exp)}:cs={int(not off_cs)}"
+    flag_tag = f"exp={int(not off_exp)}:cs={int(not off_cs)}:r5exp={int(not off_r5_exp)}:r5cs={int(not off_r5_cs)}"
     key = int(zlib.crc32(f"{p.resolve()}:{st.st_size}:{st.st_mtime_ns}:{flag_tag}".encode("utf-8")) & 0x7FFFFFFF)
     if key == 0:
         key = 1
@@ -356,6 +367,8 @@ def get_active_library(instrument: str | None = None) -> Any:
     off_shipped = is_feature_off("shipped_library")
     off_exp = is_feature_off("r3_factory_expansion")
     off_cs = is_feature_off("r3_factory_coreset")
+    off_r5_exp = is_feature_off("r5_sources_expansion")
+    off_r5_cs = is_feature_off("r5_sources_coreset")
     off_user = is_feature_off("user_references")
     active_inst = get_active_instrument(instrument)
 
@@ -373,7 +386,16 @@ def get_active_library(instrument: str | None = None) -> Any:
         st = p.stat()
         p_sig = (str(p.resolve()), int(st.st_size), int(st.st_mtime_ns))
 
-    sig = (p_sig, int(off_exp), int(off_cs), int(off_user), u_sig, active_inst.lower())
+    sig = (
+        p_sig,
+        int(off_exp),
+        int(off_cs),
+        int(off_r5_exp),
+        int(off_r5_cs),
+        int(off_user),
+        u_sig,
+        active_inst.lower(),
+    )
     if _DEFAULT_CACHE_SIG == sig and _DEFAULT_CACHE_LIB is not None:
         _guard_v5_caches(_DEFAULT_CACHE_LIB)
         _LAST_MISSING_REASON = None
@@ -468,7 +490,7 @@ def library_status() -> dict[str, Any]:
         mode = str(getattr(lib, "origin", "shipped_commercial"))
         path = getattr(lib, "path", str(default_library_path()))
         if mode.startswith("shipped_commercial"):
-            licence = "CC0 / CC-BY-4.0 / MIT / US Govt Public Domain (commercial redistribution permitted; see docs/LIBRARY.md)"
+            licence = "CC0 / CC-BY-4.0 / CC BY 3.0 AU / MIT / US Govt Public Domain (commercial redistribution permitted; see docs/LIBRARY.md)"
             extra = f" + {n_user_refs} plant user reference(s)" if n_user_refs else ""
             msg = f"Loaded bundled commercially redistributable reference library ({grp_arr.size} spectra across {len(non_ood_groups)} material groups + OOD{extra})."
         elif mode == "user_references":

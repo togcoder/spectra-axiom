@@ -184,3 +184,93 @@ def test_same_plastic_two_names_two_instruments_prefers_active_instrument_withou
     lib_other = library.get_active_library(instrument="Agilent Cary 630")
     grps_other = set(lib_other.group.tolist())
     assert {"custom_line1_alpha", "custom_line2_nicolet", "custom_other_nicolet"}.issubset(grps_other)
+
+
+def test_r5_library_expansion_and_rollback_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Round 5 bundled library preserves 510 active coreset across 43 sources, adds curtin.5bee + utas.5eb21cba,
+    and cleanly toggles back to exact round5/base parity via SPECTRA_AXIOM_OFF=r5_sources_expansion."""
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "user_references")
+    library.reset()
+    try:
+        lib_r5 = library.get_active_library()
+        assert lib_r5.spectra.shape == (600, 510)
+        r5_sources = set(lib_r5.source_id.tolist())
+        assert len(r5_sources) == 43
+        assert "curtin.5bee" in r5_sources
+        assert "utas.5eb21cba" in r5_sources
+        assert int(np.sum(lib_r5.source_id == "curtin.5bee")) == 6
+        assert int(np.sum(lib_r5.source_id == "utas.5eb21cba")) == 8
+        assert "zen.12570844" not in r5_sources
+        assert "zen.18458747" not in r5_sources
+        assert len(set(lib_r5.group.tolist()) - {"OOD"}) == 25
+        assert "pom" not in set(lib_r5.group.tolist())
+
+        # Rollback switch reproduces exact round5/base (R3) coreset parity
+        monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r5_sources_expansion,user_references")
+        library.reset()
+        lib_base = library.get_active_library()
+        assert lib_base.spectra.shape == (600, 510)
+        base_sources = set(lib_base.source_id.tolist())
+        assert len(base_sources) == 43
+        assert "curtin.5bee" not in base_sources
+        assert "utas.5eb21cba" not in base_sources
+        assert "zen.12570844" in base_sources
+        assert "zen.18458747" in base_sources
+
+        # Full R5 commercial pool switch loads all 1,088 audited spectra across 45 sources
+        monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r5_sources_coreset,user_references")
+        library.reset()
+        lib_full = library.get_active_library()
+        assert lib_full.spectra.shape == (600, 1088)
+        assert len(set(lib_full.source_id.tolist())) == 45
+
+        # R3 coreset OFF still loads exact 1,066 pre-R5 rows (excluding r5_new)
+        monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_factory_coreset,user_references")
+        library.reset()
+        lib_r3_full = library.get_active_library()
+        assert lib_r3_full.spectra.shape == (600, 1066)
+        assert "curtin.5bee" not in set(lib_r3_full.source_id.tolist())
+        assert "utas.5eb21cba" not in set(lib_r3_full.source_id.tolist())
+    finally:
+        monkeypatch.delenv("SPECTRA_AXIOM_OFF", raising=False)
+        library.reset()
+
+
+def test_r5_new_spectra_pass_physics_and_licence_docs_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All r5_new spectra carry exact batch_tag=='r5_new', pass vibrational physics checks,
+    and docs/LIBRARY.md documents CC BY 3.0 AU for curtin.fn6a and explicit còn thiếu gaps."""
+    npz_path = library.default_library_path()
+    with np.load(npz_path, allow_pickle=False) as d:
+        wn = np.asarray(d["wn"], dtype=np.float64)
+        spectra = np.asarray(d["spectra"], dtype=np.float64)
+        group = np.asarray(d["group"], dtype=str)
+        source_id = np.asarray(d["source_id"], dtype=str)
+        batch_tag = np.asarray(d["batch_tag"], dtype=str)
+        assert set(batch_tag.tolist()) == {"r2_base", "r3_new", "r5_new"}
+        r5_idx = np.where(batch_tag == "r5_new")[0]
+        assert r5_idx.size == 22
+        assert set(source_id[r5_idx].tolist()) == {"curtin.5bee", "utas.5eb21cba"}
+        r5_specs = spectra[:, r5_idx]
+        valid = np.isfinite(r5_specs)
+        bc = np.where(valid, np.maximum(0.0, r5_specs), 0.0)
+        ok = v5_identify._vectorized_lib_physics_mask(wn, bc, valid, group[r5_idx])
+        assert bool(np.all(ok)), f"r5_new physics mask failed at {r5_idx[~ok].tolist()}"
+
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "user_references")
+    library.reset()
+    try:
+        st = library.library_status()
+        assert "CC-BY-4.0" in st["licence"]
+        assert "CC BY 3.0 AU" in st["licence"]
+    finally:
+        monkeypatch.delenv("SPECTRA_AXIOM_OFF", raising=False)
+        library.reset()
+
+    docs_root = Path(__file__).resolve().parents[1]
+    lib_doc = (docs_root / "docs" / "LIBRARY.md").read_text(encoding="utf-8")
+    sources_doc = (docs_root / "bench" / "SOURCES.md").read_text(encoding="utf-8")
+    assert "`curtin.fn6a` | `r3_new` | `CC BY 3.0 AU`" in lib_doc
+    assert "curtin.5bee" in lib_doc and "utas.5eb21cba" in lib_doc
+    assert "còn thiếu" in lib_doc and "còn thiếu" in sources_doc
+    for gap_name in ("POM", "EVA", "SBR", "EPDM", "CR"):
+        assert gap_name in lib_doc and gap_name in sources_doc
