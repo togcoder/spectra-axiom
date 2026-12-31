@@ -249,3 +249,16 @@ The following gauges **remain explicitly marked "chưa kiểm chứng (not valid
   - Real DEV applicability: unchanged (`100.0%` hinted across all 6 quantitative tasks; `100.0%` auto on `DEV-CI-1`, `99.5%` auto on `DEV-CI-2`).
   - Pytest: `188 passed` (only the 2 known `/tmp` & C11 `.so` env failures unchanged, 0 new failures).
 - **Decision**: **KEPT** — eliminates the largest Phase 1 failure (`21.27%` / `16.74%` -> `0.00%` / `0.00%`) using general vibrational spectroscopy physics.
+
+---
+
+### Experiment 2 — UV-Acrylate / Methacrylate Primary C=C Band (`uv_acrylate_cc_ratio`, `DEV-ACR-1`)
+- **Hypothesis**: Shipped `uv_acrylate_cc_ratio` used the weak `810 cm^-1` `=CH2` wag (`795–825 / 1695–1765 cm^-1`) on arPLS-corrected spectra, which saturated to `0.0000` above ~50% conversion on methacrylates (`DEV-ACR-1` `|rho| = 0.9413`, `ErrRatio = 1.112`). Replacing the primary value with the published standard aliphatic `C=C` stretch (`1625–1655 cm^-1`, centered at `~1638 cm^-1` and clear of the `1605–1610 cm^-1` aromatic ring shoulder) normalized by the full ester carbonyl envelope (`1685–1765 cm^-1`, spanning both uncured conjugated and cured saturated `C=O` wings) on `raw_absorbance` with local linear tangent baseline will prevent saturation and baseline erosion.
+- **Prediction**: `DEV-ACR-1` improves from `|rho| = 0.9413`, `ErrRatio = 1.112` to `|rho| >= 0.98`, `ErrRatio <= 1.00` (**PASS**), while keeping `r_810` in `interpretation`, supporting both `acrylate_1635_ref` and backward-compatible `acrylate_810_ref`, maintaining `0.00%` leaks and 0 new pytest failures.
+- **Exact DEV Result (Before -> After)**:
+  - `DEV-ACR-1` (Torino/ICGM Cardanol Methacrylate UV, 10 runs, 107 spectra):
+    - Mean per-series `|rho|`: `0.9413` **-> `1.0000`** (10/10 runs `-1.0000`, matching Vitale baseline `1.0000`).
+    - LOO-CV RMSE / MAE: `14.976 / 11.980 s` **-> `13.134 / 10.124 s`** (vs. baseline `13.473 / 10.401 s`, `Ratio = 1.112` **-> `0.975`** — **PASS**).
+    - Leak Gates: unchanged `0/4582 (0.00%)` auto and `0/4582 (0.00%)` hinted (**PASS**).
+  - Pytest: `188 passed` (only the 2 known `/tmp` & C11 `.so` env failures unchanged, 0 new failures).
+- **Decision**: **KEPT** — textbook replacement of saturating `810 cm^-1` wag with standard `1625–1655 / 1685–1765 cm^-1` aliphatic `C=C / C=O` area ratio flips `DEV-ACR-1` to **PASS**.

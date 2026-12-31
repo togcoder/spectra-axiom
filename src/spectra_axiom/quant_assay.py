@@ -1039,35 +1039,50 @@ def compute_industrial_process_gauges(
             interpretation="Not applicable: sample is not a silicone / PDMS elastomer.",
         ))
 
-    # --- 4. UV-ACRYLATE / METHACRYLATE CURE (C=C 810 & 1635 / C=O 1725 cm^-1) ---
-    a_810, _ = _band_area(wn, y, valid, 795.0, 825.0)
-    a_1635, _ = _band_area(wn, y, valid, 1618.0, 1650.0)
-    a_co_ac, _ = _band_area(wn, y, valid, 1695.0, 1765.0)
+    # --- 4. UV-ACRYLATE / METHACRYLATE CURE (C=C 1635 / C=O 1725 cm^-1 primary; 810 cm^-1 secondary) ---
+    # Use raw un-interpolated absorbance with local linear tangent baseline to avoid arPLS baseline erosion
+    # of weak late-cure vinyl peaks; 1625-1655 cm^-1 avoids the 1605-1610 cm^-1 aromatic ring shoulder and
+    # 1685-1765 cm^-1 captures both uncured conjugated and cured saturated ester C=O wings.
+    r_wn_raw = spec.raw_wavenumbers if (spec.raw_wavenumbers is not None and spec.raw_wavenumbers.size >= 50) else wn
+    r_y_raw = spec.raw_absorbance if (spec.raw_absorbance is not None and spec.raw_absorbance.size == r_wn_raw.size) else y
+    r_val_raw = np.ones_like(r_wn_raw, dtype=bool)
+    a_810, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 795.0, 825.0)
+    a_1635, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 1625.0, 1655.0)
+    a_co_ac, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 1685.0, 1765.0)
     is_acr = bool(toks & {"acrylate", "acrylic", "pmma", "methacrylate", "uv"}) and not bool(toks & {"polyethylene", "polypropylene"})
     if is_acr and a_co_ac > 1e-6:
         r_810 = a_810 / a_co_ac
         r_1635 = a_1635 / a_co_ac
-        if "acrylate_810_ref" in refs and refs["acrylate_810_ref"] > 1e-6:
+        if "acrylate_1635_ref" in refs and refs["acrylate_1635_ref"] > 1e-6:
+            conv = float(np.clip((1.0 - r_1635 / refs["acrylate_1635_ref"]) * 100.0, 0.0, 100.0))
+            st_ac = "CURED" if conv >= 85.0 else "UNDER_CURED"
+            gauges.append(ProcessGaugeReading(
+                gauge_id="uv_acrylate_conversion", category="cure", name="UV-Acrylate Conversion (C=C 1635 / C=O 1725 cm^-1)",
+                applicable=True, value=conv, unit="%", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
+                status=st_ac, calibrated=True, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
+                interpretation=f"UV-acrylate conversion = {conv:.1f}% (A1635/A1725={r_1635:.4f}, A810/A1725={r_810:.4f}).",
+            ))
+        elif "acrylate_810_ref" in refs and refs["acrylate_810_ref"] > 1e-6:
             conv = float(np.clip((1.0 - r_810 / refs["acrylate_810_ref"]) * 100.0, 0.0, 100.0))
             st_ac = "CURED" if conv >= 85.0 else "UNDER_CURED"
             gauges.append(ProcessGaugeReading(
                 gauge_id="uv_acrylate_conversion", category="cure", name="UV-Acrylate Conversion (C=C 810 / C=O 1725 cm^-1)",
-                applicable=True, value=conv, unit="%", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
+                applicable=True, value=conv, unit="%", target_band_cm1="795-825 cm^-1", reference_band_cm1="1685-1765 cm^-1",
                 status=st_ac, calibrated=True, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
                 interpretation=f"UV-acrylate conversion = {conv:.1f}% (A810/A1725={r_810:.4f}, A1635/A1725={r_1635:.4f}).",
             ))
         else:
-            st_ac = "UNDER_CURED" if (r_810 > 0.04 or r_1635 > 0.04) else "CURED"
+            st_ac = "UNDER_CURED" if (r_1635 > 0.04 or r_810 > 0.04) else "CURED"
             gauges.append(ProcessGaugeReading(
-                gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C Ratio (A810 / A1725)",
-                applicable=True, value=r_810, unit="ratio", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
+                gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C Ratio (A1635 / A1725)",
+                applicable=True, value=r_1635, unit="ratio", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
                 status=st_ac, calibrated=False, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
-                interpretation=f"Residual acrylate C=C ratio A810/A1725 = {r_810:.4f}, A1635/A1725 = {r_1635:.4f}.",
+                interpretation=f"Residual acrylate C=C ratio A1635/A1725 = {r_1635:.4f}, A810/A1725 = {r_810:.4f}.",
             ))
     else:
         gauges.append(ProcessGaugeReading(
-            gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C (810/1635 cm^-1)",
-            applicable=False, value=None, unit="ratio", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
+            gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C (1635/810 cm^-1)",
+            applicable=False, value=None, unit="ratio", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
             status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
             interpretation="Not applicable: sample is not an acrylate/methacrylate resin.",
         ))
