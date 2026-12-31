@@ -280,15 +280,18 @@ def _parse_thermo_srs_series(
     wn_base = np.linspace(min(wn_first, wn_last), max(wn_first, wn_last), n_pts, dtype=np.float64)
     y_hint = str(h_info.get("y_scale_hint", ""))
 
+    if not np.isfinite(wn_base).all():
+        raise ValueError(f"Non-finite wavenumber axis in Thermo OMNIC .srs file: {filename}")
+
     results: list[RawVendorSpectrum] = []
     for idx in range(min(n_spec, MAX_COLLECTION_SPECTRA)):
         rec_base = first_rec_off + idx * record_stride
         y_start = rec_base + data_off_in_rec
         if y_start + data_bytes > len(s_blk):
-            break
+            raise ValueError(f"Truncated Thermo OMNIC .srs series record #{idx} in {filename}")
         y = np.frombuffer(s_blk, dtype="<f4", count=n_pts, offset=y_start).astype(np.float64)
         if not np.isfinite(y).all():
-            continue
+            raise ValueError(f"Non-finite (NaN/Inf) intensity values in Thermo OMNIC .srs record #{idx} of {filename}")
         rec_title = ""
         if data_off_in_rec >= 32:
             rec_title = _clean_cstr(s_blk[rec_base + 16 : rec_base + min(data_off_in_rec, 80)])
@@ -332,19 +335,25 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
     if n_sections == 0 or n_sections > 4096:
         raise ValueError(f"Invalid Thermo OMNIC section count ({n_sections}) in {filename}")
 
+    entry_stride = 22 if is_exte else 16
+    if 304 + n_sections * entry_stride > len(raw):
+        raise ValueError(f"Truncated Thermo OMNIC section directory in {filename}")
+
     sections: list[tuple[int, int, int]] = []
     pos = 304
-    entry_stride = 22 if is_exte else 16
     for _ in range(n_sections):
-        if pos + entry_stride > len(raw):
-            break
         if is_exte:
             key, offset, length = struct.unpack_from("<HQI", raw, pos)
         else:
             key, offset, length = struct.unpack_from("<HII", raw, pos)
-        if 0 < offset < len(raw) and length > 0 and offset + length <= len(raw):
-            sections.append((int(key), int(offset), int(length)))
         pos += entry_stride
+        if key != 0 and (offset > 0 or length > 0):
+            if offset > len(raw) or length > len(raw) or offset + length > len(raw):
+                raise ValueError(
+                    f"Truncated Thermo OMNIC section 0x{key:04X} (offset={offset}, len={length}, file={len(raw)}) in {filename}"
+                )
+            if offset > 0 and length > 0:
+                sections.append((int(key), int(offset), int(length)))
 
     # Collect comments / instrument metadata across text sections (0x04, 0x1B, 0x1D)
     global_meta: dict[str, Any] = {
@@ -357,6 +366,10 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
         global_meta["title"] = file_title
 
     for key, off, length in sections:
+        if key in (0x0066, 0x0067) and length >= 4 and length % 4 == 0:
+            ifg = np.frombuffer(raw, dtype="<f4", count=length // 4, offset=off)
+            if not np.isfinite(ifg).all():
+                raise ValueError(f"Non-finite (NaN/Inf) values in Thermo OMNIC section 0x{key:04X} of {filename}")
         if key in (0x04, 0x1B, 0x1D):
             txt = _clean_cstr(raw[off : off + min(length, 4096)])
             if txt:
@@ -371,6 +384,8 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
         srs_results = _parse_thermo_srs_series(raw, sections, global_meta, file_title, filename)
         if srs_results:
             return srs_results
+        if any(k in (0x012C, 0x012D) for k, _, _ in sections):
+            raise ValueError(f"Failed to decode Thermo OMNIC .srs series section in {filename}")
 
     # Pair each 0x02 header block with its following 0x03 data block (supports both .spa and multi-spectrum .spg)
     headers_02 = [(off, ln) for k, off, ln in sections if k == 0x02]
@@ -398,9 +413,13 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
         wn_first = h_info.get("wn_first", 4000.0)
         wn_last = h_info.get("wn_last", 400.0)
         n_pts = h_info.get("n_points", n_floats)
+        if "n_points" in h_info and n_pts > n_floats:
+            raise ValueError(f"Truncated Thermo OMNIC data block ({n_floats} < {n_pts} points) in {filename}")
         if 10 <= n_pts <= n_floats:
             y = y[:n_pts]
         wn = np.linspace(float(wn_first), float(wn_last), y.size, dtype=np.float64)
+        if not np.isfinite(y).all() or not np.isfinite(wn).all():
+            raise ValueError(f"Non-finite (NaN/Inf) spectral values in Thermo OMNIC file: {filename}")
 
         spa_y_hint = str(h_info.get("y_scale_hint", ""))
         if h_info.get("y_unit_code") == 0x10:
@@ -545,6 +564,8 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
 
     if fnpts < 10 or fnpts > MAX_VENDOR_POINTS:
         raise ValueError(f"Invalid SPC point count ({fnpts}) in {filename}")
+    if not (np.isfinite(ffirst) and np.isfinite(flast)):
+        raise ValueError(f"Non-finite SPC wavenumber bounds in {filename}")
 
     # Optional global X array when TXVALS is set and TXYXYS is NOT set
     global_x: np.ndarray | None = None
@@ -553,6 +574,8 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         if pos + x_bytes > len(raw):
             raise ValueError(f"Truncated SPC global X array in {filename}")
         global_x = np.frombuffer(raw, dtype="<f4", count=fnpts, offset=pos).astype(np.float64)
+        if not np.isfinite(global_x).all():
+            raise ValueError(f"Non-finite (NaN/Inf) SPC global X values in {filename}")
         pos += x_bytes
 
     y_hint = _SPC_Y_TYPE_MAP.get(int(fytype), "")
@@ -578,8 +601,11 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
             base_meta["RES"] = float(m_res.group(1))
 
     results: list[RawVendorSpectrum] = []
-    for sub_i in range(min(fnsub, MAX_COLLECTION_SPECTRA)):
+    target_nsub = min(fnsub, MAX_COLLECTION_SPECTRA)
+    for sub_i in range(target_nsub):
         if pos + 32 > len(raw):
+            if fversn == 0x4B or sub_i == 0 or pos < len(raw):
+                raise ValueError(f"Truncated GRAMS .spc subfile header #{sub_i} in {filename}")
             break
         # 32-byte subfile header: subflgs(B), subexp(b), subindx(H), subtime(f), subnext(f), subnois(f), subnpts(I), subscan(I), subwlevel(f)
         sub_flgs, sub_exp, _sub_idx, _sub_time, _sub_next, _sub_nois, sub_npts, sub_scan, _ = struct.unpack_from(
@@ -598,7 +624,7 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         if has_txyxys:
             x_bytes = eff_npts * 4
             if pos + x_bytes > len(raw):
-                break
+                raise ValueError(f"Truncated GRAMS .spc subfile #{sub_i} X array in {filename}")
             wn = np.frombuffer(raw, dtype="<f4", count=eff_npts, offset=pos).astype(np.float64)
             pos += x_bytes
         elif global_x is not None:
@@ -609,8 +635,12 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         y_is_16 = is_16bit and not bool(sub_flgs & 0x08)
         y_nbytes = eff_npts * (2 if (y_is_16 and eff_exp != -128) else 4)
         if pos + y_nbytes > len(raw):
-            break
+            raise ValueError(f"Truncated GRAMS .spc subfile #{sub_i} Y payload in {filename}")
+        if b"\xff" * 64 in raw[pos : pos + y_nbytes]:
+            raise ValueError(f"Corrupted 0xFF-filled payload detected in GRAMS .spc subfile #{sub_i} of {filename}")
         y, pos = _decode_spc_y(raw, pos, eff_npts, eff_exp, y_is_16, word_swap_32=(fversn == 0x4D))
+        if not np.isfinite(wn).all() or not np.isfinite(y).all():
+            raise ValueError(f"Non-finite (NaN/Inf) spectral values in GRAMS .spc subfile #{sub_i} of {filename}")
         y_scale = detect_y_scale(y, y_hint)
         meta = dict(base_meta)
         meta["NPT"] = int(y.size)
@@ -845,11 +875,16 @@ def _sniff_delimiter(sample_lines: list[str]) -> str | None:
 
 def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> list[RawVendorSpectrum]:
     """Zero-dependency parser for Shimadzu, JASCO, Bruker DPT, and multi-column CSV/TSV/TXT tables."""
-    # Reject obvious binary files (NUL bytes in first 1024 bytes)
-    if b"\x00" in raw[:1024]:
-        raise ValueError(f"Binary bytes detected in tabular parser for {filename}")
+    # Reject binary / corrupted files containing NUL or unexpected C0 control bytes anywhere in the payload
+    if b"\x00" in raw:
+        raise ValueError(f"Binary NUL bytes detected in tabular parser for {filename}")
+    if any((b < 32 and b not in (9, 10, 12, 13, 26)) or b == 127 for b in raw):
+        raise ValueError(f"Binary control bytes detected in tabular parser for {filename}")
 
-    text = raw.decode("utf-8-sig", errors="replace")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
     lines = text.splitlines()
     if len(lines) < 10:
         raise ValueError(f"Tabular spectrum file {filename} has fewer than 10 lines.")
@@ -868,7 +903,9 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
     num_row_re = re.compile(
         r"^\s*[-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eE][-+]?\d+)?[\s,;]+[-+]?(?:\d+[.,]?\d*|[.,]\d+)"
     )
+    nonfinite_tok_re = re.compile(r"(?:^|[\s,;])[-+]?(?:nan|inf|infinity)(?:$|[\s,;])", re.IGNORECASE)
     started_data = False
+    trailing_comment_only = False
     for line in lines:
         s = line.strip()
         if not s:
@@ -878,9 +915,16 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
             numeric_lines.append(s)
             continue
         if started_data:
-            if num_row_re.match(s):
+            if nonfinite_tok_re.search(s):
+                raise ValueError(f"Non-finite (NaN/Inf) data row detected in tabular file {filename}: {s[:60]!r}")
+            if not trailing_comment_only and num_row_re.match(s):
                 numeric_lines.append(s)
-            continue
+                continue
+            # Allow only clean comment footers (starting with '#') after data ends; reject arbitrary garbage/truncation
+            if s.startswith("#") and "\ufffd" not in s:
+                trailing_comment_only = True
+                continue
+            raise ValueError(f"Corrupted or non-numeric data line after tabular data start in {filename}: {s[:60]!r}")
 
         # Parse header metadata (Shimadzu, JASCO, CSV column names, key: value, key=value)
         up = s.upper()
@@ -958,19 +1002,20 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
             try:
                 tok_norm = tok.replace(",", ".") if (eu_decimal_comma and "," in tok and "." not in tok) else tok
                 v_f = float(tok_norm)
-                if not np.isfinite(v_f):
-                    ok = False
-                    break
-                vals.append(v_f)
-            except ValueError:
-                ok = False
-                break
-        if not ok or len(vals) < 2:
-            continue
+            except ValueError as exc:
+                raise ValueError(f"Malformed numeric token {tok!r} in tabular file {filename}") from exc
+            if not np.isfinite(v_f):
+                raise ValueError(f"Non-finite (NaN/Inf) numeric value {tok!r} in tabular file {filename}")
+            vals.append(v_f)
+        if len(vals) < 2:
+            raise ValueError(f"Truncated tabular row with <2 columns in {filename}: {ln[:60]!r}")
         if n_cols_expected is None:
             n_cols_expected = len(vals)
-        if len(vals) == n_cols_expected:
-            rows_parsed.append(vals)
+        elif len(vals) != n_cols_expected:
+            raise ValueError(
+                f"Inconsistent column count ({len(vals)} != {n_cols_expected}) in tabular file {filename}: {ln[:60]!r}"
+            )
+        rows_parsed.append(vals)
 
     if len(rows_parsed) < 10 or n_cols_expected is None:
         raise ValueError(f"Tabular file {filename} failed numeric column alignment.")
@@ -1166,13 +1211,18 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
     param_blocks: dict[tuple[int, int, int], dict[str, Any]] = {}
     global_meta: dict[str, Any] = {"file": filename, "reader": "opus_pure_python", "vendor": "Bruker OPUS"}
 
+    if num_blk == 0 or num_blk > 4096 or dir_off + num_blk * 12 > len(raw):
+        raise ValueError(f"Invalid or truncated Bruker OPUS directory (num_blk={num_blk}) in {filename}")
+
     for i in range(min(num_blk, 512)):
         off = dir_off + i * 12
-        if off + 12 > len(raw):
-            break
         btype, chunk_words, ptr = struct.unpack_from("<III", raw, off)
         blen = chunk_words * 4
-        if ptr == 0 or ptr + blen > len(raw) or blen < 4:
+        if ptr > 0 and blen > 0 and ptr + blen > len(raw):
+            raise ValueError(
+                f"Truncated Bruker OPUS block 0x{btype:08X} (ptr={ptr}, len={blen}, file={len(raw)}) in {filename}"
+            )
+        if ptr == 0 or blen < 4:
             continue
         b0 = btype & 0xFF
         b1 = (btype >> 8) & 0xFF
@@ -1256,8 +1306,8 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                 for k in range(n_spec):
                     s_off = ptr + hdr_sz + k * stride
                     y_k = np.frombuffer(raw, dtype="<f4", count=n_floats, offset=s_off).astype(np.float64)[:eff_n]
-                    if not np.isfinite(y_k).all():
-                        continue
+                    if not np.isfinite(y_k).all() or not np.isfinite(wn_base).all():
+                        raise ValueError(f"Non-finite (NaN/Inf) values in Bruker OPUS 3D spectrum #{k} of {filename}")
                     y_k = _apply_csf(y_k, pdict)
                     y_scale = detect_y_scale(y_k, scale_hint)
                     meta = {**global_meta, **pdict}
@@ -1310,7 +1360,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                 eff_n = npt if (10 <= npt <= n_floats) else n_floats
                 y_raw = np.frombuffer(raw, dtype="<f4", count=eff_n, offset=ptr).astype(np.float64)
                 if not np.isfinite(y_raw).all():
-                    continue
+                    raise ValueError(f"Non-finite (NaN/Inf) values in Bruker OPUS 1D data block of {filename}")
                 y = _apply_csf(y_raw, pdict)
                 minmax_ok = True
                 if has_minmax:
@@ -1358,6 +1408,8 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
         if 10 <= n_sm <= sm_len // 4 and 10 <= n_rf <= rf_len // 4 and "FXV" in sm_p and "FXV" in rf_p:
             y_sm = _apply_csf(np.frombuffer(raw, dtype="<f4", count=n_sm, offset=sm_ptr).astype(np.float64), sm_p)
             y_rf = _apply_csf(np.frombuffer(raw, dtype="<f4", count=n_rf, offset=rf_ptr).astype(np.float64), rf_p)
+            if not np.isfinite(y_sm).all() or not np.isfinite(y_rf).all():
+                raise ValueError(f"Non-finite (NaN/Inf) values in Bruker OPUS single-beam blocks of {filename}")
             x_sm = np.linspace(float(sm_p["FXV"]), float(sm_p["LXV"]), n_sm, dtype=np.float64)
             x_rf = np.linspace(float(rf_p["FXV"]), float(rf_p["LXV"]), n_rf, dtype=np.float64)
             if x_sm[0] > x_sm[-1]:

@@ -254,3 +254,21 @@ Hai mốc đối sánh độc lập trên cùng 69 file DEV:
   - **`--corrupt`:** giữ nguyên `REFUSED = 49/59`, `SILENT_NUMBERS = 10`, `CRASH = 0`.
   - **`bench/arena.py read`:** `16/16`; **`pytest -q`:** `190 passed`.
 - **Quyết định:** **GIỮ** (commit riêng tách biệt hoàn toàn với commit sửa mã đọc).
+
+---
+
+## 8. Thí nghiệm Bước 2B — Triệt tiêu toàn bộ 11 ca `SILENT_NUMBERS` trên bộ file hỏng/cắt cụt (`--corrupt`)
+
+- **Giả thuyết:** 11 ca `SILENT_NUMBERS` trên bộ `--corrupt` (`seed=20261231, n=59`) phát sinh do các bộ đọc bỏ qua âm thầm (`continue`/`break`) các section/block ngoài biên file, bản ghi chứa `NaN`/`Inf`, dòng văn bản rác sau khi dữ liệu đã bắt đầu, hoặc payload bị ghi đè `0xFF`, thay vì ném `ValueError` ở tầng giải mã file:
+  1. **Thermo OMNIC (`.spa`, `.spg`, `.srs`):** Kiểm tra toàn vẹn bảng thư mục (`304 + n_sections * entry_stride <= len(raw)`), bắt buộc mọi section có `key != 0` và `offset/length > 0` nằm trọn trong `len(raw)`, không rơi âm thầm từ `.srs` hỏng về `0x03`, kiểm tra `n_points <= n_floats`, kiểm tra hữu hạn (`np.isfinite`) trên cả mảng phổ (`0x03`, `0x012D`) và các section giao thoa đồ `float32` (`0x0066`, `0x0067`).
+  2. **Bruker OPUS (`.0`):** Kiểm tra toàn vẹn bảng thư mục và biên mọi block (`ptr + blen <= len(raw)`), ném `ValueError` ngay khi phát hiện `NaN`/`Inf` trong block dữ liệu 1D/3D hoặc `ScSm`/`ScRf` thay vì bỏ qua block lỗi để fallback.
+  3. **GRAMS `.spc`:** Kiểm tra hữu hạn trên `ffirst`/`flast`/`global_x`/`wn`/`y`, kiểm tra đủ `fnsub` subfile (không `break` âm thầm khi cắt cụt giữa chừng), và phát hiện vùng payload số Y bị xóa/ghi đè `0xFF` liên tiếp (`>= 64` byte `0xFF` liền kề, bắt cả định dạng số cố định `int32`/`int16` không tạo IEEE NaN).
+  4. **JCAMP-DX (`.jdx`/`.dx`):** Bắt buộc không có byte `NUL`, bắt buộc có thẻ đóng khối `##END=`, kiểm tra khớp số điểm so với `##NPOINTS=` (`<= 2` điểm sai khác), và kiểm tra hữu hạn trên `wn`/`y`.
+  5. **Tabular (`.csv`, `.txt`, `.dpt`) và `.asp`:** Kiểm tra byte `NUL` và byte điều khiển C0 trên toàn bộ file (không chỉ 1024 byte đầu), ném `ValueError` khi xuất hiện token `NaN`/`Inf`, dòng rác/cắt cụt không phải số sau khi dữ liệu đã bắt đầu, hoặc sai số cột.
+- **Dự đoán:** `--corrupt` đạt `59/59 REFUSED, 0 SILENT_NUMBERS, 0 CRASH`; không gây từ chối giả trên 69 file DEV, 16 file `arena.py read`, hay 190 unit test hiện có.
+- **Kết quả thực đo:**
+  - **`--corrupt` (`seed=20261231, n=59`):** **`REFUSED = 59/59 (100.0%)`, `SILENT_NUMBERS = 0`, `CRASH = 0`** (cải thiện từ `48/59` ở mốc nền `f0ba275` và `49/59` sau Bước 2A).
+  - **DEV (`n=69`):** giữ nguyên `OK = 52/69 (75.4%)`, `REFUSED = 17`, `SILENT_WRONG = 0`, `CRASH = 0`.
+  - **`bench/arena.py read`:** `16/16` đạt.
+  - **`pytest -q`:** `190 passed` (100% xanh).
+- **Quyết định:** **GIỮ** (cổng an toàn chống file hỏng/cắt cụt đạt 100% trên DEV corrupt suite mà không hồi quy bất kỳ file thật hay test cũ nào).

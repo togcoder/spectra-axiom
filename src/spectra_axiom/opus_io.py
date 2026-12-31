@@ -918,6 +918,9 @@ def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
     """Parse single-block or compound multi-block JCAMP-DX 4.24/5.00 text into RawVendorSpectrum list."""
     from spectra_axiom.vendor_io import RawVendorSpectrum, detect_y_scale
 
+    if "\x00" in text:
+        raise ValueError(f"Binary NUL bytes detected in JCAMP-DX file {filename}")
+
     raw_blocks: list[tuple[dict[str, str], str, list[str], bool]] = []
     cur_headers: dict[str, str] = {}
     cur_xy_mode = ""
@@ -981,10 +984,12 @@ def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
         return float(m.group(1)) if m else default
 
     results: list[RawVendorSpectrum] = []
-    for blk_idx, (headers, xy_mode, data_lines, _closed) in enumerate(raw_blocks):
+    for blk_idx, (headers, xy_mode, data_lines, closed) in enumerate(raw_blocks):
         dtype = headers.get("DATA TYPE", "").upper()
         if "LINK" in dtype or "PEAK TABLE" in dtype or "PEAK ASSIGNMENTS" in dtype:
             continue
+        if not closed:
+            raise ValueError(f"Truncated JCAMP-DX block #{blk_idx} missing ##END= terminator in {filename}")
 
         xfactor = _parse_hdr_float(headers, "XFACTOR", 1.0)
         yfactor = _parse_hdr_float(headers, "YFACTOR", 1.0)
@@ -1113,6 +1118,13 @@ def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
             if np.any(wn <= 0):
                 raise ValueError(f"Non-positive nanometer wavelength in JCAMP-DX file {filename}")
             wn = 1.0e7 / wn
+
+        if npoints_hdr is not None and npoints_hdr >= 10 and abs(int(y.size) - npoints_hdr) > 2:
+            raise ValueError(
+                f"JCAMP-DX point count mismatch ({y.size} decoded vs NPOINTS={npoints_hdr}) in {filename}"
+            )
+        if not np.isfinite(wn).all() or not np.isfinite(y).all():
+            raise ValueError(f"Non-finite (NaN/Inf) spectral values in JCAMP-DX file {filename}")
 
         yunits_raw = headers.get("YUNITS", "")
         y_scale = detect_y_scale(y, yunits_raw)
