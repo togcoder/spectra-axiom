@@ -505,18 +505,25 @@ def condition_spectrum(
     auto_relief_thick_transmission: bool = True,
     min_points: int = 10,
     metadata: dict[str, Any] | None = None,
+    check_zero_runs: bool = True,
 ) -> Spectrum:
     """Normalize units, sort ascending, apply crystal/CO2/NC-filter masks, subtract arPLS baseline, estimate SNR, and adaptively clean noise/H2O."""
+    from spectra_axiom.vendor_io import validate_spectral_integrity
+
     wn = np.asarray(wavenumbers, dtype=float)
     y_raw = np.asarray(intensity, dtype=float)
     if wn.ndim != 1 or y_raw.ndim != 1 or wn.size != y_raw.size:
         raise ValueError("wavenumbers and intensity must be 1D arrays of equal length.")
 
-    finite = np.isfinite(wn) & np.isfinite(y_raw)
-    wn = wn[finite]
-    y_raw = y_raw[finite]
-    if wn.size < min_points:
-        raise ValueError(f"Spectrum has fewer than {min_points} finite data points.")
+    validate_spectral_integrity(
+        wn,
+        y_raw,
+        filename=str((metadata or {}).get("file", "")),
+        y_scale="TR_PERCENT" if is_transmittance else "AB",
+        min_points=min_points,
+        check_zero_runs=check_zero_runs,
+        strict_zero_runs=False,
+    )
 
     order = np.argsort(wn)
     wn = wn[order]
@@ -918,7 +925,7 @@ def _decode_jcamp_xydata_line(clean_line: str) -> tuple[float, list[tuple[str, f
 
 def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
     """Parse single-block or compound multi-block JCAMP-DX 4.24/5.00 text into RawVendorSpectrum list."""
-    from spectra_axiom.vendor_io import RawVendorSpectrum, detect_y_scale
+    from spectra_axiom.vendor_io import RawVendorSpectrum, detect_y_scale, validate_spectral_integrity
 
     if "\x00" in text:
         raise ValueError(f"Binary NUL bytes detected in JCAMP-DX file {filename}")
@@ -1130,6 +1137,7 @@ def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
 
         yunits_raw = headers.get("YUNITS", "")
         y_scale = detect_y_scale(y, yunits_raw, wavenumbers=wn)
+        validate_spectral_integrity(wn, y, filename=filename, y_scale=y_scale, strict_zero_runs=False)
         diffs = np.diff(np.sort(wn))
         nonuniform_x = bool(diffs.size >= 2 and (np.max(diffs) - np.min(diffs)) > 0.05 * max(float(np.median(diffs)), 1e-9))
 
@@ -1293,12 +1301,36 @@ def _condition_raw_vendor(
     micro_mode: bool = False,
     auto_strip_nc_filter: bool = True,
 ) -> Spectrum:
-    from spectra_axiom.vendor_io import convert_y_to_absorbance
+    from spectra_axiom.vendor_io import convert_y_to_absorbance, validate_spectral_integrity
 
+    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt", "agilent_fpa_dat") else 10
+    _is_binary_vendor = getattr(raw_sp, "vendor_format", "") in (
+        "thermo_spa",
+        "thermo_spg",
+        "thermo_srs",
+        "grams_spc",
+        "perkinelmer_sp_binary",
+        "perkinelmer_fsm",
+        "opus_pure_python",
+        "opus_pure_python_3d",
+        "opus_pure_python_smrf",
+        "jasco_jws_r2",
+        "jasco_jws_ole2",
+        "agilent_fpa_seq",
+        "agilent_fpa_dmt",
+        "agilent_fpa_dat",
+    )
+    validate_spectral_integrity(
+        raw_sp.wavenumbers,
+        raw_sp.intensity,
+        filename=str(raw_sp.metadata.get("file", getattr(raw_sp, "title", ""))),
+        y_scale=str(raw_sp.y_scale),
+        min_points=min_pts,
+        strict_zero_runs=_is_binary_vendor,
+    )
     y_abs, scale_tag = convert_y_to_absorbance(raw_sp.intensity, raw_sp.y_scale)
     meta = dict(raw_sp.metadata)
     meta["raw_y_scale"] = scale_tag
-    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt", "agilent_fpa_dat") else 10
     sp = condition_spectrum(
         raw_sp.wavenumbers,
         y_abs,
@@ -1311,6 +1343,7 @@ def _condition_raw_vendor(
         auto_strip_nc_filter=auto_strip_nc_filter,
         min_points=min_pts,
         metadata=meta,
+        check_zero_runs=False,
     )
     sp.source_unit = scale_tag
     return sp
@@ -1571,10 +1604,16 @@ def load_opus_file(
         )
         return col[0]
 
-    bin_meta = _extract_opus_binary_meta(raw_bytes)
+    # Strictly validate full Bruker OPUS container integrity BEFORE any external backend (brukeropus/opusFC)
+    from spectra_axiom.vendor_io import (
+        has_opus_multidim_block,
+        parse_opus_collection_pure_python_bytes,
+        validate_opus_container_bytes,
+        validate_spectral_integrity,
+    )
 
-    # 3D multi-spectrum OPUS files: decode cleanly via pure-Python 3D reader regardless of optional backends
-    from spectra_axiom.vendor_io import has_opus_multidim_block, parse_opus_collection_pure_python_bytes
+    validate_opus_container_bytes(raw_bytes, file_path.name)
+    bin_meta = _extract_opus_binary_meta(raw_bytes)
 
     if has_opus_multidim_block(raw_bytes):
         raw_sp = parse_opus_collection_pure_python_bytes(raw_bytes, file_path.name)[0]
@@ -1610,6 +1649,8 @@ def load_opus_file(
             y_sm = np.asarray(b_sm.y, dtype=float)
             x_rf = np.asarray(b_rf.x, dtype=float)
             y_rf = np.asarray(b_rf.y, dtype=float)
+            validate_spectral_integrity(x_sm, y_sm, filename=file_path.name, y_scale="SM")
+            validate_spectral_integrity(x_rf, y_rf, filename=file_path.name, y_scale="RF")
             if x_sm[0] > x_sm[-1]:
                 x_sm, y_sm = x_sm[::-1], y_sm[::-1]
             if x_rf[0] > x_rf[-1]:
@@ -1648,6 +1689,7 @@ def load_opus_file(
         from spectra_axiom.vendor_io import convert_y_to_absorbance, detect_y_scale
 
         eff_scale = "AB" if smrf_recovered else detect_y_scale(y, y_scale_bo, wavenumbers=wn)
+        validate_spectral_integrity(wn, y, filename=file_path.name, y_scale=eff_scale)
         y_abs_bo, scale_tag_bo = convert_y_to_absorbance(y, eff_scale)
         meta["raw_y_scale"] = scale_tag_bo
         sp_bo = condition_spectrum(
@@ -1661,6 +1703,7 @@ def load_opus_file(
             micro_mode=micro_mode,
             auto_strip_nc_filter=auto_strip_nc_filter,
             metadata=meta,
+            check_zero_runs=False,
         )
         sp_bo.source_unit = scale_tag_bo
         return sp_bo
@@ -1690,6 +1733,8 @@ def load_opus_file(
             d_rf = opusFC.getOpusData(str(file_path), rf_keys[0])
             x_sm, y_sm = np.asarray(d_sm.x, dtype=float), np.asarray(d_sm.y, dtype=float)
             x_rf, y_rf = np.asarray(d_rf.x, dtype=float), np.asarray(d_rf.y, dtype=float)
+            validate_spectral_integrity(x_sm, y_sm, filename=file_path.name, y_scale="SM")
+            validate_spectral_integrity(x_rf, y_rf, filename=file_path.name, y_scale="RF")
             if x_sm[0] > x_sm[-1]:
                 x_sm, y_sm = x_sm[::-1], y_sm[::-1]
             if x_rf[0] > x_rf[-1]:
@@ -1714,6 +1759,7 @@ def load_opus_file(
         for key in ("RES", "ZFF", "FXV", "LXV", "NPT", "INS", "DTC", "BMS"):
             if key in params and key not in meta:
                 meta[key] = params[key]
+        validate_spectral_integrity(wn_fc, y_fc, filename=file_path.name, y_scale="TR_PERCENT" if is_tr else "AB")
         return condition_spectrum(
             wn_fc,
             y_fc,
@@ -1725,6 +1771,7 @@ def load_opus_file(
             micro_mode=micro_mode,
             auto_strip_nc_filter=auto_strip_nc_filter,
             metadata=meta,
+            check_zero_runs=False,
         )
     except ImportError:
         pass

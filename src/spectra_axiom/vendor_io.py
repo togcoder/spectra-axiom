@@ -59,6 +59,142 @@ class RawVendorSpectrum:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _max_consecutive_byte_run(data: bytes | bytearray | memoryview, target: int) -> int:
+    """Return length of the longest contiguous run of byte value `target` in `data`."""
+    if not data:
+        return 0
+    arr = np.frombuffer(data, dtype=np.uint8)
+    mask = arr == target
+    if not np.any(mask):
+        return 0
+    padded = np.empty(mask.size + 2, dtype=np.int8)
+    padded[0] = 0
+    padded[1:-1] = mask
+    padded[-1] = 0
+    diff = np.diff(padded)
+    starts = np.flatnonzero(diff == 1)
+    ends = np.flatnonzero(diff == -1)
+    return int(np.max(ends - starts))
+
+
+def _max_consecutive_value_run(values: np.ndarray, target: float = 0.0) -> int:
+    """Return length of the longest contiguous run where `values == target`."""
+    arr = np.asarray(values)
+    if arr.size == 0:
+        return 0
+    mask = arr == target
+    if not np.any(mask):
+        return 0
+    padded = np.empty(mask.size + 2, dtype=np.int8)
+    padded[0] = 0
+    padded[1:-1] = mask
+    padded[-1] = 0
+    diff = np.diff(padded)
+    starts = np.flatnonzero(diff == 1)
+    ends = np.flatnonzero(diff == -1)
+    return int(np.max(ends - starts))
+
+
+def validate_spectral_integrity(
+    wavenumbers: np.ndarray,
+    intensity: np.ndarray,
+    *,
+    filename: str = "",
+    y_scale: str = "AB",
+    min_points: int = 4,
+    check_zero_runs: bool = True,
+    strict_zero_runs: bool = True,
+) -> None:
+    """Validate physical spectral array integrity (reject NaN/Inf, all-zero, and abnormal exact-0.0 runs).
+
+    Must be invoked BEFORE transmittance/reflectance clamping (`T/R >= 100% -> A = 0.0`) so legitimate
+    clamped baselines are never confused with zero-filled binary overwrites (`0x00` corruption).
+
+    When `strict_zero_runs=True` (binary instrument files), any contiguous exact-0.0 run covering
+    `>= max(16, ceil(3% * n))` points is rejected unconditionally. When `strict_zero_runs=False`
+    (ASCII/CSV exports and in-memory `condition_spectrum` calls), smooth mathematical zero-underflow
+    (e.g., Gaussian tails < 1e-308) and smooth zero-clamped baselines (e.g., NNLS / baseline-subtracted
+    library spectra approaching 0.0 continuously) are distinguished from corrupt zero-fill dropouts by
+    requiring an abrupt boundary step discontinuity into/out of the zero run.
+    """
+    wn = np.asarray(wavenumbers, dtype=np.float64)
+    y = np.asarray(intensity, dtype=np.float64)
+    ctx = f" in {filename}" if filename else ""
+    if wn.ndim != 1 or y.ndim != 1 or wn.size != y.size:
+        raise ValueError(f"Spectral arrays must be 1D of equal length{ctx}.")
+    if wn.size < min_points:
+        raise ValueError(f"Spectrum has fewer than {min_points} points ({wn.size}){ctx}.")
+
+    bad_wn = int(np.sum(~np.isfinite(wn)))
+    bad_y = int(np.sum(~np.isfinite(y)))
+    if bad_wn > 0 or bad_y > 0:
+        raise ValueError(
+            f"Non-finite (NaN/Inf) spectral values detected ({bad_wn} wavenumber, {bad_y} intensity points){ctx}."
+        )
+
+    if check_zero_runs:
+        if np.all(y == 0.0):
+            raise ValueError(f"All-zero intensity spectrum detected ({y.size} points){ctx}.")
+        n = int(y.size)
+        if n >= 20:
+            # Empirical clean ceiling across real FTIR spectra pre-conversion: <= 0.584% (saturated T=0 band);
+            # requiring both >= 16 consecutive points and >= 3% of spectrum length gives >5x margin against
+            # clean files while rejecting 10-20% 0x00 overwrite / zero-run corruption across all formats.
+            z_limit = max(16, int(math.ceil(0.03 * n)))
+            mask = y == 0.0
+            if np.any(mask):
+                padded = np.empty(n + 2, dtype=np.int8)
+                padded[0] = 0
+                padded[1:-1] = mask
+                padded[-1] = 0
+                diff_m = np.diff(padded)
+                starts = np.flatnonzero(diff_m == 1)
+                ends = np.flatnonzero(diff_m == -1)
+                lens = ends - starts
+                max_z = int(np.max(lens)) if lens.size else 0
+                if max_z >= z_limit:
+                    if strict_zero_runs:
+                        raise ValueError(
+                            f"Abnormal contiguous exact-0.0 intensity run ({max_z}/{n} points, "
+                            f"{100.0 * max_z / n:.1f}%, scale={y_scale}) detected{ctx}."
+                        )
+                    # Non-binary / in-memory spectra: distinguish corrupt zero-dropout step discontinuities
+                    # from smooth Gaussian underflow or continuously zero-clamped reference/NNLS baselines.
+                    span = float(np.ptp(y))
+                    diffs = np.abs(np.diff(y))
+                    nz_diffs = diffs[diffs > 0.0]
+                    med_step = float(np.median(nz_diffs)) if nz_diffs.size else 0.0
+                    for s_i, e_i, run_len in zip(starts, ends, lens):
+                        if int(run_len) < z_limit:
+                            continue
+                        s_idx = int(s_i)
+                        e_idx = int(e_i)
+                        l_val = abs(float(y[s_idx - 1])) if s_idx > 0 else 0.0
+                        r_val = abs(float(y[e_idx])) if e_idx < n else 0.0
+                        # Handle unaligned binary-subnormal boundary float (0 < |y| < 1e-30) adjacent to normal signal
+                        if s_idx >= 2 and 0.0 < l_val < 1e-30:
+                            l_val = max(l_val, abs(float(y[s_idx - 2])))
+                        if e_idx + 1 < n and 0.0 < r_val < 1e-30:
+                            r_val = max(r_val, abs(float(y[e_idx + 1])))
+                        max_jump = max(l_val, r_val)
+                        if span <= 0.0 or max_jump < 1e-4 * span:
+                            continue
+                        l_raw = np.abs(np.diff(y[max(0, s_idx - 10) : s_idx])) if s_idx >= 2 else np.empty(0)
+                        r_raw = np.abs(np.diff(y[e_idx : min(n, e_idx + 10)])) if (n - e_idx) >= 2 else np.empty(0)
+                        l_nz = l_raw[l_raw > 0.0]
+                        r_nz = r_raw[r_raw > 0.0]
+                        l_step = float(np.median(l_nz)) if l_nz.size else (0.0 if l_raw.size >= 2 else med_step)
+                        r_step = float(np.median(r_nz)) if r_nz.size else (0.0 if r_raw.size >= 2 else med_step)
+                        l_loc_ratio = (l_val / max(l_step, 1e-12)) if s_idx > 0 else 0.0
+                        r_loc_ratio = (r_val / max(r_step, 1e-12)) if e_idx < n else 0.0
+                        med_ratio = max_jump / max(med_step, 1e-12)
+                        if med_ratio >= 5.0 or max(l_loc_ratio, r_loc_ratio) >= 15.0:
+                            raise ValueError(
+                                f"Abnormal contiguous exact-0.0 intensity run ({int(run_len)}/{n} points, "
+                                f"{100.0 * int(run_len) / n:.1f}%, scale={y_scale}) detected{ctx}."
+                            )
+
+
 def detect_y_scale(
     values: np.ndarray,
     unit_hint: str = "",
@@ -398,8 +534,7 @@ def _parse_thermo_srs_series(
         if y_start + data_bytes > len(s_blk):
             raise ValueError(f"Truncated Thermo OMNIC .srs series record #{idx} in {filename}")
         y = np.frombuffer(s_blk, dtype="<f4", count=n_pts, offset=y_start).astype(np.float64)
-        if not np.isfinite(y).all():
-            raise ValueError(f"Non-finite (NaN/Inf) intensity values in Thermo OMNIC .srs record #{idx} of {filename}")
+        validate_spectral_integrity(wn_base, y, filename=f"{filename} (SRS record #{idx})", y_scale=y_hint or "AB")
         rec_title = ""
         if data_off_in_rec >= 32:
             rec_title = _clean_cstr(s_blk[rec_base + 16 : rec_base + min(data_off_in_rec, 80)])
@@ -474,11 +609,26 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
         global_meta["title"] = file_title
 
     for key, off, length in sections:
+        sec_view = memoryview(raw)[off : off + length]
+        if length >= 64 and _max_consecutive_byte_run(sec_view, 0xFF) >= 64:
+            raise ValueError(
+                f"Corrupted 0xFF-filled region detected in Thermo OMNIC section 0x{key:04X} of {filename}"
+            )
         if key in (0x0066, 0x0067) and length >= 4 and length % 4 == 0:
             ifg = np.frombuffer(raw, dtype="<f4", count=length // 4, offset=off)
             if not np.isfinite(ifg).all():
                 raise ValueError(f"Non-finite (NaN/Inf) values in Thermo OMNIC section 0x{key:04X} of {filename}")
+            if np.all(ifg == 0.0) or (
+                ifg.size >= 20 and _max_consecutive_value_run(ifg, 0.0) >= max(16, int(math.ceil(0.03 * ifg.size)))
+            ):
+                raise ValueError(
+                    f"Abnormal exact-0.0 run in Thermo OMNIC interferogram section 0x{key:04X} of {filename}"
+                )
         if key in (0x04, 0x1B, 0x1D):
+            if length >= 16 and _max_consecutive_byte_run(sec_view, 0xFF) >= 16:
+                raise ValueError(
+                    f"Corrupted 0xFF-filled text detected in Thermo OMNIC section 0x{key:04X} of {filename}"
+                )
             txt = _clean_cstr(raw[off : off + min(length, 4096)])
             if txt:
                 if key == 0x04:
@@ -526,8 +676,7 @@ def parse_thermo_spa_bytes(raw: bytes, filename: str = "spectrum.spa") -> list[R
         if 10 <= n_pts <= n_floats:
             y = y[:n_pts]
         wn = np.linspace(float(wn_first), float(wn_last), y.size, dtype=np.float64)
-        if not np.isfinite(y).all() or not np.isfinite(wn).all():
-            raise ValueError(f"Non-finite (NaN/Inf) spectral values in Thermo OMNIC file: {filename}")
+        validate_spectral_integrity(wn, y, filename=filename, y_scale=str(h_info.get("y_scale_hint", "")) or "AB")
 
         spa_y_hint = str(h_info.get("y_scale_hint", ""))
         if h_info.get("y_unit_code") == 0x10:
@@ -754,8 +903,7 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
         if b"\xff" * 64 in raw[pos : pos + y_nbytes]:
             raise ValueError(f"Corrupted 0xFF-filled payload detected in GRAMS .spc subfile #{sub_i} of {filename}")
         y, pos = _decode_spc_y(raw, pos, eff_npts, eff_exp, y_is_16, word_swap_32=(fversn == 0x4D))
-        if not np.isfinite(wn).all() or not np.isfinite(y).all():
-            raise ValueError(f"Non-finite (NaN/Inf) spectral values in GRAMS .spc subfile #{sub_i} of {filename}")
+        validate_spectral_integrity(wn, y, filename=f"{filename} (subfile #{sub_i})", y_scale=y_hint or "AB")
         y_scale = detect_y_scale(y, y_hint, wavenumbers=wn)
         meta = dict(base_meta)
         meta["NPT"] = int(y.size)
@@ -777,6 +925,13 @@ def parse_grams_spc_bytes(raw: bytes, filename: str = "spectrum.spc") -> list[Ra
             )
         )
 
+    if fversn == 0x4B:
+        flogoff = struct.unpack_from("<I", raw, 248)[0]
+        if flogoff > 0:
+            if flogoff + 64 > len(raw):
+                raise ValueError(f"Truncated GRAMS .spc log block (flogoff={flogoff}) in {filename}")
+            if _max_consecutive_byte_run(memoryview(raw)[flogoff:], 0xFF) >= 64:
+                raise ValueError(f"Corrupted 0xFF-filled GRAMS .spc log block in {filename}")
     if not results:
         raise ValueError(f"Failed to decode any subfile in GRAMS .spc file: {filename}")
     return results
@@ -928,6 +1083,8 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
             pos = container_end
             continue
 
+        if blk_len >= 64 and _max_consecutive_byte_run(memoryview(raw)[pos : pos + blk_len], 0xFF) >= 64:
+            raise ValueError(f"Corrupted 0xFF-filled PerkinElmer PEPE block (id={blk_id}): {filename}")
         _parse_member_block(blk_id, raw[pos : pos + blk_len])
         pos += blk_len
 
@@ -945,8 +1102,7 @@ def _parse_pepe_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
     else:
         raise ValueError(f"Missing wavenumber axis metadata in PerkinElmer PEPE file: {filename}")
 
-    if not np.all(np.isfinite(wn)):
-        raise ValueError(f"Non-finite wavenumber axis in PerkinElmer PEPE file: {filename}")
+    validate_spectral_integrity(wn, y_arr, filename=filename, y_scale=y_unit_hint or "AB")
 
     xu_low = x_unit.lower()
     if "um" in xu_low or "microm" in xu_low or "\xb5m" in xu_low:
@@ -1051,6 +1207,10 @@ def _parse_pepe_fsm_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]
             arr = np.frombuffer(blk, dtype="<f4", count=n_z).astype(np.float64)
             if not np.all(np.isfinite(arr)):
                 raise ValueError(f"Non-finite (NaN/Inf) intensity values in PerkinElmer FSM pixel: {filename}")
+            if np.all(arr == 0.0) or (
+                n_z >= 20 and _max_consecutive_value_run(arr, 0.0) >= max(16, int(math.ceil(0.03 * n_z)))
+            ):
+                raise ValueError(f"Abnormal exact-0.0 run in PerkinElmer FSM pixel: {filename}")
             pixels.append(arr)
 
     if n_x is None or n_y is None or n_z is None:
@@ -1101,8 +1261,18 @@ def _parse_pepe_fsm_binary(raw: bytes, filename: str) -> list[RawVendorSpectrum]
 
 
 def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
-    """Decode PerkinElmer ASCII `.sp` (#HDR / #DATA) files."""
-    text = raw.decode("latin-1", errors="replace")
+    """Decode PerkinElmer ASCII `.sp`/`.asc` (#HDR / #GR / #DATA) files with strict corruption rejection."""
+    if b"\x00" in raw:
+        raise ValueError(f"Binary NUL bytes detected in PerkinElmer ASCII file: {filename}")
+    if any((b < 32 and b not in (9, 10, 12, 13, 26)) or b == 127 for b in raw):
+        raise ValueError(f"Binary control bytes detected in PerkinElmer ASCII file: {filename}")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    if "\ufffd" in text:
+        raise ValueError(f"Corrupted non-text bytes (U+FFFD) detected in PerkinElmer ASCII file: {filename}")
+
     lines = text.splitlines()
     meta: dict[str, Any] = {
         "file": filename,
@@ -1110,18 +1280,29 @@ def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
         "vendor": "PerkinElmer",
     }
     in_data = False
+    in_gr = False
+    gr_lines: list[str] = []
+    trailing_comment_only = False
     xs: list[float] = []
     ys: list[float] = []
     y_hint = ""
+    declared_npoints: int | None = None
+
     for line in lines:
         s = line.strip()
         if not s:
             continue
-        if s.upper().startswith("#DATA"):
+        up = s.upper()
+        if not in_data and up.startswith("#DATA"):
             in_data = True
+            in_gr = False
             continue
         if not in_data:
-            up = s.upper()
+            if up.startswith("#GR"):
+                in_gr = True
+                continue
+            if in_gr:
+                gr_lines.append(s)
             if ":" in s:
                 k, v = s.split(":", 1)
                 k_up = k.strip().lstrip("#").upper()
@@ -1129,22 +1310,54 @@ def _parse_pe_ascii(raw: bytes, filename: str) -> list[RawVendorSpectrum]:
                 meta[k_up] = v_clean
                 if any(tok in k_up for tok in ("YUNIT", "ORDINATE", "Y-AXIS", "Y AXIS", "DATA TYPE", "YLABEL")):
                     y_hint = v_clean
+                elif k_up == "NPOINTS":
+                    m_i = re.search(r"(\d+)", v_clean)
+                    if m_i:
+                        declared_npoints = int(m_i.group(1))
             elif up in ("A", "AB", "ABS", "ABSORBANCE", "%T", "T%", "T", "TRANSMITTANCE", "%R", "R%", "REFLECTANCE", "KM", "KUBELKA-MUNK", "LOG(1/R)"):
                 y_hint = s
             continue
+
+        # Strictly parse every non-empty row inside #DATA (never silently skip malformed or NaN/Inf lines)
+        if s.startswith("#"):
+            trailing_comment_only = True
+            continue
+        if trailing_comment_only:
+            raise ValueError(f"Unexpected non-comment line after footer in PerkinElmer ASCII file {filename}: {s[:60]!r}")
         parts = re.split(r"[\s,;]+", s)
-        if len(parts) >= 2:
-            try:
-                xs.append(float(parts[0]))
-                ys.append(float(parts[1]))
-            except ValueError:
-                continue
-    if len(xs) < 10:
+        if len(parts) < 2:
+            raise ValueError(f"Malformed or truncated #DATA row in PerkinElmer ASCII file {filename}: {s[:60]!r}")
+        try:
+            xv = float(parts[0])
+            yv = float(parts[1])
+        except ValueError as exc:
+            raise ValueError(f"Non-numeric #DATA row in PerkinElmer ASCII file {filename}: {s[:60]!r}") from exc
+        if not (np.isfinite(xv) and np.isfinite(yv)):
+            raise ValueError(f"Non-finite (NaN/Inf) #DATA row in PerkinElmer ASCII file {filename}: {s[:60]!r}")
+        xs.append(xv)
+        ys.append(yv)
+
+    # Extract declared NPOINTS from standard PEDS #GR block (gr_lines[6] when >= 7 entries: xunit, yunit, yscale, yoff, firstx, deltax, npoints)
+    if declared_npoints is None and len(gr_lines) >= 7:
+        if re.fullmatch(r"\d+", gr_lines[6]):
+            cand_n = int(gr_lines[6])
+            if 10 <= cand_n <= MAX_VENDOR_POINTS:
+                declared_npoints = cand_n
+
+    if not in_data or len(xs) < 10:
         raise ValueError(f"PerkinElmer ASCII .sp file yielded < 10 points: {filename}")
+    if declared_npoints is not None and len(xs) != declared_npoints:
+        raise ValueError(
+            f"PerkinElmer ASCII point count mismatch ({len(xs)} decoded vs declared NPOINTS={declared_npoints}): {filename}"
+        )
+
     wn = np.asarray(xs, dtype=np.float64)
     y = np.asarray(ys, dtype=np.float64)
     y_scale = detect_y_scale(y, y_hint, wavenumbers=wn)
+    validate_spectral_integrity(wn, y, filename=filename, y_scale=y_scale, strict_zero_runs=False)
     meta["NPT"] = int(y.size)
+    meta["FXV"] = round(float(wn[0]), 4)
+    meta["LXV"] = round(float(wn[-1]), 4)
     meta["SNM_DECODED"] = meta.get("TITLE", filename)
     return [
         RawVendorSpectrum(
@@ -1405,6 +1618,7 @@ def parse_tabular_spectrum_bytes(raw: bytes, filename: str = "spectrum.csv") -> 
         col_name = header_cols[c_idx + 1] if has_col_header else f"{filename}_col{c_idx + 1}"
         col_hint = y_hint or (header_cols[c_idx + 1] if has_col_header else "")
         y_scale = detect_y_scale(y, col_hint, wavenumbers=wn)
+        validate_spectral_integrity(wn, y, filename=filename, y_scale=y_scale, strict_zero_runs=False)
         c_meta = dict(meta)
         c_meta["NPT"] = int(y.size)
         c_meta["FXV"] = round(float(wn[0]), 4)
@@ -1486,6 +1700,7 @@ def parse_asp_bytes(raw: bytes, filename: str = "spectrum.asp") -> list[RawVendo
 
     wn = np.linspace(x_first, x_last, n_pts, dtype=np.float64)
     y_scale = detect_y_scale(y, "", wavenumbers=wn)
+    validate_spectral_integrity(wn, y, filename=filename, y_scale=y_scale, strict_zero_runs=False)
     meta: dict[str, Any] = {
         "file": filename,
         "reader": "ascii_asp",
@@ -1543,6 +1758,170 @@ def _parse_opus_param_block(raw: bytes, ptr: int, blen: int) -> dict[str, Any]:
     return pdict
 
 
+def _validate_opus_tlv_strict(raw: bytes, ptr: int, blen: int, label: str, filename: str) -> dict[str, Any]:
+    """Strictly validate a Bruker OPUS TLV parameter block (printable ASCII tags ending in END\x00)."""
+    p = ptr
+    end = ptr + blen
+    pdict: dict[str, Any] = {}
+    saw_end = False
+    while p + 8 <= end:
+        tag = raw[p : p + 4]
+        if tag[3] != 0 or not all(32 <= c < 127 for c in tag[:3]):
+            raise ValueError(f"Corrupted Bruker OPUS TLV tag at offset {p} in {label} of {filename}")
+        tname = tag[:3].decode("ascii")
+        if tname == "END":
+            saw_end = True
+            break
+        ptype, plen_w = struct.unpack_from("<HH", raw, p + 4)
+        vs = p + 8
+        vl = plen_w * 2
+        if ptype > 16 or vs + vl > end:
+            raise ValueError(f"Corrupted Bruker OPUS TLV entry {tname!r} (len={vl}) in {label} of {filename}")
+        vraw = raw[vs : vs + vl]
+        if ptype == 0 and vl >= 4:
+            pdict[tname] = struct.unpack_from("<i", vraw, 0)[0]
+        elif ptype == 1 and vl >= 8:
+            pdict[tname] = struct.unpack_from("<d", vraw, 0)[0]
+        elif ptype in (2, 3, 4):
+            pdict[tname] = _clean_cstr(vraw)
+        p = vs + vl
+    if not saw_end:
+        raise ValueError(f"Unterminated Bruker OPUS TLV block (missing END) in {label} of {filename}")
+    return pdict
+
+
+def validate_opus_container_bytes(raw: bytes, filename: str = "spectrum.0") -> None:
+    """Verify full Bruker OPUS binary container integrity (header, directory, all data/param/report blocks).
+
+    Must run BEFORE optional external backends (`brukeropus`, `opusFC`) as well as the pure-Python decoder so
+    corrupted blocks (0xFF/0x00 overwrites in primary, secondary ScSm/ScRf/IgSm/IgRf, parameter, or embedded
+    report/bitmap sub-blocks) are never silently ignored.
+    """
+    n_bytes = len(raw)
+    if n_bytes < 24 or raw[:4] != b"\x0a\x0a\xfe\xfe":
+        raise ValueError(f"Not a Bruker OPUS binary file: {filename}")
+    if _max_consecutive_byte_run(memoryview(raw)[4:24], 0xFF) >= 16:
+        raise ValueError(f"Corrupted 0xFF header in Bruker OPUS file: {filename}")
+
+    dir_off, _max_blk, num_blk = struct.unpack_from("<III", raw, 12)
+    if dir_off < 24 or num_blk == 0 or num_blk > 4096 or dir_off + num_blk * 12 > n_bytes:
+        raise ValueError(f"Invalid or truncated Bruker OPUS directory (dir_off={dir_off}, num_blk={num_blk}) in {filename}")
+    dir_view = memoryview(raw)[dir_off : dir_off + num_blk * 12]
+    if _max_consecutive_byte_run(dir_view, 0xFF) >= 16:
+        raise ValueError(f"Corrupted 0xFF directory table in Bruker OPUS file: {filename}")
+
+    _PARAM_B0 = frozenset({0x10, 0x17, 0x1B, 0x1F, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48, 0x60, 0x68, 0xA0, 0xB0})
+
+    for i in range(num_blk):
+        off = dir_off + i * 12
+        btype, chunk_words, ptr = struct.unpack_from("<III", raw, off)
+        blen = chunk_words * 4
+        if btype == 0xFFFFFFFF or chunk_words == 0xFFFFFFFF or ptr == 0xFFFFFFFF:
+            raise ValueError(f"Corrupted 0xFF directory entry #{i} in Bruker OPUS file: {filename}")
+        if ptr == 0 and chunk_words > 0:
+            raise ValueError(f"Invalid zero-pointer OPUS block #{i} (0x{btype:08X}, len={blen}) in {filename}")
+        if ptr > n_bytes or blen > n_bytes or ptr + blen > n_bytes:
+            raise ValueError(
+                f"Truncated Bruker OPUS block #{i} 0x{btype:08X} (ptr={ptr}, len={blen}, file={n_bytes}) in {filename}"
+            )
+        if ptr == 0 or blen < 4:
+            continue
+
+        blk_view = memoryview(raw)[ptr : ptr + blen]
+        # Empirical max 0xFF run across all clean OPUS blocks (including embedded JPEGs) is <= 2 bytes
+        if blen >= 32 and _max_consecutive_byte_run(blk_view, 0xFF) >= 32:
+            raise ValueError(
+                f"Corrupted 0xFF-filled region in Bruker OPUS block #{i} (0x{btype:08X}) of {filename}"
+            )
+
+        b0 = btype & 0xFF
+        type5 = (btype >> 19) & 0x7
+
+        # 1. All float32 data blocks (primary AB/TR/KM/RFL + secondary ScSm/ScRf/IgSm/IgRf/PhSm)
+        if b0 in (0x0F, 0x07, 0x0B) and type5 in (0, 2):
+            if type5 == 0 and blen >= 40:
+                arr = np.frombuffer(raw, dtype="<f4", count=blen // 4, offset=ptr)
+                if not np.isfinite(arr).all():
+                    raise ValueError(
+                        f"Non-finite (NaN/Inf) float32 values in Bruker OPUS data block #{i} (0x{btype:08X}) of {filename}"
+                    )
+                if np.all(arr == 0.0):
+                    raise ValueError(
+                        f"All-zero Bruker OPUS data block #{i} (0x{btype:08X}) in {filename}"
+                    )
+                max_z = _max_consecutive_value_run(arr, 0.0)
+                if max_z >= max(16, int(math.ceil(0.03 * arr.size))):
+                    raise ValueError(
+                        f"Abnormal exact-0.0 run ({max_z}/{arr.size}) in Bruker OPUS data block #{i} (0x{btype:08X}) of {filename}"
+                    )
+            elif type5 == 2 and blen >= 32:
+                _flags, n_spec, hdr_sz, data_bytes, subhdr_bytes = struct.unpack_from("<5I", raw, ptr)
+                stride = data_bytes + subhdr_bytes
+                if (
+                    1 <= n_spec <= MAX_COLLECTION_SPECTRA
+                    and hdr_sz >= 20
+                    and data_bytes >= 40
+                    and data_bytes % 4 == 0
+                    and hdr_sz + n_spec * stride <= blen
+                ):
+                    n_f = data_bytes // 4
+                    for k in range(n_spec):
+                        arr_k = np.frombuffer(raw, dtype="<f4", count=n_f, offset=ptr + hdr_sz + k * stride)
+                        if not np.isfinite(arr_k).all():
+                            raise ValueError(
+                                f"Non-finite (NaN/Inf) float32 values in Bruker OPUS 3D block #{i} spec #{k} of {filename}"
+                            )
+                        if np.all(arr_k == 0.0) or (
+                            n_f >= 20 and _max_consecutive_value_run(arr_k, 0.0) >= max(16, int(math.ceil(0.03 * n_f)))
+                        ):
+                            raise ValueError(
+                                f"Abnormal exact-0.0 run in Bruker OPUS 3D block #{i} spec #{k} of {filename}"
+                            )
+            continue
+
+        # 2. All OPUS TLV parameter blocks (strict tag/length/END verification catches 0x00 and 0xFF overwrites)
+        if b0 in _PARAM_B0 and blen >= 8:
+            _validate_opus_tlv_strict(raw, ptr, blen, f"param block #{i} (0x{btype:08X})", filename)
+            continue
+
+        # 3. Embedded OPUS sub-directory / report / bitmap container blocks (b0 == 0x00: 12-byte header + BID\x00 TLV + sub-entries)
+        if b0 == 0x00 and blen >= 32 and raw[ptr + 12 : ptr + 16] == b"BID\x00":
+            sub_hdr = _validate_opus_tlv_strict(raw, ptr + 12, blen - 12, f"sub-container #{i} (0x{btype:08X})", filename)
+            nrp = sub_hdr.get("NRP")
+            if isinstance(nrp, int) and 0 < nrp <= 4096:
+                for k in range(nrp):
+                    fk = sub_hdr.get(f"F{k:02d}")
+                    zk = sub_hdr.get(f"Z{k:02d}")
+                    if isinstance(fk, int) and isinstance(zk, int) and zk > 0:
+                        if fk < 0 or fk + zk > blen:
+                            raise ValueError(
+                                f"Out-of-bounds OPUS sub-entry {k} (off={fk}, len={zk}, blen={blen}) in block #{i} of {filename}"
+                            )
+                        sub_off = ptr + fk
+                        # Bitmap/Image sub-entries begin with an OPUS TLV sub-header (e.g. NCO\x00 ... END\x00)
+                        if zk >= 16 and raw[sub_off : sub_off + 4] == b"NCO\x00":
+                            _validate_opus_tlv_strict(
+                                raw, sub_off, zk, f"sub-entry #{k} of block #{i} (0x{btype:08X})", filename
+                            )
+                        if zk >= 4096 and _max_consecutive_byte_run(memoryview(raw)[sub_off : sub_off + zk], 0x00) >= max(4096, int(0.15 * zk)):
+                            raise ValueError(
+                                f"Corrupted 0x00-filled OPUS sub-entry #{k} in block #{i} (0x{btype:08X}) of {filename}"
+                            )
+            # Also guard the entire container payload against massive 0x00 overwrites (>5% of block)
+            if blen >= 8192 and _max_consecutive_byte_run(blk_view, 0x00) >= max(4096, int(0.05 * blen)):
+                raise ValueError(
+                    f"Corrupted 0x00-filled region in Bruker OPUS container block #{i} (0x{btype:08X}) of {filename}"
+                )
+            continue
+
+        # 4. Other non-directory large auxiliary/history blocks (>= 8 KB; small <4 KB empty history buffers are valid)
+        if blen >= 8192 and btype != 0x00003400:
+            if _max_consecutive_byte_run(blk_view, 0x00) >= max(1024, int(0.10 * blen)):
+                raise ValueError(
+                    f"Corrupted 0x00-filled region in Bruker OPUS auxiliary block #{i} (0x{btype:08X}) of {filename}"
+                )
+
+
 def has_opus_multidim_block(raw: bytes) -> bool:
     """Return True if a Bruker OPUS binary contains a 3D multi-spectrum (type[5] == 2) spectral data block."""
     if len(raw) < 24 or raw[:4] != b"\x0a\x0a\xfe\xfe":
@@ -1574,8 +1953,7 @@ def has_opus_multidim_block(raw: bytes) -> bool:
 
 def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectrum.0") -> list[RawVendorSpectrum]:
     """Zero-dependency pure-Python Bruker OPUS decoder supporting 1D and 3D multi-spectrum blocks."""
-    if len(raw) < 24 or raw[:4] != b"\x0a\x0a\xfe\xfe":
-        raise ValueError(f"Not a Bruker OPUS binary file: {filename}")
+    validate_opus_container_bytes(raw, filename=filename)
     dir_off, _max_blk, num_blk = struct.unpack_from("<III", raw, 12)
 
     # Index blocks by (b0, b1, type5) where:
@@ -1755,6 +2133,7 @@ def parse_opus_collection_pure_python_bytes(raw: bytes, filename: str = "spectru
                 lxv = float(pdict.get("LXV", global_meta.get("LXV", 400.0)))
                 wn = np.linspace(fxv, lxv, eff_n, dtype=np.float64)
                 y_scale = detect_y_scale(y, scale_hint, wavenumbers=wn)
+                validate_spectral_integrity(wn, y, filename=filename, y_scale=y_scale)
                 meta = {**global_meta, **pdict}
                 meta["file"] = filename
                 meta["reader"] = "opus_pure_python"
@@ -2165,6 +2544,7 @@ def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[Ra
             raise ValueError(f"Non-finite (NaN/Inf) data in JASCO R2.0.0 file: {filename}")
         wn = _jasco_apply_xunit(wn, xunit, filename)
         y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ymode], wavenumbers=wn)
+        validate_spectral_integrity(wn, y_arr, filename=filename, y_scale=y_scale)
         meta: dict[str, Any] = {
             "file": filename,
             "reader": "jasco_jws_r2",
@@ -2190,6 +2570,9 @@ def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[Ra
 
     # Legacy OLE2 CFBF (SPCMAN2)
     streams = _parse_ole2_cfbf(raw, filename)
+    for s_name, s_data in streams.items():
+        if len(s_data) >= 64 and _max_consecutive_byte_run(s_data, 0xFF) >= 64:
+            raise ValueError(f"Corrupted 0xFF-filled JASCO OLE2 stream {s_name!r}: {filename}")
     if "DataInfo" not in streams or "Y-Data" not in streams:
         raise ValueError(f"Missing DataInfo or Y-Data stream in JASCO OLE2 file: {filename}")
     di = streams["DataInfo"]
@@ -2227,6 +2610,7 @@ def parse_jasco_jws_bytes(raw: bytes, filename: str = "spectrum.jws") -> list[Ra
         raise ValueError(f"Non-finite (NaN/Inf) values in JASCO OLE2 file: {filename}")
     wn = _jasco_apply_xunit(wn, xdesc & 0xFF, filename)
     y_scale = detect_y_scale(y_arr, _JASCO_Y_MODE_MAP[ycode], wavenumbers=wn)
+    validate_spectral_integrity(wn, y_arr, filename=filename, y_scale=y_scale)
     meta = {
         "file": filename,
         "reader": "jasco_jws_ole2",
@@ -2279,11 +2663,34 @@ def _parse_envi_hdr(hdr_text: str, filename: str) -> dict[str, Any]:
 
 def _parse_agilent_ole2_meta(streams: dict[str, bytes], filename: str) -> dict[str, Any]:
     """Extract wavenumber grid and Y-unit metadata from Agilent/Varian `.bsp` or `.dmt` OLE2 streams."""
+    for s_name, s_data in streams.items():
+        if len(s_data) >= 32 and _max_consecutive_byte_run(s_data, 0xFF) >= 32:
+            raise ValueError(f"Corrupted 0xFF-filled Agilent OLE2 stream {s_name!r}: {filename}")
     best_meta: dict[str, Any] = {}
-    for _, data in streams.items():
+    for s_name, data in streams.items():
         idx = data.find(b"Data\x00\x00\x00\x00")
         if idx < 0:
             continue
+        # Validate Agilent serialized property tree integrity:
+        # Clean .dmt/.bsp streams contain <= 11 consecutive 0x00 bytes before the trailing empty Interferogram
+        # placeholder, and always close with a trailing Parms descriptor after Interferogram.
+        ifg_idx = data.find(b"Interferogram")
+        prop_region = memoryview(data)[:ifg_idx] if ifg_idx >= 0 else memoryview(data)
+        if _max_consecutive_byte_run(prop_region, 0x00) >= 128:
+            raise ValueError(
+                f"Corrupted 0x00-filled property region in Agilent OLE2 stream {s_name!r}: {filename}"
+            )
+        if ifg_idx >= 0:
+            post_ifg = data[ifg_idx:]
+            parms_rel = post_ifg.find(b"Parms")
+            if parms_rel < 0:
+                raise ValueError(
+                    f"Corrupted or truncated trailing Parms block after Interferogram in Agilent OLE2 stream {s_name!r}: {filename}"
+                )
+            if _max_consecutive_byte_run(memoryview(post_ifg)[parms_rel:], 0x00) >= 128:
+                raise ValueError(
+                    f"Corrupted 0x00-filled trailing Parms section in Agilent OLE2 stream {s_name!r}: {filename}"
+                )
         v_idx = data.find(b"1.00", idx)
         if v_idx < 0 or v_idx + 40 > len(data):
             continue
@@ -2373,6 +2780,11 @@ def _validate_agilent_fpa_binary_cube(
         raise ValueError(f"Non-finite (NaN/Inf) intensity values in Agilent FPA cube: {filename}")
     if np.all(arr == 0.0):
         raise ValueError(f"All-zero intensity payload in Agilent FPA cube: {filename}")
+    max_z = _max_consecutive_value_run(arr, 0.0)
+    if arr.size >= 20 and max_z >= max(16, int(math.ceil(0.03 * arr.size))):
+        raise ValueError(
+            f"Abnormal exact-0.0 run ({max_z}/{arr.size}) in Agilent FPA binary cube: {filename}"
+        )
     # BSQ (nb, ny, nx), flip Y axis to match standard Agilent image row order -> (ny, nx, nb)
     cube = arr.reshape((nb, ny, nx))[:, ::-1, :].transpose(1, 2, 0).copy()
     return cube, nx, ny, nb
@@ -2428,6 +2840,10 @@ def parse_agilent_fpa_file(path: str | Any) -> list[RawVendorSpectrum]:
         seq_vals = np.frombuffer(raw_primary, dtype="<f4", offset=1020)
         if not np.all(np.isfinite(seq_vals)):
             raise ValueError(f"Non-finite (NaN/Inf) values in Agilent FPA .seq file: {file_path.name}")
+        if np.all(seq_vals == 0.0) or (
+            seq_vals.size >= 20 and _max_consecutive_value_run(seq_vals, 0.0) >= max(16, int(math.ceil(0.03 * seq_vals.size)))
+        ):
+            raise ValueError(f"Abnormal exact-0.0 run in Agilent FPA .seq file: {file_path.name}")
     elif ext == ".dmt":
         streams = _parse_ole2_cfbf(raw_primary, file_path.name)
         ole_meta = _parse_agilent_ole2_meta(streams, file_path.name)

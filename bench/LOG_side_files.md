@@ -744,3 +744,61 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
 ### 18.4. Nhật ký URL bị chặn trong quá trình trinh sát Vòng 6 (bỏ qua ngay theo Luật 4)
 
 - `https://ndownloader.figshare.com/files/64054456` — `HTTP 403` (chuyển hướng sang `s3-eu-west-1.amazonaws.com` bị chặn bởi chính sách mạng hộp cát; bỏ qua ngay, dùng toàn bộ nguồn Zenodo và GitHub mở).
+---
+
+## 19. Vòng 6 — Sửa lỗi toàn vẹn dữ liệu phổ & container đa hãng (Thợ Vòng 6, đo trên DEV `n = 165`)
+
+> **Lưu ý phạm vi:** Mục này chỉ ghi nhận kết quả thực nghiệm của Thợ Vòng 6 trên tập **DEV** (`n = 165` tệp sạch, `n = 299` ca `--corrupt`) và tập đọc `bench/arena.py read` (`16` tệp). Tập held-out mới (`F301`–`F350`) được cách ly tuyệt đối và chưa từng được chạy hay kiểm tra ở bước này; kết luận đạt/chưa đạt toàn đề tài thuộc quyền tác nhân KIỂM TRA độc lập.
+
+### 19.1. Nguyên nhân gốc đã sửa (`src/spectra_axiom/opus_io.py`, `src/spectra_axiom/vendor_io.py`)
+
+1. **Chặn lọc im lặng `NaN`/`Inf` & phát hiện dải `0.0` tuyệt đối bất thường (`opus_io.py` + `vendor_io.py`):**
+   - Gỡ bỏ hành vi tự ý loại điểm không hữu hạn (`wn = wn[finite]; y_raw = y_raw[finite]`) trong `condition_spectrum`; mọi giá trị `NaN`/`±Inf` ở trục số sóng hoặc cường độ đều ném `ValueError` nêu rõ số điểm lỗi.
+   - Bổ sung `validate_spectral_integrity(...)` gọi trên toàn bộ đường đọc (trước bước chuyển đổi/kẹp `%T`/`REFLECTANCE` sang Absorbance để không nhầm dải `T >= 100% -> A = 0.0` hợp lệ với lỗi ghi đè `0x00`), bao gồm cả mọi nhánh `brukeropus` và `opusFC` trong `load_opus_file`:
+     - Trên định dạng nhị phân máy đo (`strict_zero_runs=True`): từ chối mọi phổ toàn `0.0` và mọi dải `0.0` liên tiếp dài `>= max(16, ceil(3% * n))` (ngưỡng thực nghiệm an toàn >5× so với trần phổ sạch trước chuyển đổi).
+     - Trên định dạng văn bản/ASCII và lời gọi bộ nhớ `condition_spectrum` (`strict_zero_runs=False`): từ chối mọi phổ toàn `0.0` và mọi dải `0.0` liên tiếp dài `>= max(16, ceil(3% * n))` có bước nhảy biên gián đoạn rõ rệt so với biên độ và độ biến thiên cục bộ (`max_jump >= 1e-4 * span` đồng thời `max_jump >= 5 * med_step` hoặc `max_jump >= 15 * loc_step`), tránh dương tính giả trên đuôi Gaussian triệt tiêu mượt (`~1e-323 -> 0.0`), phổ nền kẹp `0.0` liên tục và thành phần NNLS/MCR-ALS.
+
+2. **Toàn vẹn container nhị phân Bruker OPUS (`validate_opus_container_bytes` + `_validate_opus_tlv_strict`):**
+   - Gọi ngay ở đầu cả `parse_opus_collection_pure_python_bytes` lẫn `load_opus_file` (trước cả nhánh `has_opus_multidim_block`, `brukeropus` và `opusFC`) để bảo đảm máy cài `brukeropus` vẫn chặn 100% tệp OPUS bị ghi đè 20% `0xFF`/`0x00` ở bất kỳ vị trí nào.
+   - Kiểm tra biên thư mục, mọi khối dữ liệu float32 chính và thứ cấp (`AB`/`TR`/`RFL`/`ScSm`/`ScRf`/`IgSm`/`IgRf`/3D — sửa triệt để cơ chế lọt khối thứ cấp kiểu `F201`), cấu trúc TLV + `END` chặt trên mọi khối tham số, khối sub-container `BID\x00` (`b0 == 0x00`, như `0x00580000`/`0x00A00000`), và khối lịch sử/phụ lớn (`>= 8,192 B`) bị ghi đè `0xFF`/`0x00`.
+   - Kiểm tra quét trượt bổ sung trên toàn bộ 20 tệp OPUS nhị phân sạch trong DEV (9 vị trí cửa sổ 20% × `0xFF`/`0x00` = `360` ca): từ chối **`360/360` (`0` ca lọt)**, giữ **`20/20`** tệp sạch.
+
+3. **Sửa triệt để PerkinElmer ASCII PEDS `.asc` (`_parse_pe_ascii`, kiểu `F238`/`F239`):**
+   - Từ chối ngay byte `\x00`, byte điều khiển nhị phân không hợp lệ và ký tự thay thế `U+FFFD`.
+   - Phân tích chặt từng dòng trong `#DATA` (bỏ nuốt lỗi qua `except ValueError: continue`), từ chối dòng rác/cắt cụt, `NaN`/`Inf`, sai lệch số điểm so với `NPOINTS` khai báo trong `#GR`, và gọi `validate_spectral_integrity` chặn `zero_run_mid_20pct`.
+
+4. **Toàn vẹn cấu trúc đa hãng cho các ca `SILENT_NUMBERS` còn lại:**
+   - **Thermo OMNIC `.SPA`/`.SPG`/`.SRS`:** kiểm tra vùng `0xFF` trong bảng section/metadata và dải `0x00` trong khối giao thoa kế (`0x0066`/`0x0067`) + gọi `validate_spectral_integrity` cho từng phổ.
+   - **GRAMS `.SPC`:** sửa offset `flogoff` header `0x4B` về đúng byte `248`, kiểm tra log block + toàn vẹn từng subfile.
+   - **PerkinElmer PEPE `.sp`/`.fsm`:** kiểm tra tính toàn vẹn block TLV và dải `0x00`/`0xFF` trên toàn tệp + từng pixel/phổ.
+   - **JASCO `.jws` (R2.0.0 & OLE2 CFBF):** kiểm tra toàn vẹn stream/FAT OLE2 và gọi `validate_spectral_integrity`.
+   - **Agilent FPA `.seq`/`.dmt`/`.dat` (và `.dmd`/`.bsp` đồng hành):** kiểm tra OLE2 stream (`0xFF` trên toàn stream, `0x00` trước `Interferogram`, tính nguyên vẹn khối `Parms` sau `Interferogram`) và kiểm tra mảng float32 trong tệp `.dat`/`.dmd`/`.seq` sau 1.020 byte đầu hợp lệ.
+   - **Văn bản bảng (`jasco_ascii`, `vendor_csv`, `vendor_txt`, `jcamp_dx`):** áp dụng `validate_spectral_integrity` cho `zero_run_mid_20pct` và `NaN`/`Inf`.
+
+### 19.2. Kết quả đo thực nghiệm trên DEV (trước `8b14185` -> sau sửa)
+
+- **Đọc sạch DEV (`n = 165`, `2,280` phổ, `8` hãng):** **`OK = 165/165 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r = 0.997691`, trung vị `1.000000`, `max_nrmse = 0.025073`, `max_mae = 0.023721` — không từ chối thêm tệp sạch nào).
+- **DEV `--corrupt` (`seed = 20261231, n = 299`, `15` họ):** từ **`REFUSED = 230/299 (76.9%), SILENT_NUMBERS = 69, CRASH = 0`** lên **`REFUSED = 299/299 (100.0%), SILENT_NUMBERS = 0, CRASH = 0`**.
+- **`bench/arena.py read`:** **`16/16`** tệp sạch giữ nguyên 100%.
+- **Kiểm thử đơn vị (`PYTHONPATH=src pytest -q`):** **`237 passed, 0 failed`** (bao gồm 5 hàm kiểm thử hồi quy Vòng 6 mới thêm vào `tests/test_side_files.py`).
+
+#### Bảng đối chiếu `--corrupt` trên DEV theo từng họ định dạng (`n = 299`)
+
+| Họ định dạng (`family`) | Tổng | Nền `8b14185` REFUSED (`SILENT`) | Sau sửa Vòng 6 REFUSED (`SILENT`) | CRASH |
+|---|---:|---:|---:|---:|
+| `agilent_dat` | 12 | 9/12 (3) | 12/12 (0) | 0 |
+| `agilent_dmt` | 30 | 20/30 (10) | 30/30 (0) | 0 |
+| `agilent_seq` | 15 | 11/15 (4) | 15/15 (0) | 0 |
+| `bruker_opus` | 24 | 13/24 (11) | 24/24 (0) | 0 |
+| `grams_spc` | 24 | 18/24 (6) | 24/24 (0) | 0 |
+| `jasco_ascii` | 18 | 16/18 (2) | 18/18 (0) | 0 |
+| `jasco_jws` | 24 | 20/24 (4) | 24/24 (0) | 0 |
+| `jcamp_dx` | 14 | 14/14 (0) | 14/14 (0) | 0 |
+| `perkinelmer_ascii` | 18 | 12/18 (6) | 18/18 (0) | 0 |
+| `perkinelmer_fsm` | 12 | 12/12 (0) | 12/12 (0) | 0 |
+| `perkinelmer_sp` | 24 | 18/24 (6) | 24/24 (0) | 0 |
+| `thermo_spa` | 24 | 17/24 (7) | 24/24 (0) | 0 |
+| `thermo_srs` | 24 | 18/24 (6) | 24/24 (0) | 0 |
+| `vendor_csv` | 18 | 16/18 (2) | 18/18 (0) | 0 |
+| `vendor_txt` | 18 | 16/18 (2) | 18/18 (0) | 0 |
+| **Tổng DEV `--corrupt`** | **299** | **230/299 (69)** | **299/299 (0)** | **0** |

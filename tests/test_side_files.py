@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from spectra_axiom.opus_io import load_opus_file, load_spectrum_collection
+from spectra_axiom.opus_io import condition_spectrum, load_opus_file, load_spectrum_collection
 from spectra_axiom.vendor_io import (
     convert_y_to_absorbance,
     detect_y_scale,
@@ -907,3 +907,451 @@ def test_r2_jcamp_concatenated_two_blocks(tmp_path: Path):
     sps = load_spectrum_collection(jdx_path)
     assert len(sps) == 2
     assert all(sp.source_unit == "REFLECTANCE" for sp in sps)
+
+
+# ---------------------------------------------------------------------------
+# Round 6 tests: strict NaN/Inf & zero-run integrity, OPUS container &
+# secondary-block validation, PE ASCII PEDS (F238/F239), multi-vendor 0x00/0xFF
+# ---------------------------------------------------------------------------
+
+
+def _pack_opus_tlv(entries: list[tuple[str, int, bytes]]) -> bytes:
+    """Encode an OPUS parameter TLV block terminated with END."""
+    buf = bytearray()
+    for name, ptype, payload in entries:
+        pad_len = (len(payload) + 1) // 2 * 2
+        padded = payload.ljust(pad_len, b"\x00")
+        buf += name.encode("ascii")[:3] + b"\x00"
+        buf += struct.pack("<HH", ptype, len(padded) // 2)
+        buf += padded
+    buf += b"END\x00\x00\x00\x00\x00"
+    while len(buf) % 4 != 0:
+        buf += b"\x00"
+    return bytes(buf)
+
+
+def _build_multiblock_opus(blocks: list[tuple[int, bytes]]) -> bytes:
+    """Assemble a valid multi-block Bruker OPUS binary file with a directory block."""
+    hdr_size = 24
+    # Include directory entry itself + user blocks
+    n_blk = len(blocks) + 1
+    dir_size = n_blk * 12
+    # Pad each block to 4-byte boundary
+    padded_blocks = [(btype, data + (b"\x00" * ((4 - len(data) % 4) % 4))) for btype, data in blocks]
+    offsets: list[int] = []
+    cursor = hdr_size + dir_size
+    for _btype, data in padded_blocks:
+        offsets.append(cursor)
+        cursor += len(data)
+
+    hdr = bytearray(hdr_size)
+    hdr[0:4] = b"\x0a\x0a\xfe\xfe"
+    struct.pack_into("<I", hdr, 12, hdr_size)
+    struct.pack_into("<I", hdr, 16, n_blk)
+    struct.pack_into("<I", hdr, 20, n_blk)
+
+    dir_bytes = bytearray()
+    dir_bytes += struct.pack("<III", 0x00003400, dir_size // 4, hdr_size)
+    for (btype, data), off in zip(padded_blocks, offsets):
+        dir_bytes += struct.pack("<III", btype, len(data) // 4, off)
+
+    out = bytearray(hdr)
+    out += dir_bytes
+    for _btype, data in padded_blocks:
+        out += data
+    return bytes(out)
+
+
+def test_r6_condition_spectrum_rejects_nan_inf_and_corrupt_zero_runs() -> None:
+    """condition_spectrum must refuse NaN/Inf and abrupt zero-dropouts without refusing smooth tails."""
+    wn = np.linspace(400.0, 4000.0, 1200, dtype=np.float64)
+    y_clean = 0.05 + _synthetic_ftir_peaks(wn)
+
+    # Clean spectrum passes
+    sp_ok = condition_spectrum(wn, y_clean, auto_denoise=False)
+    assert sp_ok.wavenumbers.size >= 100
+
+    # Single NaN / +Inf / -Inf in intensity or wavenumber must raise ValueError (no silent drop)
+    for bad_val in (np.nan, np.inf, -np.inf):
+        y_bad = y_clean.copy()
+        y_bad[len(y_bad) // 2] = bad_val
+        with pytest.raises(ValueError, match="Non-finite"):
+            condition_spectrum(wn, y_bad, auto_denoise=False)
+
+        wn_bad = wn.copy()
+        wn_bad[10] = bad_val
+        with pytest.raises(ValueError, match="Non-finite"):
+            condition_spectrum(wn_bad, y_clean, auto_denoise=False)
+
+    # All-zero spectrum must raise ValueError
+    with pytest.raises(ValueError, match="All-zero"):
+        condition_spectrum(wn, np.zeros_like(wn), auto_denoise=False)
+
+    # Abrupt 20% exact-0.0 dropout in the middle of a nonzero spectrum must raise ValueError
+    y_zero_hole = y_clean.copy()
+    y_zero_hole[480:720] = 0.0
+    with pytest.raises(ValueError, match="exact-0.0"):
+        condition_spectrum(wn, y_zero_hole, auto_denoise=False)
+
+    # Smooth mathematical Gaussian underflow (exp(-x^2) -> 0.0) must still be accepted
+    y_gauss = 0.8 * np.exp(-0.5 * ((wn - 1080.0) / 18.0) ** 2)
+    sp_gauss = condition_spectrum(wn, y_gauss, auto_denoise=False)
+    assert np.isfinite(sp_gauss.corrected).all()
+
+
+def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """20% 0xFF and 0x00 overwrites at any position in OPUS must be refused (including with brukeropus installed)."""
+    import sys
+    import types
+
+    wn = np.linspace(4000.0, 400.0, 512, dtype=np.float64)
+    y_ab = 0.04 + _synthetic_ftir_peaks(wn)
+    y_sc = 1.5 + 0.3 * np.sin(np.linspace(0.0, 12.0, 512))
+
+    ab_params = _pack_opus_tlv(
+        [
+            ("DPF", 0, struct.pack("<i", 1)),
+            ("NPT", 0, struct.pack("<i", wn.size)),
+            ("FXV", 1, struct.pack("<d", float(wn[0]))),
+            ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+            ("CSF", 1, struct.pack("<d", 1.0)),
+        ]
+    )
+    sc_params = _pack_opus_tlv(
+        [
+            ("DPF", 0, struct.pack("<i", 1)),
+            ("NPT", 0, struct.pack("<i", wn.size)),
+            ("FXV", 1, struct.pack("<d", float(wn[0]))),
+            ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+        ]
+    )
+    inst_params = _pack_opus_tlv(
+        [
+            ("INS", 2, b"VERTEX 70\x00"),
+            ("RES", 1, struct.pack("<d", 4.0)),
+        ]
+    )
+    # Realistic non-empty 12 KB history block (0x40680000) with small legitimate zero padding
+    hist_blk = (b"OPUS_HISTORY_ENTRY_OK\x00\x00\x00" * 512)[:12288]
+
+    clean_opus = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x4000040B, y_sc.astype("<f4").tobytes()),
+            (0x4000041B, sc_params),
+            (0x00000020, inst_params),
+            (0x40680000, hist_blk),
+        ]
+    )
+
+    clean_path = tmp_path / "clean_sample.0"
+    clean_path.write_bytes(clean_opus)
+    assert len(load_spectrum_collection(clean_path)) == 1
+    assert load_opus_file(clean_path).wavenumbers.size >= 100
+
+    # Test 20% 0xFF and 20% 0x00 overwrites across start, early, mid, late, and end positions
+    n = len(clean_opus)
+    span = max(1, int(n * 0.20))
+    for fill_byte in (0xFF, 0x00):
+        for frac in (0.0, 0.15, 0.40, 0.65, 0.80):
+            start = int(n * frac)
+            end = min(n, start + span)
+            mut = bytearray(clean_opus)
+            mut[start:end] = bytes([fill_byte]) * (end - start)
+            mp = tmp_path / f"poison_{fill_byte:02x}_{int(frac*100)}.0"
+            mp.write_bytes(mut)
+            with pytest.raises(ValueError):
+                load_spectrum_collection(mp)
+            with pytest.raises(ValueError):
+                load_opus_file(mp)
+
+    # Monkeypatch external `brukeropus` to prove load_opus_file catches BOTH:
+    # (a) poisoned OPUS container BEFORE brukeropus is even called, and
+    # (b) NaN or long exact-0.0 run returned by brukeropus itself.
+    class _MockBlock:
+        def __init__(self, x: np.ndarray, y: np.ndarray) -> None:
+            self.x = x
+            self.y = y
+
+    class _MockOpusFile:
+        def __init__(self, x: np.ndarray, y: np.ndarray) -> None:
+            self.ab = _MockBlock(x, y)
+            self.data_keys = ["ab"]
+            self.params = {}
+
+    # (a) Poisoned file on disk must be rejected even if brukeropus returns clean arrays
+    fake_mod_clean = types.ModuleType("brukeropus")
+    fake_mod_clean.read_opus = lambda _p: _MockOpusFile(wn, y_ab)
+    monkeypatch.setitem(sys.modules, "brukeropus", fake_mod_clean)
+    mut_mid = bytearray(clean_opus)
+    mut_mid[int(n * 0.40) : int(n * 0.60)] = b"\xff" * (int(n * 0.60) - int(n * 0.40))
+    mp_mid = tmp_path / "poison_with_brukeropus.0"
+    mp_mid.write_bytes(mut_mid)
+    with pytest.raises(ValueError):
+        load_opus_file(mp_mid)
+
+    # (b) Clean container, but brukeropus returns NaN in ab.y -> must raise ValueError
+    y_nan = y_ab.copy()
+    y_nan[100:120] = np.nan
+    fake_mod_nan = types.ModuleType("brukeropus")
+    fake_mod_nan.read_opus = lambda _p: _MockOpusFile(wn, y_nan)
+    monkeypatch.setitem(sys.modules, "brukeropus", fake_mod_nan)
+    with pytest.raises(ValueError, match="Non-finite"):
+        load_opus_file(clean_path)
+
+    # (c) Clean container, but brukeropus returns a 20% exact-0.0 run in ab.y -> must raise ValueError
+    y_zero = y_ab.copy()
+    y_zero[200:310] = 0.0
+    fake_mod_zero = types.ModuleType("brukeropus")
+    fake_mod_zero.read_opus = lambda _p: _MockOpusFile(wn, y_zero)
+    monkeypatch.setitem(sys.modules, "brukeropus", fake_mod_zero)
+    with pytest.raises(ValueError, match="exact-0.0"):
+        load_opus_file(clean_path)
+
+
+def test_r6_opus_secondary_block_poisoning_f201_style(tmp_path: Path) -> None:
+    """Poisoning a secondary OPUS data, parameter, or BID sub-container block while AB stays clean must be refused."""
+    wn = np.linspace(4000.0, 400.0, 256, dtype=np.float64)
+    y_ab = 0.05 + _synthetic_ftir_peaks(wn)
+    y_sc = 1.2 + 0.2 * np.cos(np.linspace(0.0, 8.0, 256))
+
+    ab_params = _pack_opus_tlv(
+        [
+            ("DPF", 0, struct.pack("<i", 1)),
+            ("NPT", 0, struct.pack("<i", wn.size)),
+            ("FXV", 1, struct.pack("<d", float(wn[0]))),
+            ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+            ("CSF", 1, struct.pack("<d", 1.0)),
+        ]
+    )
+    sc_params = _pack_opus_tlv(
+        [
+            ("DPF", 0, struct.pack("<i", 1)),
+            ("NPT", 0, struct.pack("<i", wn.size)),
+            ("FXV", 1, struct.pack("<d", float(wn[0]))),
+            ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+        ]
+    )
+
+    # 1. Secondary ScSm float32 block has 0xFF (NaN) while AB is clean
+    y_sc_ff = bytearray(y_sc.astype("<f4").tobytes())
+    y_sc_ff[100:260] = b"\xff" * 160
+    opus_sec_ff = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x4000040B, bytes(y_sc_ff)),
+            (0x4000041B, sc_params),
+        ]
+    )
+    p1 = tmp_path / "f201_sec_ff.0"
+    p1.write_bytes(opus_sec_ff)
+    with pytest.raises(ValueError):
+        load_spectrum_collection(p1)
+    with pytest.raises(ValueError):
+        load_opus_file(p1)
+
+    # 2. Secondary ScSm float32 block has 25% exact-0.0 overwrite while AB is clean
+    y_sc_00 = y_sc.astype("<f4").copy()
+    y_sc_00[60:130] = 0.0
+    opus_sec_00 = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x4000040B, y_sc_00.tobytes()),
+            (0x4000041B, sc_params),
+        ]
+    )
+    p2 = tmp_path / "f201_sec_00.0"
+    p2.write_bytes(opus_sec_00)
+    with pytest.raises(ValueError):
+        load_spectrum_collection(p2)
+
+    # 3. Secondary parameter block TLV overwritten with 0x00 (broken tag/END) while AB is clean
+    bad_sc_params = b"\x00" * len(sc_params)
+    opus_bad_param = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x4000040B, y_sc.astype("<f4").tobytes()),
+            (0x4000041B, bad_sc_params),
+        ]
+    )
+    with pytest.raises(ValueError):
+        parse_opus_collection_pure_python_bytes(opus_bad_param, "bad_param.0")
+
+    # 4. Embedded b0=0x00 BID\x00 report/bitmap container (0x00A00000) with 0x00 corruption
+    sub_hdr = _pack_opus_tlv([("BID", 0, struct.pack("<i", 1)), ("NRP", 0, struct.pack("<i", 0))])
+    bid_blk_clean = b"\x0c\x00\x00\x00\xd0\x07\x00\x00\x01\x00\x00\x00" + sub_hdr + (b"\xab\xcd" * 5000)
+    opus_bid_clean = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x00A00000, bid_blk_clean),
+        ]
+    )
+    assert len(parse_opus_collection_pure_python_bytes(opus_bid_clean, "bid_clean.0")) == 1
+
+    bid_blk_bad = bytearray(bid_blk_clean)
+    bid_blk_bad[1000:6000] = b"\x00" * 5000
+    opus_bid_bad = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x00A00000, bytes(bid_blk_bad)),
+        ]
+    )
+    with pytest.raises(ValueError):
+        parse_opus_collection_pure_python_bytes(opus_bid_bad, "bid_bad.0")
+
+
+def test_r6_perkinelmer_ascii_peds_f238_f239_refusal(tmp_path: Path) -> None:
+    """PerkinElmer ASCII PEDS #DATA files must reject garbage rows, NaN/Inf, NUL bytes, NPOINTS mismatch, and zero-runs."""
+    wn = np.linspace(4000.0, 400.0, 200, dtype=np.float64)
+    y_t = 95.0 * (10.0 ** (-0.5 * _synthetic_ftir_peaks(wn)))
+
+    def _build_peds(rows: list[str], npts: int | None = None) -> bytes:
+        hdr = [
+            "PE IR       SPECTRUM    ASCII       PEDS        1.60",
+            "",
+            "sample.asc",
+            "#HDR",
+            "Spectrum 100",
+            "#GR",
+            "cm-1",
+            "%T",
+            "1.0",
+            "0.0",
+            f"{wn[0]:.6f}",
+            f"{(wn[-1] - wn[0]) / (wn.size - 1):.6f}",
+            f"{wn.size if npts is None else npts}",
+            "#DATA",
+        ]
+        return ("\n".join(hdr + rows) + "\n").encode("ascii")
+
+    clean_rows = [f"{w:.6f}\t{v:.6f}" for w, v in zip(wn, y_t)]
+    clean_bytes = _build_peds(clean_rows)
+    res_ok = parse_perkinelmer_sp_bytes(clean_bytes, "clean.asc")
+    assert len(res_ok) == 1
+    assert res_ok[0].wavenumbers.size == 200
+
+    # 1. Truncated with binary garbage (F238/F239 trunc_with_garbage)
+    trunc_garb = clean_bytes[: int(len(clean_bytes) * 0.40)] + b"\n\x00\xff\xfe@@@\n"
+    with pytest.raises(ValueError):
+        parse_perkinelmer_sp_bytes(trunc_garb, "trunc_garb.asc")
+
+    # 2. Non-numeric garbage row inside #DATA
+    bad_rows = list(clean_rows)
+    bad_rows[80] = "CORRUPT_ROW @@@ ###"
+    with pytest.raises(ValueError):
+        parse_perkinelmer_sp_bytes(_build_peds(bad_rows), "garbage_row.asc")
+
+    # 3. NaN / Inf rows at early, mid, and late positions
+    for idx, token in ((20, "NaN"), (100, "nan"), (180, "Inf")):
+        nan_rows = list(clean_rows)
+        nan_rows[idx] = f"{wn[idx]:.6f}\t{token}"
+        with pytest.raises(ValueError):
+            parse_perkinelmer_sp_bytes(_build_peds(nan_rows), f"nan_{idx}.asc")
+
+    # 4. NPOINTS mismatch (truncated silently without garbage)
+    with pytest.raises(ValueError):
+        parse_perkinelmer_sp_bytes(_build_peds(clean_rows[:120], npts=200), "trunc_npts.asc")
+
+    # 5. zero_run_mid_20pct
+    zero_rows = list(clean_rows)
+    for idx in range(80, 120):
+        zero_rows[idx] = f"{wn[idx]:.6f}\t0.000000"
+    with pytest.raises(ValueError, match="exact-0.0"):
+        parse_perkinelmer_sp_bytes(_build_peds(zero_rows), "zero_mid.asc")
+
+
+def test_r6_multiformat_00_and_ff_poisoning_refusal(tmp_path: Path) -> None:
+    """Multi-position 0x00 and 0xFF poisoning must be refused across Thermo, GRAMS, PEPE, JASCO, Agilent, and CSV."""
+    wn = np.linspace(4000.0, 400.0, 256, dtype=np.float64)
+    y_ab = 0.06 + _synthetic_ftir_peaks(wn)
+    y_t = 92.0 * (10.0 ** (-0.5 * _synthetic_ftir_peaks(wn)))
+
+    def _poison(raw: bytes, fill: int, lo: float, hi: float) -> bytes:
+        n = len(raw)
+        mut = bytearray(raw)
+        s = int(n * lo)
+        e = min(n, max(s + 1, int(n * hi)))
+        mut[s:e] = bytes([fill]) * (e - s)
+        return bytes(mut)
+
+    # 1. Thermo OMNIC .SPA (0xFF early + 0x00 mid/late)
+    spa_clean = encode_thermo_spa_bytes(wn, y_ab)
+    assert len(parse_thermo_spa_bytes(spa_clean, "clean.spa")) == 1
+    for fill, lo, hi in ((0xFF, 0.10, 0.25), (0x00, 0.40, 0.65), (0x00, 0.75, 0.95)):
+        with pytest.raises(ValueError):
+            parse_thermo_spa_bytes(_poison(spa_clean, fill, lo, hi), "poison.spa")
+
+    # 2. GRAMS .SPC (0x00 early/mid/late + 0xFF mid)
+    spc_clean = encode_grams_spc_bytes(wn, y_ab)
+    assert len(parse_grams_spc_bytes(spc_clean, "clean.spc")) == 1
+    for fill, lo, hi in ((0x00, 0.35, 0.55), (0x00, 0.75, 0.95), (0xFF, 0.40, 0.60)):
+        with pytest.raises(ValueError):
+            parse_grams_spc_bytes(_poison(spc_clean, fill, lo, hi), "poison.spc")
+
+    # 3. PerkinElmer PEPE .sp (0x00 and 0xFF)
+    pe_clean = encode_perkinelmer_sp_bytes(wn, y_t, y_unit="%T")
+    assert len(parse_perkinelmer_sp_bytes(pe_clean, "clean.sp")) == 1
+    for fill, lo, hi in ((0x00, 0.40, 0.65), (0xFF, 0.40, 0.65)):
+        with pytest.raises(ValueError):
+            parse_perkinelmer_sp_bytes(_poison(pe_clean, fill, lo, hi), "poison.sp")
+
+    # 4. JASCO .jws R2.0.0 & OLE2 (0x00 and 0xFF)
+    jws_r2 = _build_jasco_r2(wn, y_t, ymode=0x03)
+    assert len(parse_jasco_jws_bytes(jws_r2, "clean_r2.jws")) == 1
+    for fill, lo, hi in ((0x00, 0.60, 0.85), (0xFF, 0.60, 0.85)):
+        with pytest.raises(ValueError):
+            parse_jasco_jws_bytes(_poison(jws_r2, fill, lo, hi), "poison_r2.jws")
+
+    jws_ole = _build_jasco_ole2(wn, y_t, ycode=0x00)
+    assert len(parse_jasco_jws_bytes(jws_ole, "clean_ole.jws")) == 1
+    for fill, lo, hi in ((0x00, 0.50, 0.75), (0xFF, 0.50, 0.75)):
+        with pytest.raises(ValueError):
+            parse_jasco_jws_bytes(_poison(jws_ole, fill, lo, hi), "poison_ole.jws")
+
+    # 5. Agilent FPA .dmt + .dmd (companion 0x00 overwrite AFTER valid 1020-byte zero header)
+    ag_dir = tmp_path / "agilent_r6"
+    ag_dir.mkdir()
+    cube = np.stack([np.tile(y_ab.astype(np.float32), (2, 2, 1))])[0]  # (2, 2, 256)
+    dmt_bytes = _build_agilent_ole2_meta(step_wn=14.0, start_idx=30, n_points=256)
+    dmd_bytes = _build_agilent_cube_bin(cube)
+    (ag_dir / "tile.dmt").write_bytes(dmt_bytes)
+    (ag_dir / "tile_0000_0000.dmd").write_bytes(dmd_bytes)
+    assert len(parse_agilent_fpa_file(ag_dir / "tile.dmt")) >= 1
+
+    # Poison companion .dmd after byte 1020 with 0x00 (20% of float32 data)
+    dmd_00 = bytearray(dmd_bytes)
+    data_len = len(dmd_00) - 1020
+    dmd_00[1020 + int(data_len * 0.40) : 1020 + int(data_len * 0.60)] = b"\x00" * (
+        int(data_len * 0.60) - int(data_len * 0.40)
+    )
+    (ag_dir / "tile_0000_0000.dmd").write_bytes(dmd_00)
+    with pytest.raises(ValueError):
+        parse_agilent_fpa_file(ag_dir / "tile.dmt")
+
+    # Restore companion, poison .dmt with 0xFF
+    (ag_dir / "tile_0000_0000.dmd").write_bytes(dmd_bytes)
+    (ag_dir / "tile.dmt").write_bytes(_poison(dmt_bytes, 0xFF, 0.50, 0.70))
+    with pytest.raises(ValueError):
+        parse_agilent_fpa_file(ag_dir / "tile.dmt")
+
+    # 6. Tabular CSV zero_run_mid_20pct and NaN
+    y_csv_zero = y_ab.copy()
+    y_csv_zero[100:155] = 0.0
+    csv_zero = "\n".join(["Wavenumber,Absorbance"] + [f"{w:.2f},{v:.6f}" for w, v in zip(wn, y_csv_zero)]).encode("utf-8")
+    with pytest.raises(ValueError, match="exact-0.0"):
+        parse_tabular_spectrum_bytes(csv_zero, "zero_mid.csv")
+
+    csv_nan = "\n".join(
+        ["Wavenumber,Absorbance"]
+        + [f"{w:.2f},{'NaN' if i == 100 else f'{v:.6f}'}" for i, (w, v) in enumerate(zip(wn, y_ab))]
+    ).encode("utf-8")
+    with pytest.raises(ValueError):
+        parse_tabular_spectrum_bytes(csv_nan, "nan_mid.csv")
