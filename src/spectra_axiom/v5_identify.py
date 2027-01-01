@@ -834,6 +834,22 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         if not (is_ca or is_cn):
             if obs_cel and coc_cel < 0.25:
                 return False, "cellulose_no_glycosidic_coc"
+            atr_cel_organic = False
+            if not is_feature_off("r6_cellulose_atr_organic_guard"):
+                # In ATR-FTIR (d_p ~ 1/nu), the 2900 cm-1 C-H stretch is attenuated ~2.8x relative to the
+                # 1030 cm-1 glycosidic C-O-C peak; co-occurrence of the beta-1,4-glycosidic 1160 cm-1 bridge
+                # with attenuated C-H (2900 cm-1) plus either O-H (3330 cm-1) or CH/CH2 bend (1310-1470 cm-1)
+                # separates organic ATR cellulose from inorganic silicates (which lack 1160/CH/CH2-bend).
+                ch_atr_c, obs_ch_atr_c = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
+                c1160_c, obs_1160_c = local_band_peak_prom(wn, bc, valid, scale, 1140.0, 1180.0, 1115.0, 1210.0)
+                chb_atr_c, obs_chb_atr_c = local_band_peak_prom(wn, bc, valid, scale, 1310.0, 1470.0, 1250.0, 1530.0)
+                atr_cel_organic = bool(
+                    obs_1160_c and c1160_c >= 0.020
+                    and obs_ch_atr_c and (
+                        (ch_atr_c >= 0.020 and obs_oh and nh_oh >= 0.070)
+                        or (ch_atr_c >= 0.008 and obs_chb_atr_c and chb_atr_c >= 0.050)
+                    )
+                )
             if use_r3_req:
                 ch_loc_c, obs_ch_loc_c = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
                 chb_c, obs_chb_c = bprom(1310.0, 1470.0)
@@ -841,6 +857,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                     (obs_ch_loc_c and ch_loc_c >= 0.045)
                     or (obs_ch_loc_c and ch_loc_c >= 0.012 and obs_chb_c and chb_c >= 0.045)
                     or ((not obs_ch) and obs_oh and nh_oh >= 0.08)
+                    or atr_cel_organic
                 )
                 if (obs_ch or obs_oh) and not has_organic:
                     return False, "cellulose_no_organic_ch_peak"
@@ -849,7 +866,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                     if po_lo >= 0.28:
                         return False, "cellulose_veto_inorganic_low_bend"
             else:
-                has_organic = (obs_ch and ch_str >= 0.09) or (obs_oh and nh_oh >= 0.08 and ((not obs_ch) or ch_str >= (0.012 if pruned else 0.025)))
+                has_organic = (
+                    (obs_ch and ch_str >= 0.09)
+                    or (obs_oh and nh_oh >= 0.08 and ((not obs_ch) or ch_str >= (0.012 if pruned else 0.025)))
+                    or atr_cel_organic
+                )
                 if (obs_ch or obs_oh) and not has_organic:
                     return False, "cellulose_no_organic_ch_or_oh"
             if obs_moh and min_oh > nh_oh * 1.15 and ch_str < 0.10:

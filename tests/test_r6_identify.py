@@ -193,3 +193,74 @@ def test_r6_vinylester_glycosidic_guard_vetoes_cellulose_acetate_and_preserves_p
     ok_ind, rsn_ind = v5m._check_group_physics("vinylester", q_ca)
     assert not ok_ind
     assert rsn_ind == "vinylester_veto_glycosidic_coc"
+
+
+def test_r6_cellulose_atr_organic_guard_accepts_atr_cellulose_and_rejects_inorganic_silicate(monkeypatch):
+    """ATR-attenuated cellulose (dominant 1030 cm-1 C-O-C + beta-1,4-glycosidic 1160 cm-1 bridge +
+    weak 2900 cm-1 C-H + either 3330 cm-1 O-H or 1310-1470 cm-1 CH bend) must pass cellulose physics,
+    while pure inorganic silicate (1030 cm-1 Si-O without 1160/C-H/CH-bend) remains rejected."""
+    lib_mod.reset()
+    lib = lib_mod.get_active_library()
+    cache = v5m._get_cache(lib)
+    wn = lib.wn.astype(float)
+
+    # Synthetic ATR cellulose (cotton/cellulose-like): huge 1032 C-O-C, clear 1160 bridge, attenuated 2900 C-H + 3340 O-H
+    y_atr_cel_oh = _gauss_spectrum(
+        wn,
+        [
+            (1032.0, 1.00, 28.0),
+            (1160.0, 0.14, 12.0),
+            (1370.0, 0.04, 15.0),
+            (2900.0, 0.032, 22.0),
+            (3340.0, 0.11, 110.0),
+        ],
+    )
+    # Synthetic ATR cotton fiber with attenuated 2900 C-H (0.011) + strong 1160 bridge + 1315-1430 CH bend
+    y_atr_cel_chb = _gauss_spectrum(
+        wn,
+        [
+            (897.0, 0.07, 10.0),
+            (1032.0, 1.00, 28.0),
+            (1160.0, 0.16, 12.0),
+            (1370.0, 0.08, 16.0),
+            (1428.0, 0.07, 14.0),
+            (2900.0, 0.011, 18.0),
+        ],
+    )
+    # Pure inorganic silicate (quartz/clay): dominant 1035 Si-O only, no 1160 bridge, no C-H, no CH bend
+    y_silicate = _gauss_spectrum(
+        wn,
+        [
+            (795.0, 0.25, 18.0),
+            (1035.0, 1.00, 35.0),
+            (3400.0, 0.10, 120.0),
+        ],
+    )
+
+    q_oh = v5m._prepare_query(wn, y_atr_cel_oh, cache)
+    q_chb = v5m._prepare_query(wn, y_atr_cel_chb, cache)
+    q_sil = v5m._prepare_query(wn, y_silicate, cache)
+
+    monkeypatch.delenv("SPECTRA_AXIOM_OFF", raising=False)
+    ok_oh, rsn_oh = v5m._check_group_physics("cellulose", q_oh)
+    assert ok_oh, f"ATR cellulose (O-H branch) unexpectedly vetoed: {rsn_oh}"
+    ok_chb, rsn_chb = v5m._check_group_physics("cellulose", q_chb)
+    assert ok_chb, f"ATR cellulose (CH-bend branch) unexpectedly vetoed: {rsn_chb}"
+
+    ok_sil, rsn_sil = v5m._check_group_physics("cellulose", q_sil)
+    assert not ok_sil
+    assert rsn_sil == "cellulose_no_organic_ch_peak"
+
+    # Standalone switch disables ATR organic acceptance cleanly
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r6_cellulose_atr_organic_guard")
+    ok_oh_off, rsn_oh_off = v5m._check_group_physics("cellulose", q_oh)
+    assert not ok_oh_off
+    assert rsn_oh_off == "cellulose_no_organic_ch_peak"
+    ok_chb_off, rsn_chb_off = v5m._check_group_physics("cellulose", q_chb)
+    assert not ok_chb_off
+    assert rsn_chb_off == "cellulose_no_organic_ch_peak"
+
+    # Independent of r3_required_band_veto (still accepts ATR cellulose when r3_required_band_veto is OFF)
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r3_required_band_veto")
+    ok_ind, _ = v5m._check_group_physics("cellulose", q_chb)
+    assert ok_ind
