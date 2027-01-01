@@ -52,3 +52,50 @@ def test_r5_data_gh_fastex_kcl_active_and_toggleable(monkeypatch) -> None:
         assert lib_off.key != lib_on.key
     finally:
         L.reset()
+
+
+def test_r5_data_zen_24319081_active_and_toggleable(monkeypatch) -> None:
+    """zen.24319081 adds 2 verified bentonite silicate spectra, preserves 510/43 parity, and toggles independently."""
+    monkeypatch.setenv("SPECTRA_AXIOM_OFF", "user_references")
+    L.reset()
+    try:
+        lib_on = L.get_active_library()
+        assert lib_on is not None
+        assert lib_on.spectra.shape == (600, 510)
+        sids_on = set(lib_on.source_id.tolist())
+        assert len(sids_on) == 43
+        assert "zen.24319081" in sids_on
+        assert "gh.fastex_kcl" in sids_on
+        assert int(np.sum(lib_on.source_id == "zen.24319081")) == 2
+        assert "zen.25221613" not in sids_on
+        mask_z = lib_on.source_id == "zen.24319081"
+        assert set(lib_on.group[mask_z].tolist()) == {"silicate"}
+        xz = np.asarray(lib_on.spectra[:, mask_z], dtype=np.float64)
+        pm = _vectorized_lib_physics_mask(lib_on.wn.astype(np.float64), np.nan_to_num(xz, nan=0.0), np.isfinite(xz), lib_on.group[mask_z])
+        assert bool(np.all(pm))
+
+        # Toggle ONLY zen.24319081 OFF -> keeps gh.fastex_kcl ON and restores zen.25221613
+        monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r5_data_zen_24319081,user_references")
+        L.reset()
+        lib_off = L.get_active_library()
+        assert lib_off is not None
+        assert lib_off.spectra.shape == (600, 510)
+        sids_off = set(lib_off.source_id.tolist())
+        assert len(sids_off) == 43
+        assert "zen.24319081" not in sids_off
+        assert "gh.fastex_kcl" in sids_off
+        assert "zen.25221613" in sids_off
+        assert lib_off.key != lib_on.key
+
+        # Master r5_data OFF -> disables both overlays and restores exact R5 coreset
+        monkeypatch.setenv("SPECTRA_AXIOM_OFF", "r5_data,user_references")
+        L.reset()
+        lib_master_off = L.get_active_library()
+        assert lib_master_off is not None
+        assert lib_master_off.spectra.shape == (600, 510)
+        sids_m = set(lib_master_off.source_id.tolist())
+        assert len(sids_m) == 43
+        assert "gh.fastex_kcl" not in sids_m and "zen.24319081" not in sids_m
+        assert "zen.11393021" in sids_m and "zen.25221613" in sids_m
+    finally:
+        L.reset()

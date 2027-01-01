@@ -1073,3 +1073,35 @@ After exhaustive direct upstream landing-page and raw-file verification across a
 | Link (Exact Upstream URL Opened) | Date Read | Field | What Was Opened | Verbatim Upstream Licence | Spectra / Polymer Groups | Status & Exact Verdict |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | https://github.com/reeha-parkar/FasTEX-KCL (`LICENSE` & `raw_csv_data/`; DOI `10.17632/rx3fjgz96x.3`, `PMC12955583`) | 2026-12-31 | Textile Fibre Diamond ATR-FTIR (King's College London) | Full GitHub repository (`LICENSE`, `raw_csv_data/` 168 CSVs: 27 polyamide, 41 cellulose, 14 PAN acrylic) | GitHub `LICENSE`: `MIT License`; data article `PMC12955583`: `CC BY 4.0` | `22/27` Nylon polyamide passed library-internal nearest-neighbor consistency + physics mask (`max_arena_r=0.9333 < 0.992`); `12` medoid-KS selected into `r5_data/gh_fastex_kcl.npz` (replaces `zen.11393021` [d1=0.984/0.991] + `10` d1-duplicate olefin/styrenic/polyester rows); `14/14` Acrylic excluded (C≡N 2243 cm⁻¹ PAN, not PMMA); FasTEX cellulose excluded (`16/41` matched OOD/non-cellulose in bundled library) | **kept (`gh.fastex_kcl`: 12 active `polyamide`, DEV factory 3-seed RO `63.77% -> 64.30%`, `polyamide 71.3% -> 80.0%`, `OOD 0/75`)** |
+
+### Source 2 (`zen.24319081`, toggleable via `SPECTRA_AXIOM_OFF=r5_data_zen_24319081`)
+
+| Link (Exact Upstream URL Opened) | Date Read | Field | What Was Opened | Verbatim Upstream Licence | Spectra / Polymer Groups | Status & Exact Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| https://zenodo.org/records/24319081 (`https://zenodo.org/api/records/24319081`, DOI `10.5281/zenodo.24319081`) | 2026-12-31 | Clay Silicate Mineral FTIR (Lutfi et al.) | Zenodo API JSON + `NCU_sandy_soil_dataset.xlsx` sheet `FTIR_spectra` (extracted pure `PB` bulk & `PNB` ball-milled bentonite controls only; urea/ZnO coatings excluded) | `cc-by-4.0` | `2/2` pure bentonite `clay_silicate` (`399–4001 cm⁻¹` %T -> absorbance; `2/2` physics mask; `max_arena_r=0.8720 < 0.992`; ZERO RRUFF); swaps out `zen.25221613` (`2` olefin rows, `d1=0.961–0.972`) | **kept (`zen.24319081`: 2 active `silicate`, DEV factory 3-seed RO `64.30% -> 64.37%`, Seed 1 `+0.2`, Seeds 2–3 `+0.0`, `OOD 0/75`)** |
+
+### Audited & Rejected Step 3 Candidates (`đã loại` — Not Bundled)
+
+| Candidate Source & Exact Upstream URL | Verbatim Upstream Licence | Audited Material & Screening Outcome | Verdict |
+| :--- | :--- | :--- | :--- |
+| `uj.1lkpnk` — https://uj.rodbuk.pl/dataset.xhtml?persistentId=doi:10.57903/UJ/1LKPNK (Saad et al. 2025) | `CC0 1.0` | `33/33` rigid aged uPVC ATR-FTIR (`max_arena_r=0.9581`); CH 2922 cm⁻¹ dominates over C-Cl 612 cm⁻¹ on their instrument; 3-seed DEV `factory` swap (`4` spectra replacing `zen.5607039`) reduced precision `98.5% -> 98.0%` and RO `63.77% -> 63.43%` (`pvc` unchanged at `30%`) | **`đã loại`** |
+| `zen.21819986` — https://zenodo.org/records/21819986 (Xu et al., EPFL) | `cc-by-4.0` | `6/6` raw/calcined/disc-milled kaolinite (`max_arena_r=0.9234`); `5/6` thermally/mechanochemically amorphized (`TA800`, `DM10–60`) matched `diene` in derivative space; `0.0%` add-only DEV gain | **`đã loại`** |
+| `zen.14246011` — https://zenodo.org/records/14246011 (Chuqing Jiang) | `cc-by-4.0` | `9/9` Fe-bearing Mg-silicate glasses (`max_arena_r=0.7418` after `-log10(T)`); peak at `1290 cm⁻¹` matched `sulfate` (`8/9`); 3-seed DEV RO `63.6% (-0.1)` | **`đã loại`** |
+| `zen.17883227` — https://zenodo.org/records/17883227 (`FTIR_Degradation_Repository.zip`) | `cc-by-4.0` | `30` `CA_Raw` cellulose acetate spectra (`29/30` physics mask, `max_arena_r=0.9723`); `13/30` matched `protein`/`OOD` in bundled library; 3-seed DEV RO `63.5% (-0.2)`, `pa 72% -> 69%` | **`đã loại`** |
+| `zen.17659785` & `zen.17659931` — https://zenodo.org/records/17659785 & `17659931` (Cirule et al., LSIWC) | `cc-by-4.0` | Scots pine (`9`) & Silver birch (`2`) α-cellulose (`lib_r=0.987–0.994` to existing wood cellulose); `0.0%` add-only DEV gain | **`đã loại`** |
+| `pangaea.887187` — https://doi.pangaea.de/10.1594/PANGAEA.887187 (Hahn et al. 2018) | `CC BY 3.0` | `2` low-carbonate marine sediment spectra (`max_arena_r=0.6514`); `0.0%` add-only DEV gain | **`đã loại`** |
+| `zen.16421747` — https://zenodo.org/records/16421747 | `cc-by-4.0` | Contains `1. Create Synthetic Datasets.ipynb` (synthetically generated filter-interfered spectra) | **`đã loại` (simulated/synthetic)** |
+| `fig.7105064`, `fig.29508983`, `fig.20264472`, `fig.20152736`, `zen.23530185` | Blank / `license: None` | Upstream API and landing HTML returned blank/null license metadata | **`đã loại` (blank licence)** |
+| `fig.31747078` | `CC BY-NC-SA 4.0` | Non-commercial + ShareAlike | **`đã loại` (NC-SA licence)** |
+| `zen.7869458` | `cc-by-4.0` | Forbidden DEV lab (`Julia, Davidson` Lake Tahoe) | **`đã loại` (DEV lab overlap)** |
+| `zen.23552615`, `zen.17732489`, `zen.17091337`, `zen.16863562`, `zen.21131955`, `zen.15604585` | `cc-by-4.0` | No neat numeric solid-state FTIR arrays (LDPE composites only, XRD/XPS/Raman/EC only, proprietary `.opju` only, FWHM tables only, or unlabelled codes) | **`đã loại` (no neat numeric FTIR)** |
+| `mend.*` (`s4g2y7c7c7`, `m2bs6zzbsj`, `gx9mbxvnf2`, `wyjm5mv87b`), `dryad.*` (`5tb2rbpcz`, `95x69p8js`, `9w0vt4bs3`), `plos.34035491` | `CC BY 4.0` / `CC0 1.0` | Automated download blocked by Cloudflare HTTP 403 / Dryad HTTP 401 / Figshare WAF HTTP 202 | **not retrieved (upstream HTTP block)** |
+
+### Step 3 Final Honest Gap Status (`còn thiếu`)
+
+After exhaustive multi-repository commercial-licence auditing across Zenodo, RODBUK, Figshare, Dryad, PANGAEA, GitHub, and Mendeley Data:
+- **`POM` (neat polyoxymethylene): `còn thiếu`** (`0` bundled commercial spectra; zero unembargoed neat commercial FTIR sources exist free of forbidden EXAM/KIT/DEV lab overlap).
+- **`EVA` (standalone multi-%VA commercial series): `còn thiếu`** (beyond `3` general `EVA-1..3` scans in `fig.24593022`, `zen.16863562` stores FTIR only in proprietary `.opju` format).
+- **`SBR` (styrene-butadiene rubber): `còn thiếu`** (`0` bundled commercial spectra).
+- **`EPDM` (ethylene-propylene-diene monomer rubber): `còn thiếu`** (`0` bundled commercial spectra).
+- **`CR` (polychloroprene / Neoprene rubber): `còn thiếu`** (`0` bundled commercial spectra).

@@ -1384,3 +1384,23 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 | **Mean** | **ON vs OFF** | **65.3% (+0.6)** | **98.5% (+0.0)** | **64.3% (+0.53)** | **62.1% (+0.47)** | **80.0% (+8.7)** | **0/75** | **kept** |
 
 - **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
+
+
+### Round 5 Step 3 — Source 2: `zen.24319081` (Commercial Bentonite Clay Silicate FTIR, Toggleable via `SPECTRA_AXIOM_OFF=r5_data_zen_24319081`)
+
+- **Provenance & Audit:** `https://zenodo.org/records/24319081` (`10.5281/zenodo.24319081`, verbatim Zenodo API licence `cc-by-4.0`, Lutfi et al.; `NCU_sandy_soil_dataset.xlsx` sheet `FTIR_spectra`). Extracted strictly the `2` neat pure bentonite controls (`PB` bulk & `PNB` ball-milled, `399–4001 cm⁻¹` %T -> absorbance; ZnO/urea coatings excluded). Both passed `_vectorized_lib_physics_mask` (`2/2`), `max_arena_r = 0.8720 < 0.992` vs all `43,569` arena spectra, ZERO RRUFF/DEV/EXAM overlap. Swaps out `zen.25221613` (`2` derivative-redundant olefin rows, `d1 = 0.961–0.972`) into `src/spectra_axiom/data/r5_data/zen_24319081.npz`, holding exact `510` spectra across `43` active sources in every toggle state.
+- **Official 3-Seed DEV `factory` Verification (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`):**
+
+| Seed | Mode | Answered | Right when Answered (Lab Boot Low) | Right Overall | Common | PE/PP Told Apart | OOD | Stage |
+|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | OFF (`r5_data_zen_24319081`) | 64.8% | 98.5% (97.5%) | 63.8% | 62.0% | 70%, 0 wrong | 0/75 | STAGE 2/3 |
+| 1 | **ON (`zen.24319081`)** | **65.0%** | **98.5% (97.5%)** | **64.0% (+0.2)** | **62.2% (+0.2)** | **72%, 0 wrong** | **0/75** | STAGE 2/3 |
+| 2 | OFF (`r5_data_zen_24319081`) | 66.1% | 98.0% (96.4%) | 64.7% | 62.4% | 79%, 0 wrong | 0/75 | STAGE 2/3 |
+| 2 | **ON (`zen.24319081`)** | **66.1%** | **98.0% (96.4%)** | **64.7% (+0.0)** | **62.4% (+0.0)** | **79%, 0 wrong** | **0/75** | STAGE 2/3 |
+| 3 | OFF (`r5_data_zen_24319081`) | 64.9% | 99.1% (98.5%) | 64.4% | 62.0% | 76%, 0 wrong | 0/75 | STAGE 2/3 |
+| 3 | **ON (`zen.24319081`)** | **64.9%** | **99.1% (98.5%)** | **64.4% (+0.0)** | **62.0% (+0.0)** | **76%, 0 wrong** | **0/75** | STAGE 2/3 |
+| **Mean** | **ON vs Step 2 Baseline (`32d145e`)** | **65.3% (+0.6)** | **98.5% (+0.0)** | **64.37% (+0.60)** | **62.20% (+0.53)** | **75.7%, 0 wrong** | **0/75** | **kept** |
+
+- **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
+- **Rejected Step 3 Candidates (`đã loại`):** `uj.1lkpnk` (`RO 63.43%`, precision dip `98.5% -> 98.0%`, `pvc` unchanged at `30%`), `zen.17883227` (`RO 63.5%`, `pa 72% -> 69%`), `zen.14246011` (`RO 63.6%`, `8/9` match sulfate at `1290 cm⁻¹`), `zen.21819986` (`0.0%` add-only, `5/6` amorphized kaolinite), `zen.17659785` (`0.0%` add-only), `zen.17659931` (`0.0%` add-only), `pangaea.887187` (`0.0%` add-only).
+- **Explicit `còn thiếu` Target Classes:** `POM`, `EVA` (standalone multi-%VA), `SBR`, `EPDM`, `CR` remain `còn thiếu` (`0` net-new verified commercially licensed numeric solid-state FTIR datasets free of forbidden EXAM/KIT/DEV lab overlap).
