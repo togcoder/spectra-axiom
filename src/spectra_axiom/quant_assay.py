@@ -1326,6 +1326,33 @@ def _has_positive_polyolefin_fingerprint(
     if is_pe_pos:
         return True, "PE"
 
+    # --- Positive Detector A2: Optically saturated thick-film transmission PE ---
+    # In thick transmission PE films (e.g., 100-200 um UHMWPE/XLPE), intense C-H stretches
+    # (2810-2990 cm^-1) can black out while CH2 scissoring (1445-1482) and long-chain
+    # (CH2)_n rocking (710-740) saturate flat at the high-absorbance ceiling (y_max >= 2.5),
+    # leaving clean flanks on 1400-1500 and 700-750 cm^-1 and unsaturated 1550-1850 carbonyls.
+    h1465_wide = _bh(1400.0, 1500.0)
+    y1400_fl = _mx(1395.0, 1405.0)
+    y1500_fl = _mx(1500.0, 1515.0)
+    y695_fl = _mx(690.0, 700.0)
+    y755_fl = _mx(750.0, 765.0)
+    is_pe_saturated_trans = (
+        y_max >= 2.5
+        and has_720_coverage
+        and y1465 >= 0.85
+        and h1465_wide >= 0.50
+        and y1400_fl <= 0.30
+        and y1500_fl <= 0.35
+        and y720 >= 0.85
+        and h720 >= 0.50
+        and y695_fl <= 0.30
+        and y755_fl <= 0.30
+        and y1376 <= 0.45
+        and (not looks_non_pe_fingerprint)
+    )
+    if is_pe_saturated_trans:
+        return True, "PE_SATURATED_TRANS"
+
     # --- Positive Detector B: Isotactic Polypropylene (iPP) ---
     # Requires CH3 (2952) + CH2 (2918) + CH3 sym (2870), strong 1456 & dominant 1376 cm^-1 CH3 umbrella,
     # mandatory isotactic helical triad (973, 998, 1167 cm^-1), and clean non-iPP fingerprint.
@@ -1598,6 +1625,22 @@ def compute_industrial_process_gauges(
     # --- 5. THERMAL/UV CARBONYL OXIDATION INDEX (CI) & HYDROLYSIS INDEX (HI) ---
     a_co_ox, h_co_ox = _band_area(wn, y, valid, 1685.0, 1765.0)
     a_ch2_sc, h_ch2_sc = _band_area(wn, y, valid, 1435.0, 1485.0)
+    a_ch2_wide, h_ch2_wide = _band_area(wn, y, valid, 1400.0, 1500.0)
+    m_1465_sat = valid & (wn >= 1445.0) & (wn <= 1482.0)
+    y_1465_sat = float(np.max(y[m_1465_sat])) if np.any(m_1465_sat) else 0.0
+    m_1400_fl = valid & (wn >= 1395.0) & (wn <= 1405.0)
+    y_1400_fl = float(np.max(y[m_1400_fl])) if np.any(m_1400_fl) else 0.0
+    m_1500_fl = valid & (wn >= 1500.0) & (wn <= 1515.0)
+    y_1500_fl = float(np.max(y[m_1500_fl])) if np.any(m_1500_fl) else 0.0
+    has_saturated_ch2_ref = (
+        y_max >= 2.5
+        and y_1465_sat >= 0.85 * y_max
+        and h_ch2_wide >= 0.50 * y_max
+        and a_ch2_wide > 1.0
+        and y_1400_fl <= 0.30 * y_max
+        and y_1500_fl <= 0.35 * y_max
+    )
+    a_ch2_eff = max(a_ch2_sc, a_ch2_wide if has_saturated_ch2_ref else 0.0)
     is_non_co_hint = bool(toks & _CI_ALLOWED_TOKS) and not bool(toks & _CI_BLOCKED_TOKS)
     # Acetate/ester veto (e.g. EVA): sharp ester C=O apex >= 1735 cm^-1 dominating ketone 1715 cm^-1 + localized 1235 cm^-1 C-O
     m_co_win = valid & (wn >= 1685.0) & (wn <= 1765.0)
@@ -1627,17 +1670,23 @@ def compute_industrial_process_gauges(
         or looks_acetate_ester
     )
     if has_hint:
-        is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and (h_ch2_sc >= 0.12 * y_max) and (h_ch >= 0.15 * y_max)
+        has_ci_ch_ref = (
+            (h_ch2_sc >= 0.12 * y_max and h_ch >= 0.15 * y_max)
+            or has_saturated_ch2_ref
+        )
+        is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and has_ci_ch_ref
     else:
-        is_polyolefin_ci, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.25)
+        is_polyolefin_ci, poly_kind_ci = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.25)
         is_ci_ok = (
             is_polyolefin_ci
             and (not looks_native_carbonyl)
-            and h_ch >= 0.30 * y_max
-            and h_ch2_sc >= 0.12 * y_max
+            and (
+                (poly_kind_ci != "PE_SATURATED_TRANS" and h_ch >= 0.30 * y_max and h_ch2_sc >= 0.12 * y_max)
+                or (poly_kind_ci == "PE_SATURATED_TRANS" and has_saturated_ch2_ref)
+            )
         )
 
-    if is_ci_ok and a_ch2_sc > 1e-6:
+    if is_ci_ok and a_ch2_eff > 1e-6:
         # Plain textbook SAUB (Specified Area Under Band, Almond et al. 2020) on raw un-baselined
         # absorbance: 1550-1850 cm^-1 / 1400-1500 cm^-1 above straight endpoint-to-endpoint chords.
         # Shift left bound to 1660 cm^-1 ONLY on explicit styrenic hints (never on PE/PP water/oxidation
@@ -1646,7 +1695,7 @@ def compute_industrial_process_gauges(
         ci_co_lo, ci_co_hi = (1660.0, 1850.0) if is_styrenic_hint else (1550.0, 1850.0)
         a_co_saub = _saub_chord_area(r_wn_raw, r_y_raw, r_val_raw, ci_co_lo, ci_co_hi)
         a_ref_saub = _saub_chord_area(r_wn_raw, r_y_raw, r_val_raw, 1400.0, 1500.0)
-        ci = (a_co_saub / a_ref_saub) if a_ref_saub > 1e-6 else (a_co_ox / a_ch2_sc)
+        ci = (a_co_saub / a_ref_saub) if a_ref_saub > 1e-6 else (a_co_ox / a_ch2_eff)
         st_ci = "AGED_OXIDIZED" if ci >= 0.15 else "NOMINAL"
         co_lbl = f"{int(ci_co_lo)}-{int(ci_co_hi)} cm^-1"
         gauges.append(_apply_validation_guard(
@@ -1677,9 +1726,10 @@ def compute_industrial_process_gauges(
         hi_ok = has_real_ch_ref and is_hi_allowed_hint
     else:
         a_ch_n, h_ch_n = _band_area(wn, y, valid, 2840.0, 2970.0)
-        is_polyolefin_hi, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.35)
+        is_polyolefin_hi, poly_kind_hi = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.35)
         hi_ok = (
             is_polyolefin_hi
+            and poly_kind_hi != "PE_SATURATED_TRANS"
             and (not looks_native_carbonyl)
             and h_ch_n >= 0.30 * y_max
             and a_ch_n > 1e-3

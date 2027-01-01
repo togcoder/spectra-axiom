@@ -559,3 +559,72 @@ def test_round6_unified_unvalidated_warning_across_axioms_cli_lab_tools_report_a
     assert "CI (Chưa kiểm chứng)" in app_js
     assert "OXIDATION · Chưa kiểm chứng" in app_js
     assert "FREE -NCO · Chưa kiểm chứng" in app_js
+
+
+def test_round6_saturated_transmission_pe_accepted_and_non_pe_rejected() -> None:
+    """Thick-film transmission PE with flat-saturated 1465/720 cm^-1 bands & blacked-out 2918 cm^-1
+    must compute SAUB carbonyl_oxidation_index (NOT_VALIDATED) in both hinted and auto modes,
+    while rejecting hydroxyl_hydrolysis_index (no C-H reference) and saturated non-PE matrices."""
+    wn = np.linspace(550.0, 4000.0, 1726)
+
+    def _thick_pe(co_amp: float) -> np.ndarray:
+        # Flat-top saturated CH2 scissoring (1435-1485) & rocking (708-735) clipped at A=6.0,
+        # clean flanks at 1400/1500 and 700/750 cm^-1, blacked-out 2810-2990 C-H stretch,
+        # and linear unsaturated oxidation C=O at 1715 cm^-1 (matching thick-film transmission UHMWPE).
+        y = (
+            np.minimum(45.0 * np.exp(-0.5 * ((wn - 1465.0) / 10.5) ** 2), 6.0)
+            + np.minimum(45.0 * np.exp(-0.5 * ((wn - 722.0) / 6.5) ** 2), 6.0)
+            + _lorentz(wn, 1376.0, 1.2, 8.0)
+            + _lorentz(wn, 1715.0, co_amp, 16.0)
+        )
+        return np.clip(y, 0.0, 6.0)
+
+    sp_unaged = condition_spectrum(wn, _thick_pe(0.05), modality="transmission")
+    sp_aged = condition_spectrum(wn, _thick_pe(0.35), modality="transmission")
+
+    for hint in ("", "PE"):
+        r_un = _gauge_map(compute_industrial_process_gauges(sp_unaged, material_family=hint))
+        r_ag = _gauge_map(compute_industrial_process_gauges(sp_aged, material_family=hint))
+        assert r_un["carbonyl_oxidation_index"].applicable is True
+        assert r_ag["carbonyl_oxidation_index"].applicable is True
+        assert r_un["carbonyl_oxidation_index"].status == "NOT_VALIDATED"
+        assert r_ag["carbonyl_oxidation_index"].status == "NOT_VALIDATED"
+        assert r_un["carbonyl_oxidation_index"].interpretation.startswith("Chưa kiểm chứng")
+        assert r_ag["carbonyl_oxidation_index"].value > r_un["carbonyl_oxidation_index"].value
+        # Blacked-out 2810-2990 cm^-1 C-H stretch must keep HI rejected in both auto and hinted modes
+        assert r_un["hydroxyl_hydrolysis_index"].applicable is False
+        assert r_ag["hydroxyl_hydrolysis_index"].applicable is False
+
+    # Saturated non-PE controls must still be rejected in auto mode:
+    # (a) Saturated inorganic carbonate (broad 1415 + sharp 875)
+    y_sat_carb = np.clip(
+        np.minimum(_lorentz(wn, 1420.0, 35.0, 45.0), 6.0)
+        + np.minimum(_lorentz(wn, 875.0, 12.0, 10.0), 6.0)
+        + np.minimum(_lorentz(wn, 712.0, 12.0, 10.0), 6.0),
+        0.0,
+        6.0,
+    )
+    r_carb = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_carb, modality="transmission"), material_family=""))
+    assert r_carb["carbonyl_oxidation_index"].applicable is False
+
+    # (b) Saturated ester wax / triglyceride (1740 C=O + 1170 C-O-C + saturated 1465/720)
+    y_sat_est = np.clip(
+        _thick_pe(0.0)
+        + _lorentz(wn, 1740.0, 3.2, 14.0)
+        + _lorentz(wn, 1170.0, 2.6, 16.0),
+        0.0,
+        6.0,
+    )
+    r_est = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_est, modality="transmission"), material_family=""))
+    assert r_est["carbonyl_oxidation_index"].applicable is False
+
+    # (c) Saturated aromatic/amide polymer (1600/1540 present alongside saturated 1465/720)
+    y_sat_ar = np.clip(
+        _thick_pe(0.0)
+        + _lorentz(wn, 1600.0, 1.5, 12.0)
+        + _lorentz(wn, 1540.0, 1.5, 12.0),
+        0.0,
+        6.0,
+    )
+    r_ar = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_ar, modality="transmission"), material_family=""))
+    assert r_ar["carbonyl_oxidation_index"].applicable is False
