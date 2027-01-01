@@ -28,6 +28,7 @@ import re
 import socket
 import sqlite3
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -40,7 +41,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-socket.setdefaulttimeout(60)
+socket.setdefaulttimeout(30)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CACHE_ROOT = REPO_ROOT / "bench" / ".cache" / "side_lot"
@@ -68,7 +69,7 @@ class ManifestFile:
 
 
 MANIFEST: tuple[ManifestFile, ...] = (
-    # ======================== DEV SPLIT (2 independent labs, 4 materials) ========================
+    # ======================== ROUND 6 DEV SPLIT (6 independent labs, 10 materials) ========================
     ManifestFile(
         file_id="dev_olive_oil",
         rel_path="dev/dev_olive_oil.xlsx",
@@ -117,90 +118,151 @@ MANIFEST: tuple[ManifestFile, ...] = (
         instrument="Mid-IR ATR-FTIR (400-3997 cm^-1)",
         truth_description="Unaged asphalt binders (ORG, 14 independent binders) vs standardized laboratory oxidative aging stages RTFO, 1PAV (20h), and 2PAV (40h) causing carbonyl C=O and sulfoxide S=O growth.",
     ),
-    # ======================== HELD-OUT SPLIT (4 independent labs, 6 materials) ========================
+    # --- Promoted from Round 1 HELD-OUT into Round 6 DEV ---
     ManifestFile(
-        file_id="holdout_fresh_meat",
-        rel_path="holdout/FreshMeatFTIR.csv",
+        file_id="dev_fresh_meat",
+        rel_path="dev/FreshMeatFTIR.csv",
         url="https://raw.githubusercontent.com/QIBChemometrics/fresh-meat-ftir/main/FreshMeatFTIR.csv",
         sha256="a5d8738fea8c5aa4d8dade7cd731a7f385fb2f5ba7e24b83e0003b607cf7f5ae",
         licence="CC0-1.0",
         lab_id="Lab_H2_QIB_UK",
-        split="holdout",
+        split="dev",
         who_measured="Al-Jowder et al., Quadram Institute Bioscience / IFR UK (1997)",
         instrument="ATR-FTIR MIR (1005-1868 cm^-1)",
         truth_description="Fresh minced chicken across 4 independent suppliers (leave-supplier-out unseen good) vs wrong-species substitution (pork, turkey).",
     ),
     ManifestFile(
-        file_id="holdout_fruit_puree",
-        rel_path="holdout/Fruit_purees_FTIR.csv",
+        file_id="dev_fruit_puree",
+        rel_path="dev/Fruit_purees_FTIR.csv",
         url="https://raw.githubusercontent.com/QIBChemometrics/fruit-puree-spectra/main/Fruit_purees_FTIR.csv",
         sha256="8facc537f7c000831cebfec24b2f3e5f0b394e6520be980a7587f0959dc76b98",
         licence="CC0-1.0",
         lab_id="Lab_H2_QIB_UK",
-        split="holdout",
+        split="dev",
         who_measured="Holland / Kemsley et al., Quadram Institute Bioscience / IFR UK (1998)",
         instrument="ATR-FTIR MIR (899-1803 cm^-1)",
         truth_description="Fresh authentic strawberry purees (351 independent fruits) vs adulterated/other fruit purees (Neither) and raspberry purees.",
     ),
     ManifestFile(
-        file_id="holdout_pvc_tape_pristine",
-        rel_path="holdout/FTIRdataset_Pristine_Backing.csv",
+        file_id="dev_pvc_tape_pristine",
+        rel_path="dev/FTIRdataset_Pristine_Backing.csv",
         url="https://zenodo.org/api/records/20329120/files/FTIRdataset_Pristine_Backing.csv/content",
         sha256="68fb63ae4963ef6b36138719e7c81b53fcf6f78a62cd146128d9baabef7b293e",
         licence="CC BY 4.0",
         lab_id="Lab_H4_SHSU_NIJ_Buzzini2026",
-        split="holdout",
+        split="dev",
         who_measured="Buzzini et al., Sam Houston State University / U.S. NIJ (2026)",
         instrument="ATR-FTIR MIR (652-1748 cm^-1)",
         truth_description="Pristine commercial PVC electrical tape backing across 15 independent lots (5 reps/lot) vs post-blast thermal/chemical degradation.",
     ),
     ManifestFile(
-        file_id="holdout_pvc_tape_det1",
-        rel_path="holdout/FTIRdataset_Det1_Backing.csv",
+        file_id="dev_pvc_tape_det1",
+        rel_path="dev/FTIRdataset_Det1_Backing.csv",
         url="https://zenodo.org/api/records/20329120/files/FTIRdataset_Det1_Backing.csv/content",
         sha256="7d48188ca8b7d3ec5bafc63968893afe3d03778dded629ca256d19563aa01bc4",
         licence="CC BY 4.0",
         lab_id="Lab_H4_SHSU_NIJ_Buzzini2026",
-        split="holdout",
+        split="dev",
         who_measured="Buzzini et al., Sam Houston State University / U.S. NIJ (2026)",
         instrument="ATR-FTIR MIR (652-1748 cm^-1)",
         truth_description="Post-blast PVC electrical tape backing (Detonation 1; ester plasticizer loss, oxidation, filler shift).",
     ),
     ManifestFile(
-        file_id="holdout_pvc_tape_det2",
-        rel_path="holdout/FTIRdataset_Det2_Backing.csv",
+        file_id="dev_pvc_tape_det2",
+        rel_path="dev/FTIRdataset_Det2_Backing.csv",
         url="https://zenodo.org/api/records/20329120/files/FTIRdataset_Det2_Backing.csv/content",
         sha256="b35193cd8af6c1e4040a158e40f7c4746d3fe7196c49ca2165f3476dc1ca2a1c",
         licence="CC BY 4.0",
         lab_id="Lab_H4_SHSU_NIJ_Buzzini2026",
-        split="holdout",
+        split="dev",
         who_measured="Buzzini et al., Sam Houston State University / U.S. NIJ (2026)",
         instrument="ATR-FTIR MIR (652-1748 cm^-1)",
         truth_description="Post-blast PVC electrical tape backing (Detonation 2; ester plasticizer loss, oxidation, filler shift).",
     ),
     ManifestFile(
-        file_id="holdout_wood_coatings",
-        rel_path="holdout/PDST_GAWNSPLS_data_and_codes.zip",
+        file_id="dev_wood_coatings",
+        rel_path="dev/PDST_GAWNSPLS_data_and_codes.zip",
         url="https://zenodo.org/api/records/22971354/files/PDST_GAWNSPLS_data_and_codes.zip/content",
         sha256="555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab",
         licence="CC BY 4.0",
         lab_id="Lab_H5_WoodCoatings_Teramoto2026",
-        split="holdout",
+        split="dev",
         who_measured="Teramoto et al. (Zenodo 22971354, 2026)",
         instrument="ATR-FTIR MIR (400-4000 cm^-1)",
         truth_description="Alkyd (PC) and acrylic (SFC) wood coatings across 2 independent xenon-lamp campaigns (60 W/m^2 vs 120 W/m^2 unseen unexposed controls), progressive weathering 100-1500 h, and wrong coating chemistry.",
     ),
     ManifestFile(
-        file_id="holdout_analgesics",
-        rel_path="holdout/analgesics.csv",
+        file_id="dev_analgesics",
+        rel_path="dev/analgesics.csv",
         url="https://zenodo.org/api/records/20517832/files/analgesics.csv/content",
         sha256="f45dac833f25259628d34f6e58db2f59fab89d679641ba55f53b8276d1ce795c",
         licence="CC BY 4.0",
         lab_id="Lab_H6_ParaguayOTC_Zenodo20517832",
-        split="holdout",
+        split="dev",
         who_measured="Commercial OTC Analgesics ATR-FTIR dataset (Zenodo 20517832, 2026)",
         instrument="ATR-FTIR MIR (400-4000 cm^-1)",
         truth_description="Commercial Acetaminophen tablets (50 samples, disjoint-block unseen good) vs wrong-API tablets (Aspirin, Ibuprofen).",
+    ),
+    # ======================== ROUND 6 HELD-OUT SPLIT (4 independent unseen factory labs, 5 materials) ========================
+    ManifestFile(
+        file_id="holdout_r6_kuancai",
+        rel_path="holdout_r6/Kuancai_data.zip",
+        url="https://zenodo.org/api/records/23971563/files/Kuancai_data.zip/content",
+        sha256="ff6fd68cdcfe376be1c8d5bd152deb4331874a1e4739c402f19f53d97f79164f",
+        licence="CC BY 4.0",
+        lab_id="Lab_R6_6_Kuancai_Liu2026",
+        split="holdout",
+        who_measured="Wenjia Liu, Kuancai Coatings Study (Zenodo 23971563, 2026)",
+        instrument="ATR-FTIR MIR (398-3997 cm^-1, fractional transmittance T -> A=-log10(T))",
+        truth_description="Red-ochre linseed-oil (P1L1/P3L1/P3L2) and tung-oil (P1T1/P1T2/P2T1) paint coatings: unaged day-0 formulations (leave-formulation-out unseen good) vs UV ageing 7-35 days (alkene loss, carbonyl/acid oxidation, ester C-O change) and wrong oil binder.",
+    ),
+    ManifestFile(
+        file_id="holdout_r6_cnr_cds_paint",
+        rel_path="holdout_r6/cadmium_yellow_paint_mockups_ER_FTIR.zip",
+        url="https://zenodo.org/api/records/21652776/files/cadmium%20yellow%20paint%20mock-ups_ER%20FTIR_VIS%20spectroscopy%20data.zip/content",
+        sha256="ca99b4df65313de32b7d5ee67a69189c0d8f363eee6c76301c519ccdf056b1e5",
+        licence="CC BY 4.0",
+        lab_id="Lab_R6_10_CNR_SCITEC_Monico2025",
+        split="holdout",
+        who_measured="Monico, Mattana, Rosi et al., CNR-SCITEC / Univ. Perugia Italy (Zenodo 21652776, 2025)",
+        instrument="Bruker Alpha External-Reflection FTIR (396-4004 cm^-1 Mid-IR pseudo-absorbance)",
+        truth_description="Cadmium yellow (hexagonal CdS) oil-paint mock-ups across 10 independent panels (leave-panel-out unseen unaged t0 controls) vs UVA-VIS + RH>95% photooxidation (24h-680h: CdSO4 sulfate formation + oil ester/carbonyl/carboxylic oxidation).",
+    ),
+    ManifestFile(
+        file_id="holdout_r6_poznan_pe_spectra",
+        rel_path="holdout_r6/FTIR_spectra.zip",
+        url="https://zenodo.org/api/records/18945942/files/FTIR_spectra.zip/content",
+        sha256="4f20025ebe6c2980725ad636d16ba3acacdb0844fce5c3b7b1a28058f8aa7c7f",
+        licence="CC BY 4.0",
+        lab_id="Lab_R6_5_PoznanUT_Barczewski2024",
+        split="holdout",
+        who_measured="Aniśko-Michalak, Kosmela, Barczewski et al., Poznań Univ. of Technology (Ind. Crops Prod. 2024, Zenodo 18945942)",
+        instrument="JASCO ATR-FTIR MIR (399-4001 cm^-1, absorbance)",
+        truth_description="Unaged LDPE and LDPE/black-tea-waste composite formulations (Campaign 1: 2022-05-10) plus pure BTW filler control.",
+    ),
+    ManifestFile(
+        file_id="holdout_r6_poznan_pe_ci",
+        rel_path="holdout_r6/FTIR_CI.zip",
+        url="https://zenodo.org/api/records/18945942/files/FTIR_CI.zip/content",
+        sha256="5f434644bce0359bf69f051d03c05e4c689ba70ed586b6ca4c98fdbe36c0e3d9",
+        licence="CC BY 4.0",
+        lab_id="Lab_R6_5_PoznanUT_Barczewski2024",
+        split="holdout",
+        who_measured="Aniśko-Michalak, Kosmela, Barczewski et al., Poznań Univ. of Technology (Ind. Crops Prod. 2024, Zenodo 18945942)",
+        instrument="JASCO ATR-FTIR MIR (399-4001 cm^-1, absorbance)",
+        truth_description="LDPE / LDPE-BTW composites (Campaign 2: 2022-06-30 unaged t=0 controls, 51 days after Campaign 1) vs progressive thermo-oxidative aging (steps 1, 2, 4, 7, 11, 15; carbonyl/carboxylic/hydroxyl growth).",
+    ),
+    ManifestFile(
+        file_id="holdout_r6_radom_rubber",
+        rel_path="holdout_r6/RAW_DATA_Research_paper_2024-Oct04.zip",
+        url="https://zenodo.org/api/records/13890906/files/RAW_DATA_Research_paper_2024-Oct04.zip/content",
+        sha256="238b5058b4e5f151cc8b8714efa58aa934d83b00ee7c50d5ba6d6bae5ec66ffd",
+        licence="CC BY 4.0",
+        lab_id="Lab_R6_3_Radom_CPS_Bakar2024",
+        split="holdout",
+        who_measured="Bakar, Sola-Wdowska, Hanulikova et al., Kazimierz Pułaski Univ. Radom / Centre of Polymer Systems (Zenodo 13890906, 2024)",
+        instrument="ATR-FTIR MIR (399-4002 cm^-1, absorbance)",
+        truth_description="Rubber nanocomposites (non-aged NM/AM with 0%, 1% Na+, 2% 20A clay; leave-specimen-out unseen good) vs combined artificial aging (AA: oxidative carbonyl/hydroxyl/alkene/silicate changes).",
     ),
 )
 
@@ -238,7 +300,7 @@ def ensure_file(mf: ManifestFile) -> Path:
                 mf.url,
                 headers={"User-Agent": "spectra-axiom-side-lot/1.0"},
             )
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
             tmp = dest.with_suffix(dest.suffix + ".part")
             tmp.write_bytes(data)
@@ -263,7 +325,7 @@ def prepare_split(split: str) -> None:
     for mf in targets:
         p = ensure_file(mf)
         size_b = p.stat().st_size
-        print(f"[OK] {mf.split:7s} | {mf.file_id:26s} | {size_b:10d} B | {mf.sha256}")
+        print(f"[OK] {mf.split:7s} | {mf.file_id:28s} | {size_b:10d} B | {mf.sha256}")
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +401,6 @@ def _stratified_train_select(
         want = base + (1 if idx < rem else 0)
         if want > 0:
             selected.extend(_select_evenly(groups_to_recs[g], want))
-    # Top up deterministically if any group had fewer than `want`
     if len(selected) < target:
         used_ids = {id(r) for r in selected}
         for g in groups:
@@ -356,7 +417,7 @@ def _stratified_train_select(
 
 
 # ---------------------------------------------------------------------------
-# DEV Loaders (Full Data)
+# ROUND 6 DEV Loaders (10 Materials across 6 Independent Labs)
 # ---------------------------------------------------------------------------
 
 def _parse_batayhi_brand(sample_id: str, mode: str) -> str:
@@ -395,11 +456,9 @@ def _load_batayhi_excel(
     df = pd.read_excel(path, sheet_name=sheet_name, header=header_row)
     wn_cols = df.columns[4:]
     wn = np.array([float(c) for c in wn_cols], dtype=np.float64)
-    # Sort ascending
     order = np.argsort(wn)
     wn_sorted = wn[order]
 
-    # Filter out rows with missing adulteration flag
     valid_df = df[df.iloc[:, 1].notna()].reset_index(drop=True)
     y_mat = None if schema_only else valid_df.iloc[:, 4:].to_numpy(dtype=np.float64)[:, order]
 
@@ -520,10 +579,8 @@ def _load_dev_asphalt_aging(schema_only: bool) -> DatasetTask:
 
     org_binders = sorted(org_by_binder.keys())
     n_folds = 5
-    # Deterministic partition of the 14 ORG binders into 5 folds (sizes 3,3,3,3,2)
     binder_to_fold: dict[int, int] = {b: i % n_folds for i, b in enumerate(org_binders)}
 
-    # Partition aged binders deterministically across the 5 folds so each aged spectrum is tested once
     extra_binders = sorted({b for b, _ in aged_recs if b not in binder_to_fold})
     for idx, b in enumerate(extra_binders):
         binder_to_fold[b] = idx % n_folds
@@ -563,12 +620,8 @@ def _load_dev_asphalt_aging(schema_only: bool) -> DatasetTask:
     )
 
 
-# ---------------------------------------------------------------------------
-# HELD-OUT Loaders (Header/Label-Only when schema_only=True!)
-# ---------------------------------------------------------------------------
-
-def _load_holdout_fresh_meat(schema_only: bool) -> DatasetTask:
-    mf = MANIFEST_BY_ID["holdout_fresh_meat"]
+def _load_dev_fresh_meat(schema_only: bool) -> DatasetTask:
+    mf = MANIFEST_BY_ID["dev_fresh_meat"]
     path = ensure_file(mf)
     truth_tags = ("amide_protein", "ester_lipid", "carbohydrate_coc", "aliphatic_ch", "hydroxyl_oh")
 
@@ -583,7 +636,7 @@ def _load_holdout_fresh_meat(schema_only: bool) -> DatasetTask:
     else:
         df_all = pd.read_csv(path)
         wn = df_all.iloc[:, 0].to_numpy(dtype=np.float64)
-        y_mat = df_all.iloc[:, 1:].to_numpy(dtype=np.float64).T  # shape (n_samples, n_wn)
+        y_mat = df_all.iloc[:, 1:].to_numpy(dtype=np.float64).T
 
     order = np.argsort(wn)
     wn_s = wn[order]
@@ -633,8 +686,8 @@ def _load_holdout_fresh_meat(schema_only: bool) -> DatasetTask:
         )
 
     return DatasetTask(
-        dataset_id="holdout_fresh_meat",
-        split="holdout",
+        dataset_id="dev_fresh_meat",
+        split="dev",
         lab_id=mf.lab_id,
         material_name="Fresh Chicken (Minced)",
         modality="diamond_atr",
@@ -647,15 +700,15 @@ def _load_holdout_fresh_meat(schema_only: bool) -> DatasetTask:
     )
 
 
-def _load_holdout_fruit_puree(schema_only: bool) -> DatasetTask:
-    mf = MANIFEST_BY_ID["holdout_fruit_puree"]
+def _load_dev_fruit_puree(schema_only: bool) -> DatasetTask:
+    mf = MANIFEST_BY_ID["dev_fruit_puree"]
     path = ensure_file(mf)
     truth_tags = ("carbohydrate_coc", "hydroxyl_oh", "carboxylic_acid", "ester_carbonyl")
 
     with path.open("r", encoding="utf-8", errors="replace") as f:
-        r0 = f.readline().strip().split(",")
-        r1 = f.readline().strip().split(",")
-        r2 = f.readline().strip().split(",")
+        _ = f.readline()
+        _ = f.readline()
+        _ = f.readline()
         r3 = f.readline().strip().split(",")
     labels_raw = [x.strip().lower() for x in r3[1:]]
 
@@ -692,7 +745,6 @@ def _load_holdout_fruit_puree(schema_only: bool) -> DatasetTask:
         else:
             other_recs.append(rec)
 
-    # Partition independent fresh strawberry fruits into 5 contiguous disjoint blocks
     n_folds = 5
     blocks = np.array_split(np.arange(len(straw_recs)), n_folds)
     straw_blocks: dict[str, list[RawRecord]] = {}
@@ -721,8 +773,8 @@ def _load_holdout_fruit_puree(schema_only: bool) -> DatasetTask:
         )
 
     return DatasetTask(
-        dataset_id="holdout_fruit_puree",
-        split="holdout",
+        dataset_id="dev_fruit_puree",
+        split="dev",
         lab_id=mf.lab_id,
         material_name="Strawberry Puree",
         modality="diamond_atr",
@@ -735,10 +787,10 @@ def _load_holdout_fruit_puree(schema_only: bool) -> DatasetTask:
     )
 
 
-def _load_holdout_pvc_tape(schema_only: bool) -> DatasetTask:
-    mf_p = MANIFEST_BY_ID["holdout_pvc_tape_pristine"]
-    mf_1 = MANIFEST_BY_ID["holdout_pvc_tape_det1"]
-    mf_2 = MANIFEST_BY_ID["holdout_pvc_tape_det2"]
+def _load_dev_pvc_tape(schema_only: bool) -> DatasetTask:
+    mf_p = MANIFEST_BY_ID["dev_pvc_tape_pristine"]
+    mf_1 = MANIFEST_BY_ID["dev_pvc_tape_det1"]
+    mf_2 = MANIFEST_BY_ID["dev_pvc_tape_det2"]
     p_prist = ensure_file(mf_p)
     p_det1 = ensure_file(mf_1)
     p_det2 = ensure_file(mf_2)
@@ -818,8 +870,8 @@ def _load_holdout_pvc_tape(schema_only: bool) -> DatasetTask:
         )
 
     return DatasetTask(
-        dataset_id="holdout_pvc_tape",
-        split="holdout",
+        dataset_id="dev_pvc_tape",
+        split="dev",
         lab_id=mf_p.lab_id,
         material_name="PVC Electrical Tape Backing",
         modality="diamond_atr",
@@ -832,15 +884,15 @@ def _load_holdout_pvc_tape(schema_only: bool) -> DatasetTask:
     )
 
 
-def _load_holdout_wood_coating(coating: str, schema_only: bool) -> DatasetTask:
+def _load_dev_wood_coating(coating: str, schema_only: bool) -> DatasetTask:
     """coating in {'alkyd', 'acrylic'}."""
-    mf = MANIFEST_BY_ID["holdout_wood_coatings"]
+    mf = MANIFEST_BY_ID["dev_wood_coatings"]
     path = ensure_file(mf)
     assert coating in ("alkyd", "acrylic")
     own_prefix = "PC" if coating == "alkyd" else "SFC"
     other_prefix = "SFC" if coating == "alkyd" else "PC"
     material_name = "Alkyd Wood Coating (PC)" if coating == "alkyd" else "Acrylic Wood Coating (SFC)"
-    dataset_id = f"holdout_wood_coatings_{coating}"
+    dataset_id = f"dev_wood_coatings_{coating}"
     truth_tags = (
         "oxidation_carbonyl",
         "ester_carbonyl",
@@ -912,7 +964,7 @@ def _load_holdout_wood_coating(coating: str, schema_only: bool) -> DatasetTask:
 
     return DatasetTask(
         dataset_id=dataset_id,
-        split="holdout",
+        split="dev",
         lab_id=mf.lab_id,
         material_name=material_name,
         modality="diamond_atr",
@@ -925,8 +977,8 @@ def _load_holdout_wood_coating(coating: str, schema_only: bool) -> DatasetTask:
     )
 
 
-def _load_holdout_analgesics(schema_only: bool) -> DatasetTask:
-    mf = MANIFEST_BY_ID["holdout_analgesics"]
+def _load_dev_analgesics(schema_only: bool) -> DatasetTask:
+    mf = MANIFEST_BY_ID["dev_analgesics"]
     path = ensure_file(mf)
     truth_tags = (
         "ester_carbonyl",
@@ -984,7 +1036,10 @@ def _load_holdout_analgesics(schema_only: bool) -> DatasetTask:
     block_map: dict[str, list[RawRecord]] = {}
     for b_idx, arr in enumerate(ace_blocks):
         bname = f"TabBlock_{b_idx}"
-        block_map[bname] = [ace_recs[int(i)] for i in arr]
+        blk_recs = [ace_recs[int(i)] for i in arr]
+        for r in blk_recs:
+            r.group_id = bname
+        block_map[bname] = blk_recs
 
     folds: list[FoldSpec] = []
     for f_idx in range(n_folds):
@@ -1006,8 +1061,8 @@ def _load_holdout_analgesics(schema_only: bool) -> DatasetTask:
         )
 
     return DatasetTask(
-        dataset_id="holdout_analgesics",
-        split="holdout",
+        dataset_id="dev_analgesics",
+        split="dev",
         lab_id=mf.lab_id,
         material_name="Acetaminophen Tablets (OTC)",
         modality="diamond_atr",
@@ -1015,6 +1070,561 @@ def _load_holdout_analgesics(schema_only: bool) -> DatasetTask:
         wn_max=float(wn_s[-1]),
         n_channels=int(wn_s.size),
         dose_order=("Aspirin", "Ibuprofen"),
+        truth_tags=truth_tags,
+        folds=folds,
+    )
+
+
+# ---------------------------------------------------------------------------
+# ROUND 6 HELD-OUT Loaders (4 Independent Unseen Factory Labs, 5 Materials;
+# STRICTLY Header/Manifest-Only when schema_only=True!)
+# ---------------------------------------------------------------------------
+
+def _load_holdout_kuancai(oil_family: str, schema_only: bool) -> DatasetTask:
+    """oil_family in {'linseed', 'tung'} — Kuancai red-ochre oil-paint coatings (Zenodo 23971563)."""
+    assert oil_family in ("linseed", "tung")
+    mf = MANIFEST_BY_ID["holdout_r6_kuancai"]
+    path = ensure_file(mf)
+
+    own_forms = ("P1L1", "P3L1", "P3L2") if oil_family == "linseed" else ("P1T1", "P1T2", "P2T1")
+    other_forms = ("P1T1", "P1T2", "P2T1") if oil_family == "linseed" else ("P1L1", "P3L1", "P3L2")
+    other_dose = "Tung_day0" if oil_family == "linseed" else "Linseed_day0"
+    dataset_id = f"holdout_kuancai_{oil_family}"
+    material_name = (
+        "Kuancai Red-Ochre Linseed Oil Coating"
+        if oil_family == "linseed"
+        else "Kuancai Red-Ochre Tung Oil Coating"
+    )
+    truth_tags = (
+        "ester_lipid",
+        "ester_carbonyl",
+        "oxidation_carbonyl",
+        "carboxylic_acid",
+        "alkene_unsat",
+        "hydroxyl_oh",
+    )
+
+    with zipfile.ZipFile(path) as zf:
+        man_df = pd.read_csv(io.BytesIO(zf.read("Kuancai_data/02_FTIR_2DCOS/numerical_source/record_manifest.csv")))
+        # Verify wavenumber axis from first .dpt column 0 ONLY in schema_only mode
+        first_rec = str(man_df.iloc[0]["record"]).strip()
+        first_member = f"Kuancai_data/02_FTIR_2DCOS/exported_spectra/{first_rec}.dpt"
+        wn_lines = [l.strip() for l in zf.read(first_member).decode("utf-8", errors="replace").splitlines() if l.strip()]
+        wn_ref = np.array([float(l.split()[0]) for l in wn_lines], dtype=np.float64)
+        order_ref = np.argsort(wn_ref)
+        wn_ref_s = wn_ref[order_ref]
+
+        own_good_by_form: dict[str, list[RawRecord]] = collections.defaultdict(list)
+        own_aged_by_form: dict[str, list[RawRecord]] = collections.defaultdict(list)
+        other_day0: list[RawRecord] = []
+
+        for _, row in man_df.iterrows():
+            rec_code = str(row["record"]).strip()
+            form = str(row["formulation"]).strip()
+            day = int(row["day"])
+            member = f"Kuancai_data/02_FTIR_2DCOS/exported_spectra/{rec_code}.dpt"
+            assert member in zf.namelist(), f"Missing Kuancai spectrum: {member}"
+
+            is_own = form in own_forms
+            is_other_d0 = (form in other_forms) and (day == 0)
+            if not is_own and not is_other_d0:
+                continue
+
+            if schema_only:
+                wn_s = None
+                y_s = None
+            else:
+                lines = [l.strip() for l in zf.read(member).decode("utf-8", errors="replace").splitlines() if l.strip()]
+                arr = np.array([[float(tok) for tok in l.split()[:2]] for l in lines], dtype=np.float64)
+                ord_i = np.argsort(arr[:, 0])
+                wn_s = arr[ord_i, 0]
+                # README explicitly specifies fractional transmittance T with A = -log10(T)
+                y_s = -np.log10(np.clip(arr[ord_i, 1], 1e-4, 1.0))
+
+            if is_own and day == 0:
+                own_good_by_form[form].append(
+                    RawRecord(
+                        sample_id=f"{dataset_id}_{form}_d0_{rec_code}",
+                        group_id=form,
+                        is_changed=False,
+                        dose_label=None,
+                        wn=wn_s,
+                        y=y_s,
+                        truth_tags=(),
+                    )
+                )
+            elif is_own and day > 0:
+                own_aged_by_form[form].append(
+                    RawRecord(
+                        sample_id=f"{dataset_id}_{form}_d{day}_{rec_code}",
+                        group_id=form,
+                        is_changed=True,
+                        dose_label=f"{day}d",
+                        wn=wn_s,
+                        y=y_s,
+                        truth_tags=truth_tags,
+                    )
+                )
+            elif is_other_d0:
+                other_day0.append(
+                    RawRecord(
+                        sample_id=f"{dataset_id}_wrong_{form}_{rec_code}",
+                        group_id=form,
+                        is_changed=True,
+                        dose_label=other_dose,
+                        wn=wn_s,
+                        y=y_s,
+                        truth_tags=truth_tags,
+                    )
+                )
+
+    folds: list[FoldSpec] = []
+    n_folds = len(own_forms)
+    for f_idx, held_form in enumerate(own_forms):
+        train_groups = {fm: own_good_by_form[fm] for fm in own_forms if fm != held_form}
+        train_good = _stratified_train_select(train_groups, target_n=6)
+        unseen_good = list(own_good_by_form[held_form])
+        wrong_slice = [r for i, r in enumerate(other_day0) if i % n_folds == f_idx]
+        changed = list(own_aged_by_form[held_form]) + wrong_slice
+        folds.append(
+            FoldSpec(
+                fold_name=f"leave_{held_form}_out",
+                train_good=train_good,
+                unseen_good=unseen_good,
+                changed=changed,
+            )
+        )
+
+    return DatasetTask(
+        dataset_id=dataset_id,
+        split="holdout",
+        lab_id=mf.lab_id,
+        material_name=material_name,
+        modality="diamond_atr",
+        wn_min=float(wn_ref_s[0]),
+        wn_max=float(wn_ref_s[-1]),
+        n_channels=int(wn_ref_s.size),
+        dose_order=("7d", "14d", "21d", "28d", "35d", other_dose),
+        truth_tags=truth_tags,
+        folds=folds,
+    )
+
+
+def _load_holdout_cnr_cds_paint(schema_only: bool) -> DatasetTask:
+    """CNR-SCITEC Cadmium Yellow (CdS) oil paint mock-ups ER-FTIR (Zenodo 21652776)."""
+    mf = MANIFEST_BY_ID["holdout_r6_cnr_cds_paint"]
+    path = ensure_file(mf)
+    truth_tags = (
+        "sulfate",
+        "oxidation_carbonyl",
+        "ester_lipid",
+        "ester_carbonyl",
+        "carboxylic_acid",
+        "hydroxyl_oh",
+    )
+    prefix = "cadmium yellow paint mock-ups_ER FTIR_VIS spectroscopy data/ER_FTIR_RawData/"
+
+    # Explicitly deduplicated 10-panel manifest (omitting .dpt duplicates of .0 scans and 6min repeat scans)
+    panel_specs: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+        (
+            "Panel_t01_Camp_a",
+            "24h",
+            ("t0s/t1_Camp_a_meas1.0", "t0s/t1_Camp_a_meas2.0", "t0s/t1_Camp_a_meas3.0"),
+            ("t1/t1_Camp_a_meas1.0", "t1/t1_Camp_a_meas2.0", "t1/t1_Camp_a_meas3.0"),
+        ),
+        (
+            "Panel_t02_Camp_1",
+            "24h",
+            ("t0s/t2_campione1_t0.0", "t0s/t2_campione1_t0_02.0"),
+            ("t2/t2_campione1_t24.0",),
+        ),
+        (
+            "Panel_t03_Camp_d",
+            "48h",
+            ("t0s/t3_Camp_d_meas1.0", "t0s/t3_Camp_d_meas2.0", "t0s/t3_Camp_d_meas3.0"),
+            ("t3/t3_Camp_d_meas1.0", "t3/t3_Camp_d_meas2.0", "t3/t3_Camp_d_meas3.0"),
+        ),
+        (
+            "Panel_t04_Camp_b",
+            "80h",
+            ("t0s/t4_Camp_b_meas1.0", "t0s/t4_Camp_b_meas2.0", "t0s/t4_Camp_b_meas3.0"),
+            ("t4/t4_Camp_b_meas1.0", "t4/t4_Camp_b_meas2.0", "t4/t4_Camp_b_meas3.0"),
+        ),
+        (
+            "Panel_t05_Camp_e",
+            "120h",
+            ("t0s/t5_Camp_e_meas1.0", "t0s/t5_Camp_e_meas2.0", "t0s/t5_Camp_e_meas3.0"),
+            ("t5/t5_Camp_e_meas1.0", "t5/t5_Camp_e_meas2.0", "t5/t5_Camp_e_meas3.0"),
+        ),
+        (
+            "Panel_t06_Camp_2",
+            "80h",
+            ("t0s/t6_Camp_2_Sample2_t0_meas1.0", "t0s/t6_Camp_2_Sample2_t0_meas2.0"),
+            ("t6/t6_Camp_2_t80ore_1.0", "t6/t6_Camp_2_t80ore_1.1", "t6/t6_Camp_2_t80ore_1.2"),
+        ),
+        (
+            "Panel_t07_Camp_c",
+            "167h",
+            ("t0s/t7_Camp_c_meas1.0", "t0s/t7_Camp_c_meas2.0", "t0s/t7_Camp_c_meas3.0"),
+            ("t7/t7_Camp_c_meas1.0", "t7/t7_Camp_c_meas2.0", "t7/t7_Camp_c_meas3.0"),
+        ),
+        (
+            "Panel_t08_Camp_3",
+            "167h",
+            (
+                "t0s/t8_Camp_3_CdS_Sample3_t0_meas1_centro.0",
+                "t0s/t8_Camp_3_CdS_Sample3_t0_meas2_alto.0",
+                "t0s/t8_Camp_3_CdS_Sample3_t0_meas3_basso.0",
+            ),
+            (
+                "t8/t8_Camp_3_CdS_sample3_t167ore_meas1_centro.dpt",
+                "t8/t8_Camp_3_CdS_sample3_t167ore_meas2_alto.dpt",
+                "t8/t8_Camp_3_CdS_sample3_t167ore_meas3_basso.dpt",
+            ),
+        ),
+        (
+            "Panel_t09_Camp_4",
+            "340h",
+            ("t0s/t9_Camp_4_t0_Meas1_centro.0", "t0s/t9_Camp_4_t0_Meas2_alto.0", "t0s/t9_Camp_4_t0_Meas3_basso.0"),
+            ("t9/t9_Camp_4_t340ore_meas1.0", "t9/t9_Camp_4_t340ore_meas2.0", "t9/t9_Camp_4_t340ore_meas3.0"),
+        ),
+        (
+            "Panel_t10_Camp_5",
+            "680h",
+            ("t0s/t10_Camp_5_t0_meas1.0", "t0s/t10_Camp_5_t0_meas2.0", "t0s/t10_Camp_5_t0_meas3.0"),
+            ("t10/t10_Camp_5_meas1.0", "t10/t10_Camp_5_meas2.0", "t10/t10_Camp_5_meas3.0"),
+        ),
+    )
+
+    def _read_er_member(zf: zipfile.ZipFile, rel: str, td_path: Path) -> tuple[np.ndarray, np.ndarray]:
+        from spectra_axiom.opus_io import load_opus_file
+
+        full = prefix + rel
+        raw = zf.read(full)
+        if raw[:4] == b"\x0a\x0a\xfe\xfe":
+            fp = td_path / Path(rel).name
+            fp.write_bytes(raw)
+            sp = load_opus_file(
+                fp,
+                modality="transmission",
+                grid_step_cm1=None,
+                auto_denoise=False,
+                suppress_water_vapor=False,
+                auto_strip_nc_filter=False,
+            )
+            wn = np.asarray(sp.wavenumbers, dtype=np.float64)
+            y = np.asarray(sp.raw_absorbance, dtype=np.float64)
+            ord_i = np.argsort(wn)
+            return wn[ord_i], y[ord_i]
+        # ASCII .dpt (Bruker OPUS export on 324-6998 cm^-1 -> crop to Mid-IR 396-4004 cm^-1)
+        lines = [l.strip() for l in raw.decode("utf-8", errors="replace").splitlines() if l.strip()]
+        arr = np.array([[float(tok) for tok in l.split()[:2]] for l in lines], dtype=np.float64)
+        ord_i = np.argsort(arr[:, 0])
+        wn = arr[ord_i, 0]
+        y = arr[ord_i, 1]
+        mask = (wn >= 396.0) & (wn <= 4004.0)
+        return wn[mask], y[mask]
+
+    good_by_panel: dict[str, list[RawRecord]] = {}
+    aged_by_panel: dict[str, list[RawRecord]] = {}
+
+    with zipfile.ZipFile(path) as zf:
+        znames = set(zf.namelist())
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            for panel_id, dose_label, t0_files, aged_files in panel_specs:
+                good_by_panel[panel_id] = []
+                aged_by_panel[panel_id] = []
+                for idx, rel in enumerate(t0_files):
+                    assert (prefix + rel) in znames, f"Missing CNR unaged file: {rel}"
+                    wn_s, y_s = (None, None) if schema_only else _read_er_member(zf, rel, td_path)
+                    good_by_panel[panel_id].append(
+                        RawRecord(
+                            sample_id=f"cnr_cds_{panel_id}_t0_{idx:02d}_{Path(rel).name}",
+                            group_id=panel_id,
+                            is_changed=False,
+                            dose_label=None,
+                            wn=wn_s,
+                            y=y_s,
+                            truth_tags=(),
+                        )
+                    )
+                for idx, rel in enumerate(aged_files):
+                    assert (prefix + rel) in znames, f"Missing CNR aged file: {rel}"
+                    wn_s, y_s = (None, None) if schema_only else _read_er_member(zf, rel, td_path)
+                    aged_by_panel[panel_id].append(
+                        RawRecord(
+                            sample_id=f"cnr_cds_{panel_id}_{dose_label}_{idx:02d}_{Path(rel).name}",
+                            group_id=panel_id,
+                            is_changed=True,
+                            dose_label=dose_label,
+                            wn=wn_s,
+                            y=y_s,
+                            truth_tags=truth_tags,
+                        )
+                    )
+
+    panels = [p[0] for p in panel_specs]
+    n_folds = 5
+    panel_to_fold = {pid: idx % n_folds for idx, pid in enumerate(panels)}
+
+    folds: list[FoldSpec] = []
+    for f_idx in range(n_folds):
+        train_groups = {pid: good_by_panel[pid] for pid in panels if panel_to_fold[pid] != f_idx}
+        train_good = _stratified_train_select(train_groups, target_n=16)
+        unseen_good = [r for pid in panels if panel_to_fold[pid] == f_idx for r in good_by_panel[pid]]
+        changed = [r for pid in panels if panel_to_fold[pid] == f_idx for r in aged_by_panel[pid]]
+        folds.append(
+            FoldSpec(
+                fold_name=f"panel_fold_{f_idx}",
+                train_good=train_good,
+                unseen_good=unseen_good,
+                changed=changed,
+            )
+        )
+
+    return DatasetTask(
+        dataset_id="holdout_cnr_cds_paint",
+        split="holdout",
+        lab_id=mf.lab_id,
+        material_name="Cadmium Yellow (CdS) Oil Paint Mock-up (ER-FTIR)",
+        modality="transmission",
+        wn_min=396.0,
+        wn_max=4004.0,
+        n_channels=1805,
+        dose_order=("24h", "48h", "80h", "120h", "167h", "340h", "680h"),
+        truth_tags=truth_tags,
+        folds=folds,
+    )
+
+
+def _parse_jasco_txt(raw_bytes: bytes, schema_only: bool) -> tuple[float, float, int, np.ndarray | None, np.ndarray | None]:
+    lines = raw_bytes.decode("utf-8", errors="replace").splitlines()
+    kv: dict[str, str] = {}
+    xy_start = None
+    for i, l in enumerate(lines):
+        s = l.strip()
+        if s == "XYDATA":
+            xy_start = i + 1
+            break
+        if "\t" in l:
+            k, v = l.split("\t", 1)
+            kv[k.strip()] = v.strip()
+    fx = float(kv["FIRSTX"].replace(",", "."))
+    lx = float(kv["LASTX"].replace(",", "."))
+    npts = int(kv["NPOINTS"])
+    wn_min, wn_max = min(fx, lx), max(fx, lx)
+    if schema_only:
+        return wn_min, wn_max, npts, None, None
+    assert xy_start is not None
+    pts: list[tuple[float, float]] = []
+    for l in lines[xy_start:]:
+        s = l.strip()
+        if not s or s.startswith("#"):
+            break
+        toks = s.replace(",", ".").split()
+        if len(toks) >= 2:
+            pts.append((float(toks[0]), float(toks[1])))
+    arr = np.array(pts, dtype=np.float64)
+    ord_i = np.argsort(arr[:, 0])
+    wn_s = arr[ord_i, 0]
+    y_s = arr[ord_i, 1]
+    return float(wn_s[0]), float(wn_s[-1]), int(wn_s.size), wn_s, y_s
+
+
+def _load_holdout_poznan_pe_aging(schema_only: bool) -> DatasetTask:
+    """Poznań Univ. of Technology LDPE/BTW composites thermal oxidation (Zenodo 18945942)."""
+    mf_sp = MANIFEST_BY_ID["holdout_r6_poznan_pe_spectra"]
+    mf_ci = MANIFEST_BY_ID["holdout_r6_poznan_pe_ci"]
+    p_sp = ensure_file(mf_sp)
+    p_ci = ensure_file(mf_ci)
+
+    ox_tags = ("oxidation_carbonyl", "carboxylic_acid", "ester_carbonyl", "hydroxyl_oh", "aliphatic_ch")
+    btw_tags = ("carbohydrate_coc", "hydroxyl_oh", "aromatic_ring", "ester_carbonyl", "carboxylic_acid")
+    all_tags = ("oxidation_carbonyl", "carboxylic_acid", "ester_carbonyl", "hydroxyl_oh", "aliphatic_ch", "carbohydrate_coc", "aromatic_ring")
+
+    formulations = ("LDPE-SEB-853", "1CBTW", "2CBTW", "5CBTW", "10CBTW")
+    aged_steps = ("1", "2", "4", "7", "11", "15")
+
+    good_may10: list[RawRecord] = []
+    good_jun30: list[RawRecord] = []
+    changed_all: list[RawRecord] = []
+    wn_min_v, wn_max_v, n_ch_v = 399.2, 4000.6, 3736
+
+    with zipfile.ZipFile(p_sp) as zf_sp:
+        for fm in formulations:
+            fn = f"FTIR_spectra_{fm}.txt"
+            w0, w1, npt, wn_s, y_s = _parse_jasco_txt(zf_sp.read(fn), schema_only=schema_only)
+            wn_min_v, wn_max_v, n_ch_v = w0, w1, npt
+            good_may10.append(
+                RawRecord(
+                    sample_id=f"poznan_pe_May10_{fm}",
+                    group_id="Campaign_May10",
+                    is_changed=False,
+                    dose_label=None,
+                    wn=wn_s,
+                    y=y_s,
+                    truth_tags=(),
+                )
+            )
+        # Pure black tea waste filler (100% wrong material)
+        _, _, _, wn_b, y_b = _parse_jasco_txt(zf_sp.read("FTIR_spectra_BTW.txt"), schema_only=schema_only)
+        pure_btw_rec = RawRecord(
+            sample_id="poznan_pe_pure_BTW",
+            group_id="WrongMaterial",
+            is_changed=True,
+            dose_label="pure_BTW",
+            wn=wn_b,
+            y=y_b,
+            truth_tags=btw_tags,
+        )
+
+    with zipfile.ZipFile(p_ci) as zf_ci:
+        for fm in formulations:
+            fn0 = f"FTIR_CI_{fm}_0.txt"
+            _, _, _, wn_s, y_s = _parse_jasco_txt(zf_ci.read(fn0), schema_only=schema_only)
+            good_jun30.append(
+                RawRecord(
+                    sample_id=f"poznan_pe_Jun30_{fm}_t0",
+                    group_id="Campaign_Jun30",
+                    is_changed=False,
+                    dose_label=None,
+                    wn=wn_s,
+                    y=y_s,
+                    truth_tags=(),
+                )
+            )
+            for step in aged_steps:
+                fn_a = f"FTIR_CI_{fm}_{step}.txt"
+                _, _, _, wn_a, y_a = _parse_jasco_txt(zf_ci.read(fn_a), schema_only=schema_only)
+                changed_all.append(
+                    RawRecord(
+                        sample_id=f"poznan_pe_Jun30_{fm}_step{step}",
+                        group_id=fm,
+                        is_changed=True,
+                        dose_label=f"step_{step}",
+                        wn=wn_a,
+                        y=y_a,
+                        truth_tags=ox_tags,
+                    )
+                )
+
+    changed_all.append(pure_btw_rec)
+    folds = [
+        FoldSpec(
+            fold_name="train_May10_test_Jun30",
+            train_good=list(good_may10),
+            unseen_good=list(good_jun30),
+            changed=[r for i, r in enumerate(changed_all) if i % 2 == 0],
+        ),
+        FoldSpec(
+            fold_name="train_Jun30_test_May10",
+            train_good=list(good_jun30),
+            unseen_good=list(good_may10),
+            changed=[r for i, r in enumerate(changed_all) if i % 2 == 1],
+        ),
+    ]
+
+    return DatasetTask(
+        dataset_id="holdout_poznan_pe_aging",
+        split="holdout",
+        lab_id=mf_sp.lab_id,
+        material_name="LDPE / PE-BTW Composite (Thermal Oxidation)",
+        modality="diamond_atr",
+        wn_min=float(wn_min_v),
+        wn_max=float(wn_max_v),
+        n_channels=int(n_ch_v),
+        dose_order=("step_1", "step_2", "step_4", "step_7", "step_11", "step_15", "pure_BTW"),
+        truth_tags=all_tags,
+        folds=folds,
+    )
+
+
+def _load_holdout_radom_rubber_aging(schema_only: bool) -> DatasetTask:
+    """Radom / Centre of Polymer Systems Rubber Nanocomposites Combined Aging (Zenodo 13890906)."""
+    mf = MANIFEST_BY_ID["holdout_r6_radom_rubber"]
+    path = ensure_file(mf)
+    truth_tags = (
+        "oxidation_carbonyl",
+        "carboxylic_acid",
+        "hydroxyl_oh",
+        "alkene_unsat",
+        "aliphatic_ch",
+        "silicate_talc",
+    )
+
+    # 6 matched (Non-Aged, Artificially Aged) rubber nanocomposite specimen pairs
+    pairs: tuple[tuple[str, str, str], ...] = (
+        ("NM_0pct", "FTIR_NM-NA_0%.CSV", "FTIR_NM-AA_0%.CSV"),
+        ("NM_1pctNa", "FTIR_NM-NA_1%_Na+.CSV", "FTIR_NM-AA_1%_Na+.CSV"),
+        ("NM_2pct20A", "FTIR_NM-NA_2%_20A.CSV", "FTIR_NM-AA_2%_20A.CSV"),
+        ("AM_0pct", "FTIR_AM-NA_0%.CSV", "FTIR_AM-AA_0%.CSV"),
+        ("AM_1pctNa", "FTIR_AM-NA_1%_Na+.CSV", "FTIR_AM-AA_1%_Na+.CSV"),
+        ("AM_2pct20A", "FTIR_AM-NA_2%_20A.CSV", "FTIR_AM-AA_1%_20A.CSV"),
+    )
+
+    def _read_radom_csv(zf: zipfile.ZipFile, member: str, read_y: bool) -> tuple[np.ndarray, np.ndarray | None]:
+        lines = [l.strip() for l in zf.read(member).decode("utf-8", errors="replace").splitlines() if l.strip()]
+        if not read_y:
+            wn = np.array([float(l.split(";")[0]) for l in lines], dtype=np.float64)
+            return np.sort(wn), None
+        arr = np.array([[float(tok) for tok in l.split(";")[:2]] for l in lines], dtype=np.float64)
+        ord_i = np.argsort(arr[:, 0])
+        return arr[ord_i, 0], arr[ord_i, 1]
+
+    unaged_map: dict[str, RawRecord] = {}
+    aged_map: dict[str, RawRecord] = {}
+
+    with zipfile.ZipFile(path) as zf:
+        znames = set(zf.namelist())
+        wn_ref, _ = _read_radom_csv(zf, pairs[0][1], read_y=False)
+        for gid, na_fn, aa_fn in pairs:
+            assert na_fn in znames and aa_fn in znames, f"Missing Radom FTIR file: {na_fn} / {aa_fn}"
+            wn_na, y_na = (None, None) if schema_only else _read_radom_csv(zf, na_fn, read_y=True)
+            wn_aa, y_aa = (None, None) if schema_only else _read_radom_csv(zf, aa_fn, read_y=True)
+            unaged_map[gid] = RawRecord(
+                sample_id=f"radom_rubber_NA_{gid}",
+                group_id=gid,
+                is_changed=False,
+                dose_label=None,
+                wn=wn_na,
+                y=y_na,
+                truth_tags=(),
+            )
+            aged_map[gid] = RawRecord(
+                sample_id=f"radom_rubber_AA_{gid}",
+                group_id=gid,
+                is_changed=True,
+                dose_label="AA",
+                wn=wn_aa,
+                y=y_aa,
+                truth_tags=truth_tags,
+            )
+
+    gids = [p[0] for p in pairs]
+    folds: list[FoldSpec] = []
+    for held in gids:
+        train_good = [unaged_map[g] for g in gids if g != held]
+        assert len(train_good) == 5
+        folds.append(
+            FoldSpec(
+                fold_name=f"leave_{held}_out",
+                train_good=train_good,
+                unseen_good=[unaged_map[held]],
+                changed=[aged_map[held]],
+            )
+        )
+
+    return DatasetTask(
+        dataset_id="holdout_radom_rubber_aging",
+        split="holdout",
+        lab_id=mf.lab_id,
+        material_name="Rubber Nanocomposite (Combined Aging)",
+        modality="diamond_atr",
+        wn_min=float(wn_ref[0]),
+        wn_max=float(wn_ref[-1]),
+        n_channels=int(wn_ref.size),
+        dose_order=("AA",),
         truth_tags=truth_tags,
         folds=folds,
     )
@@ -1060,14 +1670,19 @@ def load_tasks(split: str, *, schema_only: bool) -> list[DatasetTask]:
             )
         )
         tasks.append(_load_dev_asphalt_aging(schema_only=schema_only))
+        tasks.append(_load_dev_fresh_meat(schema_only=schema_only))
+        tasks.append(_load_dev_fruit_puree(schema_only=schema_only))
+        tasks.append(_load_dev_pvc_tape(schema_only=schema_only))
+        tasks.append(_load_dev_wood_coating("alkyd", schema_only=schema_only))
+        tasks.append(_load_dev_wood_coating("acrylic", schema_only=schema_only))
+        tasks.append(_load_dev_analgesics(schema_only=schema_only))
 
     if split in ("holdout", "all"):
-        tasks.append(_load_holdout_fresh_meat(schema_only=schema_only))
-        tasks.append(_load_holdout_fruit_puree(schema_only=schema_only))
-        tasks.append(_load_holdout_pvc_tape(schema_only=schema_only))
-        tasks.append(_load_holdout_wood_coating("alkyd", schema_only=schema_only))
-        tasks.append(_load_holdout_wood_coating("acrylic", schema_only=schema_only))
-        tasks.append(_load_holdout_analgesics(schema_only=schema_only))
+        tasks.append(_load_holdout_kuancai("linseed", schema_only=schema_only))
+        tasks.append(_load_holdout_kuancai("tung", schema_only=schema_only))
+        tasks.append(_load_holdout_cnr_cds_paint(schema_only=schema_only))
+        tasks.append(_load_holdout_poznan_pe_aging(schema_only=schema_only))
+        tasks.append(_load_holdout_radom_rubber_aging(schema_only=schema_only))
 
     return tasks
 
@@ -1081,7 +1696,7 @@ def verify_schema(split: str) -> None:
     labs = sorted({t.lab_id for t in tasks})
     print(f"=== VERIFY-SCHEMA ({split.upper()}) — {len(tasks)} materials across {len(labs)} independent labs (ZERO model calls) ===")
     hdr = (
-        f"{'Dataset ID':30s} | {'Lab ID':32s} | {'WN Range (cm^-1)':17s} | "
+        f"{'Split':7s} | {'Dataset ID':28s} | {'Lab ID':32s} | {'WN Range (cm^-1)':17s} | "
         f"{'Folds':5s} | {'TrainGood':9s} | {'UnseenGood':10s} | {'Changed':7s} | {'Doses'}"
     )
     print(hdr)
@@ -1089,21 +1704,33 @@ def verify_schema(split: str) -> None:
     for t in tasks:
         n_tr_list = [len(f.train_good) for f in t.folds]
         assert all(5 <= n <= 20 for n in n_tr_list), f"{t.dataset_id}: train counts {n_tr_list} violate 5..20!"
-        # Assert zero sample_id overlap between train_good and unseen_good in every fold
         for f in t.folds:
             tr_ids = {r.sample_id for r in f.train_good}
             ug_ids = {r.sample_id for r in f.unseen_good}
-            assert tr_ids.isdisjoint(ug_ids), f"{t.dataset_id}/{f.fold_name}: train/unseen overlap!"
+            assert tr_ids.isdisjoint(ug_ids), f"{t.dataset_id}/{f.fold_name}: train/unseen sample_id overlap!"
+            tr_gids = {r.group_id for r in f.train_good}
+            ug_gids = {r.group_id for r in f.unseen_good}
+            assert tr_gids.isdisjoint(ug_gids), f"{t.dataset_id}/{f.fold_name}: train/unseen group_id overlap!"
         n_ug = sum(len(f.unseen_good) for f in t.folds)
         n_ch = sum(len(f.changed) for f in t.folds)
         tr_str = f"{min(n_tr_list)}-{max(n_tr_list)}" if min(n_tr_list) != max(n_tr_list) else f"{n_tr_list[0]}"
         print(
-            f"{t.dataset_id:30s} | {t.lab_id:32s} | {t.wn_min:6.1f} - {t.wn_max:6.1f}   | "
+            f"{t.split:7s} | {t.dataset_id:28s} | {t.lab_id:32s} | {t.wn_min:6.1f} - {t.wn_max:6.1f}   | "
             f"{len(t.folds):5d} | {tr_str:9s} | {n_ug:10d} | {n_ch:7d} | {', '.join(t.dose_order)}"
         )
         print(f"   truth_tags: {', '.join(t.truth_tags)}")
     assert len(tasks) >= 3, f"Split {split} has < 3 materials!"
     assert len(labs) >= 2, f"Split {split} has < 2 independent labs!"
+    if split == "all":
+        dev_tasks = [t for t in tasks if t.split == "dev"]
+        ho_tasks = [t for t in tasks if t.split == "holdout"]
+        dev_labs = sorted({t.lab_id for t in dev_tasks})
+        ho_labs = sorted({t.lab_id for t in ho_tasks})
+        overlap = set(dev_labs) & set(ho_labs)
+        assert not overlap, f"Lab overlap between DEV and HELD-OUT: {overlap}"
+        assert len(dev_tasks) == 10 and len(dev_labs) == 6, f"Expected 10 DEV materials / 6 labs, got {len(dev_tasks)}/{len(dev_labs)}"
+        assert len(ho_labs) >= 4, f"Expected >= 4 independent HELD-OUT labs, got {len(ho_labs)}"
+        print(f"[OK] Zero lab overlap: DEV ({len(dev_tasks)} materials, {len(dev_labs)} labs) ∩ HELD-OUT ({len(ho_tasks)} materials, {len(ho_labs)} labs) = ∅")
     print(f"[OK] Schema check passed for split={split}: {len(tasks)} materials, {len(labs)} independent labs.")
 
 

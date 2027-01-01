@@ -906,3 +906,205 @@ All candidates are open `CC BY 4.0` deposits hosted directly on `zenodo.org` (`<
 | `r6_holdout_cds_paint` | **Lab R6-10** — CNR-SCITEC / Univ. Perugia (Monico et al.) | `10.5281/zenodo.21652776` (`cadmium yellow paint mock-ups_ER FTIR_VIS spectroscopy data.zip`, 8.98 MB) | `CC BY 4.0` | Oil paint photooxidation (CdS -> CdSO4 + oil binder oxidation, ER-FTIR) |
 | `r6_holdout_soil_plastics` | **Lab R6-11** — Lancaster Univ. (Severe & Quinton) | `10.5281/zenodo.14469240` (`ESR13_32.csv`, 3.92 MB; `ESR13_31.csv`, 0.29 MB) | `CC BY 4.0` | Pristine vs chemically aged PE/PS plastics (FTIR) |
 | `r6_holdout_biobinder_oil` | **Lab R6-12** — Brazil Biobinder Study (Tavares Marinho et al.) | `10.5281/zenodo.24507425` (`Data_Article_Biobinder_2026.zip`, 1.14 MB) | `CC BY 4.0` | Asphalt binders modified with cottonseed oil & RAP |
+### 6.4 Header/Schema Audit of Pre-Registered Round 6 HELD-OUT Candidates (Zero Spectral Curves Viewed, Zero Model Calls)
+
+All 12 pre-registered `CC BY 4.0` Zenodo deposits from §6.3 (`< 30 MB` each) were downloaded to the gitignored cache (`bench/.cache/side_lot/holdout_r6/`), SHA-256 verified, and audited **strictly on directory trees, READMEs, file headers, wavenumber bounds, and sample/group counts** (zero spectral curves plotted or inspected, zero model calls). Every candidate had to satisfy the `SIDE.md` sample-count gate (**5–20 authentic good training spectra + unseen good controls across disjoint lots/specimens/formulations/campaigns + real chemical changes**):
+
+| Candidate | Lab / Institution | Zenodo Deposit & File | Size (B) | SHA-256 (prefix / full below) | Status | Verified Audit Finding / Exact Drop Reason |
+|---|---|---|---|---|---|---|
+| `r6_holdout_plastics_ageing` | Lab R6-1 — NIVA Norway (Binda & Nizzetto) | `7920327` / `All samples dataset FTIR.xlsx` | `3,482,826` | `d1d994c25be7b6dd...` | **DROPPED** | Only **3** pristine (`0h`) replicates per polymer (`PE=3`, `PP=3`, `PLA=3`; 102 spectra across 1 sheet, `650–4000 cm⁻¹`). Fails `5–20` train good + unseen good without invalidly pooling distinct polymers. |
+| `r6_holdout_pu_foam` | Lab R6-2 — Czech Acad. Sci. IMC (Sklenickova & Abbrent) | `23689334` / `001_Raw_Data.zip` | `16,078,471` | `158a60d82d2211d4...` | **DROPPED** | **0 FTIR files** inside `001_Raw_Data.zip` (all 37 files are DMTA, MALDI, NMR, SEM, TD-Py-GC-MS, Tensile, WAXS only, despite ATR-FTIR mention in `000_ReadMe.txt`). |
+| `r6_holdout_rubber_aging` | **Lab R6-3** — Radom / Centre of Polymer Systems (Bakar et al.) | `13890906` / `RAW_DATA_Research_paper_2024-Oct04.zip` | `3,246,176` | `238b5058b4e5f151...` | **QUALIFIED** (`holdout_radom_rubber_aging`) | 12 ATR-FTIR absorbance CSVs (`399.2–4001.6 cm⁻¹`, 1,869 ch): 6 non-aged (`NA`: `NM`/`AM` × `0%`, `1% Na+`, `2% 20A`) paired 1-to-1 with 6 artificially aged (`AA`) rubber nanocomposites -> 6 leave-1-specimen-out folds (`train_good=5`, `unseen_good=6`, `changed=6`). *Caveat: small `n=6` unseen good / `n=6` aged (16.7% step per sample).* |
+| `r6_holdout_ldpe_filler` | Lab R6-4 — Pamukkale Univ. (Konukman et al.) | `25221613` / `LDPE_Diatomite_MCC_Data_v1.1.0.zip` | `4,564,076` | `b432b66c908b25ac...` | **DROPPED** | Only **3** neat `PE` spectra (`A-2`, `A-3`, `A-ilknokta`, `%T`, 2,513 pts) out of 35 point exports (3–4 spots per each of 11 formulations). Fails `5–20` train good + unseen good. |
+| `r6_holdout_epoxy_additives` (deposit A) | Lab R6-5 — Poznań Univ. of Technology (Barczewski et al.) | `25754029` / `FTIR.zip` | `607,744` | `61e396991fb977cc...` | **DROPPED** | Only **1** neat `FTIR_PLA.txt` spectrum (18 files = 1 spectrum per distinct formulation). Fails `5–20` train good + unseen good. |
+| `r6_holdout_epoxy_additives` (deposit B) | **Lab R6-5** — Poznań Univ. of Technology (Aniśko-Michalak, Barczewski et al.) | `18945942` / `FTIR_spectra.zip` + `FTIR_CI.zip` | `205,874` + `1,189,914` | `4f20025ebe6c2980...` + `5f434644bce0359b...` | **QUALIFIED** (`holdout_poznan_pe_aging`) | 2 independent JASCO ATR-FTIR absorbance campaigns 51 days apart (`2022-05-10` vs `2022-06-30` `_0`; 41/41 files unique SHA-256, `399.2–4000.6 cm⁻¹`, 3,736 ch) over the same 5 LDPE/PE-BTW formulations -> 2 cross-campaign folds (`train_good=5`, `unseen_good=10` total) vs 30 thermally oxidized spectra (`step_1..step_15`) + 1 `pure_BTW` (`changed=31`). |
+| `r6_holdout_oil_paint_uv` | **Lab R6-6** — Kuancai Coatings Study (Wenjia Liu) | `23971563` / `Kuancai_data.zip` | `29,757,404` | `ff6fd68cdcfe376b...` | **QUALIFIED** (`holdout_kuancai_linseed`, `holdout_kuancai_tung`) | 108 ATR-FTIR `.dpt` spectra (`398.2–3996.8 cm⁻¹`, 1,754 ch; fractional `T` converted via `A = -log10(clip(T, 1e-4, 1.0))` per deposit README): 2 distinct oil families (`linseed`: `P1L1/P3L1/P3L2`; `tung`: `P1T1/P1T2/P2T1`), each 3 formulations × 3 day-0 replicates (`9` unaged) + 45 UV-aged (`7d..35d`) + 9 wrong-binder (`day=0`) -> 3 leave-1-formulation-out folds each (`train_good=6`, `unseen_good=9`, `changed=54`). |
+| `r6_holdout_pmb_tfot` | Lab R6-7 — Warsaw Univ. of Technology (Farid & Król) | `10866787` / `OPUS Spectroscopy files.zip` | `548,343` | `24078cd27bbee701...` | **DROPPED** | Only **1** unaged OPUS file (`Unaged.2`, Bruker Alpha II Diamond ATR `600–3996 cm⁻¹`) out of 26 files. Fails `5–20` train good + unseen good. |
+| `r6_holdout_waterborne_steel` | Lab R6-8 — Fudan Univ. / Shanghai Hilong (Zhang et al.) | `24330279` / `waterborne-coating-reproducibility_v1.0.0.zip` | `171,533` | `656357a7a110534b...` | **DROPPED** | Only **2** ATR-FTIR spectra (`PA-01` and `PR-140`, 1,866 pts each, `399.3–3996.4 cm⁻¹`) in `data/materials/atr_ftir.csv`. Fails `5–20` train good + unseen good. |
+| `r6_holdout_tape_hydrolysis` | Lab R6-9 — Paul Scherrer Institute PSI (Harrison et al.) | `21478967` / `RepositoryData.zip` | `432,599` | `5d0214ba49944503...` | **DROPPED** | Only **5** unbaked `.dpt` files total across 4 distinct tape brands (`AMPEX456`: 2, `Pyral`: 1, `RTM`: 1, `SSS`: 1; 15 `.dpt` files total). Cannot hold out unseen good while keeping `>= 5` train good. |
+| `r6_holdout_cds_paint` | **Lab R6-10** — CNR-SCITEC / Univ. Perugia (Monico et al.) | `21652776` / `cadmium yellow paint mock-ups_ER FTIR_VIS spectroscopy data.zip` | `8,976,420` | `ca99b4df65313de3...` | **QUALIFIED** (`holdout_cnr_cds_paint`) | 10 independent CdS oil-paint mock-up panels (`t1..t10`), external-reflection pseudo-absorbance (`AB`, Bruker Alpha `30GradFocRefl`, `396–4004 cm⁻¹`, 1,805 ch, `modality="transmission"`), explicitly deduplicated (omitting `.dpt` duplicates of `.0` OPUS scans, `_6min` repeat scans, identical-timestamp `t9` duplicate, and truncated 504 B `t6_Camp_2_t80ore_meas3.0`) -> 5 leave-2-panels-out folds (`train_good=16`, `unseen_good=28`, `changed=28` across `24h..680h`). |
+| `r6_holdout_soil_plastics` | Lab R6-11 — Lancaster Univ. (Severe & Quinton) | `14469240` / `ESR13_31.csv` + `ESR13_32.csv` | `291,665` + `3,923,500` | `fc99b4319a62f748...` + `16d0e540e5b4c53a...` | **DROPPED** | `ESR13_31.csv` has only **4** averaged FTIR spectra total (`1` PPE, `1` APE, `1` APS, `1` PPS); `ESR13_32.csv` is TGA (`temp; derivw`), not FTIR. |
+| `r6_holdout_biobinder_oil` | Lab R6-12 — Brazil Biobinder Study (Tavares Marinho et al.) | `24507425` / `Data_Article_Biobinder_2026.zip` | `1,137,788` | `946c0146a92348bd...` | **DROPPED** | Only **1** unaged reference binder (`AB_beforeLTA`; 12 spectra total in `FTIR_all_samples.csv`, only 5 `beforeLTA` across 5 different blends `AB, M1..M4`). Cannot hold out unseen good while keeping `>= 5` train good. |
+
+**Result:** **4 independent unseen factory laboratories (5 materials)** qualified and were frozen into `bench/side_lot.py` (`split="holdout"`), with zero lab overlap against the 6 DEV labs (10 DEV materials) and zero overlap with banned EXAM/KIT labs.
+
+---
+
+### 6.5 Frozen Round 6 HELD-OUT Archive Checksums & Tight Chemistry-Grounded `truth_tags`
+
+| Manifest ID | Lab ID | Direct Zenodo URL | Size (B) | Full SHA-256 |
+|---|---|---|---|---|
+| `holdout_r6_kuancai` | `Lab_R6_6_Kuancai_Liu2026` | `https://zenodo.org/api/records/23971563/files/Kuancai_data.zip/content` | `29,757,404` | `ff6fd68cdcfe376be1c8d5bd152deb4331874a1e4739c402f19f53d97f79164f` |
+| `holdout_r6_cnr_cds_paint` | `Lab_R6_10_CNR_SCITEC_Monico2025` | `https://zenodo.org/api/records/21652776/files/cadmium%20yellow%20paint%20mock-ups_ER%20FTIR_VIS%20spectroscopy%20data.zip/content` | `8,976,420` | `ca99b4df65313de32b7d5ee67a69189c0d8f363eee6c76301c519ccdf056b1e5` |
+| `holdout_r6_poznan_pe_spectra` | `Lab_R6_5_PoznanUT_Barczewski2024` | `https://zenodo.org/api/records/18945942/files/FTIR_spectra.zip/content` | `205,874` | `4f20025ebe6c2980725ad636d16ba3acacdb0844fce5c3b7b1a28058f8aa7c7f` |
+| `holdout_r6_poznan_pe_ci` | `Lab_R6_5_PoznanUT_Barczewski2024` | `https://zenodo.org/api/records/18945942/files/FTIR_CI.zip/content` | `1,189,914` | `5f434644bce0359bf69f051d03c05e4c689ba70ed586b6ca4c98fdbe36c0e3d9` |
+| `holdout_r6_radom_rubber` | `Lab_R6_3_Radom_CPS_Bakar2024` | `https://zenodo.org/api/records/13890906/files/RAW_DATA_Research_paper_2024-Oct04.zip/content` | `3,246,176` | `238b5058b4e5f151cc8b8714efa58aa934d83b00ee7c50d5ba6d6bae5ec66ffd` |
+
+*(Note on `dev_analgesics`: when promoting Round 1 `holdout_analgesics` to Round 6 `dev_analgesics`, each Acetaminophen record's `group_id` was set to its assigned `TabBlock_{0..4}` fold block — matching `dev_fruit_puree` — so strict `train_good`/`unseen_good` disjoint `group_id` schema checks pass while preserving identical sample IDs and fold memberships.)*
+
+---
+
+### 6.6 Verbatim `prepare --split all` & `verify-schema --split all` Output (Frozen Round 6 Harness)
+
+```text
+=== PREPARE ===
+[OK] dev     | dev_olive_oil                |   10902224 B | 8a773410b3e592bba1313acfea26ff0864c2c4181ef1b0d0434131b8106ef8b9
+[OK] dev     | dev_coffee                   |   14649460 B | d4e2aadf93924ecf4c2e5ecc4275204b0af4ea1189ff58398e06133afd3eebd1
+[OK] dev     | dev_orange_juice             |   12002374 B | 0f2a07567ea542deed2c2a821af8be9008baefc4dadfa6a51dec0bd29322c2d3
+[OK] dev     | dev_asphalt_aging            |   22155264 B | 79e1fe3bc1b7f8076c5a56a9704d821e6ebd58194ce989ae4bf542e957e47028
+[OK] dev     | dev_fresh_meat               |     648215 B | a5d8738fea8c5aa4d8dade7cd731a7f385fb2f5ba7e24b83e0003b607cf7f5ae
+[OK] dev     | dev_fruit_puree              |    2742079 B | 8facc537f7c000831cebfec24b2f3e5f0b394e6520be980a7587f0959dc76b98
+[OK] dev     | dev_pvc_tape_pristine        |     219684 B | 68fb63ae4963ef6b36138719e7c81b53fcf6f78a62cd146128d9baabef7b293e
+[OK] dev     | dev_pvc_tape_det1            |     213468 B | 7d48188ca8b7d3ec5bafc63968893afe3d03778dded629ca256d19563aa01bc4
+[OK] dev     | dev_pvc_tape_det2            |     318593 B | b35193cd8af6c1e4040a158e40f7c4746d3fe7196c49ca2165f3476dc1ca2a1c
+[OK] dev     | dev_wood_coatings            |   23124326 B | 555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab
+[OK] dev     | dev_analgesics               |   10069127 B | f45dac833f25259628d34f6e58db2f59fab89d679641ba55f53b8276d1ce795c
+[OK] holdout | holdout_r6_kuancai           |   29757404 B | ff6fd68cdcfe376be1c8d5bd152deb4331874a1e4739c402f19f53d97f79164f
+[OK] holdout | holdout_r6_cnr_cds_paint     |    8976420 B | ca99b4df65313de32b7d5ee67a69189c0d8f363eee6c76301c519ccdf056b1e5
+[OK] holdout | holdout_r6_poznan_pe_spectra |     205874 B | 4f20025ebe6c2980725ad636d16ba3acacdb0844fce5c3b7b1a28058f8aa7c7f
+[OK] holdout | holdout_r6_poznan_pe_ci      |    1189914 B | 5f434644bce0359bf69f051d03c05e4c689ba70ed586b6ca4c98fdbe36c0e3d9
+[OK] holdout | holdout_r6_radom_rubber      |    3246176 B | 238b5058b4e5f151cc8b8714efa58aa934d83b00ee7c50d5ba6d6bae5ec66ffd
+
+=== VERIFY-SCHEMA (ALL) — 15 materials across 10 independent labs (ZERO model calls) ===
+Split   | Dataset ID                   | Lab ID                           | WN Range (cm^-1)  | Folds | TrainGood | UnseenGood | Changed | Doses
+------------------------------------------------------------------------------------------------------------------------------------------------
+dev     | dev_olive_oil                | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        102 |     250 | 3%, 6%, 9%, 12%, 15%, 18%, 21%, 24%, 27%, 30%
+   truth_tags: ester_lipid, alkene_unsat, aliphatic_ch
+dev     | dev_coffee                   | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        152 |     253 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50%
+   truth_tags: carbohydrate_coc, hydroxyl_oh
+dev     | dev_orange_juice             | Lab_A_YildizTech_Batayhi2026     |  599.8 - 3996.2   |     5 | 16        |        162 |     246 | 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%, 45%, 50%
+   truth_tags: carbohydrate_coc, hydroxyl_oh, carboxylic_acid, ester_carbonyl
+dev     | dev_asphalt_aging            | Lab_B_FHWA_TFHRC_Abdollahi2025   |  399.7 - 3996.6   |     5 | 16        |         42 |     138 | RTFO, 1PAV, 2PAV
+   truth_tags: oxidation_carbonyl, sulfoxide, hydroxyl_oh, carboxylic_acid
+dev     | dev_fresh_meat               | Lab_H2_QIB_UK                    | 1005.3 - 1867.9   |     4 | 15        |         40 |      80 | Pork, Turkey
+   truth_tags: amide_protein, ester_lipid, carbohydrate_coc, aliphatic_ch, hydroxyl_oh
+dev     | dev_fruit_puree              | Lab_H2_QIB_UK                    |  899.3 - 1802.6   |     5 | 16        |        351 |     632 | Neither_adul, Raspberry
+   truth_tags: carbohydrate_coc, hydroxyl_oh, carboxylic_acid, ester_carbonyl
+dev     | dev_pvc_tape                 | Lab_H4_SHSU_NIJ_Buzzini2026      |  652.0 - 1748.0   |     5 | 12        |         75 |     185 | Det1, Det2
+   truth_tags: ester_plasticizer, oxidation_carbonyl, carbonate_filler, c_cl_pvc, aromatic_ring, aliphatic_ch, aryl_co
+dev     | dev_wood_coatings_alkyd      | Lab_H5_WoodCoatings_Teramoto2026 |  400.0 - 4000.0   |     2 | 10        |         20 |     160 | 100h, 200h, 300h, 400h, 500h, 750h, 1000h, 1250h, 1500h, wrong_coating
+   truth_tags: oxidation_carbonyl, ester_carbonyl, ester_plasticizer, hydroxyl_oh, carboxylic_acid, aromatic_ring, aryl_co
+dev     | dev_wood_coatings_acrylic    | Lab_H5_WoodCoatings_Teramoto2026 |  400.0 - 4000.0   |     2 | 10        |         20 |     160 | 100h, 200h, 300h, 400h, 500h, 750h, 1000h, 1250h, 1500h, wrong_coating
+   truth_tags: oxidation_carbonyl, ester_carbonyl, ester_plasticizer, hydroxyl_oh, carboxylic_acid, aromatic_ring, aryl_co
+dev     | dev_analgesics               | Lab_H6_ParaguayOTC_Zenodo20517832 |  400.2 - 4000.1   |     5 | 16        |         50 |     100 | Aspirin, Ibuprofen
+   truth_tags: ester_carbonyl, ester_plasticizer, carboxylic_acid, oxidation_carbonyl, aromatic_ring, amide_protein, aliphatic_ch, hydroxyl_oh, aryl_co
+holdout | holdout_kuancai_linseed      | Lab_R6_6_Kuancai_Liu2026         |  398.2 - 3996.8   |     3 | 6         |          9 |      54 | 7d, 14d, 21d, 28d, 35d, Tung_day0
+   truth_tags: ester_lipid, ester_carbonyl, oxidation_carbonyl, carboxylic_acid, alkene_unsat, hydroxyl_oh
+holdout | holdout_kuancai_tung         | Lab_R6_6_Kuancai_Liu2026         |  398.2 - 3996.8   |     3 | 6         |          9 |      54 | 7d, 14d, 21d, 28d, 35d, Linseed_day0
+   truth_tags: ester_lipid, ester_carbonyl, oxidation_carbonyl, carboxylic_acid, alkene_unsat, hydroxyl_oh
+holdout | holdout_cnr_cds_paint        | Lab_R6_10_CNR_SCITEC_Monico2025  |  396.0 - 4004.0   |     5 | 16        |         28 |      28 | 24h, 48h, 80h, 120h, 167h, 340h, 680h
+   truth_tags: sulfate, oxidation_carbonyl, ester_lipid, ester_carbonyl, carboxylic_acid, hydroxyl_oh
+holdout | holdout_poznan_pe_aging      | Lab_R6_5_PoznanUT_Barczewski2024 |  399.2 - 4000.6   |     2 | 5         |         10 |      31 | step_1, step_2, step_4, step_7, step_11, step_15, pure_BTW
+   truth_tags: oxidation_carbonyl, carboxylic_acid, ester_carbonyl, hydroxyl_oh, aliphatic_ch, carbohydrate_coc, aromatic_ring
+holdout | holdout_radom_rubber_aging   | Lab_R6_3_Radom_CPS_Bakar2024     |  399.2 - 4001.6   |     6 | 5         |          6 |       6 | AA
+   truth_tags: oxidation_carbonyl, carboxylic_acid, hydroxyl_oh, alkene_unsat, aliphatic_ch, silicate_talc
+[OK] Zero lab overlap: DEV (10 materials, 6 labs) ∩ HELD-OUT (5 materials, 4 labs) = ∅
+[OK] Schema check passed for split=all: 15 materials, 10 independent labs.
+```
+
+---
+
+### 6.7 Round 6 Phase 1 Baseline — Unmodified `d62dc1e` on 10-Material / 6-Lab DEV Split (`git diff d62dc1e -- src/` EMPTY)
+
+Command: `PYTHONPATH=src python3 -u bench/side_lot.py run --split dev` (ZERO `--split holdout`, `--split exam`, or `--split kit` runs).
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: DEV (10 materials, 6 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+[DONE] dev_olive_oil (32.9s)
+[DONE] dev_coffee (31.8s)
+[DONE] dev_orange_juice (28.6s)
+[DONE] dev_asphalt_aging (25.7s)
+[DONE] dev_fresh_meat (9.1s)
+[DONE] dev_fruit_puree (58.5s)
+[DONE] dev_pvc_tape (17.4s)
+[DONE] dev_wood_coatings_alkyd (14.0s)
+[DONE] dev_wood_coatings_acrylic (15.7s)
+[DONE] dev_analgesics (20.2s)
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    109 |   102 |   100.0%
+golden_lot           | dev_coffee                   |   0.0% (  0/152) |      0 |  91.7% (232/253) | 10%           |    172 |    60 |    98.8%
+golden_lot           | dev_orange_juice             |   7.4% ( 12/162) |      0 |   6.5% ( 16/246) | None (<80%)   |      2 |    14 |   100.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.1% ( 94/138) | 1PAV          |     88 |     6 |    89.8%
+golden_lot           | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  22.5% ( 18/80 ) | None (<80%)   |      2 |    16 |   100.0%
+golden_lot           | dev_fruit_puree              |   1.1% (  4/351) |      0 |  48.9% (309/632) | None (<80%)   |    151 |   158 |    98.7%
+golden_lot           | dev_pvc_tape                 |  57.3% ( 43/75 ) |      0 |  50.3% ( 93/185) | None (<80%)   |      0 |    93 |      N/A
+golden_lot           | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    97.5%
+golden_lot           | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    94.4%
+golden_lot           | dev_analgesics               |  24.0% ( 12/50 ) |      0 | 100.0% (100/100) | Aspirin       |     34 |    66 |    97.1%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | dev_olive_oil                |   1.0% (  1/102) |      0 |  84.4% (211/250) | 9%            |    107 |   104 |   100.0%
+golden_lot_irls      | dev_coffee                   |   0.0% (  0/152) |      0 |  92.9% (235/253) | 10%           |     47 |   188 |    97.9%
+golden_lot_irls      | dev_orange_juice             |   7.4% ( 12/162) |      0 |   7.3% ( 18/246) | None (<80%)   |      3 |    15 |     0.0%
+golden_lot_irls      | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  68.8% ( 95/138) | 1PAV          |     91 |     4 |    87.9%
+golden_lot_irls      | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  22.5% ( 18/80 ) | None (<80%)   |      2 |    16 |   100.0%
+golden_lot_irls      | dev_fruit_puree              |   1.1% (  4/351) |      0 |  50.8% (321/632) | None (<80%)   |    164 |   157 |    98.8%
+golden_lot_irls      | dev_pvc_tape                 |  60.0% ( 45/75 ) |      0 |  53.5% ( 99/185) | None (<80%)   |      0 |    99 |      N/A
+golden_lot_irls      | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    148 |    12 |    87.8%
+golden_lot_irls      | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    85.6%
+golden_lot_irls      | dev_analgesics               |  22.0% ( 11/50 ) |      0 | 100.0% (100/100) | Aspirin       |     79 |    21 |    98.7%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | dev_olive_oil                |   4.9% (  5/102) |      0 |  47.2% (118/250) | 24%           |      6 |   112 |    66.7%
+lab_tools_compare    | dev_coffee                   |  99.3% (151/152) |      0 | 100.0% (253/253) | 5%            |    191 |    62 |    83.2%
+lab_tools_compare    | dev_orange_juice             |  76.5% (124/162) |      0 |  66.3% (163/246) | 10%           |      3 |   160 |   100.0%
+lab_tools_compare    | dev_asphalt_aging            |  73.8% ( 31/42 ) |      0 |  92.0% (127/138) | 1PAV          |     96 |    31 |    95.8%
+lab_tools_compare    | dev_fresh_meat               |  15.0% (  6/40 ) |      0 |  61.2% ( 49/80 ) | Pork          |     13 |    36 |    23.1%
+lab_tools_compare    | dev_fruit_puree              |  97.7% (343/351) |      0 | 100.0% (632/632) | Neither_adul  |    600 |    32 |   100.0%
+lab_tools_compare    | dev_pvc_tape                 | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    98.9%
+lab_tools_compare    | dev_wood_coatings_alkyd      |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    140 |    20 |    47.9%
+lab_tools_compare    | dev_wood_coatings_acrylic    |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    98.8%
+lab_tools_compare    | dev_analgesics               | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |    100 |     0 |    69.0%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | dev_olive_oil                |   7.8% (  8/102) |      0 |  47.6% (119/250) | 24%           |     51 |    68 |    88.2%
+lab_tools_subtract   | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    229 |    24 |    96.1%
+lab_tools_subtract   | dev_orange_juice             |  78.4% (127/162) |      0 |  53.7% (132/246) | None (<80%)   |     28 |   104 |   100.0%
+lab_tools_subtract   | dev_asphalt_aging            |  66.7% ( 28/42 ) |      0 |  87.7% (121/138) | 1PAV          |     97 |    24 |    95.9%
+lab_tools_subtract   | dev_fresh_meat               |  62.5% ( 25/40 ) |      0 |  87.5% ( 70/80 ) | Pork          |     15 |    55 |    20.0%
+lab_tools_subtract   | dev_fruit_puree              |  98.9% (347/351) |      0 | 100.0% (632/632) | Neither_adul  |    602 |    30 |   100.0%
+lab_tools_subtract   | dev_pvc_tape                 | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    99.5%
+lab_tools_subtract   | dev_wood_coatings_alkyd      |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    128 |    32 |    67.2%
+lab_tools_subtract   | dev_wood_coatings_acrylic    |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    95.0%
+lab_tools_subtract   | dev_analgesics               | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |     85 |    15 |    62.4%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | dev_olive_oil                |   6.9% (  7/102) |      0 |  54.8% (137/250) | 21%           |      0 |     0 |      N/A
+baseline_corr        | dev_coffee                   |   0.0% (  0/152) |      0 |  66.8% (169/253) | 20%           |      0 |     0 |      N/A
+baseline_corr        | dev_orange_juice             |   8.0% ( 13/162) |      0 |   0.8% (  2/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_asphalt_aging            |   7.1% (  3/42 ) |      0 |  50.0% ( 69/138) | 2PAV          |      0 |     0 |      N/A
+baseline_corr        | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  25.0% ( 20/80 ) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_fruit_puree              |   2.3% (  8/351) |      0 |  27.1% (171/632) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_pvc_tape                 |   0.0% (  0/75 ) |      0 |   6.5% ( 12/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | dev_analgesics               |   0.0% (  0/50 ) |      0 |  31.0% ( 31/100) | None (<80%)   |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | dev_olive_oil                |  15.7% ( 16/102) |      0 |  90.4% (226/250) | 9%            |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_coffee                   |  40.8% ( 62/152) |      0 |  96.8% (245/253) | 10%           |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_orange_juice             |  17.9% ( 29/162) |      0 |   8.5% ( 21/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_asphalt_aging            |  23.8% ( 10/42 ) |      0 |  74.6% (103/138) | 1PAV          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_fresh_meat               |  22.5% (  9/40 ) |      0 |  90.0% ( 72/80 ) | Pork          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_fruit_puree              |  10.0% ( 35/351) |      0 |  67.7% (428/632) | Raspberry     |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_pvc_tape                 |  13.3% ( 10/75 ) |      0 |  64.9% (120/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_analgesics               |  18.0% (  9/50 ) |      0 | 100.0% (100/100) | Aspirin       |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |    10.8% |   7.8% ( 79/1014) |      67.2% |  63.2% (1393/2204) |    878 |   515 |    96.9% | GATE: NOT PASSED (chưa đạt: FPR=10.8%/7.8%>5.0%, Catch=67.2%/63.2%<80.0%)
+golden_lot_irls      |    10.9% |   7.9% ( 80/1014) |      68.0% |  64.3% (1417/2204) |    801 |   616 |    92.6% | GATE: NOT PASSED (chưa đạt: FPR=10.9%/7.9%>5.0%, Catch=68.0%/64.3%<80.0%)
+lab_tools_compare    |    74.7% |  81.0% (821/1014) |      86.7% |  88.3% (1947/2204) |   1494 |   453 |    89.6% | GATE: NOT PASSED (chưa đạt: FPR=74.7%/81.0%>5.0%, Naming=89.6%<90.0%)
+lab_tools_subtract   |    79.4% |  83.6% (848/1014) |      87.6% |  87.7% (1932/2204) |   1580 |   352 |    92.8% | GATE: NOT PASSED (chưa đạt: FPR=79.4%/83.6%>5.0%)
+baseline_corr        |     3.2% |   3.4% ( 34/1014) |      46.2% |  42.2% (931/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: Catch=46.2%/42.2%<80.0%)
+baseline_pca_t2q     |    16.2% |  17.8% (180/1014) |      79.3% |  74.2% (1635/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=16.2%/17.8%>5.0%, Catch=79.3%/74.2%<80.0%)
+
+Total elapsed: 277.5s
+```
+
+*(Phase 1 benchmark freeze complete on base `d62dc1e`; `src/` untouched; new Round 6 HELD-OUT split remains strictly unseen and unexecuted pending Phase 2 engineering on the 10-material DEV split.)*
