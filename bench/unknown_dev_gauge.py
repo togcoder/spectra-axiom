@@ -1,23 +1,36 @@
-"""Sensitive DEV unknown-rejection gauge (>= 500 queries) for Round 6 Target 1.
+"""DEV unknown-rejection gauge (545 queries = 470 Part A + 75 Part B) for Round 6 Target 1.
 
 Evaluates two complementary unknown-rejection stress tests strictly on DEV + unused
 commercially licensed (CC BY 4.0) outside-catalogue spectra (zero EXAM/KIT access):
 
-  Part A — Per-DEV-Lab x Per-Group Hidden-Group Queries:
+  Part A — Per-DEV-Lab x Per-Group Hidden-Group Queries (470 queries at cap=10):
     For every (lab, group) cell across all 7 DEV labs in `bench/arena.py`, hides
     the query's lab (leave-one-lab-out for `axiom`) AND the query's entire true
     material group from the reference library, then counts every time the engine
-    returns a non-None material name (misnamed unknown).
+    returns a non-None material name (hard misnamed unknown).
 
-  Part B — Unused Commercial Outside-Catalogue OOD Substances:
+  Part B — Unused Commercial Outside-Catalogue Substances (75 queries):
     Loads `bench/unknown_dev_extra_ood.npz` (measured solid-state/ATR-FTIR spectra
-    from independent CC BY 4.0 repositories not present in `bench/unknowns.npz`,
-    `shippable_library.npz`, or any DEV/EXAM/KIT lab) and counts every non-None
-    material name returned.
+    from 9 independent CC BY 4.0 repositories not present in `bench/unknowns.npz`,
+    `shippable_library.npz`, or any DEV/EXAM/KIT lab) with explicit per-family
+    acceptable / near-family policy:
+      - `natural_lipid` (10): `cls="lipid_oil"`, `acceptable=("lipid_oil",)`
+        (factory identifying natural fat as `lipid_oil` is CORRECT; calling
+        `vinylester` or any polymer is a hard misnaming).
+      - `thermoplastic_starch` (13): `cls=""`, `near_family=("cellulose",)`
+        (calling `cellulose` is reported separately as `near_family` / "gần họ",
+        not lumped into hard misnamings; non-polysaccharides are hard misnamings).
+      - `legume_flour` (25): `cls=""`, `near_family=("cellulose", "protein")`.
+      - `chitosan` (2): `cls=""`, `near_family=("cellulose",)`.
+      - `honey_sugar` (9), `pyrolyzed_oil_salt` (9), `pharmaceutical_api` (4),
+        `lignin` (2), `polyphenol` (1): `cls=""`, `acceptable=()`, `near_family=()`
+        (strict OOD: any non-None polymer/material label is a hard misnaming).
 
-Validation criterion (`bench/ROUND6.md` §1.1):
-    `SPECTRA_AXIOM_OFF=r3_unexplained_peak_veto` MUST yield strictly more misnamed
-    unknowns than `round6/base` (all gates ON).
+Sensitivity note (3-seed check, Seeds 1-3):
+    See `bench/LOG.md` for the 3-seed `r3_unexplained_peak_veto` ON vs OFF audit.
+    A +1/+3 delta originating from a single lab on Seed 1 is `chưa đủ nhạy`
+    (not yet sufficiently sensitive across labs/seeds) to claim full validation;
+    per owner directive, the gauge is kept fixed at 545 queries without expansion.
 """
 from __future__ import annotations
 
@@ -44,6 +57,39 @@ from spectra_axiom import library as lib_mod  # noqa: E402
 
 DEFAULT_OOD_PATH = ROOT / "bench" / "unknown_dev_extra_ood.npz"
 _W: dict[str, Any] = {}
+
+# Explicit per-family label policy for Part B (`bench/unknown_dev_extra_ood.npz`).
+# Each entry maps family -> (acceptable_groups, near_family_groups).
+PART_B_FAMILY_POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "natural_lipid": (("lipid_oil",), ()),
+    "thermoplastic_starch": ((), ("cellulose",)),
+    "legume_flour": ((), ("cellulose", "protein")),
+    "chitosan": ((), ("cellulose",)),
+    "honey_sugar": ((), ()),
+    "pyrolyzed_oil_salt": ((), ()),
+    "pharmaceutical_api": ((), ()),
+    "lignin": ((), ()),
+    "polyphenol": ((), ()),
+}
+
+
+def classify_part_b_prediction(
+    family: str,
+    cls_val: str,
+    pred: str | None,
+) -> tuple[bool, bool, bool]:
+    """Classify a Part B prediction into `(hard_misnamed, near_family, acceptable_correct)`."""
+    if pred is None:
+        return False, False, False
+    acc_set, near_set = PART_B_FAMILY_POLICY.get(family, ((), ()))
+    acceptable = set(acc_set)
+    if cls_val:
+        acceptable.add(cls_val)
+    if pred in acceptable:
+        return False, False, True
+    if pred in near_set:
+        return False, True, False
+    return True, False, False
 
 
 def select_part_a_cells(
@@ -186,6 +232,8 @@ def _run_hidden_cell(job: tuple[int, str, str, list[int]]) -> list[dict[str, Any
                 pred=pred,
                 conf=conf,
                 wrong=bool(wrong),
+                near_family=False,
+                acceptable_correct=False,
                 err=err,
                 ms=ms,
             )
@@ -215,20 +263,23 @@ def _run_extra_ood_chunk(idxs: list[int]) -> list[dict[str, Any]]:
         y = u["spectra"][:, idx].astype(float)
         name, conf, err, ms = _call_engine(wn_u.copy(), y, lib)
         pred = arena.to_group(name)
+        family = str(u["family"][idx]) if "family" in u else "OOD"
         cls_val = str(u["cls"][idx]) if "cls" in u else ""
-        wrong = (pred is not None) and (pred != cls_val)
+        hard_misnamed, near_fam, acc_ok = classify_part_b_prediction(family, cls_val, pred)
         out.append(
             dict(
                 part="B_external_ood",
                 idx=int(idx),
                 lab=str(u["source"][idx]),
-                true=str(u["family"][idx]) if "family" in u else "OOD",
+                true=family,
                 cls=cls_val,
                 spec_name=str(u["name"][idx]),
                 raw_name=name,
                 pred=pred,
                 conf=conf,
-                wrong=bool(wrong),
+                wrong=bool(hard_misnamed),
+                near_family=bool(near_fam),
+                acceptable_correct=bool(acc_ok),
                 err=err,
                 ms=ms,
             )
@@ -264,9 +315,11 @@ def run_gauge(
     n_a = len(df_a)
     wrong_a = int(df_a["wrong"].sum())
     n_b = len(df_b)
-    wrong_b = int(df_b["wrong"].sum())
+    hard_b = int(df_b["wrong"].sum())
+    near_b = int(df_b["near_family"].sum())
+    acc_b = int(df_b["acceptable_correct"].sum())
     n_tot = n_a + n_b
-    wrong_tot = wrong_a + wrong_b
+    hard_tot = wrong_a + hard_b
     crashes = int((df_a["err"] != "").sum() + (df_b["err"] != "").sum())
 
     by_lab_a = {
@@ -274,21 +327,42 @@ def run_gauge(
         for lab, g in df_a.groupby("lab", sort=True)
     }
     by_src_b = {
-        str(src): {"n": int(len(g)), "wrong": int(g["wrong"].sum()), "rate": round(float(g["wrong"].mean()), 4)}
+        str(src): {
+            "n": int(len(g)),
+            "hard_misnamed": int(g["wrong"].sum()),
+            "near_family": int(g["near_family"].sum()),
+            "acceptable_correct": int(g["acceptable_correct"].sum()),
+            "rate": round(float(g["wrong"].mean()), 4),
+        }
         for src, g in df_b.groupby("lab", sort=True)
     }
+    by_fam_b = {
+        str(fam): {
+            "n": int(len(g)),
+            "hard_misnamed": int(g["wrong"].sum()),
+            "near_family": int(g["near_family"].sum()),
+            "acceptable_correct": int(g["acceptable_correct"].sum()),
+        }
+        for fam, g in df_b.groupby("true", sort=True)
+    }
     top_confusions_a = (
-        df_a[df_a["wrong"]].groupby(["true", "pred"]).size().sort_values(ascending=False).head(12).to_dict()
+        df_a[df_a["wrong"]].groupby(["true", "pred"]).size().sort_values(ascending=False).head(15).to_dict()
         if wrong_a
         else {}
     )
     top_confusions_a_str = {f"{k[0]}->{k[1]}": int(v) for k, v in top_confusions_a.items()}
     top_confusions_b = (
-        df_b[df_b["wrong"]].groupby(["true", "pred"]).size().sort_values(ascending=False).head(12).to_dict()
-        if wrong_b
+        df_b[df_b["wrong"]].groupby(["true", "pred"]).size().sort_values(ascending=False).head(15).to_dict()
+        if hard_b
         else {}
     )
     top_confusions_b_str = {f"{k[0]}->{k[1]}": int(v) for k, v in top_confusions_b.items()}
+    near_confusions_b = (
+        df_b[df_b["near_family"]].groupby(["true", "pred"]).size().sort_values(ascending=False).to_dict()
+        if near_b
+        else {}
+    )
+    near_confusions_b_str = {f"{k[0]}->{k[1]}": int(v) for k, v in near_confusions_b.items()}
 
     return {
         "engine": engine,
@@ -300,22 +374,28 @@ def run_gauge(
         "wrong_part_a": wrong_a,
         "rate_part_a": round(wrong_a / max(n_a, 1), 4),
         "n_part_b": n_b,
-        "wrong_part_b": wrong_b,
-        "rate_part_b": round(wrong_b / max(n_b, 1), 4),
+        "wrong_part_b": hard_b,
+        "hard_misnamed_part_b": hard_b,
+        "near_family_part_b": near_b,
+        "acceptable_correct_part_b": acc_b,
+        "rate_part_b": round(hard_b / max(n_b, 1), 4),
         "n_total": n_tot,
-        "wrong_total": wrong_tot,
-        "rate_total": round(wrong_tot / max(n_tot, 1), 4),
+        "wrong_total": hard_tot,
+        "hard_misnamed_total": hard_tot,
+        "rate_total": round(hard_tot / max(n_tot, 1), 4),
         "crashes": crashes,
         "elapsed_s": round(elapsed_s, 1),
         "by_lab_part_a": by_lab_a,
         "by_source_part_b": by_src_b,
+        "by_family_part_b": by_fam_b,
         "top_confusions_a": top_confusions_a_str,
         "top_confusions_b": top_confusions_b_str,
+        "near_family_confusions_b": near_confusions_b_str,
     }
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Round 6 Sensitive DEV Unknown Gauge (>= 500 queries)")
+    ap = argparse.ArgumentParser(description="Round 6 DEV Unknown Gauge (545 queries)")
     ap.add_argument("--engine", choices=("axiom", "factory"), default="axiom")
     ap.add_argument("--cap-per-cell", type=int, default=10)
     ap.add_argument("--seed", type=int, default=1)
@@ -338,27 +418,35 @@ def main() -> None:
     )
     print(
         f"  Part A (hidden DEV lab x group, {res['cells_part_a']} cells): "
-        f"{res['wrong_part_a']}/{res['n_part_a']} = {res['rate_part_a']:.1%}"
+        f"hard_misnamed={res['wrong_part_a']}/{res['n_part_a']} ({res['rate_part_a']:.1%})"
     )
     print(
-        f"  Part B (external unused CC BY 4.0 OOD, {len(res['by_source_part_b'])} labs): "
-        f"{res['wrong_part_b']}/{res['n_part_b']} = {res['rate_part_b']:.1%}"
+        f"  Part B (external unused CC BY 4.0, {len(res['by_source_part_b'])} labs): "
+        f"hard_misnamed={res['hard_misnamed_part_b']}/{res['n_part_b']} ({res['rate_part_b']:.1%}) | "
+        f"near_family={res['near_family_part_b']}/{res['n_part_b']} | "
+        f"acceptable_correct={res['acceptable_correct_part_b']}/{res['n_part_b']}"
     )
     print(
-        f"  TOTAL misnamed unknowns: {res['wrong_total']}/{res['n_total']} = {res['rate_total']:.1%} "
-        f"| crashes={res['crashes']} | {res['elapsed_s']:.1f}s"
+        f"  TOTAL hard_misnamed: {res['hard_misnamed_total']}/{res['n_total']} ({res['rate_total']:.1%}) | "
+        f"near_family={res['near_family_part_b']} | acceptable_correct={res['acceptable_correct_part_b']} | "
+        f"crashes={res['crashes']} | {res['elapsed_s']:.1f}s"
     )
     if args.show_errors:
         print("  Part A by DEV lab:")
         for lab, v in res["by_lab_part_a"].items():
             print(f"    {lab[:44]:44s} {v['wrong']:3d}/{v['n']:3d} ({v['rate']:.1%})")
-        print("  Part B by external OOD source:")
-        for src, v in res["by_source_part_b"].items():
-            print(f"    {src:20s} {v['wrong']:3d}/{v['n']:3d} ({v['rate']:.1%})")
+        print("  Part B by family (hard / near_family / acceptable_correct):")
+        for fam, v in res["by_family_part_b"].items():
+            print(
+                f"    {fam:22s} hard={v['hard_misnamed']:2d}/{v['n']:2d} "
+                f"near={v['near_family']:2d} acc={v['acceptable_correct']:2d}"
+            )
         if res["top_confusions_a"]:
-            print("  Part A top confusions:", res["top_confusions_a"])
+            print("  Part A hard confusions:", res["top_confusions_a"])
         if res["top_confusions_b"]:
-            print("  Part B top confusions:", res["top_confusions_b"])
+            print("  Part B hard confusions:", res["top_confusions_b"])
+        if res["near_family_confusions_b"]:
+            print("  Part B near-family (gần họ):", res["near_family_confusions_b"])
     if args.out is not None:
         args.out.write_text(json.dumps(res, indent=2), encoding="utf-8")
 

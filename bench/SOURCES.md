@@ -1126,3 +1126,15 @@ All `9` sources below are strictly independent of `bench/unknowns.npz` (`4` arch
 | **Total** | **9 independent CC BY 4.0 Zenodo laboratories** | **`cc-by-4.0`** | **9 distinct non-catalogue OOD chemical families** | **75** | **All `< 0.992`** | **kept (`bench/unknown_dev_extra_ood.npz`)** |
 
 - **Audited & Excluded from Part B OOD:** `zen.21275038` (Hýsek et al., `cc-by-4.0`, "Fungal Skin as a Functional Surface Layer in Wood-Mycelium Hybrid Composites") — **excluded (`đã loại`)** because `15/15` spectra correlated `r = 0.976–0.990` with bundled `cellulose` / wood spectra (`innsbruck_viscose` / `Wood_Quercus faginea`), violating `bench/README.md` L106 wood-exclusion hygiene.
+
+### Round 6 Task A — Part B Label Policy & Closure of External Search for Missing Elastomers/Polymers
+
+- **Part B label policy (`bench/unknown_dev_extra_ood.npz`, fixed at 75 spectra):**
+  - `natural_lipid` (`zen.7064893`, 10 spectra): `cls="lipid_oil"`, `acceptable=("lipid_oil",)`. Plant operations need oil/fat recognition; `factory` identifying natural milk fat as `lipid_oil` is counted as `acceptable_correct` (not an error), while calling `vinylester` or any polymer (as `axiom` does on 10/10) is a hard misnaming.
+  - `thermoplastic_starch` (`zen.21415877`, 13 spectra): `cls=""`, `near_family=("cellulose",)`. Calling `cellulose` is reported separately as `near_family` ("gần họ"); calling a non-polysaccharide polymer is a hard misnaming.
+  - `legume_flour` (`zen.5075052`, 25 spectra): `cls=""`, `near_family=("cellulose", "protein")`.
+  - `chitosan` (`zen.15012049`, 2 spectra): `cls=""`, `near_family=("cellulose",)`.
+  - `honey_sugar` (9), `pyrolyzed_oil_salt` (9), `pharmaceutical_api` (4), `lignin` (2), `polyphenol` (1): strict OOD (`cls=""`, `acceptable=()`, `near_family=()`).
+- **External search closure (`POM`, `EVA`, `SBR`, `EPDM`, `CR`):**
+  - `dataverse.csuc.cat` skipped (egress/authentication blocked).
+  - External online search for `POM`, `EVA`, `SBR`, `EPDM`, and `CR` is **permanently closed**; the project owner will measure physical reference standards in-house (imported via `--add-reference`).

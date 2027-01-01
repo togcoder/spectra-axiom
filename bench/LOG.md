@@ -1449,3 +1449,32 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
 | `peak_constellation` | 19 (4.0%) | 26 (34.7%) | 45 (8.3%) | -3 | 27 (5.7%) | 10 (13.3%) | 37 (6.8%) | 0 | `axiom` DEV STAGE `3/3 -> 2/3` (RO `74.0% -> 68.3%`, com `75.6% -> 69.6%`, PE/PP `82% -> 70%`), `unknown` `2/171 -> 3/171` | **GIỮ — bảo vệ STAGE 3/3 (+5.7% RO) & `arena.py unknown` (+1 hidden)** |
 
 - **Step 2 Conclusion:** **`13/13` remaining safety gates and core mechanisms are strictly load-bearing (`0` removed).** Seven gates directly increase misnaming on the 545-query unknown gauge (`r3_required_band_veto +51`, `prune_single_lab_rules +34`, `r4_unknown_margin +12`, `r3_mahavar_subspace_ood +9`, `r3_asnorm_cohort +6`, `r3_unexplained_peak_veto +1/+3`, `r4_factory_fallback_vetting +7`), two protect `--cut` (`cut_climb_rlap`, `r4_cut_margin_guard`), one protects `factory` precision/recall (`r4_factory_decision_fix`), and the three Round 2 core engines (`ric_emsc`, `vim_residual_ood`, `peak_constellation`) each protect STAGE 3/3 and `arena.py unknown`.
+
+### Round 6 Task A — Part B Label Correction & Honest 3-Seed Sensitivity Audit (`545` Queries Fixed, No Expansion)
+
+- **Part B label & family policy correction (`bench/unknown_dev_extra_ood.npz` + `bench/unknown_dev_gauge.py`, exact `470 + 75 = 545` queries preserved; ZERO engine changes):**
+  - `natural_lipid` (10 spectra, `zen.7064893`): `cls="lipid_oil"`, `acceptable=("lipid_oil",)`. Calling `lipid_oil` (`factory`: `5/10`) is now scored as **`acceptable_correct`** (NOT an error — plant needs oil/fat recognition; engine was NOT tightened to suppress `lipid_oil`). Calling `vinylester` (`axiom`: `10/10`) remains a **real `hard_misnamed` error**.
+  - `thermoplastic_starch` (13 spectra, `zen.21415877`): `cls=""`, `near_family=("cellulose",)`. Calling `cellulose` (`factory`: `1/13` raw `cellulose_fiber/carbohydrate_starch_sugar`; `axiom`: `8/13`) is reported **separately as `near_family` ("gần họ")**, not lumped into `hard_misnamed`.
+  - Remaining 7 families audited transparently: `legume_flour` (25: `near_family=("cellulose","protein")`, 0/25 non-None on both engines), `chitosan` (2: `near_family=("cellulose",)`, `factory` 0/2, `axiom` 1/2 `styrenic` hard), `honey_sugar` (9: strict OOD, `factory` 0/9, `axiom` 2/9 `cellulose` hard), `pyrolyzed_oil_salt` (9: strict OOD, `factory` 2/9 hard [`mineral`, `cellulose`], `axiom` 4/9 hard [`3 mineral`, `1 cellulose`]), `pharmaceutical_api` (4: strict OOD, 0/4 both), `lignin` (2: strict OOD, `factory` 1/2 hard [`epoxy_phenolic+metal_carboxylate`], `axiom` 0/2), `polyphenol` (1: strict OOD, 1/1 `cellulose` hard both).
+- **3-Seed Sensitivity Check (`ALL ON` vs `SPECTRA_AXIOM_OFF=r3_unexplained_peak_veto`, Seeds 1, 2, 3, `N=545`):**
+
+| Engine | Seed | Mode | Part A Hard (470) | Part B Hard (75) | Part B Near-Family | Part B Acceptable | Total Hard (545) | Δ vs ALL ON | Per-Lab Delta Source | Crashes |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `factory` | 1 | ALL ON | 27 (5.7%) | 4 (5.3%) | 1 | 5 | **31 (5.7%)** | — | — | 0 |
+| `factory` | 1 | `OFF=r3_unexplained_peak_veto` | 30 (6.4%) | 4 (5.3%) | 1 | 5 | **34 (6.2%)** | **+3** | `kimmel_center` (`+3` carbonate) | 0 |
+| `factory` | 2 | ALL ON | 31 (6.6%) | 4 (5.3%) | 1 | 5 | **35 (6.4%)** | — | — | 0 |
+| `factory` | 2 | `OFF=r3_unexplained_peak_veto` | 34 (7.2%) | 4 (5.3%) | 1 | 5 | **38 (7.0%)** | **+3** | `kimmel_center` (`+3` carbonate) | 0 |
+| `factory` | 3 | ALL ON | 24 (5.1%) | 4 (5.3%) | 1 | 5 | **28 (5.1%)** | — | — | 0 |
+| `factory` | 3 | `OFF=r3_unexplained_peak_veto` | 28 (6.0%) | 4 (5.3%) | 1 | 5 | **32 (5.9%)** | **+4** | `kimmel_center` (`+3` carbonate), `julia, davidson` (`+1` styrenic->pvc) | 0 |
+| `axiom` | 1 | ALL ON | 22 (4.7%) | 18 (24.0%) | 8 | 0 | **40 (7.3%)** | — | — | 0 |
+| `axiom` | 1 | `OFF=r3_unexplained_peak_veto` | 23 (4.9%) | 18 (24.0%) | 8 | 0 | **41 (7.5%)** | **+1** | `julia, davidson` (`+1` styrenic->diene) | 0 |
+| `axiom` | 2 | ALL ON | 20 (4.3%) | 18 (24.0%) | 8 | 0 | **38 (7.0%)** | — | — | 0 |
+| `axiom` | 2 | `OFF=r3_unexplained_peak_veto` | 20 (4.3%) | 18 (24.0%) | 8 | 0 | **38 (7.0%)** | **+0** | none | 0 |
+| `axiom` | 3 | ALL ON | 26 (5.5%) | 18 (24.0%) | 8 | 0 | **44 (8.1%)** | — | — | 0 |
+| `axiom` | 3 | `OFF=r3_unexplained_peak_veto` | 28 (6.0%) | 18 (24.0%) | 8 | 0 | **46 (8.4%)** | **+2** | `julia, davidson` (`+2` styrenic->diene) | 0 |
+
+- **Honest Sensitivity Verdict: `chưa đủ nhạy`.** Step 1's earlier `"validated"` label is retracted. On `axiom`, Seed 2 shows **`+0`** delta and Seeds 1 & 3 show `+1` / `+2` strictly from one lab (`julia, davidson`), smaller than seed-to-seed spread (`38–44`). On `factory`, the `+3/+3/+4` delta comes primarily from the same 3 `kimmel_center` carbonate spectra across all 3 seeds (below seed spread `28–35`). Per owner directive, the gauge is kept fixed at `545` queries without further expansion.
+- **Verbatim `bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2` (BEFORE = AFTER, zero engine edits, `crashes=0`):**
+  - Seed 1: `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | out-of-scope named 0/75 | crashes 0 | common 62.2% | styrenic 98% | pvc 30% | diene 12% | cellulose 52% | STAGE 2/3`
+  - Seed 2: `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | out-of-scope named 0/75 | crashes 0 | common 62.4% | styrenic 98% | pvc 30% | diene 15% | cellulose 60% | STAGE 2/3`
+  - Seed 3: `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | out-of-scope named 0/75 | crashes 0 | common 62.0% | styrenic 92% | pvc 30% | diene 15% | cellulose 60% | STAGE 2/3`

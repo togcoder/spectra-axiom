@@ -210,3 +210,8 @@ spectra-axiom --download-library openspecy_nobaseline --confirm --dest ./optiona
 - `Rachel Kozloski` / `Kimmel Center`: no explicit commercial redistribution licence (**excluded**)
 - `Gicquel et al. 2024`: computed synthetic spectra (**excluded**)
 
+
+## Missing Reference Classes (`POM`, `EVA`, `SBR`, `EPDM`, `CR`) — Closed External Search
+
+- External online repository search for neat commercial `POM`, `EVA` (multi-%VA), `SBR`, `EPDM`, and `CR` reference spectra is **closed** (`dataverse.csuc.cat` skipped due to egress/auth block; no additional unembargoed commercially licensed numeric datasets free of benchmark lab overlap were available).
+- Physical reference standards for these five classes will be measured in-house and enrolled directly via `spectra-axiom --add-reference`.
