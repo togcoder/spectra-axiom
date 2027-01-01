@@ -1478,3 +1478,34 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
   - Seed 1: `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | out-of-scope named 0/75 | crashes 0 | common 62.2% | styrenic 98% | pvc 30% | diene 12% | cellulose 52% | STAGE 2/3`
   - Seed 2: `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | out-of-scope named 0/75 | crashes 0 | common 62.4% | styrenic 98% | pvc 30% | diene 15% | cellulose 60% | STAGE 2/3`
   - Seed 3: `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | out-of-scope named 0/75 | crashes 0 | common 62.0% | styrenic 92% | pvc 30% | diene 15% | cellulose 60% | STAGE 2/3`
+
+### Round 6 Task B — Engine Fix #1 (`--engine factory`): `r6_pvc_aromatic_guard` (Eliminates `styrenic -> pvc`)
+
+- **Root Cause (Vibrational Physics):** In `_check_group_physics("pvc")`, the low-wavenumber C–Cl window (`595–715 cm⁻¹`) overlaps polystyrene's strongest monosubstituted benzene ring out-of-plane bend at `698 cm⁻¹`. When `styrenic` is hidden from the library, `42/42` unique `styrenic -> pvc` errors across `5` DEV labs (`primpke`, `flopp`, `gicquel`, `julia, davidson`, `moore`) exhibit strong monosubstituted benzene OOP (`756 cm⁻¹`, `local_prom = 0.322–0.927`) + aromatic ring stretch (`1493 cm⁻¹`, `local_prom = 0.043–0.284`) with absent PVC `CH–Cl` wag (`1254 cm⁻¹`, `bmax <= 0.080`) and absent PVC `C–Cl` stretch (`615–638 cm⁻¹`, `local_prom <= 0.015`). In contrast, `10/10` true DEV PVC spectra have `756 cm⁻¹ <= 0.048` and `1493 cm⁻¹ <= 0.003`, and `16/16` shipped PVC references have `1254 cm⁻¹ >= 0.208`.
+- **Standalone Switch (`SPECTRA_AXIOM_OFF=r6_pvc_aromatic_guard`):** Added directly inside `_check_group_physics("pvc")` in `src/spectra_axiom/v5_identify.py` (never nested under `r3_*`/`r4_*`, never gated on `has_ood`): vetoes `pvc` when `obs756 and obs1493 and oop756 >= 0.18 and ar1493 >= 0.035 and ccl_1255 < 0.12 and ccl615 < 0.08`.
+- **Balanced 2-Half Cross-Lab Split (Documented Upfront):**
+  - **Half A (3 labs):** `primpke`, `flopp`, `kimmel_center` (`styrenic=202`, `pvc=5`, `diene=44`, `cellulose=22`, `OOD=7`).
+  - **Half B (4 labs):** `gicquel et al. 2024`, `moore institute for plastic pollution research`, `julia, davidson`, `rachel kozloski` (`styrenic=302`, `pvc=5`, `diene=87`, `cellulose=181`, `OOD=88`).
+- **Strict Nested 2-Half Cross-Lab CV (4-Point Physical Grid, Seeds 1, 2, 3):**
+  - Grid: `off`, `strict=(0.25, 0.060, 0.10)`, `mid=(0.18, 0.035, 0.12)`, `loose=(0.12, 0.025, 0.15)` (selecting the most conservative threshold minimizing hidden-`styrenic -> pvc` with `0` loss on true DEV PVC).
+  - **Fold 1 (Train Half A -> Frozen Eval Half B, Seeds 1–3):** Half A selects `mid` -> Held-out Half B `styrenic -> pvc`: `[10, 8, 7]` (mean `8.3`) **`-> [0, 0, 0]` (mean `0.0`)**; `styrenic -> ANY_wrong`: `[10, 9, 8] -> [0, 1, 1]`; true DEV PVC right: `2/5 -> 2/5` (`0` loss).
+  - **Fold 2 (Train Half B -> Frozen Eval Half A, Seeds 1–3):** Half B selects `mid` -> Held-out Half A `styrenic -> pvc`: `[3, 2, 1]` (mean `2.0`) **`-> [0, 0, 0]` (mean `0.0`)**; `styrenic -> ANY_wrong`: `[4, 3, 2] -> [1, 1, 1]`; true DEV PVC right: `1/5 -> 1/5` (`0` loss).
+- **3-Seed 545-Query Unknown Gauge (`--engine factory`, BEFORE vs AFTER):**
+
+| Seed | Mode | Part A Hard (470) | `styrenic -> pvc` | Part B Hard / Near / Acc (75) | Total Hard (545) | Δ Total | Crashes |
+|---:|---|---:|---:|---|---:|---:|---:|
+| 1 | BEFORE (`7a74833`) | 27 (5.7%) | 13 | 4 / 1 / 5 | 31 (5.7%) | — | 0 |
+| 1 | **AFTER (`r6_pvc_aromatic_guard`)** | **14 (3.0%)** | **0** | **4 / 1 / 5** | **18 (3.3%)** | **-13** | **0** |
+| 2 | BEFORE (`7a74833`) | 31 (6.6%) | 10 | 4 / 1 / 5 | 35 (6.4%) | — | 0 |
+| 2 | **AFTER (`r6_pvc_aromatic_guard`)** | **21 (4.5%)** | **0** | **4 / 1 / 5** | **25 (4.6%)** | **-10** | **0** |
+| 3 | BEFORE (`7a74833`) | 24 (5.1%) | 8 | 4 / 1 / 5 | 28 (5.1%) | — | 0 |
+| 3 | **AFTER (`r6_pvc_aromatic_guard`)** | **16 (3.4%)** | **0** | **4 / 1 / 5** | **20 (3.7%)** | **-8** | **0** |
+
+- **Verbatim `bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2` (BEFORE vs AFTER, `crashes=0`):**
+  - Seed 1 BEFORE: `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | OOD 0/75 | crashes 0 | common 62.2% | pvc 30% | styrenic 98% | diene 12% | cellulose 52% | STAGE 2/3`
+  - Seed 1 AFTER:  `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | OOD 0/75 | crashes 0 | common 62.2% | pvc 30% | styrenic 98% | diene 12% | cellulose 52% | STAGE 2/3`
+  - Seed 2 BEFORE: `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | OOD 0/75 | crashes 0 | common 62.4% | pvc 30% | styrenic 98% | diene 15% | cellulose 60% | STAGE 2/3`
+  - Seed 2 AFTER:  `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | OOD 0/75 | crashes 0 | common 62.4% | pvc 30% | styrenic 98% | diene 15% | cellulose 60% | STAGE 2/3`
+  - Seed 3 BEFORE: `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | pvc 30% | styrenic 92% | diene 15% | cellulose 60% | STAGE 2/3`
+  - Seed 3 AFTER:  `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | pvc 30% | styrenic 92% | diene 15% | cellulose 60% | STAGE 2/3`
+- **Non-Regression & Invariants:** `axiom` DEV Seed 1 `STAGE 3/3` (`right overall 74.0%`, `prec 97.5%`, `OOD 0/75`, `pvc 50%`, `crashes 0`); `--cut` `KIT GATE passed` (`prec 98.4%`, `OOD 0/75`, `crashes 0`); `unknown` `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`; `report` `0 / 0 | REPORT GATE passed`; `has_ood=False` vs `True` exact equivalence **`92/92`**.

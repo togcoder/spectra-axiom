@@ -854,6 +854,18 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "pvc_no_characteristic_bands"
         if use_r4_unk and obs_co and obs_ch and co_est >= 0.75 and ch_str < 0.18:
             return False, "pvc_veto_ester_no_ch"
+        if not is_feature_off("r6_pvc_aromatic_guard"):
+            # Aliphatic PVC lacks the monosubstituted benzene OOP (756 cm-1) + ring stretch (1493 cm-1)
+            # doublet when its own CH-Cl wag (1254 cm-1) and C-Cl stretch (615-638 cm-1) are absent.
+            oop756_pvc, obs756_pvc = local_band_peak_prom(wn, bc, valid, scale, 740.0, 774.0, 718.0, 805.0)
+            ar1493_pvc, obs1493_pvc = local_band_peak_prom(wn, bc, valid, scale, 1480.0, 1506.0, 1458.0, 1530.0)
+            ccl615_pvc, _ = local_band_peak_prom(wn, bc, valid, scale, 600.0, 648.0, 575.0, 670.0)
+            if (
+                obs756_pvc and obs1493_pvc
+                and oop756_pvc >= 0.18 and ar1493_pvc >= 0.035
+                and ccl_1255 < 0.12 and ccl615_pvc < 0.08
+            ):
+                return False, "pvc_veto_monosub_aromatic"
 
     elif group == "pu":
         if amide1 < 0.10 and co_all < 0.15:
