@@ -196,6 +196,31 @@ def reset() -> None:
     _clear_all_v5_caches()
 
 
+
+def _r5_data_dir(base_npz_path: Path) -> Path:
+    return base_npz_path.parent / "r5_data"
+
+
+def _active_r5_data_files(base_npz_path: Path) -> list[tuple[str, Path, int, int]]:
+    """Return active toggleable Round 5 data overlay files: (short_id, path, size, mtime_ns)."""
+    if base_npz_path.name != DEFAULT_LIBRARY_FILENAME or is_feature_off("r5_data"):
+        return []
+    d = _r5_data_dir(base_npz_path)
+    if not d.is_dir():
+        return []
+    out: list[tuple[str, Path, int, int]] = []
+    for f in sorted(d.glob("*.npz")):
+        sid = f.stem.lower()
+        if is_feature_off(f"r5_data_{sid}"):
+            continue
+        try:
+            st = f.stat()
+            out.append((sid, f, int(st.st_size), int(st.st_mtime_ns)))
+        except OSError:
+            continue
+    return out
+
+
 def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") -> ReferenceLibrary:
     """Load a compact `.npz` reference library from disk."""
     p = Path(path)
@@ -227,6 +252,7 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
     off_cs = is_feature_off("r3_factory_coreset")
     off_r5_exp = is_feature_off("r5_sources_expansion")
     off_r5_cs = is_feature_off("r5_sources_coreset")
+    use_r5_data = False
     if batch_tag is not None and off_exp:
         keep &= batch_tag == "r2_base"
     elif off_r5_cs:
@@ -237,8 +263,35 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
             keep &= batch_tag != "r5_new"
     elif coreset_keep_r5 is not None and not off_r5_exp:
         keep &= coreset_keep_r5
+        use_r5_data = True
     elif coreset_keep is not None:
         keep &= coreset_keep
+
+    ov_files = _active_r5_data_files(p) if use_r5_data else []
+    ov_specs: list[np.ndarray] = []
+    ov_groups: list[np.ndarray] = []
+    ov_mcls: list[np.ndarray] = []
+    ov_sids: list[np.ndarray] = []
+    ov_names: list[np.ndarray] = []
+    ov_tag_parts: list[str] = []
+    for ov_sid, ov_path, ov_sz, ov_mt in ov_files:
+        with np.load(ov_path, allow_pickle=False) as od:
+            ov_s = np.asarray(od["spectra"], dtype=np.float32)
+            ov_g = np.asarray(od["group"], dtype=str)
+            ov_m = np.asarray(od["material_class"], dtype=str)
+            ov_src = np.asarray(od["source_id"], dtype=str)
+            ov_nm = np.asarray(od["spectrum_name"], dtype=str)
+            ov_rep = np.asarray(od["replaces_indices"], dtype=np.int64)
+        if ov_s.ndim != 2 or ov_s.shape[0] != wn.size or ov_s.shape[1] != ov_g.size:
+            raise ValueError(f"Overlay {ov_path} shape mismatch: {ov_s.shape} vs wn={wn.shape}")
+        if ov_rep.size:
+            keep[ov_rep] = False
+        ov_specs.append(ov_s)
+        ov_groups.append(ov_g)
+        ov_mcls.append(ov_m)
+        ov_sids.append(ov_src)
+        ov_names.append(ov_nm)
+        ov_tag_parts.append(f"{ov_sid}:{ov_sz}:{ov_mt}")
 
     if not np.all(keep):
         spectra = np.ascontiguousarray(spectra[:, keep])
@@ -249,7 +302,17 @@ def load_library_npz(path: str | Path, *, origin: str = "shipped_commercial") ->
         if spectrum_name is not None:
             spectrum_name = spectrum_name[keep]
 
-    flag_tag = f"exp={int(not off_exp)}:cs={int(not off_cs)}:r5exp={int(not off_r5_exp)}:r5cs={int(not off_r5_cs)}"
+    if ov_specs:
+        spectra = np.ascontiguousarray(np.concatenate([spectra, *ov_specs], axis=1), dtype=np.float32)
+        group = np.concatenate([group, *ov_groups]).astype(str)
+        material_class = np.concatenate([material_class, *ov_mcls]).astype(str)
+        if source_id is not None:
+            source_id = np.concatenate([source_id, *ov_sids]).astype(str)
+        if spectrum_name is not None:
+            spectrum_name = np.concatenate([spectrum_name, *ov_names]).astype(str)
+
+    ov_sig = ",".join(ov_tag_parts)
+    flag_tag = f"exp={int(not off_exp)}:cs={int(not off_cs)}:r5exp={int(not off_r5_exp)}:r5cs={int(not off_r5_cs)}:r5data={ov_sig}"
     key = int(zlib.crc32(f"{p.resolve()}:{st.st_size}:{st.st_mtime_ns}:{flag_tag}".encode("utf-8")) & 0x7FFFFFFF)
     if key == 0:
         key = 1
@@ -386,12 +449,21 @@ def get_active_library(instrument: str | None = None) -> Any:
         st = p.stat()
         p_sig = (str(p.resolve()), int(st.st_size), int(st.st_mtime_ns))
 
+    r5_data_sig = tuple(
+        (sid, sz, mt)
+        for sid, _, sz, mt in (
+            _active_r5_data_files(p)
+            if (not off_shipped and p.is_file() and not off_exp and not off_cs and not off_r5_exp and not off_r5_cs)
+            else []
+        )
+    )
     sig = (
         p_sig,
         int(off_exp),
         int(off_cs),
         int(off_r5_exp),
         int(off_r5_cs),
+        r5_data_sig,
         int(off_user),
         u_sig,
         active_inst.lower(),

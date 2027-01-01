@@ -1062,3 +1062,14 @@ After exhaustive direct upstream landing-page and raw-file verification across a
 - **`SBR` (styrene-butadiene rubber): `còn thiếu`** (`0` bundled spectra).
 - **`EPDM` (ethylene-propylene-diene monomer rubber): `còn thiếu`** (`0` bundled spectra).
 - **`CR` (polychloroprene / Neoprene rubber): `còn thiếu`** (`0` bundled spectra).
+
+
+---
+
+## Round 5 Step 3 — Modular Commercial Data Expansion (`round5/merged`)
+
+### Source 1 (`gh.fastex_kcl`, toggleable via `SPECTRA_AXIOM_OFF=r5_data_gh_fastex_kcl`)
+
+| Link (Exact Upstream URL Opened) | Date Read | Field | What Was Opened | Verbatim Upstream Licence | Spectra / Polymer Groups | Status & Exact Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| https://github.com/reeha-parkar/FasTEX-KCL (`LICENSE` & `raw_csv_data/`; DOI `10.17632/rx3fjgz96x.3`, `PMC12955583`) | 2026-12-31 | Textile Fibre Diamond ATR-FTIR (King's College London) | Full GitHub repository (`LICENSE`, `raw_csv_data/` 168 CSVs: 27 polyamide, 41 cellulose, 14 PAN acrylic) | GitHub `LICENSE`: `MIT License`; data article `PMC12955583`: `CC BY 4.0` | `22/27` Nylon polyamide passed library-internal nearest-neighbor consistency + physics mask (`max_arena_r=0.9333 < 0.992`); `12` medoid-KS selected into `r5_data/gh_fastex_kcl.npz` (replaces `zen.11393021` [d1=0.984/0.991] + `10` d1-duplicate olefin/styrenic/polyester rows); `14/14` Acrylic excluded (C≡N 2243 cm⁻¹ PAN, not PMMA); FasTEX cellulose excluded (`16/41` matched OOD/non-cellulose in bundled library) | **kept (`gh.fastex_kcl`: 12 active `polyamide`, DEV factory 3-seed RO `63.77% -> 64.30%`, `polyamide 71.3% -> 80.0%`, `OOD 0/75`)** |

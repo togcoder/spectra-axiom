@@ -1365,3 +1365,22 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **Cleanup & Verification:**
   - All 5 non-generalizing `r5_weak_*` rules (`_compute_clean_ood_mask`, `_is_aromatic_mdi_urethane`, `is_ood_clean`, silicate bend/fusion, weathered ViM, F2-only copolymer override) removed cleanly from `v5_identify.py`, `_cross_domain_scoring.py`, `v5_bridge.py`, and `unmix.py` while retaining all `round5/simplify` refactorings and Step (1)'s user-enrolled shortcut guard.
   - Full `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **202 passed, 0 failed** (including untouched `tests/test_r3_library.py`, `tests/test_r5_sources.py`, `tests/test_round2_app_wiring.py`).
+
+
+### Round 5 Step 3 — Source 1: `gh.fastex_kcl` (Commercial Nylon ATR-FTIR, Toggleable via `SPECTRA_AXIOM_OFF=r5_data_gh_fastex_kcl`)
+
+- **Architecture:** Modular per-source commercial overlays under `src/spectra_axiom/data/r5_data/<short_id>.npz` applied cleanly on the default active R5 coreset in `src/spectra_axiom/library.py` (`shippable_library.npz` untouched; `510` active spectra across `43` active sources preserved in every ON/OFF state; `SPECTRA_AXIOM_OFF=r5_data_gh_fastex_kcl` or `r5_data` restores exact `32d145e` baseline).
+- **Provenance & Audit:** `https://github.com/reeha-parkar/FasTEX-KCL` (`MIT License` / `CC BY 4.0`, Parkar et al., King's College London; PerkinElmer Frontier diamond ATR-FTIR `550–4000 cm⁻¹`). `22/27` Nylon polyamide scans passed library-internal nearest-neighbor consistency (`4` Aramid + `1` protein-like scan excluded; `14/14` Acrylic excluded as PAN `2243 cm⁻¹`; FasTEX cellulose excluded as dyed/blended textiles). `12` unsupervised medoid-KS Nylon spectra selected (`12/12` `_vectorized_lib_physics_mask`, `max_arena_r = 0.9333 < 0.992` vs all `43,569` arena spectra), swapping out `zen.11393021` (`d1 = 0.9837/0.9906`) + `10` highest-`d1`-redundancy olefin/styrenic/polyester rows.
+- **Official 3-Seed DEV `factory` Verification (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`):**
+
+| Seed | Mode | Answered | Right when Answered (Lab Boot Low) | Right Overall | Common | Polyamide Right | OOD | Stage |
+|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | OFF (`r5_data_gh_fastex_kcl`) | 64.2% | 98.5% (97.4%) | 63.3% | 61.6% | 70% | 0/75 | STAGE 2/3 |
+| 1 | **ON (`gh.fastex_kcl`)** | **64.8%** | **98.5% (97.5%)** | **63.8% (+0.5)** | **62.0% (+0.4)** | **78% (+8)** | **0/75** | STAGE 2/3 |
+| 2 | OFF (`r5_data_gh_fastex_kcl`) | 65.5% | 97.9% (96.3%) | 64.2% | 61.9% | 72% | 0/75 | STAGE 2/3 |
+| 2 | **ON (`gh.fastex_kcl`)** | **66.1%** | **98.0% (96.4%)** | **64.7% (+0.5)** | **62.4% (+0.5)** | **82% (+10)** | **0/75** | STAGE 2/3 |
+| 3 | OFF (`r5_data_gh_fastex_kcl`) | 64.4% | 99.1% (98.5%) | 63.8% | 61.5% | 72% | 0/75 | STAGE 2/3 |
+| 3 | **ON (`gh.fastex_kcl`)** | **64.9%** | **99.1% (98.5%)** | **64.4% (+0.6)** | **62.0% (+0.5)** | **80% (+8)** | **0/75** | STAGE 2/3 |
+| **Mean** | **ON vs OFF** | **65.3% (+0.6)** | **98.5% (+0.0)** | **64.3% (+0.53)** | **62.1% (+0.47)** | **80.0% (+8.7)** | **0/75** | **kept** |
+
+- **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
