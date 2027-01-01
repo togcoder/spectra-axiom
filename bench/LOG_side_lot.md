@@ -1252,3 +1252,326 @@ arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
   common plant materials right 62.2%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
 ```
 - **Honest Catch Caveat:** On the 10-material DEV split, both `golden_lot` and `golden_lot_irls` cleanly pass the FPR gate (`4.3%` Macro / `4.0%` Micro <= `5.0%`, 4× lower than `baseline_pca_t2q`'s `16.2% / 17.8%`) and the Naming Precision gate (`92.9%` / `92.3%` >= `90.0%`, with `0` PTFE mislabels on wood coatings and `0` `QC_CORRELATION_FAIL` FPs). MacroCatch (`64.1%`) / MicroCatch (`56.6%`) remains below `80.0%` due to physical cross-lot overlap on water-dominated orange juice (`1.6%`, even `baseline_pca_t2q` reaches only `8.5%`), fruit puree (`36.2%`), PVC tape (`45.4%`), fresh meat (`50.0%`), and asphalt aging (`53.6%`). Nominal `alpha` was intentionally NOT tuned to chase DEV Catch.
+
+---
+
+## BIÊN BẢN KIỂM TRA ĐỘC LẬP — ROUND 6 TRACK 4 (`side/lot`)
+
+- **Vai trò:** KIỂM TRA (Independent Round 6 Auditor — chỉ đọc, không sửa mã nguồn, không commit/push)
+- **Repository & nhánh:** `https://github.com/togcoder/spectra-axiom` — nhánh `side/lot`
+- **Thư mục clone mới:** `/home/sandbox/side_lot_r6_audit`
+- **Commit kiểm toán (`HEAD`):** `f7b667658ef38f9be72370bf96f801fd1cf27754` (`f7b6676`)
+- **Commit gốc Round 6 (`origin/round6/base`):** `round6/base` (merge vào `side/lot` tại `3a37f8a`, khóa ứng viên tại `d62dc1e`, đóng băng harness tại `d1e1582`)
+
+---
+
+## PHÁN QUYẾT THẨM QUYỀN (AUTHORITATIVE VERDICT)
+
+> **CHƯA ĐẠT, hiện HELD-OUT `golden_lot` đạt MacroFPR = `17.0%` (`17.03%`) / MicroFPR = `16.1%` (`16.13%`, `10/62`), MacroCatch = `34.0%` (`33.99%`) / MicroCatch = `39.3%` (`39.31%`, `68/173`), Change-Naming Precision = `73.3%` (`73.33%`, `33/45` đúng, `23` abstained) — và `golden_lot_irls` đạt cùng FPR `17.0%/16.1%`, Catch `34.0%/39.3%`, Naming `70.0%` (`28/40`); trên DEV `golden_lot` cũng có MacroCatch = `64.1%` (`64.11%`) / MicroCatch = `56.6%` (`56.62%`, `1248/2204`); đồng thời vẫn còn sót chuỗi UI quảng bá "So sánh Lô / Kiểm toán Trôi lô / Lot Comparison / Batch-Drift Audit" trong `src/spectra_axiom/ui/i18n.js` và lỗi dán trùng trường trên `SubtractionReport` làm thiếu 4 trường manual-only trên `MultiSubtractionReport`; cần trên HELD-OUT và DEV đạt đồng thời Unseen-Good FPR `<= 5.0%` (Macro & Micro), Real-Change Catch `>= 80.0%` (Macro & Micro, cùng mức liều nhỏ nhất bắt `>= 80%` vượt trội `baseline_pca_t2q` tại FPR đạt chuẩn), Change-Naming Precision `>= 90.0%`, và sửa triệt để các điểm sót của hợp đồng chỉ-so-sánh-thủ-công trên `lab_tools` (`ui/i18n.js`, `MultiSubtractionReport`, `i18n.py`).**
+
+---
+
+## BẢNG TỔNG HỢP ĐÁNH GIÁ 8 CỔNG (GATES — `bench/SIDE.md` & `bench/ROUND6.md` §4)
+
+| # | Tiêu chí / Cổng kiểm tra | Yêu cầu | Kết quả đo thực tế (Verbatim) | Trạng thái |
+|---|---|---|---|---|
+| 1 | **Bộ HELD-OUT mới khóa trước khi sửa mã** | `>= 4` lab chưa từng thấy, ưu tiên công nghiệp, 0 trùng lab/nhóm/mẫu, 0 lab EXAM cấm, toàn bộ SHA-256 khớp, harness đóng băng trước khi sửa `src/` | 5 vật liệu / 4 lab công nghiệp chưa thấy (`Kuancai`, `CNR-SCITEC`, `Poznań UT`, `Radom CPS`), 0 trùng với 6 lab DEV & 0 lab EXAM, 16/16 file khớp SHA-256; `git diff d1e1582..HEAD -- bench/side_lot.py` = `0` dòng; `git diff d62dc1e..d1e1582 -- src/` = `0` dòng | **ĐẠT** |
+| 2 | **Unseen-Good FPR `<= 5.0%`** | Macro & Micro `<= 5.0%` (HELD-OUT & DEV) | **DEV `golden_lot`:** Macro `4.3%` (`4.32%`), Micro `4.0%` (`4.04%`, `41/1014`) — Đạt DEV.<br>**HELD-OUT `golden_lot`:** Macro **`17.0%`** (`17.03%`), Micro **`16.1%`** (`16.13%`, `10/62`) — **Vượt ngưỡng >3×** (toàn bộ 10 FP là `QC_Q_RESIDUAL_FAIL`). | **CHƯA ĐẠT** |
+| 3 | **Real-Change Catch `>= 80.0%`** | Macro & Micro `>= 80.0%` (HELD-OUT & DEV) + báo cáo liều nhỏ nhất bắt `>= 80%` | **DEV `golden_lot`:** Macro **`64.1%`** (`64.11%`), Micro **`56.6%`** (`56.62%`, `1248/2204`).<br>**HELD-OUT `golden_lot`:** Macro **`34.0%`** (`33.99%`), Micro **`39.3%`** (`39.31%`, `68/173`); `LowDose>=80%`: `Tung_day0`, `28d`, `167h` (không đơn điệu), `step_15`, `None (<80%)`. | **CHƯA ĐẠT** |
+| 4 | **Change-Naming Precision `>= 90.0%`** | `>= 90.0%` (HELD-OUT & DEV); không biết thì abstention trung thực | **DEV:** `golden_lot` `92.9%` (`922/992`, `256` abst), `golden_lot_irls` `92.3%` (`929/1007`, `241` abst) — Đạt DEV.<br>**HELD-OUT:** `golden_lot` **`73.3%`** (`33/45`, `23` abst), `golden_lot_irls` **`70.0%`** (`28/40`, `28` abst) — **Thất bại trên HELD-OUT**. | **CHƯA ĐẠT** |
+| 5 | **Vượt hoặc cải thiện so với `baseline_pca_t2q`** | Cải thiện thực chất trên HELD-OUT & DEV (không thua `baseline_pca_t2q` hoặc `baseline_corr`) | **FPR:** `golden_lot` thắng `baseline_pca_t2q` rõ (`17.0%/16.1%` vs `76.9%/59.7%` HELD-OUT; `4.3%/4.0%` vs `16.2%/17.8%` DEV), nhưng **thua `baseline_corr` về FPR trên HELD-OUT** (`17.0%/16.1%` vs `13.0%/11.3%`).<br>**Catch:** `golden_lot` **thua sâu `baseline_pca_t2q`** trên HELD-OUT (`34.0%/39.3%` vs `84.6%/84.4%`, kém `-50.6 / -45.1` điểm %) và trên DEV (`64.1%/56.6%` vs `79.3%/74.2%`). Không đạt điểm vận hành tốt (`FPR <= 5%` & `Catch >= 80%`). | **CHƯA ĐẠT** |
+| 6 | **Bỏ sàn `0.80`, đơn giản hóa PCA T²+Q, hợp đồng manual-only `lab_tools`** | Xóa sàn tương quan `0.80` / lớp chồng thừa; `lab_tools` compare & subtract nói rõ chỉ so thủ công 1-với-1, KHÔNG kết luận lô trên API/CLI/UI/báo cáo | `golden_lot.py` bỏ sạch sàn `0.80` (`QC_CORRELATION_FAIL`), bỏ lớp chồng thừa (`-524` net LOC: `1750 -> 1226`).<br>**Còn sót ở `lab_tools` manual-only:** (a) `src/spectra_axiom/ui/i18n.js` chưa sửa, tab Compare vẫn hiển thị *"So sánh Lô A vs B / Kiểm toán Trôi lô / Lot Comparison / Batch-Drift Audit / Test Lot / Golden Ref"* ở cả 4 ngôn ngữ; (b) `MultiSubtractionReport` thiếu 4 trường `manual_comparison_only/lot_qc_applicable/scope_notice_*` do dán lặp 2 lần vào `SubtractionReport` (trái với `LOG_side_lot.md`); (c) `r8d.cmp.sec1` vẫn ghi *"Kết luận ... / Verdict"*. | **CHƯA ĐẠT (còn sót UI & dataclass)** |
+| 7 | **`pytest` & `arena.py --engine factory --split dev`** | `pytest` pass 100%; `arena.py` `crashes == 0`, không tụt điểm so với `d62dc1e` | Native core C11 build sạch (`89K`); `pytest`: **`238 passed in 92.58s`** (`0 failed`); `arena.py identify --engine factory --split dev`: khớp tuyệt đối 100% với baseline `d62dc1e` (`answered 65.0%`, `right when answered 98.5%`, `right overall 64.0%`, `balanced 56.5%`, `out-of-scope named 0/75`, `crashes 0`). | **ĐẠT** |
+| 8 | **Kiểm toán diff chống gian lận / rò rỉ** | Không hardcode tên chất/tên file/tên lab/độ dài mảng/lưới số sóng riêng cho dataset; không chạm file khóa | Đọc toàn bộ `git diff d1e1582..f7b6676` (2295 dòng, 11 file) + kiểm tra toàn bộ thay đổi từ `origin/round6/base..HEAD` (12 file). **0 dấu hiệu gian lận, rò rỉ hay sửa file khóa.** | **ĐẠT** |
+
+---
+
+## BƯỚC 1: CLONE MỚI & KIỂM TRA PHẠM VI / TÍNH BẤT BIẾN GIT
+
+1. **Lệnh clone:** `git clone --branch side/lot https://github.com/togcoder/spectra-axiom.git /home/sandbox/side_lot_r6_audit`
+2. **`git rev-parse HEAD`:** `f7b667658ef38f9be72370bf96f801fd1cf27754` (khớp `f7b6676...`).
+3. **Danh sách toàn bộ file sửa đổi trong `git diff --name-only origin/round6/base..HEAD` (12 file):**
+   - `bench/LOG_side_lot.md`
+   - `bench/side_lot.py`
+   - `src/spectra_axiom/agent_protocol.py`
+   - `src/spectra_axiom/cli.py`
+   - `src/spectra_axiom/golden_lot.py`
+   - `src/spectra_axiom/gui_app.py`
+   - `src/spectra_axiom/i18n.py`
+   - `src/spectra_axiom/lab_tools.py`
+   - `src/spectra_axiom/report_8d.py`
+   - `src/spectra_axiom/ui/app.js`
+   - `src/spectra_axiom/ui/index.html`
+   - `tests/test_side_lot.py`
+   - **Kiểm tra file khóa:** `0` file khóa bị chạm (`bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`, `bench/LOG.md`, `v5_identify.py`, `v5_bridge.py`, `v5_mix.py`, `user_references.py`, `opus_io.py`, `vendor_io.py`, `quant_assay.py`, `library.py`, `unmix.py`, các thư viện `.npz` đóng gói đều nguyên vẹn).
+4. **Đóng băng harness trước khi sửa `src/`:**
+   - `git diff d1e1582..HEAD -- bench/side_lot.py | wc -l` = **`0`** (100% trống).
+   - `git diff d62dc1e..d1e1582 -- src/ | wc -l` = **`0`** (100% trống).
+5. **Tệp dữ liệu phổ commit thêm trong `origin/round6/base..HEAD`:**
+   - `git diff --name-status origin/round6/base..HEAD | grep -iE '\.(csv|tsv|jdx|spa|dpt|zip|npz)$'` = **`NONE` (`0` tệp)**.
+6. **Trạng thái git sau toàn bộ kiểm toán:** `git status --short` = `CLEAN` (không chỉnh sửa bất kỳ tệp nào trong repo).
+
+---
+
+## BƯỚC 2: KIỂM TOÁN TOÀN BỘ DIFF CHỐNG GIAN LẬN & TUÂN THỦ THIẾT KẾ (`d1e1582..f7b6676`)
+
+Thống kê diff `d1e1582..f7b6676`: **11 files changed, 657 insertions(+), 871 deletions(-)** (giảm ròng `-214` dòng toàn nhánh; riêng `src/spectra_axiom/golden_lot.py` giảm từ `1750` xuống `1226` dòng, xóa ròng **`-524` LOC**).
+
+### 2.1. Chống gian lận & rò rỉ dữ liệu
+- Đã kiểm tra toàn bộ từng hunk trong `golden_lot.py`, `lab_tools.py`, `cli.py`, `gui_app.py`, `ui/index.html`, `ui/app.js`, `agent_protocol.py`, `report_8d.py`, `i18n.py`, `tests/test_side_lot.py`.
+- **Kết quả: SẠCH (PASS).** Không có tên dataset, tên vật liệu cụ thể theo bộ dữ liệu, tên lab, tên file, độ dài mảng hay nhánh rẽ ẩn nào. Mọi dải số sóng trong `_clue_for_peak` (bao gồm siết quy tắc `fluoropolymer_ptfe` yêu cầu cặp CF₂ `1140–1170` + `1195–1235` + `615–650` wag đồng thời không có C–H `2842–2970` và O–H rộng `3180–3580`) đều là phổ học Mid-IR tổng quát.
+
+### 2.2. Đơn giản hóa PCA T²+Q với ngưỡng kiểm định chéo & xóa sàn cứng `0.80`
+- **Kết quả: ĐẠT THIẾT KẾ.**
+  - Đã xóa toàn bộ lớp chồng thừa: `dual_domain` (`d2_fingerprint` / `aqueous_window`), `_is_aqueous_matrix`, `_sg_d2_fingerprint`, `_local_aqueous_emsc`, `_fit_aqueous_window`, `_calibrate_dual_domain`, `_emsc_project`, `_emsc_project_irls`, `_robust_trimmed_upper_limit`, `P_nuis` linear nuisance projection, `QC_CONTACT_PRESSURE_DRIFT`, và cổng GLRT cạnh tranh pass/fail.
+  - Thay bằng bộ phát hiện 2 phép kiểm **CV-PCA `T² + Q`** (`detector="CV_PCA_T2_Q"`): `k = min(max_components=3, n-2, rank)`, `alpha_each = alpha / 2` (`0.01` mỗi phép với `alpha = 0.02`), phân cụm Ward LOCO chỉ khi `silhouette >= 0.70` (ngược lại rơi về LOO), giới hạn `Q` theo xấp xỉ Box (1954) `χ²` trên ma trận hiệp phương sai phần dư OOF `E_oof^T E_oof / n`, giới hạn `T²` bằng `max(Tracy-Young-Mason F, χ² khớp mô-men trên OOF T²)`.
+  - Xóa hoàn toàn sàn cứng `0.80` (`max(0.80, ...)` và `QC_CORRELATION_FAIL` không còn xuất hiện trong logic pass/fail; `pearson_r` và `min_pearson_r` thuần thông tin).
+  - Lớp gọi tên thay đổi (`_matched_filter_glrt` + `_clue_for_peak`) chỉ chạy để giải thích (`localized_anomalies`), tuyệt đối không tự kích `fail_flags` hay `warn_flags`. `golden_lot_irls` (`use_irls_emsc=True`) dùng chung đúng bộ phát hiện `T² + Q` và chỉ dùng `_irls_pca_residual` cho phần giải thích.
+
+### 2.3. Kiểm toán hợp đồng chỉ-so-sánh-thủ-công 1-với-1 cho `lab_tools` — CÁC ĐIỂM CÒN SÓT (PHÁT HIỆN THỰC TẾ)
+Mặc dù đã thêm cảnh báo manual-only ở `SubtractionReport`, `ComparisonReport`, `cli.py`, `gui_app.py`, `agent_protocol.py`, `report_8d.py`, và 2 banner hậu-kết-quả trong `ui/index.html` / `ui/app.js`, kiểm toán toàn văn phát hiện **3 điểm sót rõ ràng**:
+1. **Lỗi dán trùng trường trong `src/spectra_axiom/lab_tools.py` (dòng 222–225 và 236–239) khiến `MultiSubtractionReport` THIẾU trường manual-only:**
+   - Trong `SubtractionReport`, bốn trường `manual_comparison_only`, `lot_qc_applicable`, `scope_notice_vi`, `scope_notice_en` bị khai báo **lặp lại 2 lần** (dòng 222–225 và dòng 236–239).
+   - Trong khi đó `MultiSubtractionReport` (dòng 487–500) **không có** bất kỳ trường nào trong 4 trường trên — mâu thuẫn trực tiếp với tuyên bố trong `bench/LOG_side_lot.md` dòng 1134 (*"Added `manual_comparison_only: bool = True`, `lot_qc_applicable: bool = False`, `scope_notice_vi`, `scope_notice_en` to `SubtractionReport`, `MultiSubtractionReport`, and `ComparisonReport`"*).
+2. **`src/spectra_axiom/ui/i18n.js` KHÔNG ĐƯỢC SỬA — Giao diện tab So sánh vẫn gọi là "So sánh Lô / Kiểm toán Trôi lô / Test Lot / Golden Ref":**
+   - `ui/i18n.js` dòng 119–122 (VI): `cmpTitle: 'So sánh Lô A vs B & Phân tầng Chiều sâu...'`, `cmpDesc: '... và Kiểm toán Trôi lô...'`, `cmpLblA: 'Mẫu A (Lô kiểm tra / Ge lớp mặt)'`, `cmpLblB: 'Mẫu B (Mẫu chuẩn / Diamond lớp sâu)'`.
+   - `ui/i18n.js` dòng 268–271 (EN): `cmpTitle: 'Lot Comparison A vs B & ...'`, `cmpDesc: '... and Batch-Drift Audit...'`, `cmpLblA: 'Sample A (Test Lot / Ge Surface)'`, `cmpLblB: 'Sample B (Golden Ref / Diamond Bulk)'`.
+   - Tương tự ở tiếng Nhật (`ロット比較`, dòng 417–420) và tiếng Trung (`批次对比`, `待检批次`, `黄金标准`, dòng 566–569).
+   - Banner `cmpScopeBanner` / `subScopeBanner` trong `ui/index.html` nằm trong `cmpResultPanel` / `subResultPanel` (chỉ hiện *sau khi* bấm chạy), nên trước khi chạy người dùng vẫn thấy lời mời kiểm lô / kiểm toán trôi lô.
+3. **Từ ngữ tồn dư nhẹ:**
+   - `src/spectra_axiom/i18n.py` dòng 251: `r8d.cmp.sec1` vẫn ghi `"1. Kết luận So sánh Công thức / Phân tầng Chiều sâu"` / `"1. Formula Comparison & Depth Stratigraphy Verdict"` (dùng từ "Kết luận" / "Verdict").
+   - `src/spectra_axiom/lab_tools.py` dòng 739: docstring `compare_spectra` vẫn ghi `"Compare two company spectra (batch QC, ...)"`. (Trường enum nội bộ `ComparisonReport.verdict = "BATCH_DRIFT_WARNING"` được giữ lại cho test khóa cũ và ẩn khỏi CLI/UI/8D bằng `display_label_vi/en`, nhưng vẫn xuất ra trong payload JSON API/MCP.)
+
+---
+
+## BƯỚC 3: BIÊN DỊCH NATIVE CORE & CHẠY TOÀN BỘ PYTEST
+
+- **Biên dịch C11:**
+  ```text
+  mkdir -p native/build && gcc -O3 -shared -fPIC -std=c11 native/spectra_axiom_core.c -lm -o native/build/libspectra_axiom_core.so
+  -rwxr-xr-x 1 root root 89K Jan  1 10:17 native/build/libspectra_axiom_core.so
+  ```
+- **Chạy toàn bộ `pytest`:**
+  ```text
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -m pytest -q
+  238 passed in 92.58s (0:01:32)
+  ```
+- **Kết quả:** **`238 passed`, `0 failed` (PASS).**
+
+---
+
+## BƯỚC 4: KIỂM TRA HỒI QUY ĐỘC LẬP `arena.py identify --engine factory --split dev`
+
+Lưu tại: `/home/sandbox/workspace/.scratch/bb3a8781-7173-4204-a8f6-3a491128da05/r6_audit_arena_after.txt`
+So sánh trực tiếp với baseline BEFORE tại `d62dc1e` (`/home/sandbox/workspace/.scratch/bb3a8781-7173-4204-a8f6-3a491128da05/arena_factory_before.txt`):
+
+| Chỉ số (`arena v2 \| factory \| dev`) | BEFORE (`d62dc1e`) | AFTER (`f7b6676`, fresh clone) | Chênh lệch |
+|---|---|---|---|
+| `answered` | `65.0%` | `65.0%` | `0.0%` |
+| `right when answered` | `98.5%` (lab bootstrap low `97.5%`) | `98.5%` (lab bootstrap low `97.5%`) | `0.0%` |
+| `right overall` | `64.0%` | `64.0%` | `0.0%` |
+| `balanced` | `56.5%` | `56.5%` | `0.0%` |
+| `coverage holding 95% right` | `65.0%` | `65.0%` | `0.0%` |
+| `out-of-scope named` | `0/75` | `0/75` | `0` |
+| `class-only answers` | `16` | `16` | `0` |
+| `crashes` | `0` | `0` | `0` |
+| `common plant materials right` | `62.2%` | `62.2%` | `0.0%` |
+| `PE/PP told apart` | `72%, 0 wrong` | `72%, 0 wrong` | `0` |
+
+```text
+arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
+  answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5%
+  coverage holding 95% right: 65.0% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 155 ms | STAGE 2/3
+  common plant materials right 62.2%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
+```
+*(Toàn bộ 24 vật liệu và 7 lab khớp tuyệt đối từng chữ số; `crashes == 0`, không suy giảm điểm — **PASS**.)*
+
+---
+
+## BƯỚC 5: TẢI DỮ LIỆU ĐỘC LẬP, KIỂM TRA SCHEMA, TÁI LẬP DEV & CHẠY HELD-OUT DUY NHẤT 1 LẦN
+
+### 5.1. `prepare --split all` & `verify-schema --split all`
+- Lần tải đầu tiên gặp lỗi tạm thời `The read operation timed out` trên tệp Zenodo 29.8 MB `holdout_r6_kuancai` (11/11 tệp DEV đã tải xong ngay lần đầu). Lần chạy lại sau 3 giây tải hoàn tất 16/16 tệp và xác minh SHA-256 khớp 100%:
+```text
+[OK] dev     | dev_olive_oil                |   10902224 B | 8a773410b3e592bba1313acfea26ff0864c2c4181ef1b0d0434131b8106ef8b9
+[OK] dev     | dev_coffee                   |   14649460 B | d4e2aadf93924ecf4c2e5ecc4275204b0af4ea1189ff58398e06133afd3eebd1
+[OK] dev     | dev_orange_juice             |   12002374 B | 0f2a07567ea542deed2c2a821af8be9008baefc4dadfa6a51dec0bd29322c2d3
+[OK] dev     | dev_asphalt_aging            |   22155264 B | 79e1fe3bc1b7f8076c5a56a9704d821e6ebd58194ce989ae4bf542e957e47028
+[OK] dev     | dev_fresh_meat               |     648215 B | a5d8738fea8c5aa4d8dade7cd731a7f385fb2f5ba7e24b83e0003b607cf7f5ae
+[OK] dev     | dev_fruit_puree              |    2742079 B | 8facc537f7c000831cebfec24b2f3e5f0b394e6520be980a7587f0959dc76b98
+[OK] dev     | dev_pvc_tape_pristine        |     219684 B | 68fb63ae4963ef6b36138719e7c81b53fcf6f78a62cd146128d9baabef7b293e
+[OK] dev     | dev_pvc_tape_det1            |     213468 B | 7d48188ca8b7d3ec5bafc63968893afe3d03778dded629ca256d19563aa01bc4
+[OK] dev     | dev_pvc_tape_det2            |     318593 B | b35193cd8af6c1e4040a158e40f7c4746d3fe7196c49ca2165f3476dc1ca2a1c
+[OK] dev     | dev_wood_coatings            |   23124326 B | 555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab
+[OK] dev     | dev_analgesics               |   10069127 B | f45dac833f25259628d34f6e58db2f59fab89d679641ba55f53b8276d1ce795c
+[OK] holdout | holdout_r6_kuancai           |   29757404 B | ff6fd68cdcfe376be1c8d5bd152deb4331874a1e4739c402f19f53d97f79164f
+[OK] holdout | holdout_r6_cnr_cds_paint     |    8976420 B | ca99b4df65313de32b7d5ee67a69189c0d8f363eee6c76301c519ccdf056b1e5
+[OK] holdout | holdout_r6_poznan_pe_spectra |     205874 B | 4f20025ebe6c2980725ad636d16ba3acacdb0844fce5c3b7b1a28058f8aa7c7f
+[OK] holdout | holdout_r6_poznan_pe_ci      |    1189914 B | 5f434644bce0359bf69f051d03c05e4c689ba70ed586b6ca4c98fdbe36c0e3d9
+[OK] holdout | holdout_r6_radom_rubber      |    3246176 B | 238b5058b4e5f151cc8b8714efa58aa934d83b00ee7c50d5ba6d6bae5ec66ffd
+[OK] Zero lab overlap: DEV (10 materials, 6 labs) ∩ HELD-OUT (5 materials, 4 labs) = ∅
+[OK] Schema check passed for split=all: 15 materials, 10 independent labs.
+```
+
+### 5.2. Tái lập DEV (`run --split dev`) — Khớp tuyệt đối với `bench/LOG_side_lot.md`
+JSON lưu tại: `/home/sandbox/workspace/.scratch/bb3a8781-7173-4204-a8f6-3a491128da05/r6_audit_dev.json` (`Total elapsed: 248.9s`).
+
+```text
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS (DEV: 10 materials, 6 independent labs) ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |     4.3% |   4.0% ( 41/1014) |      64.1% |  56.6% (1248/2204) |    992 |   256 |    92.9% | GATE: NOT PASSED (chưa đạt: Catch=64.1%/56.6%<80.0%)
+golden_lot_irls      |     4.3% |   4.0% ( 41/1014) |      64.1% |  56.6% (1248/2204) |   1007 |   241 |    92.3% | GATE: NOT PASSED (chưa đạt: Catch=64.1%/56.6%<80.0%)
+lab_tools_compare    |    74.7% |  81.0% (821/1014) |      86.7% |  88.3% (1947/2204) |   1494 |   453 |    89.6% | GATE: NOT PASSED (chưa đạt: FPR=74.7%/81.0%>5.0%, Naming=89.6%<90.0%)
+lab_tools_subtract   |    79.4% |  83.6% (848/1014) |      87.6% |  87.7% (1932/2204) |   1580 |   352 |    92.8% | GATE: NOT PASSED (chưa đạt: FPR=79.4%/83.6%>5.0%)
+baseline_corr        |     3.2% |   3.4% ( 34/1014) |      46.2% |  42.2% (931/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: Catch=46.2%/42.2%<80.0%)
+baseline_pca_t2q     |    16.2% |  17.8% (180/1014) |      79.3% |  74.2% (1635/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=16.2%/17.8%>5.0%, Catch=79.3%/74.2%<80.0%)
+```
+
+Chi tiết từng vật liệu DEV (`golden_lot` vs `baseline_pca_t2q`):
+```text
+golden_lot           | dev_olive_oil                |   4.9% (  5/102) |      0 |  76.0% (190/250) | 12%           |    104 |    86 |    96.2%
+golden_lot           | dev_coffee                   |   2.0% (  3/152) |      0 |  84.2% (213/253) | 15%           |    212 |     1 |    88.7%
+golden_lot           | dev_orange_juice             |   9.9% ( 16/162) |      0 |   1.6% (  4/246) | None (<80%)   |      1 |     3 |     0.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  53.6% ( 74/138) | 2PAV          |     72 |     2 |    84.7%
+golden_lot           | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  50.0% ( 40/80 ) | None (<80%)   |     10 |    30 |   100.0%
+golden_lot           | dev_fruit_puree              |   1.4% (  5/351) |      0 |  36.2% (229/632) | None (<80%)   |    161 |    68 |   100.0%
+golden_lot           | dev_pvc_tape                 |   4.0% (  3/75 ) |      0 |  45.4% ( 84/185) | None (<80%)   |     43 |    41 |    58.1%
+golden_lot           | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    150 |    10 |    93.3%
+golden_lot           | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    145 |    15 |    99.3%
+golden_lot           | dev_analgesics               |   4.0% (  2/50 ) |      0 |  94.0% ( 94/100) | Aspirin       |     94 |     0 |    98.9%
+```
+*(Khớp chính xác 100% đến từng chữ số với bảng trong `bench/LOG_side_lot.md`.)*
+
+---
+
+### 5.3. KẾT QUẢ CHẠY HELD-OUT DUY NHẤT 1 LẦN (ONE-SHOT `run --split holdout`)
+
+JSON lưu tại: `/home/sandbox/workspace/.scratch/bb3a8781-7173-4204-a8f6-3a491128da05/r6_audit_holdout.json` (`Total elapsed: 24.0s`).
+Số lần chạy `--split holdout`: **ĐÚNG 1 LẦN.**
+
+#### Bảng tổng hợp 6 phương pháp trên HELD-OUT (Verbatim):
+```text
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS (HOLDOUT: 5 materials, 4 independent labs) ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |    17.0% |  16.1% ( 10/62 ) |      34.0% |  39.3% ( 68/173) |     45 |    23 |    73.3% | GATE: NOT PASSED (chưa đạt: FPR=17.0%/16.1%>5.0%, Catch=34.0%/39.3%<80.0%, Naming=73.3%<90.0%)
+golden_lot_irls      |    17.0% |  16.1% ( 10/62 ) |      34.0% |  39.3% ( 68/173) |     40 |    28 |    70.0% | GATE: NOT PASSED (chưa đạt: FPR=17.0%/16.1%>5.0%, Catch=34.0%/39.3%<80.0%, Naming=70.0%<90.0%)
+lab_tools_compare    |    82.0% |  85.5% ( 53/62 ) |      85.2% |  86.7% (150/173) |    129 |    21 |    50.4% | GATE: NOT PASSED (chưa đạt: FPR=82.0%/85.5%>5.0%, Naming=50.4%<90.0%)
+lab_tools_subtract   |    82.0% |  85.5% ( 53/62 ) |      91.6% |  92.5% (160/173) |    132 |    28 |    56.8% | GATE: NOT PASSED (chưa đạt: FPR=82.0%/85.5%>5.0%, Naming=56.8%<90.0%)
+baseline_corr        |    13.0% |  11.3% (  7/62 ) |      22.8% |  23.7% ( 41/173) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=13.0%/11.3%>5.0%, Catch=22.8%/23.7%<80.0%)
+baseline_pca_t2q     |    76.9% |  59.7% ( 37/62 ) |      84.6% |  84.4% (146/173) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=76.9%/59.7%>5.0%)
+```
+
+Số chính xác 2 chữ số thập phân từ JSON (`r6_audit_holdout.json`):
+- `golden_lot`: MacroFPR=`17.03%`, MicroFPR=`16.13%` (`10/62`), MacroCatch=`33.99%`, MicroCatch=`39.31%` (`68/173`), Named=`33/45` (`Abst=23`, `NamePrec=73.33%`)
+- `golden_lot_irls`: MacroFPR=`17.03%`, MicroFPR=`16.13%` (`10/62`), MacroCatch=`33.99%`, MicroCatch=`39.31%` (`68/173`), Named=`28/40` (`Abst=28`, `NamePrec=70.00%`)
+- `lab_tools_compare`: MacroFPR=`82.00%`, MicroFPR=`85.48%` (`53/62`), MacroCatch=`85.16%`, MicroCatch=`86.71%` (`150/173`), Named=`65/129` (`Abst=21`, `NamePrec=50.39%`)
+- `lab_tools_subtract`: MacroFPR=`82.00%`, MicroFPR=`85.48%` (`53/62`), MacroCatch=`91.61%`, MicroCatch=`92.49%` (`160/173`), Named=`75/132` (`Abst=28`, `NamePrec=56.82%`)
+- `baseline_corr`: MacroFPR=`12.98%`, MicroFPR=`11.29%` (`7/62`), MacroCatch=`22.75%`, MicroCatch=`23.70%` (`41/173`)
+- `baseline_pca_t2q`: MacroFPR=`76.90%`, MicroFPR=`59.68%` (`37/62`), MacroCatch=`84.57%`, MicroCatch=`84.39%` (`146/173`)
+
+#### Bảng chi tiết từng vật liệu trên HELD-OUT (5 vật liệu, 4 lab chưa từng thấy — Verbatim):
+```text
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | holdout_kuancai_linseed      |  11.1% (  1/9  ) |      0 |  20.4% ( 11/54 ) | Tung_day0     |     10 |     1 |    90.0%
+golden_lot           | holdout_kuancai_tung         |  33.3% (  3/9  ) |      0 |  68.5% ( 37/54 ) | 28d           |     16 |    21 |    93.8%
+golden_lot           | holdout_cnr_cds_paint        |  10.7% (  3/28 ) |      0 |  32.1% (  9/28 ) | 167h          |      8 |     1 |    50.0%
+golden_lot           | holdout_poznan_pe_aging      |  30.0% (  3/10 ) |      0 |  32.3% ( 10/31 ) | step_15       |     10 |     0 |    50.0%
+golden_lot           | holdout_radom_rubber_aging   |   0.0% (  0/6  ) |      0 |  16.7% (  1/6  ) | None (<80%)   |      1 |     0 |     0.0%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | holdout_kuancai_linseed      |  11.1% (  1/9  ) |      0 |  20.4% ( 11/54 ) | Tung_day0     |      9 |     2 |   100.0%
+golden_lot_irls      | holdout_kuancai_tung         |  33.3% (  3/9  ) |      0 |  68.5% ( 37/54 ) | 28d           |     12 |    25 |    83.3%
+golden_lot_irls      | holdout_cnr_cds_paint        |  10.7% (  3/28 ) |      0 |  32.1% (  9/28 ) | 167h          |      8 |     1 |    50.0%
+golden_lot_irls      | holdout_poznan_pe_aging      |  30.0% (  3/10 ) |      0 |  32.3% ( 10/31 ) | step_15       |     10 |     0 |    50.0%
+golden_lot_irls      | holdout_radom_rubber_aging   |   0.0% (  0/6  ) |      0 |  16.7% (  1/6  ) | None (<80%)   |      1 |     0 |     0.0%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | holdout_kuancai_linseed      |  11.1% (  1/9  ) |      0 |   9.3% (  5/54 ) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | holdout_kuancai_tung         |   0.0% (  0/9  ) |      0 |  35.2% ( 19/54 ) | Linseed_day0  |      0 |     0 |      N/A
+baseline_corr        | holdout_cnr_cds_paint        |   7.1% (  2/28 ) |      0 |  10.7% (  3/28 ) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | holdout_poznan_pe_aging      |  30.0% (  3/10 ) |      0 |  41.9% ( 13/31 ) | step_7        |      0 |     0 |      N/A
+baseline_corr        | holdout_radom_rubber_aging   |  16.7% (  1/6  ) |      0 |  16.7% (  1/6  ) | None (<80%)   |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | holdout_kuancai_linseed      | 100.0% (  9/9  ) |      0 |  79.6% ( 43/54 ) | 21d           |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_kuancai_tung         | 100.0% (  9/9  ) |      0 | 100.0% ( 54/54 ) | 7d            |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_cnr_cds_paint        |  17.9% (  5/28 ) |      0 |  46.4% ( 13/28 ) | 167h          |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_poznan_pe_aging      | 100.0% ( 10/10 ) |      0 |  96.8% ( 30/31 ) | step_1        |      0 |     0 |      N/A
+baseline_pca_t2q     | holdout_radom_rubber_aging   |  66.7% (  4/6  ) |      0 | 100.0% (  6/6  ) | AA            |      0 |     0 |      N/A
+```
+
+#### Bảng chi tiết theo liều / mức độ lão hóa trên HELD-OUT (Verbatim):
+```text
+Dataset: holdout_kuancai_linseed (Kuancai Red-Ochre Linseed Oil Coating, lab=Lab_R6_6_Kuancai_Liu2026)
+Method               |      7d |     14d |     21d |     28d |     35d | Tung_day0 | LowDose>=80%
+-------------------------------------------------------------------------------------------------
+golden_lot           |    0.0% |   11.1% |   11.1% |    0.0% |    0.0% |  100.0% | Tung_day0
+golden_lot_irls      |    0.0% |   11.1% |   11.1% |    0.0% |    0.0% |  100.0% | Tung_day0
+baseline_corr        |    0.0% |   11.1% |   11.1% |    0.0% |    0.0% |   33.3% | None (<80%)
+baseline_pca_t2q     |   66.7% |   66.7% |   88.9% |   88.9% |   66.7% |  100.0% | 21d
+
+Dataset: holdout_kuancai_tung (Kuancai Red-Ochre Tung Oil Coating, lab=Lab_R6_6_Kuancai_Liu2026)
+Method               |      7d |     14d |     21d |     28d |     35d | Linseed_day0 | LowDose>=80%
+----------------------------------------------------------------------------------------------------
+golden_lot           |   33.3% |   33.3% |   55.6% |  100.0% |   88.9% |  100.0% | 28d
+golden_lot_irls      |   33.3% |   33.3% |   55.6% |  100.0% |   88.9% |  100.0% | 28d
+baseline_corr        |   11.1% |   11.1% |    0.0% |   22.2% |   66.7% |  100.0% | Linseed_day0
+baseline_pca_t2q     |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | 7d
+
+Dataset: holdout_cnr_cds_paint (Cadmium Yellow (CdS) Oil Paint Mock-up (ER-FTIR), lab=Lab_R6_10_CNR_SCITEC_Monico2025)
+Method               |     24h |     48h |     80h |    120h |    167h |    340h |    680h | LowDose>=80%
+---------------------------------------------------------------------------------------------------------
+golden_lot           |   50.0% |    0.0% |    0.0% |    0.0% |  100.0% |    0.0% |   33.3% | 167h
+golden_lot_irls      |   50.0% |    0.0% |    0.0% |    0.0% |  100.0% |    0.0% |   33.3% | 167h
+baseline_corr        |   25.0% |    0.0% |    0.0% |    0.0% |   33.3% |    0.0% |    0.0% | None (<80%)
+baseline_pca_t2q     |   50.0% |    0.0% |    0.0% |    0.0% |  100.0% |  100.0% |   66.7% | 167h
+
+Dataset: holdout_poznan_pe_aging (LDPE / PE-BTW Composite (Thermal Oxidation), lab=Lab_R6_5_PoznanUT_Barczewski2024)
+Method               |  step_1 |  step_2 |  step_4 |  step_7 | step_11 | step_15 | pure_BTW | LowDose>=80%
+----------------------------------------------------------------------------------------------------------
+golden_lot           |    0.0% |   40.0% |    0.0% |   40.0% |    0.0% |  100.0% |  100.0% | step_15
+golden_lot_irls      |    0.0% |   40.0% |    0.0% |   40.0% |    0.0% |  100.0% |  100.0% | step_15
+baseline_corr        |    0.0% |   40.0% |    0.0% |  100.0% |    0.0% |  100.0% |  100.0% | step_7
+baseline_pca_t2q     |   80.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% |  100.0% | step_1
+
+Dataset: holdout_radom_rubber_aging (Rubber Nanocomposite (Combined Aging), lab=Lab_R6_3_Radom_CPS_Bakar2024)
+Method               |      AA | LowDose>=80%
+---------------------------------------------
+golden_lot           |   16.7% | None (<80%)
+golden_lot_irls      |   16.7% | None (<80%)
+baseline_corr        |   16.7% | None (<80%)
+baseline_pca_t2q     |  100.0% | AA
+```
+
+#### Chẩn đoán lỗi FP / FN và gọi tên sai trên HELD-OUT (`golden_lot`):
+```text
+[golden_lot]
+  holdout_kuancai_linseed      | fail_codes=[('FN:PASS', 43), ('FP:QC_Q_RESIDUAL_FAIL', 1)] | top_clues=[('oxidation_carbonyl', 7), ('ester_plasticizer', 2), ('carbohydrate_polysaccharide', 1)] | wrong_clues=[('carbohydrate_polysaccharide', 1)]
+  holdout_kuancai_tung         | fail_codes=[('FN:PASS', 17), ('FP:QC_Q_RESIDUAL_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 14), ('moisture_hydroxyl', 1), ('silicone_pdms', 1)] | wrong_clues=[('silicone_pdms', 1)]
+  holdout_cnr_cds_paint        | fail_codes=[('FN:PASS', 19), ('FP:QC_Q_RESIDUAL_FAIL', 3)] | top_clues=[('moisture_hydroxyl', 4), ('silicate_talc_silica', 2), ('carbohydrate_polysaccharide', 2)] | wrong_clues=[('silicate_talc_silica', 2), ('carbohydrate_polysaccharide', 2)]
+  holdout_poznan_pe_aging      | fail_codes=[('FN:PASS', 21), ('FP:QC_Q_RESIDUAL_FAIL', 3)] | top_clues=[('oxidation_carbonyl', 3), ('silicate_talc_silica', 2), ('carbohydrate_polysaccharide', 2), ('aromatic_contaminant', 1)] | wrong_clues=[('silicate_talc_silica', 2), ('carbohydrate_polysaccharide', 2), ('silicone_pdms', 1)]
+  holdout_radom_rubber_aging   | fail_codes=[('FN:PASS', 5)] | top_clues=[('silicone_pdms', 1)] | wrong_clues=[('silicone_pdms', 1)]
+```
+
+---
+
+## PHÂN TÍCH ĐỐI ĐẦU & NGUYÊN NHÂN GỐC RỄ (ROOT CAUSE)
+
+1. **Đối đầu `golden_lot` vs `baseline_pca_t2q` & `baseline_corr`:**
+   - Trên HELD-OUT, `baseline_pca_t2q` bị nổ FPR nặng (`76.9%` Macro / `59.7%` Micro; `100%` FPR trên 3/5 vật liệu có `TrainGood = 5..6` do in-sample Box `χ²` co cụm nghiêm trọng ở `n = 5..6`, `k = 3`).
+   - `golden_lot` (CV-PCA `T²+Q`) giảm mạnh FPR xuống `17.0% / 16.1%` (thấp hơn ~4× so với `baseline_pca_t2q`), nhưng **vẫn cao gấp >3× ngưỡng `5.0%`** và thậm chí **cao hơn `baseline_corr` (`13.0% / 11.3%`)**. Toàn bộ `10/10` báo nhầm trên HELD-OUT đều xuất phát từ `QC_Q_RESIDUAL_FAIL`.
+   - Ngược lại, độ bắt thay đổi thật của `golden_lot` tụt mạnh xuống **`34.0%` Macro / `39.3%` Micro** (so với `84.6% / 84.4%` của `baseline_pca_t2q` trên HELD-OUT và `64.1% / 56.6%` của chính `golden_lot` trên DEV):
+     - Trên `holdout_kuancai_linseed`, `golden_lot` bắt được `100%` sai loại dầu (`Tung_day0`) nhưng bỏ sót hầu hết lão hóa UV (`0%–11.1%` từ `7d` đến `35d`).
+     - Trên `holdout_poznan_pe_aging`, bỏ sót hoàn toàn `step_1, step_4, step_11` (`0%`) và chỉ đạt `100%` ở `step_15` & `pure_BTW`.
+     - Trên `holdout_radom_rubber_aging`, chỉ bắt `1/6` (`16.7%`).
+     - Nguyên nhân chính: trên 4/5 bộ HELD-OUT chỉ có `n = 5..6` mẫu lô chuẩn nhưng chọn `k = min(3, n-2) = 3` (tốn 3 chiều PCA + 1 chiều trung bình, chỉ còn `1–2` bậc tự do cho không gian phần dư `Q`), cộng với việc tính `E_oof` không loại bỏ ảnh hưởng trôi nền/độ dốc (EMSC đã bị bỏ khỏi detector), khiến ngưỡng `Q` phình to hoặc mất ổn định tùy mẫu thử.
+2. **Độ chính xác gọi tên giảm từ `92.9%` (DEV) xuống `73.3%` (HELD-OUT):**
+   - Quy tắc chống nhầm `fluoropolymer_ptfe` hoạt động tốt (`0` lỗi PTFE trên cả DEV và HELD-OUT).
+   - Tuy nhiên các quy tắc `silicate_talc_silica` (4 lỗi trên CNR CdS paint & Poznań PE), `carbohydrate_polysaccharide` (5 lỗi trên Kuancai linseed, CNR CdS paint, Poznań PE), và `silicone_pdms` (3 lỗi trên Kuancai tung, Poznań PE, Radom rubber) bị kích nhầm bởi các dải `C–O` / `SO₄²⁻` / `Si–O` chồng lấn trong ma trận sơn/nhựa/cao su bị oxy hóa.
+
+---
+
+## KẾT LUẬN CUỐI CÙNG
+
+**CHƯA ĐẠT, hiện HELD-OUT `golden_lot` có MacroFPR = `17.0%` / MicroFPR = `16.1%` (`10/62`), MacroCatch = `34.0%` / MicroCatch = `39.3%` (`68/173`), Change-Naming Precision = `73.3%` (`33/45` đúng, `23` abstained); DEV `golden_lot` có MacroCatch = `64.1%` / MicroCatch = `56.6%` (`1248/2204`); đồng thời `ui/i18n.js` vẫn giữ nhãn "So sánh Lô / Kiểm toán Trôi lô / Lot Comparison / Batch-Drift Audit" và `MultiSubtractionReport` thiếu 4 trường manual-only do khai báo trùng trong `SubtractionReport`; cần Unseen-Good FPR `<= 5.0%` (Macro & Micro), Real-Change Catch `>= 80.0%` (Macro & Micro), Change-Naming Precision `>= 90.0%`, cải thiện rõ rệt so với `baseline_pca_t2q` ở chế độ FPR kiểm soát, và hoàn thiện đầy đủ hợp đồng manual-only 1-với-1 trên toàn bộ giao diện & dataclass.**
