@@ -1509,3 +1509,42 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
   - Seed 3 BEFORE: `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | pvc 30% | styrenic 92% | diene 15% | cellulose 60% | STAGE 2/3`
   - Seed 3 AFTER:  `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | pvc 30% | styrenic 92% | diene 15% | cellulose 60% | STAGE 2/3`
 - **Non-Regression & Invariants:** `axiom` DEV Seed 1 `STAGE 3/3` (`right overall 74.0%`, `prec 97.5%`, `OOD 0/75`, `pvc 50%`, `crashes 0`); `--cut` `KIT GATE passed` (`prec 98.4%`, `OOD 0/75`, `crashes 0`); `unknown` `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`; `report` `0 / 0 | REPORT GATE passed`; `has_ood=False` vs `True` exact equivalence **`92/92`**.
+
+### Round 6 Task C — `diene` Audit (`--engine factory`) -> `đã loại` (Missing Elastomer References / Single-Lab Only)
+
+- **Full Eligible DEV `diene` Audit (`n=56` across 2 labs: Half A `primpke` `n=39`, Half B `gicquel et al. 2024` `n=17`; `flopp` has 5 raw rows excluded by `arena.pick` due to `query_ok=False` or `sn < 10`):**
+  - **Shipped Library Gap (`src/spectra_axiom/data/shippable_library.npz`):** Contains `13` NR/epNR/polydiene references (`zen.13890906` [4], `zen.18923448` [1], `utas.5eb21cba` [8]) and **0 NBR, 0 SBR, 0 SIS, 0 EPDM, 0 CR** references. External search for `SBR`/`EPDM`/`CR` is permanently closed (owner will measure physical standards in-house).
+  - **Half A (`primpke`, `n=39`):** `--engine factory` already gets **`6/39` (`15.4%`)** (`29418`, `29533` NBR; `29657`, `34480–34482` SBR/SBC via `v4_physics_fallback`), which **exactly matches the leave-one-lab-out full-library `axiom` ceiling (`6/39`, identical 6 spectra!)**. The other `33/39` `primpke` spectra are heavily carbon-black/Zn-stearate/CaCO3/alumina-filled rubbers or mislabeled saturated `poly(1_butene)_isotactic` (`34972–34975`), none of which full-library LOLO `axiom` recovers.
+  - **Half B (`gicquel et al. 2024`, `n=17`):** `--engine factory` gets **`1/17` (`5.9%`, `16261` SBR)** vs full-library LOLO `axiom` **`7/17` (`41.2%`: `16360` SIS, `16261` SBR, `14579/14588/14598/14613/14614` NBR)**. On silica-filled `gicquel` NBR (`14579/14588/14613/14614/14631/14639`) and SBR (`16286`), `v4` ranks `elastomer_diene` #1 (`T2`) but caps at `T2` via the Mondrian Conformal Gate (`env_cos = 0.34–0.54`).
+- **Strict Nested 2-Half Cross-Lab CV Verdict (`r6_diene_v4_fallback_relax` -> `đã loại`):**
+  - **Fold 1 (Train Half A -> Eval Frozen Half B):** Because Half A (`primpke`) already sits at the full-library ceiling (`6/39`), **every** threshold in the `v4_physics_fallback` NBR/SBR relaxation grid yields `+0` gain on Half A -> conservative selector chooses `off`.
+  - **Fold 2 (Train Half B -> Eval Frozen Half A):** Relaxing `v4` conformal gating for silica-filled NBR/SBR lifts Half B (`gicquel`, `1/17 -> 8–11/17`) but yields **`+0` gain on held-out Half A (`primpke`, `6/39 -> 6/39`)**.
+  - **Decision:** **`đã loại`** — fails two-sided cross-lab validation (single-lab gain only; root cause is missing NBR/SBR/SIS/EPDM/CR physical standards, not a cross-lab engine bug). No `diene` engine rule added.
+
+### Round 6 Task D (Part 1) — `r6_vinylester_glycosidic_guard` (Eliminates `cellulose -> vinylester` Across Both Halves)
+
+- **Root Cause (Vibrational Physics):** Cellulose acetate shares acetate ester bands (`1740`, `1370`, `1225 cm⁻¹`) with PVAc/EVA (`vinylester`), making `cellulose -> vinylester` the #1 remaining confusion on the 545-query `factory` gauge (`4` on Seed 1, `5` on Seed 2, `2` on Seed 3 across Half A `flopp` and Half B `gicquel`). However, cellulose acetate exhibits a dominant pyranose glycosidic C–O–C peak at `1025–1075 cm⁻¹` (`local_prom = 0.945–0.969`, `bmax = 1.000 >= 0.95 * ac_1225`) with weak aliphatic C–H (`<= 0.046`), whereas all `31/31` true DEV `vinylester` spectra and `4/4` shipped `vinylester` references have `local_prom(1025–1075) <= 0.353` (shipped max `0.065`; PVAc peaks near `1020 cm⁻¹` with `1225 > 1020`; EVA has strong aliphatic C–H and weak `1025–1075 cm⁻¹`).
+- **Standalone Switch (`SPECTRA_AXIOM_OFF=r6_vinylester_glycosidic_guard`):** Added directly inside `_check_group_physics("vinylester")` in `src/spectra_axiom/v5_identify.py` (never nested, never gated on `has_ood`): vetoes `vinylester` when `obs_gly_p and coc_gly_p >= 0.80 and coc_gly_m >= 0.90 and coc_gly_m >= 0.95 * ac_1225_v and ((not obs_ch) or ch_str < 0.15)`.
+- **Strict Nested 2-Half Cross-Lab CV (4-Point Physical Grid, Seeds 1, 2, 3):**
+  - Grid: `off`, `strict=(0.80, 0.90, 0.15)`, `mid=(0.65, 0.85, 0.20)`, `loose=(0.50, 0.75, 0.25)`.
+  - **Fold 1 (Train Half A -> Frozen Eval Half B, Seeds 1–3):** Half A unanimously selects strictest passing `strict` -> Held-out Half B hidden-`cellulose -> vinylester`: `[3, 4, 1] -> [0, 0, 0]`; true DEV `vinylester` right: `[7, 6, 7] -> [7, 6, 7]` (`0` loss).
+  - **Fold 2 (Train Half B -> Frozen Eval Half A, Seeds 1–3):** Half B unanimously selects `strict` -> Held-out Half A hidden-`cellulose -> vinylester`: `[1, 1, 1] -> [0, 0, 0]`; true DEV `vinylester` right: `[8, 5, 7] -> [8, 5, 7]` (`0` loss).
+- **3-Seed 545-Query Unknown Gauge (`--engine factory`, BEFORE `0d11dc6` vs AFTER `r6_vinylester_glycosidic_guard`):**
+
+| Seed | Mode | Part A Hard (470) | Part B Hard / Near / Acc (75) | Total Hard (545) | Δ Total | Crashes |
+|---:|---|---:|---|---:|---:|---:|
+| 1 | BEFORE (`0d11dc6`) | 14 (3.0%) | 4 / 1 / 5 | 18 (3.3%) | — | 0 |
+| 1 | **AFTER (`r6_vinylester_glycosidic_guard`)** | **11 (2.3%)** | **4 / 1 / 5** | **15 (2.8%)** | **-3** | **0** |
+| 2 | BEFORE (`0d11dc6`) | 21 (4.5%) | 4 / 1 / 5 | 25 (4.6%) | — | 0 |
+| 2 | **AFTER (`r6_vinylester_glycosidic_guard`)** | **17 (3.6%)** | **4 / 1 / 5** | **21 (3.9%)** | **-4** | **0** |
+| 3 | BEFORE (`0d11dc6`) | 16 (3.4%) | 4 / 1 / 5 | 20 (3.7%) | — | 0 |
+| 3 | **AFTER (`r6_vinylester_glycosidic_guard`)** | **15 (3.2%)** | **4 / 1 / 5** | **19 (3.5%)** | **-1** | **0** |
+
+- **Verbatim `bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2` (BEFORE `0d11dc6` vs AFTER, `crashes=0`):**
+  - Seed 1 BEFORE: `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | OOD 0/75 | crashes 0 | common 62.2% | vinylester 60% | cellulose 52% | diene 12% | STAGE 2/3`
+  - Seed 1 AFTER:  `answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5% | OOD 0/75 | crashes 0 | common 62.2% | vinylester 60% | cellulose 52% | diene 12% | STAGE 2/3`
+  - Seed 2 BEFORE: `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | OOD 0/75 | crashes 0 | common 62.4% | vinylester 57% | cellulose 60% | diene 15% | STAGE 2/3`
+  - Seed 2 AFTER:  `answered 66.1% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.7% | balanced 56.4% | OOD 0/75 | crashes 0 | common 62.4% | vinylester 57% | cellulose 60% | diene 15% | STAGE 2/3`
+  - Seed 3 BEFORE: `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | vinylester 62% | cellulose 60% | diene 15% | STAGE 2/3`
+  - Seed 3 AFTER:  `answered 64.9% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.4% | balanced 56.1% | OOD 0/75 | crashes 0 | common 62.0% | vinylester 62% | cellulose 60% | diene 15% | STAGE 2/3`
+- **Non-Regression & Invariants:** `axiom` DEV Seed 1 `STAGE 3/3` (`RO 74.0%`, `prec 97.5%`, `low 95.1%`, `OOD 0/75`, `vinylester 75%`, `crashes 0`); `--cut` `KIT GATE passed` (`prec 98.4%`, `low 96.8%`, `OOD 0/75`, `crashes 0`); `unknown` `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`; `report` `0 / 0 | REPORT GATE passed`; `has_ood=False` vs `True` physics equivalence **`92/92`**.

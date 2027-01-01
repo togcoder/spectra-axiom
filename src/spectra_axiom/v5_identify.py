@@ -780,6 +780,20 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             c1235_ve_p, obs_1235_ve = bprom(1212.0, 1260.0)
             if obs_1290_ve and obs_1235_ve and c1290_ve >= 0.55 and c1290_ve > 1.15 * max(c1235_ve_p, 0.05):
                 return False, "vinylester_veto_terephthalate_1290"
+        if not is_feature_off("r6_vinylester_glycosidic_guard"):
+            # Cellulose acetate shares acetate ester bands (1740, 1370, 1225 cm-1) with PVAc/EVA,
+            # but carries a dominant pyranose glycosidic C-O-C peak at 1030-1055 cm-1 (>= 1225 cm-1)
+            # with weak aliphatic C-H (< 0.15), whereas PVAc peaks near 1020 cm-1 (< 1225 cm-1)
+            # and EVA exhibits strong aliphatic C-H with weak 1025-1075 cm-1 prominence.
+            coc_gly_p, obs_gly_p = local_band_peak_prom(wn, bc, valid, scale, 1025.0, 1075.0, 965.0, 1135.0)
+            coc_gly_m, _ = bmax(1025.0, 1075.0)
+            ac_1225_v, _ = bmax(1205.0, 1260.0)
+            if (
+                obs_gly_p and coc_gly_p >= 0.80 and coc_gly_m >= 0.90
+                and coc_gly_m >= 0.95 * ac_1225_v
+                and ((not obs_ch) or ch_str < 0.15)
+            ):
+                return False, "vinylester_veto_glycosidic_coc"
 
     elif group == "styrenic":
         ar700, obs700 = bmax(688.0, 712.0)
