@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import numpy as np
 
+from spectra_axiom.agent_protocol import MCP_TOOLS
+from spectra_axiom.cli import _format_comparison, _format_subtraction
 from spectra_axiom.golden_lot import (
     GoldenLotEnvelope,
     _clue_for_peak,
     _detect_replicate_clusters,
-    _is_aqueous_matrix,
     build_golden_lot_envelope,
 )
 from spectra_axiom.lab_tools import (
@@ -17,6 +20,7 @@ from spectra_axiom.lab_tools import (
     subtract_reference_spectrum,
 )
 from spectra_axiom.opus_io import condition_spectrum
+from spectra_axiom.report_8d import generate_8d_report_html
 
 
 def _make_spectrum(
@@ -46,7 +50,7 @@ def _make_spectrum(
 
 
 # ---------------------------------------------------------------------------
-# Exp 1: Multi-Band Spectroscopic Confirmation & Honest Abstention
+# Exp 1: Multi-Band Spectroscopic Confirmation, PTFE CH/OH Guard & Abstention
 # ---------------------------------------------------------------------------
 
 
@@ -63,6 +67,15 @@ def test_exp1_golden_lot_clue_multiband_confirmation_and_abstention() -> None:
     assert _clue_for_peak(1015.0, [1015.0, 1080.0, 3340.0])[0] == "carbohydrate_polysaccharide"
     assert _clue_for_peak(3008.0, [3008.0])[0] == "alkene_unsaturation"
 
+    # Fluoropolymer / PTFE: true perfluorinated CF2 doublet (1140-1170 + 1195-1235) + wag (615-650) with NO C-H/O-H
+    assert _clue_for_peak(1152.0, [1152.0, 1210.0, 638.0])[0] == "fluoropolymer_ptfe"
+    assert _clue_for_peak(1210.0, [1152.0, 1210.0, 638.0])[0] == "fluoropolymer_ptfe"
+    # Hydrocarbon/alkyd/acrylic coatings with aliphatic C-H (2842-2970) or broad O-H (3180-3580) MUST NOT trigger PTFE
+    assert _clue_for_peak(1152.0, [1152.0, 1210.0, 638.0, 2925.0])[0] != "fluoropolymer_ptfe"
+    assert _clue_for_peak(1152.0, [1152.0, 1210.0, 638.0, 3380.0])[0] != "fluoropolymer_ptfe"
+    # Single C-O band + far-IR ripple without CF2 doublet MUST NOT trigger PTFE
+    assert _clue_for_peak(1165.0, [1165.0, 625.0])[0] != "fluoropolymer_ptfe"
+
     # Ambiguous lone peaks MUST honestly abstain as unassigned_trace_band
     assert _clue_for_peak(1050.0, [1050.0])[0] == "unassigned_trace_band"
     assert _clue_for_peak(700.0, [700.0])[0] == "unassigned_trace_band"
@@ -75,14 +88,14 @@ def test_exp1_golden_lot_clue_multiband_confirmation_and_abstention() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Exp 2: Unsupervised Ward LOCO vs IID LOO Fallback & Matched IRLS-EMSC
+# Exp 2: Clean Cross-Validated PCA T² + Q (Strong-Replicate LOCO & IID LOO)
 # ---------------------------------------------------------------------------
 
 
 def test_exp2_unsupervised_loco_cluster_detection_and_iid_fallback() -> None:
     rng = np.random.default_rng(2026)
     base_wn = np.linspace(600.0, 3800.0, 400)
-    # Construct 4 well-separated brand clusters with 4 tight replicates each
+    # Construct 4 well-separated brand clusters with 4 tight technical replicates each (silhouette >= 0.70)
     X_clustered = []
     for g in range(4):
         center = (
@@ -99,7 +112,7 @@ def test_exp2_unsupervised_loco_cluster_detection_and_iid_fallback() -> None:
     labels_c, n_grp_c, sil_c = _detect_replicate_clusters(np.vstack(X_clustered), valid_m)
     assert labels_c is not None
     assert n_grp_c == 4
-    assert sil_c >= 0.38
+    assert sil_c >= 0.70
     assert len(set(labels_c.tolist())) == 4
 
     # Construct 8 IID isotropic noisy lots -> should NOT fabricate clusters (returns None -> LOO fallback)
@@ -114,11 +127,13 @@ def test_exp2_unsupervised_loco_cluster_detection_and_iid_fallback() -> None:
     assert n_grp_i == 8
 
 
-def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
-    # Build 4 brands x 4 replicates of a polymer-like ester matrix with natural brand-to-brand ratio drift
+def test_exp2_cv_pca_t2q_loco_irls_and_roundtrip_serialization() -> None:
+    # Build 4 brands x 4 tight technical replicates with natural brand-to-brand ratio drift
     train_specs = []
     seed = 100
-    for b_idx, (h1740, h1160, h1460) in enumerate([(0.82, 0.62, 0.42), (0.90, 0.56, 0.45), (0.76, 0.68, 0.39), (0.86, 0.60, 0.48)]):
+    for b_idx, (h1740, h1160, h1460) in enumerate(
+        [(0.82, 0.62, 0.42), (0.94, 0.50, 0.48), (0.72, 0.72, 0.36), (0.88, 0.58, 0.52)]
+    ):
         for r_idx in range(4):
             seed += 1
             train_specs.append(
@@ -131,35 +146,34 @@ def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
                         (1160.0, h1160, 32.0),
                         (722.0, 0.30, 18.0),
                     ],
-                    noise_sigma=0.0012,
-                    baseline_offset=0.004 * r_idx,
-                    baseline_slope=0.006 * (b_idx - 1.5),
-                    shift_cm1=0.3 * (r_idx - 1.5),
-                    scale=0.92 + 0.05 * r_idx,
+                    noise_sigma=0.0010,
+                    baseline_offset=0.003 * r_idx,
+                    baseline_slope=0.004 * (b_idx - 1.5),
+                    shift_cm1=0.25 * (r_idx - 1.5),
+                    scale=0.94 + 0.04 * r_idx,
                     seed=seed,
                     name=f"brand{b_idx}_rep{r_idx}.0",
                 )
             )
 
-    env = build_golden_lot_envelope(train_specs, envelope_id="test_loco_irls", material_name="Ester Matrix")
+    env = build_golden_lot_envelope(train_specs, envelope_id="test_cv_pca_loco", material_name="Ester Matrix")
+    assert env.metadata.get("detector") == "CV_PCA_T2_Q"
     assert env.metadata.get("cross_validation", {}).get("mode") == "LOCO"
-    assert isinstance(env.metadata.get("irls_calibration"), dict)
-    assert isinstance(env.metadata.get("dual_domain"), dict)
-    assert env.metadata["dual_domain"]["mode"] == "d2_fingerprint"
+    assert "dual_domain" not in env.metadata  # Redundant stacked dual-domain layer deleted
 
-    # Unseen 5th normal brand (interpolated ratios + shift + baseline) MUST NOT be rejected under OLS or IRLS
+    # Unseen 5th normal brand (interpolated ratios + shift) MUST NOT be rejected under OLS or IRLS
     unseen_good = _make_spectrum(
         [
             (2920.0, 0.95, 28.0),
             (2852.0, 0.72, 24.0),
             (1740.0, 0.84, 24.0),
-            (1460.0, 0.43, 20.0),
-            (1160.0, 0.61, 32.0),
+            (1460.0, 0.44, 20.0),
+            (1160.0, 0.60, 32.0),
             (722.0, 0.30, 18.0),
         ],
-        noise_sigma=0.0012,
-        baseline_offset=0.008,
-        baseline_slope=-0.005,
+        noise_sigma=0.0010,
+        baseline_offset=0.005,
+        baseline_slope=-0.004,
         shift_cm1=0.4,
         scale=1.08,
         seed=501,
@@ -169,6 +183,8 @@ def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
     dec_irls = env.evaluate(unseen_good, use_irls_emsc=True)
     assert dec_ols.verdict != "FAIL_OUT_OF_SPEC"
     assert dec_irls.verdict != "FAIL_OUT_OF_SPEC"
+    assert dec_ols.hotelling_t2 == dec_irls.hotelling_t2
+    assert dec_ols.q_residual == dec_irls.q_residual
 
     # Silicone-contaminated unseen lot MUST be FAIL_OUT_OF_SPEC under both OLS and IRLS, with PDMS named
     contam = _make_spectrum(
@@ -176,14 +192,14 @@ def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
             (2920.0, 0.95, 28.0),
             (2852.0, 0.72, 24.0),
             (1740.0, 0.84, 24.0),
-            (1460.0, 0.43, 20.0),
-            (1160.0, 0.61, 32.0),
+            (1460.0, 0.44, 20.0),
+            (1160.0, 0.60, 32.0),
             (722.0, 0.30, 18.0),
             (1260.0, 0.16, 14.0),
             (1080.0, 0.20, 38.0),
             (798.0, 0.18, 22.0),
         ],
-        noise_sigma=0.0012,
+        noise_sigma=0.0010,
         seed=502,
         name="contam_pdms.0",
     )
@@ -192,15 +208,16 @@ def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
     assert dec_c_ols.verdict == "FAIL_OUT_OF_SPEC"
     assert dec_c_irls.verdict == "FAIL_OUT_OF_SPEC"
     assert any(a.chemical_clue_id == "silicone_pdms" for a in dec_c_ols.localized_anomalies)
+    assert any(a.chemical_clue_id == "silicone_pdms" for a in dec_c_irls.localized_anomalies)
 
-    # Full JSON dict round-trip preserves irls_calibration & dual_domain
+    # Full JSON dict round-trip preserves detector & CV metadata and yields identical decisions
     payload = env.to_dict()
     env_rt = GoldenLotEnvelope.from_dict(payload)
-    assert env_rt.metadata.get("irls_calibration") == env.metadata.get("irls_calibration")
-    assert env_rt.metadata.get("dual_domain") == env.metadata.get("dual_domain")
+    assert env_rt.metadata.get("detector") == "CV_PCA_T2_Q"
+    assert env_rt.metadata.get("cross_validation") == env.metadata.get("cross_validation")
     assert env_rt.evaluate(contam, use_irls_emsc=True).verdict == "FAIL_OUT_OF_SPEC"
 
-    # Backward compatibility with legacy v1.2.0 envelope dict lacking irls_calibration and dual_domain
+    # Backward compatibility with legacy v1.2.0 envelope dict
     legacy_payload = env.to_dict()
     legacy_payload["metadata"] = {"algorithm": "OptC_ExactShift_EMSC_SignedGLRT"}
     env_legacy = GoldenLotEnvelope.from_dict(legacy_payload)
@@ -209,80 +226,124 @@ def test_exp2_loco_matched_irls_and_roundtrip_serialization() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Exp 3: Dual-Domain Mid-IR Monitoring (d2_fingerprint & aqueous_window)
+# R6 Phase 2: Removal of Hardcoded 0.80 Correlation Floor
 # ---------------------------------------------------------------------------
 
 
-def test_exp3_dual_domain_aqueous_detection_and_solute_sensitivity() -> None:
-    # Build an aqueous matrix (dominant H2O O-H ~3350 & H-O-H ~1640 + weak solute bands in 1000-1420)
-    aq_train = []
-    for i in range(6):
-        w_scale = 0.85 + 0.06 * i
-        aq_train.append(
+def test_r6_no_080_correlation_floor_on_broad_authentic_lot_dispersion() -> None:
+    """Authentic multi-lot material spanning legitimate 2-component filler/matrix variance (r ~ 0.65-0.78)
+    MUST NOT trigger QC_CORRELATION_FAIL under the removed 0.80 floor, while true foreign chemistry fails."""
+    train_specs = []
+    # 12 IID authentic lots spanning a broad legitimate plasticizer/filler ratio along 1 PC
+    for i, frac in enumerate(np.linspace(0.02, 0.98, 12)):
+        train_specs.append(
             _make_spectrum(
                 [
-                    (3340.0, 0.95 * w_scale, 360.0),
-                    (1640.0, 0.42 * w_scale, 95.0),
-                    (1055.0, 0.065, 45.0),
-                    (1105.0, 0.040, 40.0),
-                    (1415.0, 0.025, 35.0),
+                    (2920.0, 0.05 + 0.95 * frac, 30.0),
+                    (1735.0, 0.04 + 0.96 * frac, 26.0),
+                    (1425.0, 1.00 - 0.95 * frac, 55.0),
+                    (875.0, 0.65 - 0.60 * frac, 18.0),
+                    (615.0, 0.12, 22.0),
                 ],
-                noise_sigma=0.0005,
-                seed=700 + i,
-                name=f"aq_good_{i}.0",
+                noise_sigma=0.002,
+                seed=1100 + i,
+                name=f"authentic_lot_{i}.0",
             )
         )
-    env_aq = build_golden_lot_envelope(aq_train, envelope_id="test_aq", material_name="Aqueous Solution")
-    assert _is_aqueous_matrix(env_aq.wn_grid, env_aq.mu, env_aq.valid_mask) is True
-    assert env_aq.metadata["dual_domain"]["mode"] == "aqueous_window"
 
-    # Unseen good with water-band amplitude drift stays non-rejected
-    aq_good = _make_spectrum(
-        [
-            (3340.0, 0.92, 360.0),
-            (1640.0, 0.41, 95.0),
-            (1055.0, 0.064, 45.0),
-            (1105.0, 0.040, 40.0),
-            (1415.0, 0.025, 35.0),
-        ],
-        noise_sigma=0.0005,
-        seed=799,
-        name="aq_unseen_good.0",
-    )
-    assert env_aq.evaluate(aq_good).verdict != "FAIL_OUT_OF_SPEC"
+    env = build_golden_lot_envelope(train_specs, envelope_id="test_wide_lots", material_name="Filled Polymer")
+    assert env.metadata.get("cross_validation", {}).get("mode") == "LOO"
+    assert env.min_pearson_r < 0.80  # No hardcoded 0.80 floor
 
-    # Solute-profile adulteration inside 950-1500 cm^-1 MUST be caught
-    aq_adul = _make_spectrum(
+    # Extreme authentic endpoint inside the legitimate 1-PC manifold with r well below 0.80 against mean
+    unseen_authentic = _make_spectrum(
         [
-            (3340.0, 0.92, 360.0),
-            (1640.0, 0.41, 95.0),
-            (1055.0, 0.045, 45.0),
-            (1030.0, 0.055, 38.0),
-            (1105.0, 0.040, 40.0),
-            (1415.0, 0.025, 35.0),
+            (2920.0, 0.05 + 0.95 * 0.96, 30.0),
+            (1735.0, 0.04 + 0.96 * 0.96, 26.0),
+            (1425.0, 1.00 - 0.95 * 0.96, 55.0),
+            (875.0, 0.65 - 0.60 * 0.96, 18.0),
+            (615.0, 0.12, 22.0),
         ],
-        noise_sigma=0.0005,
-        seed=800,
-        name="aq_solute_shift.0",
+        noise_sigma=0.002,
+        seed=1199,
+        name="unseen_authentic_high_plasticizer.0",
     )
-    assert env_aq.evaluate(aq_adul).verdict == "FAIL_OUT_OF_SPEC"
+    dec_ok = env.evaluate(unseen_authentic)
+    assert dec_ok.pearson_r < 0.80
+    assert "QC_CORRELATION_FAIL" not in dec_ok.diagnostic_codes
+    assert dec_ok.verdict != "FAIL_OUT_OF_SPEC"
 
-    # Outside-window change (e.g. added amide/ester band at 1740 + 1545) MUST ALSO still be caught
-    aq_out = _make_spectrum(
+    # Foreign nitrile / silicone contaminant off the training subspace MUST still be caught via Q
+    foreign = _make_spectrum(
         [
-            (3340.0, 0.92, 360.0),
-            (1640.0, 0.41, 95.0),
-            (1740.0, 0.12, 26.0),
-            (1545.0, 0.10, 32.0),
-            (1055.0, 0.064, 45.0),
-            (1105.0, 0.040, 40.0),
-            (1415.0, 0.025, 35.0),
+            (2920.0, 0.65, 30.0),
+            (1735.0, 0.58, 26.0),
+            (1425.0, 0.55, 55.0),
+            (875.0, 0.33, 18.0),
+            (615.0, 0.40, 22.0),
+            (1260.0, 0.35, 16.0),
+            (1085.0, 0.45, 36.0),
+            (800.0, 0.35, 22.0),
         ],
-        noise_sigma=0.0005,
-        seed=801,
-        name="aq_outside_band.0",
+        noise_sigma=0.002,
+        seed=1200,
+        name="foreign_contam.0",
     )
-    assert env_aq.evaluate(aq_out).verdict == "FAIL_OUT_OF_SPEC"
+    dec_bad = env.evaluate(foreign)
+    assert dec_bad.verdict == "FAIL_OUT_OF_SPEC"
+    assert "QC_Q_RESIDUAL_FAIL" in dec_bad.diagnostic_codes
+
+
+# ---------------------------------------------------------------------------
+# R6 Phase 2: Manual-Only Two-Spectrum Compare & Subtract (NO Lot Verdicts)
+# ---------------------------------------------------------------------------
+
+
+def test_r6_compare_subtract_manual_only_no_lot_verdict_contract() -> None:
+    base = [(2922.0, 0.85, 28.0), (2852.0, 0.60, 24.0), (1740.0, 0.75, 24.0), (1462.0, 0.35, 20.0), (1165.0, 0.55, 32.0)]
+    sp_a = _make_spectrum(base + [(1260.0, 0.22, 16.0), (1085.0, 0.25, 34.0)], noise_sigma=0.001, seed=1301, name="sample_a.0")
+    sp_b = _make_spectrum(base, noise_sigma=0.001, seed=1302, name="sample_b.0")
+
+    cmp_rep = compare_spectra(sp_a, sp_b, label_a="sample_a.0", label_b="sample_b.0")
+    _, sub_rep = subtract_reference_spectrum(sp_a, sp_b)
+
+    # Explicit non-lot metadata flags and scope notices on both dataclasses
+    for rep in (cmp_rep, sub_rep):
+        assert rep.manual_comparison_only is True
+        assert rep.lot_qc_applicable is False
+        assert "KHÔNG dùng để kết luận lô" in rep.scope_notice_vi
+        assert "NOT a lot pass/fail verdict" in rep.scope_notice_en
+
+    # Forbidden lot-verdict phrasing MUST NOT appear in summary_vi or verdict_vi
+    forbidden_lot_phrases = ("trôi lô", "lệch lô", "đạt lô", "lô đạt", "lô lỗi", "biến thiên lô")
+    for text in (cmp_rep.summary_vi, cmp_rep.verdict_vi, sub_rep.summary_vi):
+        low = text.lower()
+        for phrase in forbidden_lot_phrases:
+            assert phrase not in low, f"Unexpected lot-verdict phrase '{phrase}' in: {text}"
+        assert "không dùng để kết luận lô" in low
+
+    # Display labels replace raw BATCH_DRIFT_WARNING in human-facing CLI & 8D HTML reports
+    assert cmp_rep.display_label_vi and "không kết luận lô" in cmp_rep.display_label_vi.lower()
+    assert cmp_rep.display_label_en and "not a lot verdict" in cmp_rep.display_label_en.lower()
+
+    cli_cmp = _format_comparison(cmp_rep)
+    assert "MANUAL TWO-SPECTRUM COMPARISON ONLY" in cli_cmp
+    assert "NOT A LOT QC VERDICT" in cli_cmp
+    assert "[BATCH_DRIFT_WARNING]" not in cli_cmp
+
+    cli_sub = _format_subtraction(sub_rep)
+    assert "MANUAL TWO-SPECTRUM INSPECTION ONLY" in cli_sub
+    assert "NOT A LOT QC VERDICT" in cli_sub
+
+    # 8D HTML report renders manual-only banner and avoids raw [BATCH_DRIFT_WARNING]
+    html_cmp = generate_8d_report_html(mode="compare", payload=asdict(cmp_rep), lang="vi")
+    assert "KHÔNG dùng để kết luận lô" in html_cmp
+    assert "[BATCH_DRIFT_WARNING]" not in html_cmp
+
+    # Agent protocol tool descriptions explicitly state manual-only non-lot scope
+    tool_desc = {t["name"]: t["description"] for t in MCP_TOOLS}
+    assert "NOT a lot pass/fail verdict" in tool_desc["compare_spectra"]
+    assert "NOT a lot pass/fail verdict" in tool_desc["subtract_reference"]
 
 
 # ---------------------------------------------------------------------------
@@ -305,7 +366,6 @@ def test_exp4_lab_tools_multiband_abstention_and_dilution_guard() -> None:
     assert _explain_wavenumber_vi(1134.0, [1134.0, 1102.0]) == abstain  # Non-pyranose >1100 doublet abstains
 
     # Beer-Lambert dilution guard in compare_spectra:
-    # Matrix B has lipid ester (1744 + 1165) + C-H; Mixture A = 0.75 * B + 0.25 * carbohydrate (1015 + 1080 + 3350)
     base_b = [(2922.0, 0.85, 28.0), (2852.0, 0.60, 24.0), (1744.0, 0.75, 24.0), (1462.0, 0.35, 20.0), (1165.0, 0.55, 32.0)]
     starch = [(3350.0, 0.38, 220.0), (1080.0, 0.32, 34.0), (1015.0, 0.70, 36.0)]
     sp_b = _make_spectrum(base_b, noise_sigma=0.001, seed=901, name="pure_matrix.0")

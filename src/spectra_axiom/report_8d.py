@@ -507,9 +507,16 @@ def generate_8d_report_html(
             raw_mat = dec.get("level3_material") or ax.get("de_novo_family", "-")
             vi_main = resolve_localized_label(str(raw_mat), lang=eff_lang)["name"]
         oversub_flag = t("r8d.yes", eff_lang) if sub["over_subtraction_warning"] else t("r8d.no", eff_lang)
+        sub_notice = sub.get("scope_notice_vi") if eff_lang == "vi" else sub.get("scope_notice_en")
+        sub_notice = sub_notice or (
+            "CÔNG CỤ SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+            if eff_lang == "vi"
+            else "MANUAL TWO-SPECTRUM COMPARISON ONLY (1-vs-1): NOT a lot pass/fail verdict. Use Golden Lot multi-sample QC for lot acceptance."
+        )
         body_sections.append(
             f"""<section class="sec">
             <h2>{_esc(t('r8d.sub.sec1', eff_lang))}</h2>
+            <div class="box" style="margin-bottom:8px;border-left:4px solid #d97706;background:#fffbeb;"><strong>{_esc(sub_notice)}</strong></div>
             <div class="verdict">
               <div class="v-main">{_esc(t('r8d.sub.res_lbl', eff_lang))} {_esc(vi_main)}</div>
               <div class="v-sub">
@@ -549,11 +556,21 @@ def generate_8d_report_html(
     elif mode == "compare":
         c = payload
         drift_li = "".join(f"<li>{_esc(n)}</li>" for n in c.get("process_drift_notes", [])) or f"<li>{_esc(t('r8d.cmp.no_drift', eff_lang))}</li>"
+        cmp_notice = c.get("scope_notice_vi") if eff_lang == "vi" else c.get("scope_notice_en")
+        cmp_notice = cmp_notice or (
+            "CÔNG CỤ SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+            if eff_lang == "vi"
+            else "MANUAL TWO-SPECTRUM COMPARISON ONLY (1-vs-1): NOT a lot pass/fail verdict. Use Golden Lot multi-sample QC for lot acceptance."
+        )
+        cmp_lbl = (c.get("display_label_vi") if eff_lang == "vi" else c.get("display_label_en")) or c.get("display_label_vi") or c.get("verdict_vi", "")
+        cmp_sum = c.get("summary_vi") or c.get("verdict_vi", "")
         body_sections.append(
             f"""<section class="sec">
             <h2>{_esc(t('r8d.cmp.sec1', eff_lang))}</h2>
+            <div class="box" style="margin-bottom:8px;border-left:4px solid #d97706;background:#fffbeb;"><strong>{_esc(cmp_notice)}</strong></div>
             <div class="verdict">
-              <div class="v-main">[{_esc(c['verdict'])}] {_esc(c['verdict_vi'])}</div>
+              <div class="v-main">{_esc(cmp_lbl)}</div>
+              <p class="note" style="margin:4px 0 6px 0;">{_esc(cmp_sum)}</p>
               <div class="v-sub">
                 Hybrid: <strong>{c['hybrid_score']*100:.1f}%</strong> &nbsp;|&nbsp;
                 Cosine: <strong>{c['global_cosine']*100:.1f}%</strong> &nbsp;|&nbsp;

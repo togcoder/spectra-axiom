@@ -1108,3 +1108,147 @@ Total elapsed: 277.5s
 ```
 
 *(Phase 1 benchmark freeze complete on base `d62dc1e`; `src/` untouched; new Round 6 HELD-OUT split remains strictly unseen and unexecuted pending Phase 2 engineering on the 10-material DEV split.)*
+---
+
+## Round 6 — Phase 2: Root-Cause Engineering & Simplification (THỢ R6 Phase 2)
+
+- **Base commit:** `d1e1582` (`bench/side_lot.py` locked — `git diff d1e1582..HEAD -- bench/side_lot.py` is 100% empty; `--split holdout`, `--split exam`, `--split kit` NEVER run).
+- **Root-Cause Diagnosis (on 10-material DEV `d1e1582`):**
+  1. `baseline_pca_t2q` achieved `79.3%` MacroCatch / `74.2%` MicroCatch on unit-L2 normalized spectra with centered PCA (`k = min(3, n-2, p)`), but suffered `16.2%` MacroFPR / `17.8%` MicroFPR (`180/1014`) solely because its in-sample Tracy-Young-Mason `F` (`T²`) and in-sample Box `χ²` (`Q`) underestimated out-of-lot residual covariance (shrinking in-sample residuals on training lots).
+  2. Round 1 `golden_lot.py` suffered `10.8%` MacroFPR / `7.8%` MicroFPR (`79/1014`) primarily due to:
+     - Hardcoded `0.80` floor on `min_pearson_r` triggering `QC_CORRELATION_FAIL` on authentic multi-lot dispersion (`dev_pvc_tape` 57.3% FPR, `dev_analgesics` 24.0% FPR — 54/62 FPs).
+     - Over-stacked redundant layers (`dual_domain` `d2_fingerprint` / `aqueous_window`, EMSC polynomial detrending removing real broad-band signal, `P_nuis` linear nuisance projection, `QC_CONTACT_PRESSURE_DRIFT`, and competing GLRT pass/fail gate diluting Bonferroni budget).
+  3. `golden_lot.py` had a minor `fluoropolymer_ptfe` rule bug (lacking C–H / O–H exclusion guard), mislabeling alkyd/acrylic wood coatings as PTFE.
+  4. `lab_tools.compare_spectra` (`74.7%` MacroFPR / `81.0%` MicroFPR) and `subtract_reference_spectrum` (`79.4%` MacroFPR / `83.6%` MicroFPR) are 1-vs-1 manual inspection tools and must never emit lot acceptance/rejection verdicts.
+
+### Architectural Changes & Simplifications
+1. **`src/spectra_axiom/golden_lot.py` (`1750 -> 1226` lines; `-524` net lines deleted):**
+   - Replaced stacked multi-detector gates with a single clean **Cross-Validated PCA `T² + Q` detector** (`detector="CV_PCA_T2_Q"`) on unit-L2 normalized, sub-pixel shift-registered (`max_shift_cm1=2.0`, `CubicSpline`) spectra:
+     - Rank `k = min(3, n-2, p)`, eigenvalue floor `max(mean(eig) * 0.05, 1e-12)`, 2-test Bonferroni split `alpha_each = alpha / 2` (`alpha = 0.02 -> 0.01` each for `T²` and `Q`).
+     - Unsupervised cross-validation: strong-replicate Ward clustering LOCO when `silhouette >= 0.70` (with `>= 2` valid clusters), falling back cleanly to exact Leave-One-Out (LOO) when IID.
+     - Exact unbiased Box `χ²` `Q` limit computed from the out-of-fold residual covariance `E_oof^T E_oof / n` (via Gram matrix `E_oof E_oof^T / n`), eliminating in-sample `Q` shrinkage; `T²` limit `max(Tracy-Young-Mason F, moment-matched χ² on OOF T²)`.
+   - **Deleted dead/redundant layers:** `dual_domain` (`d2_fingerprint` / `aqueous_window`), hardcoded `0.80` correlation floor / `QC_CORRELATION_FAIL` pass-fail gate (retaining `pearson_r` & CV-only `min_pearson_r` purely as informational fields for API compatibility), `QC_CONTACT_PRESSURE_DRIFT`, `P_nuis` nuisance projection, EMSC detrending in the detector, and competing GLRT pass/fail gate.
+   - **Retained & hardened change-naming explainer:** multi-scale signed Gaussian matched-filter GLRT + bipolar dipole veto + `_clue_for_peak` multi-band spectroscopic confirmation run strictly as the explanation layer (not a competing pass/fail gate); fixed `fluoropolymer_ptfe` rule to require CF2 doublet (`1140–1170` + `1195–1235` + `615–650` wag) AND absence of broad O–H (`3180–3580`) and aliphatic C–H (`2842–2970`), yielding 0 PTFE mislabels on alkyd/acrylic wood coatings.
+   - **Aligned `golden_lot_irls` (`use_irls_emsc=True`):** shares the exact same CV-PCA `T² + Q` pass/fail detector and uses 3-iteration Huber-IRLS PCA residual strictly for change-naming explanation.
+2. **Manual-Two-Spectrum-Only Scope Enforcement (NO Lot Verdict):**
+   - `src/spectra_axiom/lab_tools.py`: Added `manual_comparison_only: bool = True`, `lot_qc_applicable: bool = False`, `scope_notice_vi`, `scope_notice_en` to `SubtractionReport`, `MultiSubtractionReport`, and `ComparisonReport`, plus `display_label_vi/en` and `summary_vi` on `ComparisonReport`; removed lot-verdict phrasing from user-facing summaries while preserving internal `verdict` enum values required by locked tests.
+   - `src/spectra_axiom/cli.py`, `src/spectra_axiom/gui_app.py`, `src/spectra_axiom/ui/index.html`, `src/spectra_axiom/ui/app.js`, `src/spectra_axiom/agent_protocol.py`, `src/spectra_axiom/report_8d.py`, `src/spectra_axiom/i18n.py`: Rendered explicit manual-two-spectrum-only banners/notices and non-lot display labels across CLI, Web UI, JSON API, MCP tool outputs, and 8D HTML reports.
+3. **`tests/test_side_lot.py`:** Updated and expanded unit tests covering CV-PCA `T² + Q` (LOCO & LOO), no-`0.80`-floor wide-dispersion acceptance, multi-band naming + PTFE C–H/O–H guard, and manual-only contract across Python/CLI/8D HTML/MCP.
+
+### DEV Ablation Log (Kept & Dropped — 10-Material DEV Only)
+| Experiment | Configuration | MacroFPR | MicroFPR | MacroCatch | MicroCatch | NamePrec | Decision |
+|---|---|---|---|---|---|---|---|
+| Baseline (`d1e1582`) | Round 1 `golden_lot` (0.80 floor + dual_domain + GLRT gate) | 10.8% | 7.8% (79/1014) | 67.2% | 63.2% (1393/2204) | 96.9% (878 named) | Baseline |
+| Reference (`d1e1582`) | `baseline_pca_t2q` (in-sample TYM F + Box `χ²`) | 16.2% | 17.8% (180/1014) | 79.3% | 74.2% (1635/2204) | N/A | Reference |
+| Drop 1 | Ward LOCO `sil>=0.38` + log-t / cbrt-t / moment `χ²` | <=5.0% | <=5.0% | 19.3–43.0% | — | — | DROPPED (over-conservative LOCO collapsed Catch) |
+| Drop 2 | EMSC polynomial detrending inside CV-PCA detector | 5.5% | — | 60.1% | — | — | DROPPED (FPR > 5%, strips real broad-band signal) |
+| Drop 3 | Adding GLRT as 3rd competing pass/fail gate | 6.5% | 6.0% | — | — | — | DROPPED (FPR > 5% gate) |
+| Drop 4 | DD-SIMCA combined `T² + Q` `χ²` | 7.6% | 7.3% | — | — | — | DROPPED (FPR > 5% gate) |
+| Drop 5 | Rank sweep `k=2` (`alpha=0.020`) | 4.71% | 4.14% (42/1014) | 62.92% | 54.99% (1212/2204) | — | DROPPED (lower Catch than `k=3`) |
+| Drop 6 | Rank sweep `k=4` (`alpha=0.020`) | 4.28% | 3.85% (39/1014) | 63.76% | 55.85% (1231/2204) | — | DROPPED (slightly lower Catch than `k=3`) |
+| Drop 7 | Rank sweep `k=5` / `var=0.95` / `var=0.98` (`alpha=0.020`) | 4.67–4.96% | 4.04–4.44% | 63.56–63.79% | 55.26–56.13% | — | DROPPED (higher FPR, lower Catch than `k=3`) |
+| Drop 8 | `k=3, alpha=0.025` | 4.32% | 4.04% | 65.03% | 57.40% | — | DROPPED (avoid tuning nominal `alpha` to DEV) |
+| Drop 9 | Poly2 detrending on orthogonal residual for change naming (`_detrend_residual_poly2`) | 4.3% | 4.0% | 64.1% | 56.6% | 89.0% (`irls` 87.2%) | DROPPED (degraded Naming Precision 92.9% -> 89.0%; reverted) |
+| **KEPT (Final)** | **CV-PCA `T²+Q` (`k<=3`, `alpha=0.02`, strong-rep LOCO `sil>=0.70`/LOO, OOF Box `χ²`, multi-band explainer + PTFE guard)** | **4.3%** | **4.0% (41/1014)** | **64.1%** | **56.6% (1248/2204)** | **92.9% (992 named)** | **KEPT** (FPR PASS <=5%, Naming PASS >=90%) |
+
+### Verbatim Final 6-Method 10-Material DEV Benchmark (`PYTHONPATH=src python3 -u bench/side_lot.py run --split dev`)
+
+```text
+================================================================================
+SIDE/LOT BENCHMARK — SPLIT: DEV (10 materials, 6 independent labs)
+Gates (SIDE.md): Unseen-Good FPR <= 5.0% | Real-Change Catch >= 80.0% | Naming >= 90.0%
+================================================================================
+
+--- PER-MATERIAL RESULTS ---
+Method               | Dataset                      | FPR (FP/N)       | WarnUG | Catch (TP/N)     | LowDose>=80%  | Named  | Abst  | NamePrec
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot           | dev_olive_oil                |   4.9% (  5/102) |      0 |  76.0% (190/250) | 12%           |    104 |    86 |    96.2%
+golden_lot           | dev_coffee                   |   2.0% (  3/152) |      0 |  84.2% (213/253) | 15%           |    212 |     1 |    88.7%
+golden_lot           | dev_orange_juice             |   9.9% ( 16/162) |      0 |   1.6% (  4/246) | None (<80%)   |      1 |     3 |     0.0%
+golden_lot           | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  53.6% ( 74/138) | 2PAV          |     72 |     2 |    84.7%
+golden_lot           | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  50.0% ( 40/80 ) | None (<80%)   |     10 |    30 |   100.0%
+golden_lot           | dev_fruit_puree              |   1.4% (  5/351) |      0 |  36.2% (229/632) | None (<80%)   |    161 |    68 |   100.0%
+golden_lot           | dev_pvc_tape                 |   4.0% (  3/75 ) |      0 |  45.4% ( 84/185) | None (<80%)   |     43 |    41 |    58.1%
+golden_lot           | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    150 |    10 |    93.3%
+golden_lot           | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    145 |    15 |    99.3%
+golden_lot           | dev_analgesics               |   4.0% (  2/50 ) |      0 |  94.0% ( 94/100) | Aspirin       |     94 |     0 |    98.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+golden_lot_irls      | dev_olive_oil                |   4.9% (  5/102) |      0 |  76.0% (190/250) | 12%           |    122 |    68 |    99.2%
+golden_lot_irls      | dev_coffee                   |   2.0% (  3/152) |      0 |  84.2% (213/253) | 15%           |    194 |    19 |    91.8%
+golden_lot_irls      | dev_orange_juice             |   9.9% ( 16/162) |      0 |   1.6% (  4/246) | None (<80%)   |      1 |     3 |   100.0%
+golden_lot_irls      | dev_asphalt_aging            |   9.5% (  4/42 ) |      0 |  53.6% ( 74/138) | 2PAV          |     72 |     2 |    86.1%
+golden_lot_irls      | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  50.0% ( 40/80 ) | None (<80%)   |     12 |    28 |   100.0%
+golden_lot_irls      | dev_fruit_puree              |   1.4% (  5/351) |      0 |  36.2% (229/632) | None (<80%)   |    170 |    59 |   100.0%
+golden_lot_irls      | dev_pvc_tape                 |   4.0% (  3/75 ) |      0 |  45.4% ( 84/185) | None (<80%)   |     42 |    42 |    64.3%
+golden_lot_irls      | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    151 |     9 |    85.4%
+golden_lot_irls      | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |    149 |    11 |    91.3%
+golden_lot_irls      | dev_analgesics               |   4.0% (  2/50 ) |      0 |  94.0% ( 94/100) | Aspirin       |     94 |     0 |    98.9%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_compare    | dev_olive_oil                |   4.9% (  5/102) |      0 |  47.2% (118/250) | 24%           |      6 |   112 |    66.7%
+lab_tools_compare    | dev_coffee                   |  99.3% (151/152) |      0 | 100.0% (253/253) | 5%            |    191 |    62 |    83.2%
+lab_tools_compare    | dev_orange_juice             |  76.5% (124/162) |      0 |  66.3% (163/246) | 10%           |      3 |   160 |   100.0%
+lab_tools_compare    | dev_asphalt_aging            |  73.8% ( 31/42 ) |      0 |  92.0% (127/138) | 1PAV          |     96 |    31 |    95.8%
+lab_tools_compare    | dev_fresh_meat               |  15.0% (  6/40 ) |      0 |  61.2% ( 49/80 ) | Pork          |     13 |    36 |    23.1%
+lab_tools_compare    | dev_fruit_puree              |  97.7% (343/351) |      0 | 100.0% (632/632) | Neither_adul  |    600 |    32 |   100.0%
+lab_tools_compare    | dev_pvc_tape                 | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    98.9%
+lab_tools_compare    | dev_wood_coatings_alkyd      |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    140 |    20 |    47.9%
+lab_tools_compare    | dev_wood_coatings_acrylic    |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    98.8%
+lab_tools_compare    | dev_analgesics               | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |    100 |     0 |    69.0%
+----------------------------------------------------------------------------------------------------------------------------------------------
+lab_tools_subtract   | dev_olive_oil                |   7.8% (  8/102) |      0 |  47.6% (119/250) | 24%           |     51 |    68 |    88.2%
+lab_tools_subtract   | dev_coffee                   | 100.0% (152/152) |      0 | 100.0% (253/253) | 5%            |    229 |    24 |    96.1%
+lab_tools_subtract   | dev_orange_juice             |  78.4% (127/162) |      0 |  53.7% (132/246) | None (<80%)   |     28 |   104 |   100.0%
+lab_tools_subtract   | dev_asphalt_aging            |  66.7% ( 28/42 ) |      0 |  87.7% (121/138) | 1PAV          |     97 |    24 |    95.9%
+lab_tools_subtract   | dev_fresh_meat               |  62.5% ( 25/40 ) |      0 |  87.5% ( 70/80 ) | Pork          |     15 |    55 |    20.0%
+lab_tools_subtract   | dev_fruit_puree              |  98.9% (347/351) |      0 | 100.0% (632/632) | Neither_adul  |    602 |    30 |   100.0%
+lab_tools_subtract   | dev_pvc_tape                 | 100.0% ( 75/75 ) |      0 | 100.0% (185/185) | Det1          |    185 |     0 |    99.5%
+lab_tools_subtract   | dev_wood_coatings_alkyd      |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    128 |    32 |    67.2%
+lab_tools_subtract   | dev_wood_coatings_acrylic    |  90.0% ( 18/20 ) |      0 | 100.0% (160/160) | 100h          |    160 |     0 |    95.0%
+lab_tools_subtract   | dev_analgesics               | 100.0% ( 50/50 ) |      0 | 100.0% (100/100) | Aspirin       |     85 |    15 |    62.4%
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_corr        | dev_olive_oil                |   6.9% (  7/102) |      0 |  54.8% (137/250) | 21%           |      0 |     0 |      N/A
+baseline_corr        | dev_coffee                   |   0.0% (  0/152) |      0 |  66.8% (169/253) | 20%           |      0 |     0 |      N/A
+baseline_corr        | dev_orange_juice             |   8.0% ( 13/162) |      0 |   0.8% (  2/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_asphalt_aging            |   7.1% (  3/42 ) |      0 |  50.0% ( 69/138) | 2PAV          |      0 |     0 |      N/A
+baseline_corr        | dev_fresh_meat               |   7.5% (  3/40 ) |      0 |  25.0% ( 20/80 ) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_fruit_puree              |   2.3% (  8/351) |      0 |  27.1% (171/632) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_pvc_tape                 |   0.0% (  0/75 ) |      0 |   6.5% ( 12/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_corr        | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_corr        | dev_analgesics               |   0.0% (  0/50 ) |      0 |  31.0% ( 31/100) | None (<80%)   |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline_pca_t2q     | dev_olive_oil                |  15.7% ( 16/102) |      0 |  90.4% (226/250) | 9%            |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_coffee                   |  40.8% ( 62/152) |      0 |  96.8% (245/253) | 10%           |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_orange_juice             |  17.9% ( 29/162) |      0 |   8.5% ( 21/246) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_asphalt_aging            |  23.8% ( 10/42 ) |      0 |  74.6% (103/138) | 1PAV          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_fresh_meat               |  22.5% (  9/40 ) |      0 |  90.0% ( 72/80 ) | Pork          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_fruit_puree              |  10.0% ( 35/351) |      0 |  67.7% (428/632) | Raspberry     |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_pvc_tape                 |  13.3% ( 10/75 ) |      0 |  64.9% (120/185) | None (<80%)   |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_wood_coatings_alkyd      |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_wood_coatings_acrylic    |   0.0% (  0/20 ) |      0 | 100.0% (160/160) | 100h          |      0 |     0 |      N/A
+baseline_pca_t2q     | dev_analgesics               |  18.0% (  9/50 ) |      0 | 100.0% (100/100) | Aspirin       |      0 |     0 |      N/A
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+--- OVERALL SUMMARY (MACRO & MICRO) + GATE VERDICTS ---
+Method               | MacroFPR | MicroFPR        | MacroCatch | MicroCatch      | Named  | Abst  | NamePrec | Gate
+-------------------------------------------------------------------------------------------------------------------
+golden_lot           |     4.3% |   4.0% ( 41/1014) |      64.1% |  56.6% (1248/2204) |    992 |   256 |    92.9% | GATE: NOT PASSED (chưa đạt: Catch=64.1%/56.6%<80.0%)
+golden_lot_irls      |     4.3% |   4.0% ( 41/1014) |      64.1% |  56.6% (1248/2204) |   1007 |   241 |    92.3% | GATE: NOT PASSED (chưa đạt: Catch=64.1%/56.6%<80.0%)
+lab_tools_compare    |    74.7% |  81.0% (821/1014) |      86.7% |  88.3% (1947/2204) |   1494 |   453 |    89.6% | GATE: NOT PASSED (chưa đạt: FPR=74.7%/81.0%>5.0%, Naming=89.6%<90.0%)
+lab_tools_subtract   |    79.4% |  83.6% (848/1014) |      87.6% |  87.7% (1932/2204) |   1580 |   352 |    92.8% | GATE: NOT PASSED (chưa đạt: FPR=79.4%/83.6%>5.0%)
+baseline_corr        |     3.2% |   3.4% ( 34/1014) |      46.2% |  42.2% (931/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: Catch=46.2%/42.2%<80.0%)
+baseline_pca_t2q     |    16.2% |  17.8% (180/1014) |      79.3% |  74.2% (1635/2204) |      0 |     0 |      N/A | GATE: NOT PASSED (chưa đạt: FPR=16.2%/17.8%>5.0%, Catch=79.3%/74.2%<80.0%)
+
+Total elapsed: 244.8s
+```
+
+### Regression Gates (Unit Tests & Main `identify` DEV)
+- **Full pytest suite (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -m pytest -q`):** `238 passed in 173.24s (0:02:53)` (`0` failed).
+- **Main `identify` DEV regression check (`PYTHONPATH=src python3 -u bench/arena.py identify --engine factory --split dev`):** exact match to pre-edit baseline `d62dc1e`:
+```text
+arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
+  answered 65.0% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 64.0% | balanced 56.5%
+  coverage holding 95% right: 65.0% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 217 ms | STAGE 2/3
+  common plant materials right 62.2%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
+```
+- **Honest Catch Caveat:** On the 10-material DEV split, both `golden_lot` and `golden_lot_irls` cleanly pass the FPR gate (`4.3%` Macro / `4.0%` Micro <= `5.0%`, 4× lower than `baseline_pca_t2q`'s `16.2% / 17.8%`) and the Naming Precision gate (`92.9%` / `92.3%` >= `90.0%`, with `0` PTFE mislabels on wood coatings and `0` `QC_CORRELATION_FAIL` FPs). MacroCatch (`64.1%`) / MicroCatch (`56.6%`) remains below `80.0%` due to physical cross-lot overlap on water-dominated orange juice (`1.6%`, even `baseline_pca_t2q` reaches only `8.5%`), fruit puree (`36.2%`), PVC tape (`45.4%`), fresh meat (`50.0%`), and asphalt aging (`53.6%`). Nominal `alpha` was intentionally NOT tuned to chase DEV Catch.

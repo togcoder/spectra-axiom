@@ -192,6 +192,17 @@ def _explain_wavenumber_vi(wn: float, context_wns: list[float] | None = None) ->
     return abstain
 
 
+
+MANUAL_COMPARISON_NOTICE_VI = (
+    "CÔNG CỤ SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô hàng đạt hay không đạt "
+    "(độ báo nhầm đa lô 63–96%). Hãy dùng Golden Lot (nhiều mẫu lô chuẩn) để kiểm lô."
+)
+MANUAL_COMPARISON_NOTICE_EN = (
+    "MANUAL TWO-SPECTRUM COMPARISON ONLY (1-vs-1): NOT a lot pass/fail verdict "
+    "(uncalibrated cross-lot FPR is 63–96%). Use Golden Lot multi-sample QC for lot acceptance."
+)
+
+
 @dataclass
 class SubtractionReport:
     """Result of shift-aware non-negative spectral subtraction: R(nu) = A(nu) - alpha * B(nu + delta)."""
@@ -208,6 +219,10 @@ class SubtractionReport:
     cross_crystal_harrick_applied: bool
     top_residual_peaks_cm1: list[dict[str, Any]] = field(default_factory=list)
     summary_vi: str = ""
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
     # Curves for interactive plotting (downsampled to ~350-600 pts for fast SVG)
     wavenumbers: list[float] = field(default_factory=list)
     sample_curve: list[float] = field(default_factory=list)
@@ -218,6 +233,10 @@ class SubtractionReport:
     residual_detected: bool = False
     estimated_lod_pct: float = 0.0
     effective_noise_sigma: float = 0.0
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
 
 
 def subtract_reference_spectrum(
@@ -396,16 +415,18 @@ def subtract_reference_spectrum(
     rname = str(ref_spec.metadata.get("file", "Keo/Nền gốc B"))
     if not residual_detected:
         sum_vi = (
-            f"Sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹), "
-            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư dưới ngưỡng phát hiện GLRT 5σ "
-            f"(Z_max={glrt_max_z:.1f}, LOD≈{lod_pct:.1f}% đỉnh nền), mẫu A đồng nhất với nền B trong giới hạn nhiễu đo."
+            f"So sánh tách trừ thủ công 2 phổ (1-với-1): sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹), "
+            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư dưới ngưỡng GLRT 5σ "
+            f"(Z_max={glrt_max_z:.1f}, LOD≈{lod_pct:.1f}% đỉnh nền). "
+            f"Chỉ dùng đối chiếu thủ công 2 phổ, KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
         )
     else:
         pk_str = ", ".join(f"{p['wavenumber_cm1']:.0f} cm⁻¹ (Z={p['z_score']:.1f})" for p in top_res_peaks[:4]) or "không rõ"
         sum_vi = (
-            f"Đã tách trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
-            f"Phổ dị vật còn lại vượt ngưỡng GLRT tại {pk_str} (SNR phần dư ≈ {res_snr:.0f}, LOD≈{lod_pct:.1f}%)"
-            + (" — CẢNH BÁO: có dấu hiệu trừ hơi quá tay (hố âm >12%), nên kéo nhẹ thanh trượt α xuống." if over_sub_warn else ".")
+            f"So sánh tách trừ thủ công 2 phổ (1-với-1): đã trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
+            f"Phần dư nổi bật tại {pk_str} (SNR phần dư ≈ {res_snr:.0f}, LOD≈{lod_pct:.1f}%)"
+            + (" — CẢNH BÁO: có dấu hiệu trừ quá tay (hố âm >12%), nên kéo nhẹ thanh trượt α xuống." if over_sub_warn else ".")
+            + " Chỉ dùng phân tích dị vật/đối chiếu thủ công 2 phổ, KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
         )
 
     # Build a full, first-class Spectrum object for the extracted contaminant R so it flows straight into analyze_spectrum_full!
@@ -675,6 +696,13 @@ class ComparisonReport:
     subtraction_residual_energy_pct: float = 0.0
     estimated_lod_pct: float = 0.0
     consistent_with_subtraction: bool = True
+    display_label_vi: str = ""
+    display_label_en: str = ""
+    summary_vi: str = ""
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
 
 
 def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
@@ -894,19 +922,45 @@ def compare_spectra(
     max_diff = float(np.max(np.abs(diff))) if diff.size else 0.0
     if dual_crystal:
         verdict = "DUAL_CRYSTAL_DEPTH_PROFILE"
-        verdict_vi = f"Phân tích phân tầng lớp mặt (Ge) vs lõi (Di) — độ tương đồng tổng thể {hybrid*100:.1f}%"
+        display_label_vi = "Phân tầng chiều sâu giữa 2 phổ (Ge vs Di — so sánh thủ công, không kết luận lô)"
+        display_label_en = "Two-spectrum depth profile (Ge vs Di — manual 1-vs-1 inspection, not a lot verdict)"
+        verdict_vi = (
+            f"So sánh phân tầng thủ công 2 phổ lớp mặt (Ge) vs lõi (Di) — độ tương đồng tổng thể {hybrid*100:.1f}%. "
+            f"Chỉ dùng đối chiếu thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
     elif hybrid >= 0.94 and max_diff < 0.14 and not drift_notes and not sig_trace_peak:
         verdict = "IDENTICAL_MATCH"
-        verdict_vi = f"TRÙNG KHỚP CÔNG THỨC ({hybrid*100:.1f}%) — hai mẫu đồng nhất cả toàn phổ, đạo hàm bậc 1, chỉ số vi cấu trúc và không có đỉnh dư GLRT (LOD≈{lod_pct:.1f}%)."
+        display_label_vi = "Hai phổ rất tương đồng (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Two spectra closely match (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Hai phổ rất tương đồng ({hybrid*100:.1f}%) trên toàn phổ, đạo hàm bậc 1 và không có đỉnh dư GLRT nổi bật (LOD≈{lod_pct:.1f}%). "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+        )
     elif hybrid >= 0.88 and (drift_notes or max_diff >= 0.14 or sig_trace_peak):
         verdict = "BATCH_DRIFT_WARNING"
-        verdict_vi = f"CẢNH BÁO TRÔI LÔ / LỆCH PHỤ GIA ({hybrid*100:.1f}%) — cùng nền polymer nhưng phát hiện khác biệt rõ ở đỉnh cục bộ (Z_max={glrt_max_z:.1f}) hoặc trạng thái lão hóa/đóng rắn/sáp!"
+        display_label_vi = "Khác biệt cục bộ giữa 2 phổ (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Localized spectral difference between 2 spectra (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Khác biệt cục bộ giữa 2 phổ ({hybrid*100:.1f}%) — cùng nền phổ chính nhưng có chênh lệch đỉnh cục bộ "
+            f"(Z_max={glrt_max_z:.1f}) hoặc trạng thái bề mặt/đóng rắn/sáp. "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+        )
     elif hybrid >= 0.72:
         verdict = "SIMILAR_FAMILY_DIFFERENT_FORMULA"
-        verdict_vi = f"CÙNG HỌ VẬT LIỆU NHƯNG KHÁC CÔNG THỨC ({hybrid*100:.1f}%) — có thể khác tỷ lệ chất độn, chất hóa dẻo hoặc polymer đồng trùng hợp."
+        display_label_vi = "Cùng họ vật liệu nhưng khác đỉnh giữa 2 phổ (so sánh thủ công — không kết luận lô)"
+        display_label_en = "Similar material family with spectral divergence (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Cùng họ vật liệu nhưng khác cấu trúc đỉnh giữa 2 phổ ({hybrid*100:.1f}%) — có thể khác tỷ lệ chất độn, "
+            f"chất hóa dẻo hoặc đồng trùng hợp. Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
     else:
         verdict = "DIFFERENT_MATERIAL"
-        verdict_vi = f"KHÁC BẢN CHẤT VẬT LIỆU ({hybrid*100:.1f}%) — hai mẫu thuộc nhóm hóa học khác nhau."
+        display_label_vi = "Hai phổ khác bản chất vật liệu (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Spectrally distinct materials (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Hai phổ khác bản chất hóa học ({hybrid*100:.1f}%). "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
 
     step_plot = max(1, grid.size // 420)
     return ComparisonReport(
@@ -934,6 +988,13 @@ def compare_spectra(
         subtraction_residual_energy_pct=sub_res_energy_pct,
         estimated_lod_pct=lod_pct,
         consistent_with_subtraction=True,
+        display_label_vi=display_label_vi,
+        display_label_en=display_label_en,
+        summary_vi=verdict_vi,
+        manual_comparison_only=True,
+        lot_qc_applicable=False,
+        scope_notice_vi=MANUAL_COMPARISON_NOTICE_VI,
+        scope_notice_en=MANUAL_COMPARISON_NOTICE_EN,
     )
 
 
