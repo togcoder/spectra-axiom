@@ -503,6 +503,7 @@ def condition_spectrum(
     micro_mode: bool = False,
     auto_strip_nc_filter: bool = True,
     auto_relief_thick_transmission: bool = True,
+    min_points: int = 10,
     metadata: dict[str, Any] | None = None,
 ) -> Spectrum:
     """Normalize units, sort ascending, apply crystal/CO2/NC-filter masks, subtract arPLS baseline, estimate SNR, and adaptively clean noise/H2O."""
@@ -514,8 +515,8 @@ def condition_spectrum(
     finite = np.isfinite(wn) & np.isfinite(y_raw)
     wn = wn[finite]
     y_raw = y_raw[finite]
-    if wn.size < 10:
-        raise ValueError("Spectrum has fewer than 10 finite data points.")
+    if wn.size < min_points:
+        raise ValueError(f"Spectrum has fewer than {min_points} finite data points.")
 
     order = np.argsort(wn)
     wn = wn[order]
@@ -544,9 +545,10 @@ def condition_spectrum(
             absorbance = absorbance[m_mid]
             midir_isolated = True
 
-    # Pure NIR / short-wave IR scan (entirely above Mid-IR fundamentals, e.g. 4000-10000 cm^-1):
-    # preserve native wavenumber grid and broad overtone/combination absorbance without Mid-IR arPLS distortion.
-    is_nir_only = (not midir_isolated) and float(wn[0]) >= 3500.0 and float(wn[-1]) > 4200.0
+    # Pure NIR / short-wave IR scan (entirely above Mid-IR fundamentals, e.g. 4000-10000 cm^-1)
+    # or narrow-band FPA spectral cube (< 16 points): preserve native grid without Mid-IR arPLS distortion.
+    is_short_band = wn.size < 16
+    is_nir_only = ((not midir_isolated) and float(wn[0]) >= 3500.0 and float(wn[-1]) > 4200.0) or is_short_band
 
     raw_wn = wn.copy()
     raw_abs = absorbance.copy()
@@ -754,7 +756,7 @@ def condition_spectrum(
 
     # Proactive Interceptor 2: SNR-Adaptive Peak-Preserving Denoising (10 <= SNR < 28, or micro_mode with SNR < 40)
     denoised_applied = False
-    if auto_denoise and (raw_snr < 28.0 or (micro_mode and raw_snr < 40.0)):
+    if auto_denoise and (not is_short_band) and (raw_snr < 28.0 or (micro_mode and raw_snr < 40.0)):
         pre_sigma = sigma_noise
         corrected = snr_adaptive_denoise(wn, corrected, raw_snr)
         sigma_after = estimate_noise_sigma(wn, corrected, valid_mask)
@@ -802,6 +804,399 @@ def condition_spectrum(
     )
 
 
+_JCAMP_SQZ_DIGITS: dict[str, str] = {
+    "@": "0",
+    "A": "1", "B": "2", "C": "3", "D": "4", "E": "5", "F": "6", "G": "7", "H": "8", "I": "9",
+    "a": "-1", "b": "-2", "c": "-3", "d": "-4", "e": "-5", "f": "-6", "g": "-7", "h": "-8", "i": "-9",
+}
+_JCAMP_DIF_DIGITS: dict[str, str] = {
+    "%": "0",
+    "J": "1", "K": "2", "L": "3", "M": "4", "N": "5", "O": "6", "P": "7", "Q": "8", "R": "9",
+    "j": "-1", "k": "-2", "l": "-3", "m": "-4", "n": "-5", "o": "-6", "p": "-7", "q": "-8", "r": "-9",
+}
+_JCAMP_DUP_DIGITS: dict[str, str] = {
+    "S": "1", "T": "2", "U": "3", "V": "4", "W": "5", "X": "6", "Y": "7", "Z": "8", "s": "9",
+}
+_JCAMP_ASDF_NON_E = set(_JCAMP_SQZ_DIGITS) | set(_JCAMP_DIF_DIGITS) | set(_JCAMP_DUP_DIGITS) - {"E", "e"}
+
+
+def _decode_jcamp_xydata_line(clean_line: str) -> tuple[float, list[tuple[str, float]]] | None:
+    """Parse one JCAMP-DX (X++(Y..Y)) line supporting AFFN, PAC, SQZ, DIF, DUP, and DIFDUP."""
+    s = clean_line.strip()
+    if not s:
+        return None
+    n = len(s)
+    # Determine whether this line contains non-E ASDF letters (distinguishes 'E'/'e' SQZ vs sci-notation)
+    has_asdf = any(ch in _JCAMP_ASDF_NON_E for ch in s)
+
+    # 1. Parse leading row X coordinate
+    idx = 0
+    if idx < n and s[idx] in "+-":
+        idx += 1
+    x_digits = False
+    while idx < n and (s[idx].isdigit() or s[idx] == "."):
+        if s[idx].isdigit():
+            x_digits = True
+        idx += 1
+    if not x_digits:
+        return None
+    # Consume scientific notation exponent on X ONLY when unambiguous (explicit +/- after E/e
+    # followed by delimiter/end, or line has no ASDF compression letters and followed by whitespace)
+    if idx < n and s[idx] in "eE":
+        j = idx + 1
+        has_sign = j < n and s[j] in "+-"
+        if has_sign:
+            j += 1
+        exp_start = j
+        while j < n and s[j].isdigit():
+            j += 1
+        if j > exp_start and (
+            (has_sign and (j == n or s[j] in " 	,;+-"))
+            or (not has_asdf and (j == n or s[j] in " 	,;"))
+        ):
+            idx = j
+    row_x = float(s[:idx])
+
+    # 2. Tokenize remaining Y values as ('ABS'|'DIF'|'DUP', numeric_value)
+    tokens: list[tuple[str, float]] = []
+    while idx < n:
+        ch = s[idx]
+        if ch in " 	,;":
+            idx += 1
+            continue
+        if ch in _JCAMP_SQZ_DIGITS:
+            prefix = _JCAMP_SQZ_DIGITS[ch]
+            idx += 1
+            start = idx
+            while idx < n and (s[idx].isdigit() or s[idx] == "."):
+                idx += 1
+            tokens.append(("ABS", float(prefix + s[start:idx])))
+            continue
+        if ch in _JCAMP_DIF_DIGITS:
+            prefix = _JCAMP_DIF_DIGITS[ch]
+            idx += 1
+            start = idx
+            while idx < n and (s[idx].isdigit() or s[idx] == "."):
+                idx += 1
+            tokens.append(("DIF", float(prefix + s[start:idx])))
+            continue
+        if ch in _JCAMP_DUP_DIGITS:
+            prefix = _JCAMP_DUP_DIGITS[ch]
+            idx += 1
+            start = idx
+            while idx < n and s[idx].isdigit():
+                idx += 1
+            tokens.append(("DUP", float(int(prefix + s[start:idx]))))
+            continue
+        if ch in "+-.0123456789":
+            start = idx
+            if ch in "+-":
+                idx += 1
+            while idx < n and (s[idx].isdigit() or s[idx] == "."):
+                idx += 1
+            # Optional scientific exponent in AFFN/PAC (never eat SQZ 'E'/'e' in ASDF lines)
+            if idx < n and s[idx] in "eE":
+                j = idx + 1
+                has_sign = j < n and s[j] in "+-"
+                if has_sign:
+                    j += 1
+                exp_start = j
+                while j < n and s[j].isdigit():
+                    j += 1
+                if j > exp_start and (has_sign or not has_asdf):
+                    idx = j
+            num_str = s[start:idx]
+            if num_str in ("+", "-", ".", "+.", "-."):
+                raise ValueError(f"Malformed numeric token in JCAMP-DX line: {clean_line!r}")
+            tokens.append(("ABS", float(num_str)))
+            continue
+        # Unexpected character (e.g. '?' missing data or garbage)
+        raise ValueError(f"Unsupported character {ch!r} in JCAMP-DX data line: {clean_line!r}")
+
+    return row_x, tokens
+
+
+def _parse_jcamp_dx_blocks(text: str, filename: str) -> list[Any]:
+    """Parse single-block or compound multi-block JCAMP-DX 4.24/5.00 text into RawVendorSpectrum list."""
+    from spectra_axiom.vendor_io import RawVendorSpectrum, detect_y_scale
+
+    if "\x00" in text:
+        raise ValueError(f"Binary NUL bytes detected in JCAMP-DX file {filename}")
+
+    raw_blocks: list[tuple[dict[str, str], str, list[str], bool]] = []
+    cur_headers: dict[str, str] = {}
+    cur_xy_mode = ""
+    cur_data_lines: list[str] = []
+    in_xydata = False
+
+    def _norm_key(raw_k: str) -> str:
+        return re.sub(r"[\s_\-]+", " ", raw_k.strip().upper())
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("$$"):
+            continue
+        if line.startswith("##"):
+            key_val = line[2:].split("=", 1)
+            key = _norm_key(key_val[0])
+            val = key_val[1].split("$$", 1)[0].strip() if len(key_val) > 1 else ""
+            if key == "TITLE":
+                # Nested ##TITLE= inside a compound LINK wrapper starts a fresh child block
+                if cur_data_lines:
+                    raw_blocks.append((cur_headers, cur_xy_mode, cur_data_lines, False))
+                cur_headers = {"TITLE": val}
+                cur_xy_mode = ""
+                cur_data_lines = []
+                in_xydata = False
+                continue
+            if key in ("XYDATA", "XYPOINTS"):
+                in_xydata = True
+                cur_xy_mode = f"{key}:{val}"
+                continue
+            if key == "END":
+                if cur_data_lines or cur_xy_mode:
+                    raw_blocks.append((cur_headers, cur_xy_mode, cur_data_lines, True))
+                cur_headers = {}
+                cur_xy_mode = ""
+                cur_data_lines = []
+                in_xydata = False
+                continue
+            in_xydata = False
+            cur_headers[key] = val
+            continue
+
+        if in_xydata:
+            clean_line = line.split("$$", 1)[0].strip()
+            if clean_line:
+                cur_data_lines.append(clean_line)
+
+    if cur_data_lines:
+        raw_blocks.append((cur_headers, cur_xy_mode, cur_data_lines, False))
+
+    if not raw_blocks:
+        raise ValueError(f"JCAMP-DX file {filename} contains no XYDATA/XYPOINTS spectral blocks.")
+
+    def _parse_hdr_float(hdrs: dict[str, str], key: str, default: float | None = None) -> float | None:
+        raw_v = hdrs.get(key)
+        if raw_v is None or not raw_v.strip():
+            return default
+        m = re.match(r"^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)", raw_v.replace(",", "."))
+        return float(m.group(1)) if m else default
+
+    results: list[RawVendorSpectrum] = []
+    for blk_idx, (headers, xy_mode, data_lines, closed) in enumerate(raw_blocks):
+        dtype = headers.get("DATA TYPE", "").upper()
+        if "LINK" in dtype or "PEAK TABLE" in dtype or "PEAK ASSIGNMENTS" in dtype:
+            continue
+        if not closed:
+            raise ValueError(f"Truncated JCAMP-DX block #{blk_idx} missing ##END= terminator in {filename}")
+
+        xfactor = _parse_hdr_float(headers, "XFACTOR", 1.0)
+        yfactor = _parse_hdr_float(headers, "YFACTOR", 1.0)
+        assert xfactor is not None and yfactor is not None
+        firstx = _parse_hdr_float(headers, "FIRSTX")
+        lastx = _parse_hdr_float(headers, "LASTX")
+        deltax = _parse_hdr_float(headers, "DELTAX")
+        npoints_f = _parse_hdr_float(headers, "NPOINTS")
+        npoints_hdr = int(round(npoints_f)) if npoints_f is not None else None
+
+        if xy_mode.startswith("XYPOINTS"):
+            x_pts: list[float] = []
+            y_pts: list[float] = []
+            for cl in data_lines:
+                nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", cl)
+                if len(nums) >= 2:
+                    for i in range(0, len(nums) - 1, 2):
+                        x_pts.append(float(nums[i]))
+                        y_pts.append(float(nums[i + 1]))
+            if len(y_pts) < 10:
+                continue
+            wn = np.asarray(x_pts, dtype=np.float64) * float(xfactor)
+            y = np.asarray(y_pts, dtype=np.float64) * float(yfactor)
+        else:
+            # Standard (X++(Y..Y)) with full IUPAC ASDF decoding (AFFN/PAC/SQZ/DIF/DUP/DIFDUP)
+            decoded_rows: list[tuple[float, list[float]]] = []
+            prev_line_was_dif = False
+            for cl in data_lines:
+                parsed = _decode_jcamp_xydata_line(cl)
+                if parsed is None:
+                    continue
+                rx, toks = parsed
+                line_has_dif = any(k == "DIF" for k, _ in toks)
+                line_ys: list[float] = []
+                cur_y: float | None = None
+                last_kind: str | None = None
+                last_delta = 0.0
+                for kind, val in toks:
+                    if kind == "ABS":
+                        cur_y = val
+                        line_ys.append(cur_y)
+                        last_kind = "ABS"
+                        last_delta = 0.0
+                    elif kind == "DIF":
+                        if cur_y is None:
+                            raise ValueError(f"JCAMP-DX DIF token without initial Y on line: {cl!r}")
+                        cur_y = cur_y + val
+                        line_ys.append(cur_y)
+                        last_kind = "DIF"
+                        last_delta = val
+                    elif kind == "DUP":
+                        if cur_y is None:
+                            raise ValueError(f"JCAMP-DX DUP token without preceding value on line: {cl!r}")
+                        rep = int(val)
+                        for _ in range(max(0, rep - 1)):
+                            if last_kind == "DIF":
+                                cur_y = cur_y + last_delta
+                            line_ys.append(cur_y)
+                # IUPAC DIF checkpoint rule: the first Y of a line following a DIF line repeats
+                # the last Y of the previous line and must be discarded to avoid duplicating points.
+                if prev_line_was_dif and line_ys:
+                    line_ys = line_ys[1:]
+                prev_line_was_dif = line_has_dif
+                if line_ys:
+                    decoded_rows.append((rx, line_ys))
+
+            total_y = sum(len(r[1]) for r in decoded_rows)
+            if total_y < 10:
+                continue
+
+            ys_flat: list[float] = []
+            for _rx, rys in decoded_rows:
+                ys_flat.extend(rys)
+            y = np.asarray(ys_flat, dtype=np.float64) * float(yfactor)
+
+            # Determine uniform vs gapped X-axis in physical units (rx * xfactor)
+            use_uniform_grid = False
+            if firstx is not None and lastx is not None and abs(lastx - firstx) > 1e-6:
+                if npoints_hdr is None or abs(total_y - npoints_hdr) <= 2:
+                    # Check whether row starts progress without large internal spectral gaps
+                    use_uniform_grid = True
+                    if len(decoded_rows) >= 3:
+                        nom_dx = (lastx - firstx) / float(max(total_y - 1, 1))
+                        for idx_r in range(len(decoded_rows) - 1):
+                            rx_phys = decoded_rows[idx_r][0] * float(xfactor)
+                            next_phys = decoded_rows[idx_r + 1][0] * float(xfactor)
+                            n_r = len(decoded_rows[idx_r][1])
+                            expected_step = nom_dx * n_r
+                            if abs(expected_step) > 1e-6 and abs(next_phys - rx_phys) > 3.0 * abs(expected_step) + 10.0 * abs(nom_dx):
+                                use_uniform_grid = False
+                                break
+
+            if use_uniform_grid and firstx is not None and lastx is not None:
+                wn = np.linspace(float(firstx), float(lastx), total_y, dtype=np.float64)
+            else:
+                if deltax is not None and abs(deltax) > 1e-12:
+                    default_dx_phys = float(deltax)
+                elif firstx is not None and lastx is not None and total_y > 1:
+                    default_dx_phys = (float(lastx) - float(firstx)) / float(total_y - 1)
+                elif len(decoded_rows) >= 2 and len(decoded_rows[0][1]) > 0:
+                    default_dx_phys = ((decoded_rows[1][0] - decoded_rows[0][0]) * float(xfactor)) / float(len(decoded_rows[0][1]))
+                else:
+                    default_dx_phys = float(xfactor)
+                xs_phys: list[float] = []
+                for idx_r, (rx, rys) in enumerate(decoded_rows):
+                    rx_phys = rx * float(xfactor)
+                    n_row = len(rys)
+                    if idx_r + 1 < len(decoded_rows) and n_row > 0:
+                        next_phys = decoded_rows[idx_r + 1][0] * float(xfactor)
+                        row_dx = (next_phys - rx_phys) / float(n_row)
+                        if abs(default_dx_phys) > 1e-12 and abs(row_dx) > 2.5 * abs(default_dx_phys):
+                            row_dx = default_dx_phys
+                    else:
+                        row_dx = default_dx_phys
+                    for j in range(n_row):
+                        xs_phys.append(rx_phys + j * row_dx)
+                wn = np.asarray(xs_phys, dtype=np.float64)
+
+        # Convert wavelength X-axis units to wavenumbers (cm^-1) when required
+        xunits = headers.get("XUNITS", "1/CM").upper()
+        if any(tok in xunits for tok in ("MICROMETER", "MICRON", "UM", "µM")):
+            if np.any(wn <= 0):
+                raise ValueError(f"Non-positive micrometer wavelength in JCAMP-DX file {filename}")
+            wn = 10000.0 / wn
+        elif "NANOMETER" in xunits or xunits == "NM":
+            if np.any(wn <= 0):
+                raise ValueError(f"Non-positive nanometer wavelength in JCAMP-DX file {filename}")
+            wn = 1.0e7 / wn
+
+        if npoints_hdr is not None and npoints_hdr >= 10 and abs(int(y.size) - npoints_hdr) > 2:
+            raise ValueError(
+                f"JCAMP-DX point count mismatch ({y.size} decoded vs NPOINTS={npoints_hdr}) in {filename}"
+            )
+        if not np.isfinite(wn).all() or not np.isfinite(y).all():
+            raise ValueError(f"Non-finite (NaN/Inf) spectral values in JCAMP-DX file {filename}")
+
+        yunits_raw = headers.get("YUNITS", "")
+        y_scale = detect_y_scale(y, yunits_raw, wavenumbers=wn)
+        diffs = np.diff(np.sort(wn))
+        nonuniform_x = bool(diffs.size >= 2 and (np.max(diffs) - np.min(diffs)) > 0.05 * max(float(np.median(diffs)), 1e-9))
+
+        blk_title = headers.get("TITLE", Path(filename).stem)
+        meta: dict[str, Any] = {
+            "file": filename,
+            "reader": "jcamp_dx",
+            "title": blk_title,
+            "NPT": int(y.size),
+            "FXV": round(float(wn[0]), 4),
+            "LXV": round(float(wn[-1]), 4),
+            "SNM_DECODED": blk_title,
+            "CNM_DECODED": _decode_opus_text(headers.get("ORIGIN", "").encode("latin-1", errors="ignore")),
+            "jcamp_xy_mode": "XYPOINTS" if xy_mode.startswith("XYPOINTS") else "XYDATA",
+            "jcamp_nonuniform_x": nonuniform_x,
+            "subfile_index": blk_idx,
+        }
+        if "SAMPLING PROCEDURE" in headers:
+            meta["JCAMP_SAMPLING"] = headers["SAMPLING PROCEDURE"]
+        if "SPECTROMETER/DATA SYSTEM" in headers:
+            meta["JCAMP_SPECTROMETER"] = headers["SPECTROMETER/DATA SYSTEM"]
+        if "DATA PROCESSING" in headers:
+            meta["DATA_PROCESSING"] = headers["DATA PROCESSING"]
+
+        results.append(
+            RawVendorSpectrum(
+                wavenumbers=wn,
+                intensity=y,
+                y_scale=y_scale,
+                vendor_format="jcamp_dx",
+                title=blk_title,
+                metadata=meta,
+            )
+        )
+
+    if not results:
+        raise ValueError(f"JCAMP-DX file {filename} yielded no valid spectral blocks.")
+    return results
+
+
+def _load_jcamp_dx_collection(
+    file_path: Path,
+    *,
+    modality: str = "auto",
+    grid_step_cm1: float | None = 2.0,
+    auto_denoise: bool = True,
+    suppress_water_vapor: bool = True,
+    micro_mode: bool = False,
+    auto_strip_nc_filter: bool = True,
+) -> list[Spectrum]:
+    """Parse single- or multi-block ASCII JCAMP-DX files (AFFN/PAC/SQZ/DIF/DUP/DIFDUP/XYPOINTS)."""
+    text = file_path.read_text(encoding="latin-1", errors="replace")
+    raw_blocks = _parse_jcamp_dx_blocks(text, file_path.name)
+    return [
+        _condition_raw_vendor(
+            r,
+            modality=modality,
+            grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
+        )
+        for r in raw_blocks
+    ]
+
+
 def _load_jcamp_dx(
     file_path: Path,
     *,
@@ -812,126 +1207,16 @@ def _load_jcamp_dx(
     micro_mode: bool = False,
     auto_strip_nc_filter: bool = True,
 ) -> Spectrum:
-    """Parse ASCII JCAMP-DX files faithfully preserving non-uniform XYPOINTS and row-anchored XYDATA grids."""
-    text = file_path.read_text(encoding="latin-1", errors="replace")
-    headers: dict[str, str] = {}
-    x_points: list[float] = []
-    y_vals: list[float] = []
-    xydata_rows: list[tuple[float, list[float]]] = []
-    in_xydata = False
-    xy_mode = ""
-
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.startswith("##"):
-            key_val = line[2:].split("=", 1)
-            key = key_val[0].strip().upper()
-            val = key_val[1].split("$$", 1)[0].strip() if len(key_val) > 1 else ""
-            if key in ("XYDATA", "XYPOINTS"):
-                in_xydata = True
-                xy_mode = f"{key}:{val}"
-                continue
-            if key == "END":
-                break
-            in_xydata = False
-            headers[key] = val
-            continue
-
-        if in_xydata:
-            # Strip inline JCAMP comments starting with $$
-            clean_line = line.split("$$", 1)[0].strip()
-            if not clean_line:
-                continue
-            nums = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", clean_line)
-            if len(nums) >= 2:
-                if xy_mode.startswith("XYPOINTS"):
-                    # Explicit (X, Y) pairs: preserve exact non-uniform X coordinates
-                    for i in range(0, len(nums) - 1, 2):
-                        x_points.append(float(nums[i]))
-                        y_vals.append(float(nums[i + 1]))
-                else:
-                    # Standard (X++(Y..Y)) row: preserve leading row X coordinate and sequential Y values
-                    row_x = float(nums[0])
-                    row_ys = [float(v) for v in nums[1:]]
-                    xydata_rows.append((row_x, row_ys))
-
-    xfactor = float(headers.get("XFACTOR", "1.0"))
-    yfactor = float(headers.get("YFACTOR", "1.0"))
-    yunits = headers.get("YUNITS", "ABSORBANCE").upper()
-
-    if xy_mode.startswith("XYPOINTS"):
-        if len(y_vals) < 10:
-            raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 XYPOINTS.")
-        wn = np.asarray(x_points, dtype=float) * xfactor
-        y = np.asarray(y_vals, dtype=float) * yfactor
-    else:
-        total_y = sum(len(r[1]) for r in xydata_rows)
-        if total_y < 10:
-            raise ValueError(f"JCAMP-DX file {file_path.name} yielded fewer than 10 XYDATA values.")
-        deltax_hdr = headers.get("DELTAX")
-        firstx_hdr = headers.get("FIRSTX")
-        lastx_hdr = headers.get("LASTX")
-        if deltax_hdr is not None:
-            default_dx = float(deltax_hdr)
-        elif firstx_hdr is not None and lastx_hdr is not None and total_y > 1:
-            default_dx = (float(lastx_hdr) - float(firstx_hdr)) / float(total_y - 1)
-        elif len(xydata_rows) >= 2 and len(xydata_rows[0][1]) > 0:
-            default_dx = (xydata_rows[1][0] - xydata_rows[0][0]) / float(len(xydata_rows[0][1]))
-        else:
-            default_dx = 1.0
-
-        xs_out: list[float] = []
-        ys_out: list[float] = []
-        for idx_r, (rx, rys) in enumerate(xydata_rows):
-            n_row = len(rys)
-            if idx_r + 1 < len(xydata_rows) and n_row > 0:
-                next_rx = xydata_rows[idx_r + 1][0]
-                row_dx = (next_rx - rx) / float(n_row)
-                # Guard against gapped blocks where inter-row jump greatly exceeds nominal spacing
-                if abs(default_dx) > 1e-12 and abs(row_dx) > 2.5 * abs(default_dx):
-                    row_dx = default_dx
-            else:
-                row_dx = default_dx
-            for j, yv in enumerate(rys):
-                xs_out.append(rx + j * row_dx)
-                ys_out.append(yv)
-        wn = np.asarray(xs_out, dtype=float) * xfactor
-        y = np.asarray(ys_out, dtype=float) * yfactor
-
-    diffs = np.diff(np.sort(wn))
-    nonuniform_x = bool(diffs.size >= 2 and (np.max(diffs) - np.min(diffs)) > 0.05 * max(float(np.median(diffs)), 1e-9))
-    is_tr = "TRANSMIT" in yunits or yunits in ("T", "%T")
-
-    meta: dict[str, Any] = {
-        "file": file_path.name,
-        "reader": "jcamp_dx",
-        "title": headers.get("TITLE", file_path.stem),
-        "NPT": int(y.size),
-        "SNM_DECODED": headers.get("TITLE", file_path.stem),
-        "CNM_DECODED": _decode_opus_text(headers.get("ORIGIN", "").encode("latin-1", errors="ignore")),
-        "jcamp_xy_mode": "XYPOINTS" if xy_mode.startswith("XYPOINTS") else "XYDATA",
-        "jcamp_nonuniform_x": nonuniform_x,
-    }
-    if "SAMPLING PROCEDURE" in headers:
-        meta["JCAMP_SAMPLING"] = headers["SAMPLING PROCEDURE"]
-    if "SPECTROMETER/DATA SYSTEM" in headers:
-        meta["JCAMP_SPECTROMETER"] = headers["SPECTROMETER/DATA SYSTEM"]
-    if "DATA PROCESSING" in headers:
-        meta["DATA_PROCESSING"] = headers["DATA PROCESSING"]
-    return condition_spectrum(
-        wn,
-        y,
-        is_transmittance=is_tr,
+    """Parse ASCII JCAMP-DX file and return the first conditioned spectrum."""
+    return _load_jcamp_dx_collection(
+        file_path,
         modality=modality,
         grid_step_cm1=grid_step_cm1,
         auto_denoise=auto_denoise,
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
         auto_strip_nc_filter=auto_strip_nc_filter,
-        metadata=meta,
-    )
+    )[0]
 
 
 def _decode_opus_text(raw_bytes: bytes) -> str:
@@ -994,7 +1279,7 @@ def _extract_opus_binary_meta(raw: bytes) -> dict[str, Any]:
 
 
 SUPPORTED_SPECTRUM_EXTENSIONS: tuple[str, ...] = (
-    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".srs", ".spc", ".sp", ".asp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
+    ".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".srs", ".spc", ".sp", ".fsm", ".jws", ".seq", ".dmt", ".asp", ".csv", ".tsv", ".txt", ".asc", ".dpt"
 )
 
 
@@ -1013,6 +1298,7 @@ def _condition_raw_vendor(
     y_abs, scale_tag = convert_y_to_absorbance(raw_sp.intensity, raw_sp.y_scale)
     meta = dict(raw_sp.metadata)
     meta["raw_y_scale"] = scale_tag
+    min_pts = 4 if getattr(raw_sp, "vendor_format", "") in ("agilent_fpa_seq", "agilent_fpa_dmt", "agilent_fpa_dat") else 10
     sp = condition_spectrum(
         raw_sp.wavenumbers,
         y_abs,
@@ -1023,6 +1309,7 @@ def _condition_raw_vendor(
         suppress_water_vapor=suppress_water_vapor,
         micro_mode=micro_mode,
         auto_strip_nc_filter=auto_strip_nc_filter,
+        min_points=min_pts,
         metadata=meta,
     )
     sp.source_unit = scale_tag
@@ -1042,12 +1329,16 @@ def load_spectrum_collection(
     """Load one or more FTIR spectra from any supported vendor format (.0/.1/.2, .jdx, .spa/.spg, .spc, .sp, .csv/.tsv/.txt)."""
     from spectra_axiom.vendor_io import (
         has_opus_multidim_block,
+        is_agilent_fpa_entry_file,
         is_asp_spectrum,
         is_grams_spc,
+        is_jasco_jws,
         is_perkinelmer_sp,
         is_thermo_spa_or_spg,
+        parse_agilent_fpa_file,
         parse_asp_bytes,
         parse_grams_spc_bytes,
+        parse_jasco_jws_bytes,
         parse_opus_collection_pure_python_bytes,
         parse_perkinelmer_sp_bytes,
         parse_tabular_spectrum_bytes,
@@ -1068,19 +1359,17 @@ def load_spectrum_collection(
     head_ascii = head.decode("latin-1", errors="ignore").lstrip()
     ext = file_path.suffix.lower()
 
-    # 1. JCAMP-DX
+    # 1. JCAMP-DX (single-block & compound multi-block)
     if head_ascii.startswith("##TITLE=") or head_ascii.startswith("##JCAMP"):
-        return [
-            _load_jcamp_dx(
-                file_path,
-                modality=modality,
-                grid_step_cm1=grid_step_cm1,
-                auto_denoise=auto_denoise,
-                suppress_water_vapor=suppress_water_vapor,
-                micro_mode=micro_mode,
-                auto_strip_nc_filter=auto_strip_nc_filter,
-            )
-        ]
+        return _load_jcamp_dx_collection(
+            file_path,
+            modality=modality,
+            grid_step_cm1=grid_step_cm1,
+            auto_denoise=auto_denoise,
+            suppress_water_vapor=suppress_water_vapor,
+            micro_mode=micro_mode,
+            auto_strip_nc_filter=auto_strip_nc_filter,
+        )
 
     # 2. Bruker OPUS binary (supports both 1D single-spectrum and 3D multi-spectrum OPUS files)
     if head.startswith(OPUS_MAGIC_PREFIX):
@@ -1162,7 +1451,39 @@ def load_spectrum_collection(
             for r in raw_list
         ]
 
-    # 6. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
+    # 6. Agilent / Varian FPA imaging cubes (.seq / .dmt / .dat with companion files)
+    if is_agilent_fpa_entry_file(file_path, head):
+        raw_list = parse_agilent_fpa_file(file_path)
+        return [
+            _condition_raw_vendor(
+                r,
+                modality=modality,
+                grid_step_cm1=grid_step_cm1,
+                auto_denoise=auto_denoise,
+                suppress_water_vapor=suppress_water_vapor,
+                micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
+            )
+            for r in raw_list
+        ]
+
+    # 7. JASCO binary spectra (.jws — modern R2.0.0 flat binary & legacy OLE2 SPCMAN2)
+    if is_jasco_jws(raw_bytes):
+        raw_list = parse_jasco_jws_bytes(raw_bytes, file_path.name)
+        return [
+            _condition_raw_vendor(
+                r,
+                modality=modality,
+                grid_step_cm1=grid_step_cm1,
+                auto_denoise=auto_denoise,
+                suppress_water_vapor=suppress_water_vapor,
+                micro_mode=micro_mode,
+                auto_strip_nc_filter=auto_strip_nc_filter,
+            )
+            for r in raw_list
+        ]
+
+    # 8. Agilent / Varian / Unscrambler ASCII Spectral Profile (.asp)
     if is_asp_spectrum(raw_bytes):
         raw_list = parse_asp_bytes(raw_bytes, file_path.name)
         return [
@@ -1275,18 +1596,12 @@ def load_opus_file(
         opus = read_opus(str(file_path))
         dkeys = list(getattr(opus, "all_data_keys", None) or getattr(opus, "data_keys", []))
         block = None
-        is_tr = False
-        for key in ("a", "ab"):
+        y_scale_bo = "AB"
+        for key, sc in (("a", "AB"), ("ab", "AB"), ("t", "TR_PERCENT"), ("tr", "TR_PERCENT"), ("km", "KM"), ("r", "REFLECTANCE"), ("rfl", "REFLECTANCE"), ("logr", "LOG_1_R")):
             if key in dkeys:
                 block = getattr(opus, key)
-                is_tr = False
+                y_scale_bo = sc
                 break
-        if block is None:
-            for key in ("t", "tr"):
-                if key in dkeys:
-                    block = getattr(opus, key)
-                    is_tr = True
-                    break
         smrf_recovered = False
         if block is None and "sm" in dkeys and "rf" in dkeys:
             b_sm = getattr(opus, "sm")
@@ -1330,10 +1645,15 @@ def load_opus_file(
             val = pdict.get(attr, bparams.get(attr))
             if val is not None and attr.upper() not in meta:
                 meta[attr.upper()] = val
-        return condition_spectrum(
+        from spectra_axiom.vendor_io import convert_y_to_absorbance, detect_y_scale
+
+        eff_scale = "AB" if smrf_recovered else detect_y_scale(y, y_scale_bo, wavenumbers=wn)
+        y_abs_bo, scale_tag_bo = convert_y_to_absorbance(y, eff_scale)
+        meta["raw_y_scale"] = scale_tag_bo
+        sp_bo = condition_spectrum(
             wn,
-            y,
-            is_transmittance=is_tr,
+            y_abs_bo,
+            is_transmittance=False,
             modality=modality,
             grid_step_cm1=grid_step_cm1,
             auto_denoise=auto_denoise,
@@ -1342,6 +1662,8 @@ def load_opus_file(
             auto_strip_nc_filter=auto_strip_nc_filter,
             metadata=meta,
         )
+        sp_bo.source_unit = scale_tag_bo
+        return sp_bo
     except ImportError:
         pass
 
