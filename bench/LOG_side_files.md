@@ -802,3 +802,110 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
 | `vendor_csv` | 18 | 16/18 (2) | 18/18 (0) | 0 |
 | `vendor_txt` | 18 | 16/18 (2) | 18/18 (0) | 0 |
 | **Tổng DEV `--corrupt`** | **299** | **230/299 (69)** | **299/299 (0)** | **0** |
+---
+
+## 20. Vòng 6 — Báo cáo kiểm tra độc lập (Tác nhân KIỂM TRA Vòng 6, commit `64379e2`)
+
+**Kết luận chính thức:** **`chưa đạt, hiện HELD-OUT --corrupt chỉ từ chối 136/137 (99.3%, SILENT_NUMBERS = 1 trên F346 / jcamp_dx / zero_run_mid_20pct), cần 137/137 (100.0%, SILENT_NUMBERS = 0)`**
+
+### 20.1. Kiểm toán lịch sử, diff & môi trường sạch (Cổng 1 — ĐẠT)
+
+- **Bản sao kiểm tra sạch:** Clone mới nhánh `side/files` vào `/home/sandbox/checker_r6_side_files` (ngoài `/tmp/`), bộ nhớ đệm tải mới hoàn toàn `/tmp/checker_r6_cache`, không chạm `/home/sandbox/side_files`, `/tmp/r6_dev_base_cache`, hay `/home/sandbox/workspace/spectra-axiom`.
+- **Lịch sử & phạm vi thay đổi (`1f8717f..64379e2`):**
+  - `HEAD == 64379e2` (`64379e27ca61b88a62231c1b019235055e236d44`); xác minh `git merge-base --is-ancestor 1f8717f HEAD` đúng (`origin/round6/base` là tổ tiên trực tiếp).
+  - 2 commit trong `1f8717f..HEAD`: `8b14185` (khóa tập held-out + nâng cấp `--corrupt`) trước `64379e2` (sửa `src/` và thêm test).
+  - `0` tệp bị khóa bị sửa (`bench/arena.py`, `bench/read_truth.json`, `bench/README.md`, `bench/unknowns.npz`, `bench/LOG.md`, `bench/SIDE.md`, `bench/ROUND2.md`, `bench/ROUND3.md`, `bench/ROUND6.md`).
+  - Trong `src/`, chỉ sửa đúng 2 tệp: `src/spectra_axiom/opus_io.py` và `src/spectra_axiom/vendor_io.py`.
+  - Thứ tự khóa chuẩn: `git diff 1f8717f..8b14185 -- src/ tests/` = `0` byte; `git diff 8b14185..HEAD -- bench/side_files.py bench/side_files_manifest.json bench/side_files_truth.json` = `0` byte.
+- **Kiểm toán tập HELD-OUT Vòng 6 (`bench/side_files_manifest.json` & `bench/side_files_truth.json`):**
+  - `split == "heldout"` gồm `50` tệp (`F301`–`F350`, `>= 40`), `6` hãng (`>= 4`: Bruker `10`, Thermo OMNIC `11`, PerkinElmer `11`, JCAMP-DX `11`, Galactic/GRAMS `6`, JASCO `1`), `15` nguồn mới (`>= 6`).
+  - `0` trùng `source_id`, `0` trùng `sha256`, `0` trùng URL với `165` tệp DEV, `arena.py`/`read_truth.json`, hay 11 phòng lab EXAM/KIT; `bench/side_files_truth.json` gọn (`221` dòng, phủ đủ `50/50` held-out và `165/165` dev).
+- **Kiểm toán mã nguồn (`git diff 8b14185..HEAD -- src/`) & `/venv`:**
+  - Không nhận diện theo tên tệp, đường dẫn, hash, kích thước tệp cứng hay đáp án lưu sẵn; không viết luật vá riêng cho từng tệp.
+  - Đã gỡ bỏ hoàn toàn hành vi lọc im lặng `NaN`/`Inf` trong `condition_spectrum` và `load_opus_file` (các điểm không hữu hạn bị ném `ValueError` qua `validate_spectral_integrity`).
+  - Không sao chép mã GPL/LGPL/AGPL; không import bắt buộc thư viện đọc phổ ngoài; `/venv` chính vắng mặt hoàn toàn 8 gói ngoài (`brukeropus`, `spectrochempy`, `jcamp`, `spc_io`, `irspec`, `jws2txt`, `olefile`, `agilent_ir_formats` — `FOUND_EXTERNAL_PKGS = []`).
+- **Tải dữ liệu từ đầu:** Tải sạch `215/215` tệp từ 3 máy chủ (`raw.githubusercontent.com`, `webbook.nist.gov`, `zenodo.org`), `0` URL bị chặn.
+
+### 20.2. Kiểm thử đơn vị, C11 native & bài đo nền (Cổng 2, 3, 6 — ĐẠT)
+
+- **Biên dịch C11 native (`native/libspectra_axiom_core.so`, đã xóa trước khi commit):** biên dịch thành công (`65 KB`).
+- **`PYTHONPATH=src pytest -q` (Cổng 3 — ĐẠT):** **`237 passed, 0 failed`** (`58.60s`).
+- **`PYTHONPATH=src python3 -u bench/arena.py read` (Cổng 2 — ĐẠT):** **`16/16`**.
+- **DEV sạch (`n = 165`, `2,280` phổ, `8` hãng, Cổng 6 — ĐẠT):** **`OK = 165/165 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r = 0.997691`, trung vị `1.000000`, `max_nrmse = 0.025073`, `max_mae = 0.023721`).
+- **DEV `--corrupt` (`seed = 20261231, n = 299`, Cổng 6 — ĐẠT):** **`REFUSED = 299/299 (100.0%)`**, `SILENT_NUMBERS = 0`, `CRASH = 0`.
+
+### 20.3. Kết quả HELD-OUT Vòng 6 (`F301`–`F350`, chạy ĐÚNG 1 LẦN DUY NHẤT)
+
+#### A. HELD-OUT sạch (`n = 50`, `50` phổ, `6` hãng, `15` nguồn mới — Cổng 4: ĐẠT)
+
+- Tổng kết: **`OK = 50/50 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r = 0.999999` trên `F339`, trung vị `1.000000`, `max_nrmse = 0.000287`, `max_mae = 0.000053`).
+
+| Hãng (`maker`) | Tệp | OK | REFUSED | SILENT_WRONG | CRASH | OK% | Phổ | `min_r` | `max_nrmse` | `max_mae` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bruker | 10 | 10 | 0 | 0 | 0 | 100.0% | 10 | 1.000000 | 0.000028 | 0.000011 |
+| Galactic/GRAMS | 6 | 6 | 0 | 0 | 0 | 100.0% | 6 | 1.000000 | 0.000015 | 0.000004 |
+| JASCO | 1 | 1 | 0 | 0 | 0 | 100.0% | 1 | 1.000000 | 0.000025 | 0.000002 |
+| JCAMP-DX | 11 | 11 | 0 | 0 | 0 | 100.0% | 11 | 0.999999 | 0.000287 | 0.000053 |
+| PerkinElmer | 11 | 11 | 0 | 0 | 0 | 100.0% | 11 | 1.000000 | 0.000031 | 0.000007 |
+| Thermo OMNIC | 11 | 11 | 0 | 0 | 0 | 100.0% | 11 | 1.000000 | 0.000033 | 0.000004 |
+| **Tổng HELD-OUT** | **50** | **50** | **0** | **0** | **0** | **100.0%** | **50** | **0.999999** | **0.000287** | **0.000053** |
+
+#### B. HELD-OUT `--corrupt` (`seed = 20261231, n = 137`, `7` họ — Cổng 5: TRƯỢT)
+
+- Tổng kết: **`REFUSED = 136/137 (99.3%)`**, **`SILENT_NUMBERS = 1`**, `CRASH = 0`.
+
+| Họ định dạng (`family`) | Tệp kiểm tra | Tổng ca | REFUSED | SILENT_NUMBERS | CRASH | Ca không đạt |
+|---|---|---:|---:|---:|---:|---|
+| `bruker_opus` | `F301`, `F310` | 24 | 24 | 0 | 0 | — |
+| `grams_spc` | `F337`, `F338` | 24 | 24 | 0 | 0 | — |
+| `jasco_ascii` | `F350` | 9 | 9 | 0 | 0 | — |
+| `jcamp_dx` | `F339`, `F346` | 14 | **13** | **1** | 0 | **`F346:zero_run_mid_20pct`** |
+| `perkinelmer_ascii` | `F328`, `F332` | 18 | 18 | 0 | 0 | — |
+| `perkinelmer_sp` | `F322`, `F327` | 24 | 24 | 0 | 0 | — |
+| `thermo_spa` | `F314`, `F315` | 24 | 24 | 0 | 0 | — |
+| **Tổng HELD-OUT `--corrupt`** | **13 tệp** | **137** | **136** | **1** | **0** | **`F346:zero_run_mid_20pct`** |
+
+#### C. Chi tiết đầy đủ ca trượt duy nhất trên HELD-OUT `--corrupt`
+
+- **`file_id`:** `F346`
+- **`source_id`:** `mirawelner_chan_admm`
+- **`maker` / `format`:** `JCAMP-DX` / `JCAMP-DX (.dx)` (`75-73-0.DX`, `spectra/75-73-0.DX`, `3,412 B`, Carbon tetrafluoride `CF4`, `NPOINTS = 880`, `YUNITS = ABSORBANCE`, `YFACTOR = 0.000089767`)
+- **`family` / `variant`:** `jcamp_dx` / `zero_run_mid_20pct`
+- **`status`:** `SILENT_NUMBERS` (`returned 1 spectra on zero_run_mid_20pct`)
+- **Nguyên nhân gốc định lượng:**
+  - Biến thể `zero_run_mid_20pct` thay 17 dòng `##XYDATA` liên tiếp (`170/880` điểm = `19.32%`, khoảng `1850.0`–`2526.0 cm⁻¹`) bằng giá trị `0` (trong phổ sạch `F346`, cửa sổ này có `0` điểm `0.0`, nền nằm trong `[0.000449, 0.006194]`, trung vị `0.001257`, và `clean_max_zero_run = 4` toàn phổ).
+  - Cả `_parse_jcamp_dx_blocks` (`src/spectra_axiom/opus_io.py:1140`) lẫn `_condition_raw_vendor` (`src/spectra_axiom/opus_io.py:1329`) gọi `validate_spectral_integrity(..., strict_zero_runs=False)` cho JCAMP-DX.
+  - Trong nhánh `strict_zero_runs=False` (`src/spectra_axiom/vendor_io.py:181-191`), mặc dù dải `0.0` dài `170 >= z_limit = 27` và bước nhảy biên vượt ngưỡng biên độ (`max_jump = 0.0010772 >= 1e-4 * span = 8.9767e-5`), hàm vẫn đòi thêm `med_ratio >= 5.0` hoặc `max(l_loc_ratio, r_loc_ratio) >= 15.0`. Do phổ khí `CF4` có vùng nền yên tĩnh tại `1810`–`2550 cm⁻¹` lượng tử hóa quanh số nguyên `12` (`l_val = r_val = 12 * YFACTOR = 0.0010772`) với bước lượng tử hóa trung vị `med_step = 0.000359068` (`4 * YFACTOR`) và `l_step = 0.000179534` (`2 * YFACTOR`), nên `med_ratio = 3.0000 < 5.0`, `l_loc_ratio = 6.0000 < 15.0`, `r_loc_ratio = 3.0000 < 15.0`. Vì vậy `validate_spectral_integrity` bỏ lọt dải `170` điểm `0` nhân tạo này mà không báo lỗi.
+
+#### D. Kiểm thử đối chứng độc lập kịch bản chủ dự án trên Bruker OPUS HELD-OUT (`F301`–`F310`, `n = 10`)
+
+- Ghi đè cửa sổ `20%` byte `0xFF` và `20%` byte `0x00` tại 5 vị trí (`10%, 25%, 40%, 55%, 70%`) trên cả `10` tệp Bruker OPUS chưa từng thấy (`F301`–`F310`, tổng `100` biến thể × `2` điểm vào):
+  - **`load_opus_file`:** **`100/100 REFUSED (100.0%)`**, `SILENT = 0`, `CRASH = 0`.
+  - **`load_spectrum_collection`:** **`100/100 REFUSED (100.0%)`**, `SILENT = 0`, `CRASH = 0`.
+
+### 20.4. Bảng tổng hợp toàn bộ 215 tệp sạch (`--split all`: 165 DEV + 50 HELD-OUT)
+
+- Tổng kết: **`OK = 215/215 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`2,330` phổ, `min_r = 0.997691`, trung vị `1.000000`, `max_nrmse = 0.025073`, `max_mae = 0.023721`).
+
+| Hãng (`maker`) | DEV (OK/Tổng) | HELD-OUT (OK/Tổng) | Tổng 215 (OK/Tổng) | OK% | Tổng phổ | `min_r` | `max_nrmse` | `max_mae` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Agilent/Varian | 9/9 | 0/0 | 9/9 | 100.0% | 701 | 1.000000 | 0.000077 | 0.000038 |
+| Bruker | 31/31 | 10/10 | 41/41 | 100.0% | 41 | 1.000000 | 0.000057 | 0.000011 |
+| Galactic/GRAMS | 16/16 | 6/6 | 22/22 | 100.0% | 151 | 1.000000 | 0.000160 | 0.000042 |
+| JASCO | 15/15 | 1/1 | 16/16 | 100.0% | 16 | 0.997691 | 0.025073 | 0.023721 |
+| JCAMP-DX | 33/33 | 11/11 | 44/44 | 100.0% | 52 | 0.999987 | 0.001418 | 0.000426 |
+| PerkinElmer | 27/27 | 11/11 | 38/38 | 100.0% | 53 | 0.999989 | 0.000730 | 0.000013 |
+| Shimadzu | 6/6 | 0/0 | 6/6 | 100.0% | 6 | 1.000000 | 0.000011 | 0.000003 |
+| Thermo OMNIC | 28/28 | 11/11 | 39/39 | 100.0% | 1,310 | 0.999881 | 0.005744 | 0.000250 |
+| **Tổng cộng** | **165/165** | **50/50** | **215/215** | **100.0%** | **2,330** | **0.997691** | **0.025073** | **0.023721** |
+
+### 20.5. Đối chiếu 6 cổng đạt Vòng 6
+
+1. **Cổng 1 — Kiểm toán diff, lịch sử, không gian lận, `/venv` sạch:** **ĐẠT**
+2. **Cổng 2 — `bench/arena.py read` (`16/16`):** **ĐẠT** (`16/16`)
+3. **Cổng 3 — `pytest -q` (100% passed, `0 failed`):** **ĐẠT** (`237 passed, 0 failed`, `58.60s`)
+4. **Cổng 4 — HELD-OUT sạch (`n = 50`, `OK >= 90.0%`, `SILENT_WRONG == 0`, `CRASH == 0`):** **ĐẠT** (`50/50 = 100.0%`, `SILENT_WRONG = 0`, `CRASH = 0`)
+5. **Cổng 5 — HELD-OUT `--corrupt` (`100.0% REFUSED`, `SILENT_NUMBERS == 0`, `CRASH == 0`) + đối chứng OPUS `load_opus_file` (`100% REFUSED`):** **TRƯỢT** (đối chứng OPUS `load_opus_file` và `load_spectrum_collection` đạt `100/100`, nhưng HELD-OUT `--corrupt` chỉ đạt **`136/137 = 99.3%`**, **`SILENT_NUMBERS = 1`** trên `F346` / `jcamp_dx` / `zero_run_mid_20pct`)
+6. **Cổng 6 — DEV sạch (`165/165`) & DEV `--corrupt` (`299/299`):** **ĐẠT** (`165/165`, `299/299`, `0 SILENT`, `0 CRASH`)
+
+> **Tóm tắt hành động cần thiết:** Không sửa mã trong phiên kiểm tra này. Cần mở vòng sửa bổ sung xử lý cơ chế `strict_zero_runs` / phát hiện dải `0.0` nhân tạo trên định dạng tệp máy đo văn bản như JCAMP-DX (khi hai biên dải `0.0` nằm trên vùng nền dương ổn định có nhiễu lượng tử hóa thay vì tiệm cận mượt về `0.0`) mà không gây dương tính giả trên phổ sạch và các kiểm thử `condition_spectrum` trong bộ nhớ, sau đó kiểm tra lại theo quy trình kiểm tra độc lập.
