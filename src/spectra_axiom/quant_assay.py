@@ -942,7 +942,9 @@ GAUGE_VALIDATION_REGISTRY: dict[str, GaugeValidationRecord] = {
             "DEV plain SAUB (1550–1850 / 1400–1500 cm^-1): Latvia |rho|=0.9600 (ErrRatio=1.000), "
             "Poznan |rho|=0.9418 (ErrRatio=1.065 vs Anisko 1600–1850), NIVA PE |rho|=1.0000 (ErrRatio=1.000), "
             "NIVA PP |rho|=0.8571 (ErrRatio=1.000), Augsburg UV |rho|=0.4273 (ErrRatio=1.000), "
-            "Augsburg Author CI |rho|=0.8235 (ErrRatio=0.996); chờ kiểm chứng độc lập trên held-out vòng 2."
+            "Augsburg Author CI |rho|=0.8235 (ErrRatio=0.996); "
+            "R2 held-out: Nanjing WPC |rho|=0.6250–0.6798 (ErrRatio=1.000), Budhiraja PE |rho|=0.3941 (ErrRatio=1.000), "
+            "HO2-LEAK 6-lab 0/1816 (0.00%)."
         ),
         limitation_note=(
             "Chỉ áp dụng cho polyolefin không chứa carbonyl tự nhiên; "
@@ -1088,6 +1090,43 @@ GAUGE_VALIDATION_REGISTRY: dict[str, GaugeValidationRecord] = {
 }
 
 
+UNVALIDATED_GAUGE_PREFIX = "Chưa kiểm chứng"
+UNVALIDATED_GAUGE_REFERENCE_NOTE = (
+    "trị số chỉ để tham khảo khi so với mẫu chuẩn của chính xưởng, không dùng để kết luận phân loại."
+)
+
+
+def is_gauge_validated(gauge_id: str) -> bool:
+    """Return True iff gauge_id is certified validated=True in GAUGE_VALIDATION_REGISTRY."""
+    entry = GAUGE_VALIDATION_REGISTRY.get(gauge_id)
+    return bool(entry is not None and entry.validated)
+
+
+def format_unvalidated_gauge_warning(
+    gauge_id: str,
+    measurement_text: str,
+    *,
+    include_limitation: bool = False,
+) -> str:
+    """Format any cure/aging/crystallinity message through the single GAUGE_VALIDATION_REGISTRY contract.
+
+    Used uniformly across quant_assay, axioms, forensics, cli, lab_tools, report_8d, and UI payloads
+    so no surface can emit an unvalidated pass/fail conclusion without the 'Chưa kiểm chứng' warning.
+    """
+    if is_gauge_validated(gauge_id):
+        return measurement_text
+    entry = GAUGE_VALIDATION_REGISTRY.get(gauge_id)
+    base = f"{UNVALIDATED_GAUGE_PREFIX} — {measurement_text}; {UNVALIDATED_GAUGE_REFERENCE_NOTE}"
+    if include_limitation:
+        limitation = (
+            entry.limitation_note
+            if entry is not None
+            else "Chỉ số chưa có hồ sơ kiểm chứng trong GAUGE_VALIDATION_REGISTRY."
+        )
+        return f"{base} {limitation}"
+    return base
+
+
 def _apply_validation_guard(
     reading: ProcessGaugeReading,
     *,
@@ -1103,15 +1142,9 @@ def _apply_validation_guard(
     if not reading.applicable:
         return reading
 
-    entry = GAUGE_VALIDATION_REGISTRY.get(reading.gauge_id)
-    if entry is not None and entry.validated:
+    if is_gauge_validated(reading.gauge_id):
         return reading
 
-    limitation = (
-        entry.limitation_note
-        if entry is not None
-        else "Chỉ số chưa có hồ sơ kiểm chứng trong GAUGE_VALIDATION_REGISTRY."
-    )
     if raw_measurement:
         meas = raw_measurement
     elif reading.value is not None:
@@ -1122,10 +1155,10 @@ def _apply_validation_guard(
     else:
         meas = f"{reading.name} ({reading.target_band_cm1} / {reading.reference_band_cm1})"
 
-    interp = (
-        f"Chưa kiểm chứng — {meas}; "
-        f"trị số chỉ để tham khảo khi so với mẫu chuẩn của chính xưởng, không dùng để kết luận phân loại. "
-        f"{limitation}"
+    interp = format_unvalidated_gauge_warning(
+        reading.gauge_id,
+        meas,
+        include_limitation=True,
     )
     return ProcessGaugeReading(
         gauge_id=reading.gauge_id,

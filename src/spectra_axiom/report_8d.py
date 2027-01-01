@@ -249,6 +249,7 @@ def generate_8d_report_html(
             </div>
             {ev_summary_html}
             <p class="note"><strong>{_esc(t('r8d.single.axioms', eff_lang))}</strong> {_esc(ax_fam)} ({_esc(ax.get('de_novo_family'))}) — {_esc(ax.get('de_novo_explanation'))}</p>
+            {''.join(f'<p class="note"><strong>[NOT_VALIDATED]</strong> {_esc(w)}</p>' for w in (ax.get('cure_warning'), ax.get('oxidation_warning'), ax.get('free_isocyanate_warning')) if w)}
             {f'<p class="alert-line"><strong>{_esc(t("r8d.single.abstention", eff_lang))}</strong> {_esc(d.get("abstention_reason"))}</p>' if d.get("abstention_reason") else ''}
             {f'<p class="info-line"><strong>{_esc(t("r8d.single.guidance", eff_lang))}</strong> {_esc(fr.get("recommended_crystal"))}</p>' if fr.get("recommended_crystal") else ''}
             </section>"""
@@ -431,8 +432,18 @@ def generate_8d_report_html(
                 for g in gauges_payload if g.get("applicable", True)
             )
             if g_rows:
+                has_unval = any(
+                    g.get("applicable", True) and (g.get("status") == "NOT_VALIDATED" or g.get("diagnostic_code") == "GAUGE_NOT_VALIDATED")
+                    for g in gauges_payload
+                )
+                unval_banner = (
+                    f'<p class="alert-line"><strong>[NOT_VALIDATED]</strong> {_esc(render_diagnostic("GAUGE_NOT_VALIDATED", eff_lang))}</p>'
+                    if has_unval
+                    else ""
+                )
                 body_sections.append(
                     f'<section class="sec"><h2>Process &amp; Cure Gauges (Section A)</h2>'
+                    f'{unval_banner}'
                     f'<table><thead><tr><th>Gauge</th><th>Value</th><th>Status</th><th>Detail</th></tr></thead>'
                     f'<tbody>{g_rows}</tbody></table></section>'
                 )

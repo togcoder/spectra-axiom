@@ -297,6 +297,12 @@ _DIAGNOSTIC_CATALOG: dict[str, dict[str, str]] = {
         "ja": "ポリマー結晶化度指標: 標準範囲。",
         "zh": "聚合物结晶度指标：正常范围。",
     },
+    "GAUGE_NOT_VALIDATED": {
+        "vi": "Chưa kiểm chứng — chỉ số công nghiệp chưa đạt cổng kiểm định trên dữ liệu thực; trị số chỉ để tham khảo khi so với mẫu chuẩn của chính xưởng, không dùng để kết luận phân loại.",
+        "en": "NOT VALIDATED (Chưa kiểm chứng) — process gauge has not passed independent real-data validation; value is for reference against an in-house golden standard only, not pass/fail decisions.",
+        "ja": "未検証 (NOT_VALIDATED) — 実データ独立検証未完了。社内標準サンプルとの参考比較専用であり、合否判定には使用できません。",
+        "zh": "未验证 (NOT_VALIDATED) — 尚未通过真实数据独立验证；数值仅用于与厂内标准样参考对比，不可用于合格/不合格判定。",
+    },
     "GAUGE_NOT_APPLICABLE": {
         "vi": "Không áp dụng cho họ vật liệu này (đã khóa theo vật liệu).",
         "en": "Not applicable to this material family (material-gated).",
