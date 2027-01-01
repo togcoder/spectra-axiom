@@ -658,13 +658,7 @@ def run_corrupt_suite(
                             cor_nan[jidxs[k]] = b"1500.0 NaN\n"
                         variants.append(("nan_injected_mid", b"".join(cor_nan), None))
 
-                        z0 = int(len(jidxs) * 0.40)
-                        z1 = max(z0 + 5, int(len(jidxs) * 0.60))
-                        z1 = min(len(jidxs), z1)
-                        cor_zero = list(lines)
-                        for k in range(z0, z1):
-                            cor_zero[jidxs[k]] = _make_jcamp_zero_line(lines[jidxs[k]], jmode)
-                        variants.append(("zero_run_mid_20pct", b"".join(cor_zero), None))
+
                 else:
                     cut35 = max(24, int(len(raw) * 0.35))
                     variants.append(("trunc_with_garbage", raw[:cut35] + b"\x00\xff\xfe@@@", None))
@@ -685,15 +679,7 @@ def run_corrupt_suite(
                                 cor[li] = xtok + sep + b"NaN" + nl
                             variants.append((vtag, b"".join(cor), None))
 
-                        z0 = int(len(drows) * 0.40)
-                        z1 = min(len(drows), max(z0 + 10, int(len(drows) * 0.60)))
-                        if any(abs(drows[k][5]) > 1e-12 for k in range(z0, z1)):
-                            cor_z = list(lines)
-                            for k in range(z0, z1):
-                                li, xtok, sep, cdec, nl, _yv = drows[k]
-                                z_tok = b"0,0" if cdec else b"0.0"
-                                cor_z[li] = xtok + sep + z_tok + nl
-                            variants.append(("zero_run_mid_20pct", b"".join(cor_z), None))
+
             else:
                 # Binary formats: multi-position truncations, magic header corruption, 0xFF and 0x00 poisons
                 cut30 = max(32, int(len(raw) * 0.30))

@@ -962,14 +962,19 @@ def _build_multiblock_opus(blocks: list[tuple[int, bytes]]) -> bytes:
     return bytes(out)
 
 
-def test_r6_condition_spectrum_rejects_nan_inf_and_corrupt_zero_runs() -> None:
-    """condition_spectrum must refuse NaN/Inf and abrupt zero-dropouts without refusing smooth tails."""
+def test_r6_condition_spectrum_rejects_nan_inf_and_warns_on_zero_runs() -> None:
+    """condition_spectrum must refuse NaN/Inf/all-zero, and emit at most a warning (never refuse) on zero runs."""
+    import warnings
+
     wn = np.linspace(400.0, 4000.0, 1200, dtype=np.float64)
     y_clean = 0.05 + _synthetic_ftir_peaks(wn)
 
-    # Clean spectrum passes
-    sp_ok = condition_spectrum(wn, y_clean, auto_denoise=False)
+    # Clean spectrum passes without error or warning
+    with warnings.catch_warnings(record=True) as ws_clean:
+        warnings.simplefilter("always")
+        sp_ok = condition_spectrum(wn, y_clean, auto_denoise=False)
     assert sp_ok.wavenumbers.size >= 100
+    assert not ws_clean
 
     # Single NaN / +Inf / -Inf in intensity or wavenumber must raise ValueError (no silent drop)
     for bad_val in (np.nan, np.inf, -np.inf):
@@ -987,22 +992,27 @@ def test_r6_condition_spectrum_rejects_nan_inf_and_corrupt_zero_runs() -> None:
     with pytest.raises(ValueError, match="All-zero"):
         condition_spectrum(wn, np.zeros_like(wn), auto_denoise=False)
 
-    # Abrupt 20% exact-0.0 dropout in the middle of a nonzero spectrum must raise ValueError
+    # Contiguous exact-0.0 run in condition_spectrum emits at most UserWarning and MUST NOT refuse
     y_zero_hole = y_clean.copy()
     y_zero_hole[480:720] = 0.0
-    with pytest.raises(ValueError, match="exact-0.0"):
-        condition_spectrum(wn, y_zero_hole, auto_denoise=False)
+    with pytest.warns(UserWarning, match="exact-0.0"):
+        sp_zero = condition_spectrum(wn, y_zero_hole, auto_denoise=False)
+    assert sp_zero.wavenumbers.size >= 100
+    assert np.isfinite(sp_zero.corrected).all()
 
-    # Smooth mathematical Gaussian underflow (exp(-x^2) -> 0.0) must still be accepted
+    # Smooth mathematical Gaussian underflow (exp(-x^2) -> 0.0) passes cleanly without warning
     y_gauss = 0.8 * np.exp(-0.5 * ((wn - 1080.0) / 18.0) ** 2)
-    sp_gauss = condition_spectrum(wn, y_gauss, auto_denoise=False)
+    with warnings.catch_warnings(record=True) as ws_gauss:
+        warnings.simplefilter("always")
+        sp_gauss = condition_spectrum(wn, y_gauss, auto_denoise=False)
     assert np.isfinite(sp_gauss.corrected).all()
+    assert not ws_gauss
 
 
 def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """20% 0xFF and 0x00 overwrites at any position in OPUS must be refused (including with brukeropus installed)."""
+    """20% 0xFF and 0x00 overwrites in OPUS must be refused, and load_opus_file must fall back cleanly if brukeropus errors."""
     import sys
     import types
 
@@ -1019,7 +1029,16 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
             ("CSF", 1, struct.pack("<d", 1.0)),
         ]
     )
-    sc_params = _pack_opus_tlv(
+    sc_params_with_csf = _pack_opus_tlv(
+        [
+            ("DPF", 0, struct.pack("<i", 1)),
+            ("NPT", 0, struct.pack("<i", wn.size)),
+            ("FXV", 1, struct.pack("<d", float(wn[0]))),
+            ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+            ("CSF", 1, struct.pack("<d", 1.0)),
+        ]
+    )
+    sc_params_no_csf = _pack_opus_tlv(
         [
             ("DPF", 0, struct.pack("<i", 1)),
             ("NPT", 0, struct.pack("<i", wn.size)),
@@ -1041,7 +1060,18 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
             (0x4000100F, y_ab.astype("<f4").tobytes()),
             (0x4000101F, ab_params),
             (0x4000040B, y_sc.astype("<f4").tobytes()),
-            (0x4000041B, sc_params),
+            (0x4000041B, sc_params_with_csf),
+            (0x00000020, inst_params),
+            (0x40680000, hist_blk),
+        ]
+    )
+    # Secondary block without CSF triggers AttributeError: csf in real brukeropus -> must fall back cleanly to pure-Python
+    no_csf_opus = _build_multiblock_opus(
+        [
+            (0x4000100F, y_ab.astype("<f4").tobytes()),
+            (0x4000101F, ab_params),
+            (0x4000040B, y_sc.astype("<f4").tobytes()),
+            (0x4000041B, sc_params_no_csf),
             (0x00000020, inst_params),
             (0x40680000, hist_blk),
         ]
@@ -1050,7 +1080,14 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
     clean_path = tmp_path / "clean_sample.0"
     clean_path.write_bytes(clean_opus)
     assert len(load_spectrum_collection(clean_path)) == 1
-    assert load_opus_file(clean_path).wavenumbers.size >= 100
+    sp_clean = load_opus_file(clean_path)
+    assert sp_clean.wavenumbers.size >= 100
+
+    no_csf_path = tmp_path / "no_csf_sample.0"
+    no_csf_path.write_bytes(no_csf_opus)
+    sp_fallback = load_opus_file(no_csf_path)
+    assert sp_fallback.wavenumbers.size >= 100
+    assert np.isfinite(sp_fallback.corrected).all()
 
     # Test 20% 0xFF and 20% 0x00 overwrites across start, early, mid, late, and end positions
     n = len(clean_opus)
@@ -1068,9 +1105,20 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
             with pytest.raises(ValueError):
                 load_opus_file(mp)
 
-    # Monkeypatch external `brukeropus` to prove load_opus_file catches BOTH:
-    # (a) poisoned OPUS container BEFORE brukeropus is even called, and
-    # (b) NaN or long exact-0.0 run returned by brukeropus itself.
+    # Monkeypatch external `brukeropus` to prove load_opus_file:
+    # (a) falls back cleanly to pure-Python when brukeropus raises AttributeError('csf'),
+    # (b) rejects poisoned OPUS container BEFORE brukeropus is even called, and
+    # (c) rejects NaN or long exact-0.0 run returned by brukeropus itself (never swallowed by fallback).
+    def _boom_csf(_p: object) -> object:
+        raise AttributeError("csf not a valid attribute")
+
+    fake_mod_err = types.ModuleType("brukeropus")
+    fake_mod_err.read_opus = _boom_csf
+    monkeypatch.setitem(sys.modules, "brukeropus", fake_mod_err)
+    sp_fb = load_opus_file(clean_path)
+    assert sp_fb.wavenumbers.size >= 100
+    assert sp_fb.metadata.get("reader") == "opus_pure_python"
+
     class _MockBlock:
         def __init__(self, x: np.ndarray, y: np.ndarray) -> None:
             self.x = x
@@ -1082,7 +1130,7 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
             self.data_keys = ["ab"]
             self.params = {}
 
-    # (a) Poisoned file on disk must be rejected even if brukeropus returns clean arrays
+    # (b) Poisoned file on disk must be rejected even if brukeropus returns clean arrays
     fake_mod_clean = types.ModuleType("brukeropus")
     fake_mod_clean.read_opus = lambda _p: _MockOpusFile(wn, y_ab)
     monkeypatch.setitem(sys.modules, "brukeropus", fake_mod_clean)
@@ -1093,7 +1141,7 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
     with pytest.raises(ValueError):
         load_opus_file(mp_mid)
 
-    # (b) Clean container, but brukeropus returns NaN in ab.y -> must raise ValueError
+    # (c) Clean container, but brukeropus returns NaN in ab.y -> must raise ValueError
     y_nan = y_ab.copy()
     y_nan[100:120] = np.nan
     fake_mod_nan = types.ModuleType("brukeropus")
@@ -1102,7 +1150,7 @@ def test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock(
     with pytest.raises(ValueError, match="Non-finite"):
         load_opus_file(clean_path)
 
-    # (c) Clean container, but brukeropus returns a 20% exact-0.0 run in ab.y -> must raise ValueError
+    # (d) Clean container, but brukeropus returns a 20% exact-0.0 run in ab.y -> must raise ValueError
     y_zero = y_ab.copy()
     y_zero[200:310] = 0.0
     fake_mod_zero = types.ModuleType("brukeropus")
@@ -1133,6 +1181,7 @@ def test_r6_opus_secondary_block_poisoning_f201_style(tmp_path: Path) -> None:
             ("NPT", 0, struct.pack("<i", wn.size)),
             ("FXV", 1, struct.pack("<d", float(wn[0]))),
             ("LXV", 1, struct.pack("<d", float(wn[-1]))),
+            ("CSF", 1, struct.pack("<d", 1.0)),
         ]
     )
 
@@ -1209,7 +1258,7 @@ def test_r6_opus_secondary_block_poisoning_f201_style(tmp_path: Path) -> None:
 
 
 def test_r6_perkinelmer_ascii_peds_f238_f239_refusal(tmp_path: Path) -> None:
-    """PerkinElmer ASCII PEDS #DATA files must reject garbage rows, NaN/Inf, NUL bytes, NPOINTS mismatch, and zero-runs."""
+    """PerkinElmer ASCII PEDS #DATA files must reject garbage rows, NaN/Inf, NUL bytes, NPOINTS mismatch, and warn (not refuse) on zero-runs."""
     wn = np.linspace(4000.0, 400.0, 200, dtype=np.float64)
     y_t = 95.0 * (10.0 ** (-0.5 * _synthetic_ftir_peaks(wn)))
 
@@ -1260,16 +1309,17 @@ def test_r6_perkinelmer_ascii_peds_f238_f239_refusal(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         parse_perkinelmer_sp_bytes(_build_peds(clean_rows[:120], npts=200), "trunc_npts.asc")
 
-    # 5. zero_run_mid_20pct
+    # 5. Contiguous exact-0.0 run in ASCII emits UserWarning and is NOT refused
     zero_rows = list(clean_rows)
     for idx in range(80, 120):
         zero_rows[idx] = f"{wn[idx]:.6f}\t0.000000"
-    with pytest.raises(ValueError, match="exact-0.0"):
-        parse_perkinelmer_sp_bytes(_build_peds(zero_rows), "zero_mid.asc")
+    with pytest.warns(UserWarning, match="exact-0.0"):
+        res_zero = parse_perkinelmer_sp_bytes(_build_peds(zero_rows), "zero_mid.asc")
+    assert len(res_zero) == 1
 
 
 def test_r6_multiformat_00_and_ff_poisoning_refusal(tmp_path: Path) -> None:
-    """Multi-position 0x00 and 0xFF poisoning must be refused across Thermo, GRAMS, PEPE, JASCO, Agilent, and CSV."""
+    """Multi-position 0x00 and 0xFF poisoning must be refused across binary formats; CSV zero-runs warn only while NaN raises clearly."""
     wn = np.linspace(4000.0, 400.0, 256, dtype=np.float64)
     y_ab = 0.06 + _synthetic_ftir_peaks(wn)
     y_t = 92.0 * (10.0 ** (-0.5 * _synthetic_ftir_peaks(wn)))
@@ -1342,16 +1392,76 @@ def test_r6_multiformat_00_and_ff_poisoning_refusal(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         parse_agilent_fpa_file(ag_dir / "tile.dmt")
 
-    # 6. Tabular CSV zero_run_mid_20pct and NaN
+    # 6. Tabular CSV: zero-run warns (never refuses); NaN raises clear Non-finite error (never "Unsupported file header")
     y_csv_zero = y_ab.copy()
     y_csv_zero[100:155] = 0.0
     csv_zero = "\n".join(["Wavenumber,Absorbance"] + [f"{w:.2f},{v:.6f}" for w, v in zip(wn, y_csv_zero)]).encode("utf-8")
-    with pytest.raises(ValueError, match="exact-0.0"):
-        parse_tabular_spectrum_bytes(csv_zero, "zero_mid.csv")
+    with pytest.warns(UserWarning, match="exact-0.0"):
+        res_csv_zero = parse_tabular_spectrum_bytes(csv_zero, "zero_mid.csv")
+    assert len(res_csv_zero) == 1
 
     csv_nan = "\n".join(
         ["Wavenumber,Absorbance"]
         + [f"{w:.2f},{'NaN' if i == 100 else f'{v:.6f}'}" for i, (w, v) in enumerate(zip(wn, y_ab))]
     ).encode("utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Non-finite"):
         parse_tabular_spectrum_bytes(csv_nan, "nan_mid.csv")
+
+    p_nan = tmp_path / "nan_mid.csv"
+    p_nan.write_bytes(csv_nan)
+    with pytest.raises(ValueError, match="Non-finite"):
+        load_spectrum_collection(p_nan)
+
+
+def test_r6_clean_csv_roundtrip_300_spectra(tmp_path: Path) -> None:
+    """Writing >= 200 clean baseline-subtracted spectra to 2-column CSV and reading them back must refuse 0 files."""
+    import warnings
+
+    lib_path = Path(__file__).resolve().parents[1] / "src" / "spectra_axiom" / "data" / "shippable_library.npz"
+    lib = np.load(lib_path)
+    wn = np.asarray(lib["wn"], dtype=np.float64)
+    spectra = np.asarray(lib["spectra"], dtype=np.float64)
+
+    # Select 300 clean finite spectra prioritizing all 173 spectra with >=16-point exact-0.0 baseline runs
+    zrun_idxs: list[int] = []
+    other_idxs: list[int] = []
+    for idx in range(spectra.shape[1]):
+        y = spectra[:, idx]
+        ok = np.isfinite(y)
+        if int(ok.sum()) < 100:
+            continue
+        yf = y[ok]
+        if np.all(yf == 0.0):
+            continue
+        m = yf == 0.0
+        has_zrun = False
+        if np.any(m):
+            d = np.diff(np.concatenate(([0], m.view(np.int8), [0])))
+            lens = np.where(d == -1)[0] - np.where(d == 1)[0]
+            has_zrun = bool(lens.size and int(lens.max()) >= 16)
+        if has_zrun:
+            zrun_idxs.append(idx)
+        else:
+            other_idxs.append(idx)
+
+    selected = zrun_idxs + other_idxs[: max(0, 300 - len(zrun_idxs))]
+    assert len(selected) >= 300
+    assert len(zrun_idxs) >= 100
+
+    refused: list[tuple[int, str]] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        for k, idx in enumerate(selected[:300]):
+            y = spectra[:, idx]
+            ok = np.isfinite(y)
+            p_csv = tmp_path / f"clean_{k:03d}.csv"
+            rows = ["Wavenumber,Absorbance"] + [f"{w:.4f},{v:.6f}" for w, v in zip(wn[ok], y[ok])]
+            p_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+            try:
+                coll = load_spectrum_collection(p_csv)
+                assert len(coll) == 1
+                assert np.isfinite(coll[0].corrected).all()
+            except Exception as exc:
+                refused.append((idx, f"{type(exc).__name__}: {exc}"))
+
+    assert refused == [], f"Clean CSV round-trip refused {len(refused)}/300 files: {refused[:5]}"

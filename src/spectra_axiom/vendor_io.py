@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import math
 import re
 import struct
+import warnings
 from typing import Any
 
 import numpy as np
@@ -104,18 +105,16 @@ def validate_spectral_integrity(
     min_points: int = 4,
     check_zero_runs: bool = True,
     strict_zero_runs: bool = True,
-) -> None:
-    """Validate physical spectral array integrity (reject NaN/Inf, all-zero, and abnormal exact-0.0 runs).
+) -> str | None:
+    """Validate physical spectral array integrity (reject NaN/Inf, all-zero, and binary 0x00 zero-runs).
 
     Must be invoked BEFORE transmittance/reflectance clamping (`T/R >= 100% -> A = 0.0`) so legitimate
     clamped baselines are never confused with zero-filled binary overwrites (`0x00` corruption).
 
-    When `strict_zero_runs=True` (binary instrument files), any contiguous exact-0.0 run covering
-    `>= max(16, ceil(3% * n))` points is rejected unconditionally. When `strict_zero_runs=False`
-    (ASCII/CSV exports and in-memory `condition_spectrum` calls), smooth mathematical zero-underflow
-    (e.g., Gaussian tails < 1e-308) and smooth zero-clamped baselines (e.g., NNLS / baseline-subtracted
-    library spectra approaching 0.0 continuously) are distinguished from corrupt zero-fill dropouts by
-    requiring an abrupt boundary step discontinuity into/out of the zero run.
+    Only binary instrument files (`strict_zero_runs=True`) are refused for contiguous exact-0.0 runs
+    (`>= max(16, ceil(3% * n))`). For ASCII/CSV/JCAMP exports and in-memory `condition_spectrum` calls
+    (`strict_zero_runs=False`), baseline-subtracted spectra legitimately contain exact-0.0 segments, so
+    contiguous zero runs emit at most a warning and are never refused.
     """
     wn = np.asarray(wavenumbers, dtype=np.float64)
     y = np.asarray(intensity, dtype=np.float64)
@@ -137,9 +136,9 @@ def validate_spectral_integrity(
             raise ValueError(f"All-zero intensity spectrum detected ({y.size} points){ctx}.")
         n = int(y.size)
         if n >= 20:
-            # Empirical clean ceiling across real FTIR spectra pre-conversion: <= 0.584% (saturated T=0 band);
+            # Empirical clean ceiling across real binary FTIR files pre-conversion: <= 0.584% (saturated T=0 band);
             # requiring both >= 16 consecutive points and >= 3% of spectrum length gives >5x margin against
-            # clean files while rejecting 10-20% 0x00 overwrite / zero-run corruption across all formats.
+            # clean binary files while rejecting 10-20% 0x00 overwrite corruption across binary instrument formats.
             z_limit = max(16, int(math.ceil(0.03 * n)))
             mask = y == 0.0
             if np.any(mask):
@@ -153,13 +152,14 @@ def validate_spectral_integrity(
                 lens = ends - starts
                 max_z = int(np.max(lens)) if lens.size else 0
                 if max_z >= z_limit:
+                    msg = (
+                        f"Contiguous exact-0.0 intensity run ({max_z}/{n} points, "
+                        f"{100.0 * max_z / n:.1f}%, scale={y_scale}) detected{ctx}."
+                    )
                     if strict_zero_runs:
-                        raise ValueError(
-                            f"Abnormal contiguous exact-0.0 intensity run ({max_z}/{n} points, "
-                            f"{100.0 * max_z / n:.1f}%, scale={y_scale}) detected{ctx}."
-                        )
-                    # Non-binary / in-memory spectra: distinguish corrupt zero-dropout step discontinuities
-                    # from smooth Gaussian underflow or continuously zero-clamped reference/NNLS baselines.
+                        raise ValueError(f"Abnormal {msg}")
+                    # Non-binary / in-memory spectra: never refuse baseline-subtracted zero runs; warn only
+                    # when an abrupt step discontinuity accompanies the zero run.
                     span = float(np.ptp(y))
                     diffs = np.abs(np.diff(y))
                     nz_diffs = diffs[diffs > 0.0]
@@ -171,7 +171,6 @@ def validate_spectral_integrity(
                         e_idx = int(e_i)
                         l_val = abs(float(y[s_idx - 1])) if s_idx > 0 else 0.0
                         r_val = abs(float(y[e_idx])) if e_idx < n else 0.0
-                        # Handle unaligned binary-subnormal boundary float (0 < |y| < 1e-30) adjacent to normal signal
                         if s_idx >= 2 and 0.0 < l_val < 1e-30:
                             l_val = max(l_val, abs(float(y[s_idx - 2])))
                         if e_idx + 1 < n and 0.0 < r_val < 1e-30:
@@ -189,10 +188,9 @@ def validate_spectral_integrity(
                         r_loc_ratio = (r_val / max(r_step, 1e-12)) if e_idx < n else 0.0
                         med_ratio = max_jump / max(med_step, 1e-12)
                         if med_ratio >= 5.0 or max(l_loc_ratio, r_loc_ratio) >= 15.0:
-                            raise ValueError(
-                                f"Abnormal contiguous exact-0.0 intensity run ({int(run_len)}/{n} points, "
-                                f"{100.0 * int(run_len) / n:.1f}%, scale={y_scale}) detected{ctx}."
-                            )
+                            warnings.warn(msg, UserWarning, stacklevel=2)
+                            return msg
+    return None
 
 
 def detect_y_scale(

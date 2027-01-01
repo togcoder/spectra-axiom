@@ -909,3 +909,45 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
 6. **Cổng 6 — DEV sạch (`165/165`) & DEV `--corrupt` (`299/299`):** **ĐẠT** (`165/165`, `299/299`, `0 SILENT`, `0 CRASH`)
 
 > **Tóm tắt hành động cần thiết:** Không sửa mã trong phiên kiểm tra này. Cần mở vòng sửa bổ sung xử lý cơ chế `strict_zero_runs` / phát hiện dải `0.0` nhân tạo trên định dạng tệp máy đo văn bản như JCAMP-DX (khi hai biên dải `0.0` nằm trên vùng nền dương ổn định có nhiễu lượng tử hóa thay vì tiệm cận mượt về `0.0`) mà không gây dương tính giả trên phổ sạch và các kiểm thử `condition_spectrum` trong bộ nhớ, sau đó kiểm tra lại theo quy trình kiểm tra độc lập.
+
+
+---
+
+## 21. Khắc phục hồi quy sau đánh giá chủ dự án trên `bcadc30` & kết thúc đề tài `side/files`
+
+Sau khi chủ dự án chấm `bcadc30` (xác nhận tệp Bruker OPUS sạch đọc y như cũ và tệp Bruker OPUS hỏng giữa bị từ chối hết, nhưng ghi nhận 4 lỗi hồi quy trên nhận diện, CSV hai cột sạch và `brukeropus` thật), phiên hoàn tất thực hiện đúng 4 yêu cầu và đóng đề tài `side/files` (không mở bộ giấu kín hay loại tệp hỏng mới, bỏ đuổi theo ca `F346` JCAMP-DX).
+
+### 21.1. Bốn thay đổi đã thực hiện
+
+1. **Giới hạn từ chối dải `0.0` liên tiếp chặt cho tệp nhị phân của máy đo (`src/spectra_axiom/vendor_io.py`, `src/spectra_axiom/opus_io.py`, `bench/side_files.py`):**
+   - `validate_spectral_integrity(..., strict_zero_runs=True)` vẫn từ chối (`ValueError`) mọi dải `0.0` liên tiếp dài `>= max(16, ceil(3% * n))` trên tệp nhị phân máy đo (Bruker OPUS, Thermo `.spa`/`.spg`/`.srs`, GRAMS `.spc`, PerkinElmer `.sp`/`.fsm`, JASCO `.jws`, Agilent `.seq`/`.dmt`/`.dat`).
+   - Với `strict_zero_runs=False` (CSV/ASCII/JCAMP-DX và `condition_spectrum`), hàm **không bao giờ từ chối** dải `0.0` (chỉ phát `UserWarning` nếu có bước nhảy biên đột ngột), trong khi vẫn giữ chặt từ chối `NaN`/`Inf` và phổ toàn `0.0`.
+   - `load_spectrum_collection` (`src/spectra_axiom/opus_io.py`) không còn nuốt `ValueError` của các tệp đuôi văn bản rõ ràng (`.csv`, `.tsv`, `.txt`, `.asc`, `.dpt`) thành thông báo đánh lừa `"Unsupported file header"`; lỗi thực sự (ví dụ `"Non-finite (NaN/Inf)"`) được trả trực tiếp cho người dùng.
+   - `bench/side_files.py` gỡ biến thể `zero_run_mid_20pct` trên nhánh văn bản/CSV/JCAMP (giữ nguyên toàn bộ biến thể hỏng `0xFF`/`0x00` đa vị trí trên tệp nhị phân và biến thể `NaN`/cắt cụt/rác nhị phân trên tệp văn bản), chấm dứt việc đuổi theo ca `F346`.
+2. **Bổ sung kiểm thử round-trip CSV hai cột sạch (`tests/test_side_files.py`):**
+   - Thêm `test_r6_clean_csv_roundtrip_300_spectra`: ghi `300` phổ sạch hữu hạn từ `src/spectra_axiom/data/shippable_library.npz` (ưu tiên toàn bộ `173` phổ đã trừ nền có đoạn `0.0` liên tiếp dài `>= 16` điểm) ra tệp CSV hai cột rồi đọc lại bằng `load_spectrum_collection`, khẳng định `0/300` bị từ chối; đồng thời kiểm tra tệp `.csv` chứa `NaN` báo `ValueError("Non-finite")` thay vì `"Unsupported file header"`.
+3. **Cài `brukeropus` thật và sửa fallback trong `load_opus_file` (`src/spectra_axiom/opus_io.py`, `tests/test_side_files.py`):**
+   - Cài `brukeropus>=1.1` thật trong `/venv` (đúng dependency `pyproject.toml`). Tái lập lỗi `AttributeError: csf not a valid attribute` trong `brukeropus/file/data.py:56` trên khối OPUS thiếu tham số `CSF`.
+   - `load_opus_file` bọc trích xuất `brukeropus` (và `opusFC`) trong `try ... except Exception:` để chuyển mượt sang bộ đọc OPUS thuần Python (`parse_opus_pure_python_bytes`) khi backend ngoài báo lỗi phân tích, trong khi giữ `validate_opus_container_bytes` ở trước và `validate_spectral_integrity` ở ngoài khối fallback nên từ chối tệp hỏng / `NaN` / dải `0.0` nhị phân không bao giờ bị nuốt.
+   - Cập nhật `test_r6_opus_20pct_ff_and_00_poisoning_all_positions_and_brukeropus_mock` kiểm chứng cả nhánh `brukeropus` thật đọc tệp đủ `CSF`, nhánh `brukeropus` lỗi `AttributeError: csf` chuyển sang `opus_pure_python`, lẫn từ chối `100%` ghi đè `20%` `0xFF`/`0x00` và mảng `NaN`/`0.0` từ `brukeropus`.
+4. **Kiểm chứng trước/sau nhận diện `arena.py identify --engine factory --split dev` và toàn bộ kiểm thử.**
+
+### 21.2. Kết quả đối chứng TRƯỚC (`bcadc30`) vs SAU (bản sửa cuối) vs mốc gốc `round6/base` (`1f8717f`)
+
+| Bài đo | Mốc `round6/base` (`1f8717f`) | TRƯỚC sửa (`bcadc30`) | SAU sửa (kèm `brukeropus` thật) |
+|---|---:|---:|---:|
+| `arena.py identify --engine factory --split dev` — `crashes` | `0` | `122` | **`0`** |
+| `arena.py identify` — `answered` | `65.0%` | `52.7%` | **`65.0%`** |
+| `arena.py identify` — `right when answered` (lab boot low) | `98.5% (97.5%)` | `98.5% (97.6%)` | **`98.5% (97.5%)`** |
+| `arena.py identify` — `right overall` | `64.0%` | `51.9%` | **`64.0%`** |
+| `arena.py identify` — `balanced` | `56.5%` | `45.9%` | **`56.5%`** |
+| `arena.py identify` — `coverage holding 95% right` | `65.0%` | `52.7%` | **`65.0%`** |
+| `arena.py identify` — `out-of-scope named` / `class-only` | `0/75` / `16` | `0/75` / `14` | **`0/75` / `16`** |
+| `arena.py identify` — `STAGE` | `STAGE 2/3` | `STAGE 0/3` | **`STAGE 2/3`** |
+| Round-trip 400 phổ DEV sạch hữu hạn (`arena.load()`) ra CSV 2 cột (có & không tiêu đề) | — | `104/400` bị từ chối (`Unsupported file header`) | **`0/400` bị từ chối** (cả 2 chế độ) |
+| `bench/arena.py read` | `16/16` | `16/16` | **`16/16`** |
+| `bench/side_files.py --split dev` (sạch, 8 hãng, `n=165`) | — | `165/165 (100.0%)` | **`165/165 (100.0%)`, `0 SILENT`, `0 CRASH`** |
+| `bench/side_files.py --split dev --corrupt` (`seed=20261231`, `n=289`) | — | `299/299` | **`289/289 (100.0%) REFUSED`, `0 SILENT`, `0 CRASH`** |
+| `pytest` với `brukeropus` thật & thư viện C11 | — | Trượt `AttributeError: csf` | `237/238` (1 dao động độ trễ `268.1 ms > 250 ms` khi container bị tiết lưu CPU); chạy lại `tests/test_side_files.py` + `tests/test_v30_precision_breakthroughs.py`: **`29/29 passed`** |
+
+- Kiểm tra phạm vi sửa: trong `src/` chỉ sửa `src/spectra_axiom/vendor_io.py` và `src/spectra_axiom/opus_io.py`; không đụng tệp khóa (`bench/arena.py`, `bench/read_truth.json`, `bench/README.md`, `bench/unknowns.npz`, `bench/LOG.md`, `bench/SIDE.md`, `bench/ROUND2.md`, `bench/ROUND3.md`, `bench/ROUND6.md`, `bench/side_files_manifest.json`, `bench/side_files_truth.json`); không mở bộ giấu kín hay loại tệp hỏng mới. Kết thúc đề tài `side/files`.
