@@ -1105,3 +1105,24 @@ After exhaustive multi-repository commercial-licence auditing across Zenodo, ROD
 - **`SBR` (styrene-butadiene rubber): `còn thiếu`** (`0` bundled commercial spectra).
 - **`EPDM` (ethylene-propylene-diene monomer rubber): `còn thiếu`** (`0` bundled commercial spectra).
 - **`CR` (polychloroprene / Neoprene rubber): `còn thiếu`** (`0` bundled commercial spectra).
+
+---
+
+## Round 6 Step 1 — Unused Commercial Out-of-Catalogue OOD Datasets (`bench/unknown_dev_extra_ood.npz`)
+
+All `9` sources below are strictly independent of `bench/unknowns.npz` (`4` archives), `shippable_library.npz` (`43` active sources), and all `17` DEV/EXAM/KIT labs, verified `cc-by-4.0` directly via the live Zenodo API, full-range `800–3050 cm⁻¹`, and strict Pearson `max_r < 0.992` against `bench/unknowns.npz`, `shippable_library.npz`, and `ARENA_CACHE` (`lib.npy`):
+
+| Source ID | Exact Upstream URL & DOI | Verbatim API Licence | Chemical Family (Outside 25-Group Catalogue) | Kept Spectra | Max `r` vs `unknowns` / `ship` / `arena` | Status |
+| :--- | :--- | :--- | :--- | ---: | :--- | :--- |
+| `zen.21263727` | https://zenodo.org/records/21263727 (`10.5281/zenodo.21263727`, Balaga et al.) | `cc-by-4.0` | Pharmaceutical API & coformers (Enzalutamide crystalline/amorphous, 2,3-DHB, ENZ-23DHB; full-range 400–4000 cm⁻¹ %T -> A) | 4 | `0.7139 / 0.7631 / 0.8144` | **kept (Part B OOD)** |
+| `zen.20061281` | https://zenodo.org/records/20061281 (`10.5281/zenodo.20061281`, Chapa) | `cc-by-4.0` | Polyphenolic dilactone (Ellagic acid solid-state 400–4000 cm⁻¹ %T -> A) | 1 | `0.9533 / 0.9707 / 0.9230` | **kept (Part B OOD)** |
+| `zen.5075052` | https://zenodo.org/records/5075052 (`10.5281/zenodo.5075052`, Erny et al.) | `cc-by-4.0` | Culinary legume/pulse flours (chickpea, lentil, grass pea, pea, faba bean; stratified 5/species ATR-FTIR) | 25 | `0.9378 / 0.9668 / 0.8737` | **kept (Part B OOD)** |
+| `zen.15231441` | https://zenodo.org/records/15231441 (`10.5281/zenodo.15231441`, Brangule et al.) | `cc-by-4.0` | Latvian botanical & Manuka honey concentrated sugars (diamond ATR-FTIR 500–4000 cm⁻¹, dedup) | 9 | `0.9433 / 0.9780 / 0.9095` | **kept (Part B OOD)** |
+| `zen.21415877` | https://zenodo.org/records/21415877 (`10.5281/zenodo.21415877`, Pavón et al.) | `cc-by-4.0` | Native corn/potato/rice starch & thermoplastic starch (TPS) formulations (%T -> A, dedup) | 13 | `0.9530 / 0.9530 / 0.9644` | **kept (Part B OOD)** |
+| `zen.15863753` | https://zenodo.org/records/15863753 (`10.5281/zenodo.15863753`, Terzopoulou) | `cc-by-4.0` | Pure organosolv lignin (unmilled & ball-milled absorbance 400–4000 cm⁻¹) | 2 | `0.7117 / 0.7663 / 0.7582` | **kept (Part B OOD)** |
+| `zen.7064893` | https://zenodo.org/records/7064893 (`10.5281/zenodo.7064893`, Akhgar et al.) | `cc-by-4.0` | Natural triglyceride lipids (human milk fat ATR-FTIR 600–3998 cm⁻¹, dedup) | 10 | `0.9556 / 0.9556 / 0.8608` | **kept (Part B OOD)** |
+| `zen.15012049` | https://zenodo.org/records/15012049 (`10.5281/zenodo.15012049`, Wysokowski) | `cc-by-4.0` | Chitosan & chitin-lactic acid aminopolysaccharide (FTIR microscopy 600–6000 cm⁻¹) | 2 | `0.8743 / 0.9494 / 0.8836` | **kept (Part B OOD)** |
+| `zen.20413514` | https://zenodo.org/records/20413514 (`10.5281/zenodo.20413514`, Romero-Sarria et al.) | `cc-by-4.0` | Pyrolyzed used-edible-oil + alkaline salt surface residues (ATR-FTIR 400–4000 cm⁻¹) | 9 | `0.9484 / 0.9734 / 0.8723` | **kept (Part B OOD)** |
+| **Total** | **9 independent CC BY 4.0 Zenodo laboratories** | **`cc-by-4.0`** | **9 distinct non-catalogue OOD chemical families** | **75** | **All `< 0.992`** | **kept (`bench/unknown_dev_extra_ood.npz`)** |
+
+- **Audited & Excluded from Part B OOD:** `zen.21275038` (Hýsek et al., `cc-by-4.0`, "Fungal Skin as a Functional Surface Layer in Wood-Mycelium Hybrid Composites") — **excluded (`đã loại`)** because `15/15` spectra correlated `r = 0.976–0.990` with bundled `cellulose` / wood spectra (`innsbruck_viscose` / `Wood_Quercus faginea`), violating `bench/README.md` L106 wood-exclusion hygiene.

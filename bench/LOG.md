@@ -1404,3 +1404,25 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
 - **Rejected Step 3 Candidates (`đã loại`):** `uj.1lkpnk` (`RO 63.43%`, precision dip `98.5% -> 98.0%`, `pvc` unchanged at `30%`), `zen.17883227` (`RO 63.5%`, `pa 72% -> 69%`), `zen.14246011` (`RO 63.6%`, `8/9` match sulfate at `1290 cm⁻¹`), `zen.21819986` (`0.0%` add-only, `5/6` amorphized kaolinite), `zen.17659785` (`0.0%` add-only), `zen.17659931` (`0.0%` add-only), `pangaea.887187` (`0.0%` add-only).
 - **Explicit `còn thiếu` Target Classes:** `POM`, `EVA` (standalone multi-%VA), `SBR`, `EPDM`, `CR` remain `còn thiếu` (`0` net-new verified commercially licensed numeric solid-state FTIR datasets free of forbidden EXAM/KIT/DEV lab overlap).
+
+---
+
+## Round 6 Target 1 (`round6/identify`)
+
+### Step 1 — Sensitive DEV Unknown Gauge (`bench/unknown_dev_gauge.py`, 545 Queries >= 500)
+
+- **Design:** Strictly DEV + unused commercial (`cc-by-4.0`) OOD, zero EXAM/KIT access:
+  - **Part A (Hidden DEV Lab × Group):** `470` queries spanning all `72` nonzero `(lab, group)` cells across all `7` DEV labs (`--cap-per-cell 10 --seed 1`), hiding both the query lab (leave-one-lab-out for `axiom`) and the query's entire true material group from the reference library (and hiding the true group from the shipped factory library under exact factory mode for `--engine factory`).
+  - **Part B (Unused External Commercial OOD):** `75` deduplicated full-range solid-state/ATR-FTIR spectra (`bench/unknown_dev_extra_ood.npz`) from `9` independent `cc-by-4.0` Zenodo laboratories (`max_r < 0.992` vs `unknowns.npz`, `shippable_library.npz`, and `ARENA_CACHE`).
+  - **Total:** `545` queries (`>= 500`).
+- **Mandatory Validation on `round6/base` (`1f8717f`, ALL ON) vs `SPECTRA_AXIOM_OFF=r3_unexplained_peak_veto` (simulating `de27988`):**
+
+| Engine | Mode | Part A Hidden-Group Misnamed | Part B External OOD Misnamed | Total Misnamed (`N=545`) | Delta vs ALL ON | Crashes | Verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| `axiom` | ALL ON (`1f8717f`) | 22/470 (4.7%) | 26/75 (34.7%) | **48/545 (8.8%)** | — | 0 | baseline |
+| `axiom` | `OFF=r3_unexplained_peak_veto` | 23/470 (4.9%) | 26/75 (34.7%) | **49/545 (9.0%)** | **+1 (+0.2%)** | 0 | **STRICTLY WORSE (validated)** |
+| `factory` | ALL ON (`1f8717f`) | 27/470 (5.7%) | 10/75 (13.3%) | **37/545 (6.8%)** | — | 0 | baseline |
+| `factory` | `OFF=r3_unexplained_peak_veto` | 30/470 (6.4%) | 10/75 (13.3%) | **40/545 (7.3%)** | **+3 (+0.5%)** | 0 | **STRICTLY WORSE (validated)** |
+
+- **Per-Lab Part A Breakdown (`axiom` ALL ON vs OFF):** `flopp 4/65 -> 4/65`, `gicquel 12/128 -> 12/128`, `julia, davidson 2/42 -> 3/42 (+1 styrenic->diene)`, `kimmel_center 0/23 -> 0/23`, `moore 1/61 -> 1/61`, `primpke 1/130 -> 1/130`, `rachel kozloski 2/21 -> 2/21`.
+- **Per-Lab Part A Breakdown (`factory` ALL ON vs OFF):** `flopp 5/65 -> 5/65`, `gicquel 8/128 -> 8/128`, `julia, davidson 7/42 -> 7/42`, `kimmel_center 0/23 -> 3/23 (+3 carbonate->pvc/pvc+diene)`, `moore 1/61 -> 1/61`, `primpke 6/130 -> 6/130`, `rachel kozloski 0/21 -> 0/21`.
