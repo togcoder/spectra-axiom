@@ -665,3 +665,82 @@ Toàn bộ 31 nguồn Lượt 1 (69 DEV cũ + 40 HELD-OUT cũ, giữ nguyên tr�
 | **HELD-OUT `--corrupt` (`n = 34`)** | **`100% REFUSED`, `SILENT_NUMBERS == 0`, `CRASH == 0`** | **`31/34 REFUSED (91.2%)`, `SILENT_NUMBERS = 3`, `CRASH = 0`** | **TRƯỢT** |
 
 **Kết luận cuối cùng:** **`chưa đạt, hiện HELD-OUT --corrupt đạt 31/34 REFUSED (91.2%, 3 SILENT_NUMBERS trên F201 và F238), cần 34/34 REFUSED (100.0%, 0 SILENT_NUMBERS) trên HELD-OUT --corrupt.`**
+
+---
+
+## 18. Khóa bộ đo Vòng 6 (`F301`–`F350`), nâng cấp `--corrupt` đa vị trí & điểm nền DEV (`1f8717f`)
+
+- **Trinh sát & khóa bài đo tại commit nền:** `1f8717f` (không sửa `src/` hay `tests/`, `git diff 1f8717f -- src/ tests/` = `0` byte).
+- **Chính sách tách tập Vòng 6:**
+  - Chuyển toàn bộ **56 tệp HELD-OUT Lượt 2** (`F201`–`F256`, `18` nguồn mới Lượt 2) sang `split = "dev"` với trường `"r2_split": "heldout"` (giữ nguyên `F001`–`F131` với `"r1_split"`).
+  - Tập **DEV mở rộng Vòng 6** gồm đúng **`165` tệp** (`2,280` phổ, `49` nguồn, `8` hãng).
+  - Tập **HELD-OUT mới Vòng 6 (`F301`–`F350`)** gồm **`50` tệp FTIR thật** từ **`15` nguồn hoàn toàn mới** (`0` trùng `source_id`, DOI, Zenodo ID, repo GitHub hay `sha256` với toàn bộ `165` tệp DEV, `16` tệp `bench/arena.py` và các nguồn EXAM/KIT trong `bench/`), phủ **`6` hãng**: Bruker (`10`), Galactic/GRAMS (`6`), JASCO (`1`), JCAMP-DX (`11`), PerkinElmer (`11`), Thermo OMNIC (`11`).
+  - Phân bố `unit_class` trên HELD-OUT Vòng 6 (`F301`–`F350`): `AB` = 34, `TR_FRACTION` = 3, `TR_PERCENT` = 13.
+  - Đáp án độc lập cho `F301`–`F350` được tính hoàn toàn trong `/tmp/ref_readers_venv` (không import `spectra_axiom`): kiểm tra trực tiếp `MEMBER 35704` + `MEMBER 35711` cho PEPE `.sp`, đếm trực tiếp số khối `##DATA TYPE=INFRARED SPECTRUM` cho JCAMP-DX, đối chiếu `spc_io` + `spectrochempy` cho `.SPC`, và phân tích trực tiếp header cho PerkinElmer PEDS ASCII và JASCO ASCII. **Tuyệt đối không chạy `spectra_axiom` trên `F301`–`F350`**, và đã xóa sạch `/tmp/r6_scout_cache` trước khi commit.
+
+### 18.1. Bảng 15 nguồn HELD-OUT mới Vòng 6 (`F301`–`F350`, `n = 50`, `6` hãng)
+
+| `source_id` | Kho / Bản ghi (DOI / Commit) | Giấy phép | Hãng / Định dạng | Số tệp | Khoảng ID |
+|---|---|---|---|---:|---|
+| `zenodo_4587890` | zenodo:4587890 (DOI: 10.5281/zenodo.4587890) | CC-BY-4.0 | OPUS (.0) | 4 | `F301`–`F304` |
+| `zenodo_10866787` | zenodo:10866787 (DOI: 10.5281/zenodo.10866787) | CC-BY-4.0 | OPUS (.2), OPUS (.3) | 4 | `F305`–`F308` |
+| `temple_compute_pantheon` | github:temple-compute/pantheon (`c94e4e161921`) | MIT | GRAMS SPC 0x4D old (.spc), JCAMP-DX (.dx), OMNIC SPA (.spa), OPUS (.0) | 5 | `F309`–`F349` |
+| `zenodo_21396092` | zenodo:21396092 (DOI: 10.5281/zenodo.21396092) | CC-BY-4.0 | OMNIC SPA (.spa) | 4 | `F311`–`F314` |
+| `zenodo_24662427` | zenodo:24662427 (DOI: 10.5281/zenodo.24662427) | CC-BY-4.0 | OMNIC SPA (.spa) | 3 | `F315`–`F317` |
+| `zenodo_18607243` | zenodo:18607243 (DOI: 10.5281/zenodo.18607243) | CC-BY-4.0 | OMNIC SPA (.spa) | 3 | `F318`–`F320` |
+| `zenodo_21339563` | zenodo:21339563 (DOI: 10.5281/zenodo.21339563) | CC-BY-4.0 | PerkinElmer SP binary (.sp) | 4 | `F322`–`F325` |
+| `kaeryv_manuspector` | github:Kaeryv/Manuspector (`3dbc6067515a`) | GPL-3.0 | PerkinElmer ASCII (.asc), PerkinElmer SP binary (.sp) | 4 | `F326`–`F329` |
+| `zenodo_25129072` | zenodo:25129072 (DOI: 10.5281/zenodo.25129072) | CC-BY-4.0 | PerkinElmer ASCII (.asc) | 3 | `F330`–`F332` |
+| `zenodo_20218285` | zenodo:20218285 (DOI: 10.5281/zenodo.20218285) | CC-BY-4.0 | GRAMS SPC 0x4B (.spc) | 5 | `F333`–`F337` |
+| `glsalierno_spectrareason` | github:glsalierno/SpectraReason (`ccda9a036170`) | MIT | JCAMP-DX (.jdx) | 4 | `F339`–`F342` |
+| `mirawelner_chan_admm` | github:MiraWelner/Chan-ADMM-Reimplementation (`6d6cd63ab031`) | GPL-3.0 | JCAMP-DX (.dx) | 4 | `F343`–`F346` |
+| `kishangeo_wavenum` | github:kishangeo/Wavenum (`4e4cbb3106f2`) | MIT | JCAMP-DX (.jdx) | 1 | `F347` |
+| `zenodo_22831636` | zenodo:22831636 (DOI: 10.5281/zenodo.22831636) | MIT | JCAMP-DX (.jdx) | 1 | `F348` |
+| `davidil98_spectrum_data_loader` | github:davidil98/spectrum-data-loader (`311ffa847452`) | MIT | JASCO ASCII (.txt) | 1 | `F350` |
+
+### 18.2. Nâng cấp `bench/side_files.py --corrupt` (khóa trước khi sửa `src/`)
+
+- Tách họ định dạng trong `_corrupt_family`: tách riêng `perkinelmer_ascii` (`.asc` / `PerkinElmer ASCII`), `jasco_ascii` (`JASCO ASCII`), và `agilent_dat` (`Agilent FPA DAT`); sửa phân loại để `OPUS DPT (.dpt)` đi vào `vendor_txt` và `PerkinElmer Spectrum CSV (.csv)` đi vào `vendor_csv`.
+- Chọn tối đa **2 tệp đại diện xác định** mỗi họ (nhỏ nhất và lớn nhất theo `size_bytes`, tie-break theo `file_id`) để kiểm tra cả tệp đơn khối nhỏ và tệp đa khối lớn (ví dụ `bruker_opus` trên DEV chọn `F206` `34,676 B` và `F017` `1,184,436 B`).
+- Mở rộng biến thể hỏng ở nhiều vị trí và nhiều độ dài (`CORRUPT_SEED = 20261231`):
+  - **Nhị phân:** `empty_0b`, `trunc_16b`, `trunc_30pct`, `trunc_75pct`, `corrupt_magic_hdr`; đầu độc `0xFF` (`poison_ff_early_10pct` `10%–20%`, `poison_ff_mid_20pct` `40%–60%`, `poison_ff_late_15pct` `75%–90%`, `poison_ff_wide_40pct` `30%–70%`); đầu độc `0x00` (`poison_00_early_15pct` `15%–30%`, `poison_00_mid_20pct` `40%–60%`, `poison_00_late_15pct` `75%–90%`, chỉ tạo khi vùng gốc khác toàn `0x00`); và với Agilent FPA `.dmt`/`.seq` thêm 3 biến thể làm hỏng trực tiếp tệp dữ liệu đồng hành `.dmd`/`.dat` (`companion_trunc_50pct`, `companion_poison_ff_mid_20pct`, `companion_poison_00_mid_20pct`).
+  - **Văn bản / ASCII (`perkinelmer_ascii`, `jasco_ascii`, `vendor_csv`, `vendor_txt`):** `empty_0b`, `trunc_16b`, `binary_garbage`, `trunc_with_garbage` (`35%`), `trunc_late_80pct_garbage` (`80%`), `nan_rows_early` (`~20%`), `nan_rows_mid` (`~50%`), `nan_rows_late` (`~80%`), `zero_run_mid_20pct` (ghi đè 20% dòng dữ liệu giữa thành `0.0`/`0,0` giữ nguyên trục X).
+  - **JCAMP-DX (`jcamp_dx`):** `empty_0b`, `trunc_16b`, `binary_garbage`, `trunc_mid_stream` (`50%`), `trunc_late_85pct` (`85%`, bỏ `##END=`), `nan_injected_mid`, `zero_run_mid_20pct`.
+
+### 18.3. Điểm nền DEV (`n = 165`) trên mã chưa sửa `1f8717f`
+
+- **Đọc sạch DEV (`n = 165`, `2,280` phổ, `8` hãng):** **`OK = 165/165 (100.0%)`**, `REFUSED = 0`, `SILENT_WRONG = 0`, `CRASH = 0` (`min_r = 0.997691`, trung vị `1.000000`, `max_nrmse = 0.025073`, `max_mae = 0.023721`).
+- **DEV `--corrupt` mới (`seed=20261231, n = 299`, `15` họ, `27` tệp đại diện):** **`REFUSED = 230/299 (76.9%)`**, **`SILENT_NUMBERS = 69`**, `CRASH = 0`.
+  - Phân rã 69 ca `SILENT_NUMBERS` theo nhóm lỗ hổng: **0x00 binary poisoning** = `47`, **0xFF binary poisoning** = `10`, **Text zero_run_mid_20pct** = `8`, **Text NaN injection** = `3`, **Truncation with garbage** = `1`.
+
+#### Bảng tổng hợp `--corrupt` nền trên DEV theo họ định dạng (`n = 299`)
+
+| Họ định dạng (`family`) | Tổng | REFUSED | SILENT_NUMBERS | CRASH | Biến thể `SILENT_NUMBERS` tiêu biểu |
+|---|---:|---:|---:|---:|---|
+| `agilent_dat` | 12 | 9 | 3 | 0 | `F081:poison_00_early_15pct`, `F081:poison_00_mid_20pct`, `F081:poison_00_late_15pct` |
+| `agilent_dmt` | 30 | 20 | 10 | 0 | `F077:poison_ff_late_15pct`, `F077:poison_00_early_15pct`, `F077:poison_00_late_15pct`, `F077:companion_poison_00_mid_20pct` (+6 ca khác) |
+| `agilent_seq` | 15 | 11 | 4 | 0 | `F075:poison_00_early_15pct`, `F075:poison_00_mid_20pct`, `F075:poison_00_late_15pct`, `F075:companion_poison_00_mid_20pct` |
+| `bruker_opus` | 24 | 13 | 11 | 0 | `F206:poison_ff_early_10pct`, `F206:poison_ff_late_15pct`, `F206:poison_00_early_15pct`, `F206:poison_00_mid_20pct` (+7 ca khác) |
+| `grams_spc` | 24 | 18 | 6 | 0 | `F058:poison_00_early_15pct`, `F058:poison_00_mid_20pct`, `F058:poison_00_late_15pct`, `F067:poison_00_early_15pct` (+2 ca khác) |
+| `jasco_ascii` | 18 | 16 | 2 | 0 | `F104:zero_run_mid_20pct`, `F246:zero_run_mid_20pct` |
+| `jasco_jws` | 24 | 20 | 4 | 0 | `F098:poison_00_mid_20pct`, `F098:poison_00_late_15pct`, `F097:poison_00_mid_20pct`, `F097:poison_00_late_15pct` |
+| `jcamp_dx` | 14 | 14 | 0 | 0 | — |
+| `perkinelmer_ascii` | 18 | 12 | 6 | 0 | `F052:zero_run_mid_20pct`, `F239:trunc_with_garbage`, `F239:nan_rows_early`, `F239:nan_rows_mid` (+2 ca khác) |
+| `perkinelmer_fsm` | 12 | 12 | 0 | 0 | — |
+| `perkinelmer_sp` | 24 | 18 | 6 | 0 | `F042:poison_00_early_15pct`, `F042:poison_00_mid_20pct`, `F042:poison_00_late_15pct`, `F050:poison_00_early_15pct` (+2 ca khác) |
+| `thermo_spa` | 24 | 17 | 7 | 0 | `F032:poison_ff_early_10pct`, `F032:poison_00_early_15pct`, `F032:poison_00_mid_20pct`, `F032:poison_00_late_15pct` (+3 ca khác) |
+| `thermo_srs` | 24 | 18 | 6 | 0 | `F024:poison_00_early_15pct`, `F024:poison_00_mid_20pct`, `F024:poison_00_late_15pct`, `F025:poison_00_early_15pct` (+2 ca khác) |
+| `vendor_csv` | 18 | 16 | 2 | 0 | `F086:zero_run_mid_20pct`, `F040:zero_run_mid_20pct` |
+| `vendor_txt` | 18 | 16 | 2 | 0 | `F207:zero_run_mid_20pct`, `F022:zero_run_mid_20pct` |
+
+#### Ghi chú các ca `SILENT_NUMBERS` nổi bật cần Thợ Vòng 6 xử lý
+
+- **Bruker OPUS đa khối & vị trí `0xFF`/`0x00` (`11` ca trên `F206` và `F017`):** `F206` (`test.0`) lọt `poison_ff_early_10pct`, `poison_ff_late_15pct` và cả 3 biến thể `poison_00_*`; `F017` (`peach_juice.0`, `1.18 MB`) lọt `poison_ff_mid_20pct`, `poison_ff_late_15pct`, `poison_ff_wide_40pct` và cả 3 biến thể `poison_00_*` — đúng cùng cơ chế với `F201` (khối phổ chính nằm ngoài vùng hỏng, các khối phụ trong thư mục OPUS không bị kiểm tra `0xFF`/NaN và `0x00` dải dài).
+- **PerkinElmer ASCII PEDS `.asc` (`5` ca trên `F239` `FTIR_BC3-DOX.asc` + `1` ca trên `F052`):** `F239` (cùng định dạng PEDS 1.60 `#DATA` với `F238`) lọt `trunc_with_garbage`, cả 3 biến thể `nan_rows_early`/`mid`/`late`, và `zero_run_mid_20pct`.
+- **Đầu độc `0x00` nhị phân toàn diện (`47` ca trên `agilent_dat`, `agilent_dmt`, `agilent_seq`, `bruker_opus`, `grams_spc`, `jasco_jws`, `perkinelmer_sp`, `thermo_spa`, `thermo_srs`):** Bao gồm cả `companion_poison_00_mid_20pct` trên tệp `.dmd`/`.dat` đồng hành của `F077`, `F080`, `F075` và 6 ca `thermo_srs` (`F024`, `F025` mất ~26–30 giây/ca vì không từ chối trước `condition_spectrum`).
+- **Đầu độc `0xFF` trên `agilent_dmt` (`4` ca: `F077`, `F080`) và `thermo_spa` (`1` ca: `F032` `poison_ff_early_10pct`):** Chưa kiểm tra vùng header/phần phụ của `.dmt` và phần đầu tệp `.spa`.
+- **Dải số `0.0` nhân tạo 20% trên văn bản (`zero_run_mid_20pct`, `8` ca):** Lọt trên cả `jasco_ascii` (`F104`, `F246`), `perkinelmer_ascii` (`F052`, `F239`), `vendor_csv` (`F086`, `F040`), và `vendor_txt` (`F207`, `F022`).
+
+### 18.4. Nhật ký URL bị chặn trong quá trình trinh sát Vòng 6 (bỏ qua ngay theo Luật 4)
+
+- `https://ndownloader.figshare.com/files/64054456` — `HTTP 403` (chuyển hướng sang `s3-eu-west-1.amazonaws.com` bị chặn bởi chính sách mạng hộp cát; bỏ qua ngay, dùng toàn bộ nguồn Zenodo và GitHub mở).
