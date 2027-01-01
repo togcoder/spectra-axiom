@@ -60,14 +60,10 @@ KEPT_R2_R3_R4_AND_CORE_SWITCHES = [
 ]
 
 
-def test_r5_simplify_standalone_unexplained_peak_gate_removed():
-    """Standalone post-ViM r3_unexplained_peak_veto gate is gone from _identify_from_query."""
-    fn_src = inspect.getsource(v5._identify_from_query)
-    assert 'is_feature_off("r3_unexplained_peak_veto")' not in fn_src
-    assert "is_feature_off('r3_unexplained_peak_veto')" not in fn_src
-    # _check_group_physics retains the test-locked toggle for tests/test_r3_unknown.py
-    phys_src = inspect.getsource(v5._check_group_physics)
-    assert 'is_feature_off("r3_unexplained_peak_veto")' in phys_src
+def test_unexplained_peak_gate_kept_as_final_check():
+    """The final r3_unexplained_peak_veto gate must stay: dropping it let more unknown materials be named on unseen labs."""
+    assert 'is_feature_off("r3_unexplained_peak_veto")' in inspect.getsource(v5._identify_from_query)
+    assert 'is_feature_off("r3_unexplained_peak_veto")' in inspect.getsource(v5._check_group_physics)
 
 
 def test_r5_simplify_kept_switches_present_and_toggleable(monkeypatch):
