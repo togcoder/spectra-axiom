@@ -1150,9 +1150,52 @@ def _apply_v5_engines(
                 components=comps_list,
             )
 
+    def _rel_band(val: float) -> str:
+        return "HIGH" if val >= 0.85 else ("MODERATE" if val >= 0.65 else "LOW")
+
+    def _commit_named_verdict(
+        fam_id: str,
+        sp_id: str | None,
+        disp_en: str,
+        disp_vi: str,
+        tier_vi: str,
+        *,
+        conf: float | None = None,
+        identified_name: str | None = None,
+        engine_source: str | None = None,
+        clear_composite: bool = False,
+    ) -> None:
+        ep.family_id = fam_id
+        ep.species_id = sp_id
+        ep.verdict_tier = "T4_EXACT_SPECIES" if sp_id is not None else "T3_POLYMER_FAMILY"
+        ep.verdict_tier_vi = tier_vi
+        ep.verdict_label_en = disp_en
+        ep.verdict_label_vi = disp_vi
+        ep.should_abstain = False
+        ep.self_error_detected = False
+        ep.abstention_explanation_en = None
+        ep.abstention_explanation_vi = None
+        if clear_composite:
+            ep.composite_hypothesis = None
+        if conf is not None:
+            ep.calibrated_reliability = round(float(conf), 4)
+            decision.confidence = ep.calibrated_reliability
+        ep.reliability_band = _rel_band(float(ep.calibrated_reliability))
+        if identified_name is not None:
+            ep.identified_name = identified_name
+        if engine_source is not None:
+            ep.engine_source = engine_source
+        decision.level3_material = disp_en
+        decision.level3_material_vi = disp_vi
+        decision.decision_level = "LEVEL_3_SPECIFIC" if sp_id else "LEVEL_2_FAMILY"
+        decision.abstention_reason = None
+
+    env_promote = os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip()
+    mix_promote_off = is_feature_off("mix_promote")
+    mix_promote_allowed = (not mix_promote_off) and (env_promote != "0")
+
     def _apply_v5_verdict(res_name: str | None, res_fam: str | None, res_sp: str | None, res_conf: float) -> None:
-        env_promote = os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip()
-        if env_promote == "0" or is_feature_off("mix_promote"):
+        if not mix_promote_allowed:
             promote_mix = False
         elif promote_mix_to_verdict or env_promote == "1":
             promote_mix = True
@@ -1169,36 +1212,18 @@ def _apply_v5_engines(
             ep.should_abstain = False
             ep.self_error_detected = False
             ep.calibrated_reliability = round(float(res_conf), 4)
-            ep.reliability_band = "HIGH" if res_conf >= 0.85 else ("MODERATE" if res_conf >= 0.65 else "LOW")
+            ep.reliability_band = _rel_band(res_conf)
             ep.identified_name = blend_id
             ep.engine_source = "v5_identify+v5_mix"
             return
 
         if res_name is not None and res_fam is not None:
             disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(res_name, GROUP_DISPLAY_NAMES.get(res_fam, (res_name, res_name)))
-            ep.family_id = res_fam
-            ep.species_id = res_sp
-            if res_sp is not None:
-                ep.verdict_tier = "T4_EXACT_SPECIES"
-                ep.verdict_tier_vi = "T4 — Xác định loài vật liệu (v5)"
-            else:
-                ep.verdict_tier = "T3_POLYMER_FAMILY"
-                ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v5)"
-            ep.verdict_label_en = disp_en
-            ep.verdict_label_vi = disp_vi
-            ep.should_abstain = False
-            ep.self_error_detected = False
-            ep.abstention_explanation_en = None
-            ep.abstention_explanation_vi = None
-            ep.calibrated_reliability = round(float(res_conf), 4)
-            ep.reliability_band = "HIGH" if res_conf >= 0.85 else ("MODERATE" if res_conf >= 0.65 else "LOW")
-            ep.identified_name = res_name
-            ep.engine_source = "v5_identify"
-            decision.level3_material = disp_en
-            decision.level3_material_vi = disp_vi
-            decision.confidence = round(float(res_conf), 4)
-            decision.decision_level = "LEVEL_3_SPECIFIC" if res_sp else "LEVEL_2_FAMILY"
-            decision.abstention_reason = None
+            tier_vi = "T4 — Xác định loài vật liệu (v5)" if res_sp is not None else "T3 — Xác định họ vật liệu (v5)"
+            _commit_named_verdict(
+                res_fam, res_sp, disp_en, disp_vi, tier_vi,
+                conf=res_conf, identified_name=res_name, engine_source="v5_identify",
+            )
         else:
             ep.family_id = None
             ep.species_id = None
@@ -1236,77 +1261,49 @@ def _apply_v5_engines(
 
     if v5_res.name is not None:
         if use_r4_decision:
-            # Genuine physical identifiability T2 caps only:
-            #  - NC filter-drowned substrate (>94% filter energy), OR
-            #  - Low-DOF broad amorphous inorganic with collapsed 1st-derivative structure (d1_cos < 0.25)
             d1_cos = ud.get("dual_space_d1_cos")
             is_phys_t2_cap = bool(ud.get("v30_nc_filter_drowned", False)) or (
                 bool(ud.get("v30_low_dof_inorganic_capped", False))
                 and (d1_cos is None or float(d1_cos) < 0.25)
             )
-            # Only let v4 Stage-5.2 composite blend override a verified v5 single-material hit
-            # when single-component v5 fit still leaves >= 40% unexplained 1st-derivative energy
             v4_comp_substantiated = (
                 ep.verdict_tier == "T3_COMPOSITE_BLEND"
                 and v5_res.unexplained_d1_energy is not None
                 and float(v5_res.unexplained_d1_energy) >= 0.40
             )
-            if ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and is_phys_t2_cap and families_agree(v4_top_fam, v5_res.family_id):
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v5_identify+v4_t2_cap"
-            elif v4_comp_substantiated:
-                ep.identified_name = _ep_current_name() or v5_res.name
-                ep.engine_source = "v5_identify+v4_composite"
-            elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
-                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
-            elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and families_agree(v4_canon, v5_res.family_id):
-                # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs
-                # while promoting v5 fine species (e.g., PE vs PP) when v4 stopped at family tier
-                if v5_res.species_id is not None and not ep.species_id:
-                    ep.species_id = v5_res.species_id
-                    ep.verdict_tier = "T4_EXACT_SPECIES"
-                    ep.verdict_tier_vi = "T4 — Xác định loài vật liệu (v5+v4)"
-                    disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(
-                        v5_res.name, GROUP_DISPLAY_NAMES.get(v5_res.family_id, (v5_res.name, v5_res.name))
-                    )
-                    ep.verdict_label_en = disp_en
-                    ep.verdict_label_vi = disp_vi
-                    ep.calibrated_reliability = round(max(float(ep.calibrated_reliability), float(v5_res.confidence)), 4)
-                ep.identified_name = v5_res.name
-                ep.engine_source = "v5_identify+v4_physics"
-            elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and v4_canon not in lib_groups:
-                # v4.2.0 matched a class absent from the shipped commercial library (e.g., ATH, TiO2, POM)
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v4_physics_extended"
-            elif not forensics_blocked:
-                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
-            else:
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v4_physics_guarded"
         else:
-            if ep.verdict_tier == "T3_COMPOSITE_BLEND":
-                # Preserve verified Stage-5.2 composite blends
-                ep.identified_name = _ep_current_name() or v5_res.name
-                ep.engine_source = "v5_identify+v4_composite"
-            elif ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and families_agree(v4_top_fam, v5_res.family_id):
-                # Preserve Vibrational-DOF T2_CHEMICAL_SUBCLASS cap (e.g., broad amorphous Si-O glass) while surfacing v5 evidence
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v5_identify+v4_t2_cap"
-            elif v5_res.blend_promoted and not is_feature_off("mix_promote") and os.environ.get("SPECTRA_AXIOM_PROMOTE_MIX", "").strip() != "0":
-                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
-            elif ep_named and families_agree(v4_canon, v5_res.family_id):
-                # v4.2.0 and v5_identify agree on canonical family: preserve rich v4 ontology IDs while surfacing v5 evidence
-                ep.identified_name = v5_res.name
-                ep.engine_source = "v5_identify+v4_physics"
-            elif ep_named and v4_canon not in lib_groups:
-                # v4.2.0 matched a class not present in the shipped commercial library (e.g. ATH, TiO2, PU, PC, PTFE)
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v4_physics_extended"
-            elif not ep.self_error_detected and not forensics_blocked:
-                _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
-            else:
-                ep.identified_name = _ep_current_name()
-                ep.engine_source = "v4_physics_guarded"
+            is_phys_t2_cap = True
+            v4_comp_substantiated = (ep.verdict_tier == "T3_COMPOSITE_BLEND")
+
+        if ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and is_phys_t2_cap and families_agree(v4_top_fam, v5_res.family_id):
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v5_identify+v4_t2_cap"
+        elif v4_comp_substantiated:
+            ep.identified_name = _ep_current_name() or v5_res.name
+            ep.engine_source = "v5_identify+v4_composite"
+        elif v5_res.blend_promoted and mix_promote_allowed:
+            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+        elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and families_agree(v4_canon, v5_res.family_id):
+            if use_r4_decision and v5_res.species_id is not None and not ep.species_id:
+                ep.species_id = v5_res.species_id
+                ep.verdict_tier = "T4_EXACT_SPECIES"
+                ep.verdict_tier_vi = "T4 — Xác định loài vật liệu (v5+v4)"
+                disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(
+                    v5_res.name, GROUP_DISPLAY_NAMES.get(v5_res.family_id, (v5_res.name, v5_res.name))
+                )
+                ep.verdict_label_en = disp_en
+                ep.verdict_label_vi = disp_vi
+                ep.calibrated_reliability = round(max(float(ep.calibrated_reliability), float(v5_res.confidence)), 4)
+            ep.identified_name = v5_res.name
+            ep.engine_source = "v5_identify+v4_physics"
+        elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and v4_canon not in lib_groups:
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v4_physics_extended"
+        elif (not forensics_blocked) and (use_r4_decision or not ep.self_error_detected):
+            _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
+        else:
+            ep.identified_name = _ep_current_name()
+            ep.engine_source = "v4_physics_guarded"
     else:
         # v5_identify abstained on the compact shipped library; keep v4.2.0 physics verdict if valid
         if not is_feature_off("r4_factory_fallback_vetting"):
@@ -1345,22 +1342,15 @@ def _apply_v5_engines(
                 sec_mand = float(getattr(ch, "secondary_mandatory_frac", 0.0) or 0.0)
                 weak_secondary = (sec_mand < 0.90) and (tc1_sup < 0.55)
                 poor_blend_fit = (
-                    sec_mand < 0.95
-                    and env_cos is not None
-                    and float(env_cos) < 0.58
-                    and unexp_en is not None
-                    and float(unexp_en) > 0.25
+                    sec_mand < 0.95 and env_cos is not None and float(env_cos) < 0.58
+                    and unexp_en is not None and float(unexp_en) > 0.25
                 )
                 if weak_secondary:
                     prim_fid = getattr(ch, "primary_family_id", None)
                     strong_primary = (
-                        bool(prim_fid)
-                        and tc0_sup >= 0.82
-                        and tc_margin >= 0.30
-                        and env_cos is not None
-                        and float(env_cos) >= 0.75
-                        and not has_falsif_fail
-                        and not forensics_blocked
+                        bool(prim_fid) and tc0_sup >= 0.82 and tc_margin >= 0.30
+                        and env_cos is not None and float(env_cos) >= 0.75
+                        and not has_falsif_fail and not forensics_blocked
                     )
                     if strong_primary:
                         prim_low = str(prim_fid).strip().lower()
@@ -1369,25 +1359,10 @@ def _apply_v5_engines(
                             prim_canon,
                             (getattr(ch, "primary_name_en", None) or prim_fid, getattr(ch, "primary_name_vi", None) or prim_fid),
                         )
-                        ep.family_id = prim_fid
-                        ep.species_id = None
-                        ep.verdict_tier = "T3_POLYMER_FAMILY"
-                        ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v4 vetted)"
-                        ep.verdict_label_en = disp_en
-                        ep.verdict_label_vi = disp_vi
-                        ep.should_abstain = False
-                        ep.self_error_detected = False
-                        ep.abstention_explanation_en = None
-                        ep.abstention_explanation_vi = None
-                        ep.composite_hypothesis = None
-                        ep.reliability_band = (
-                            "HIGH" if float(ep.calibrated_reliability) >= 0.85
-                            else ("MODERATE" if float(ep.calibrated_reliability) >= 0.65 else "LOW")
+                        _commit_named_verdict(
+                            prim_fid, None, disp_en, disp_vi,
+                            "T3 — Xác định họ vật liệu (v4 vetted)", clear_composite=True,
                         )
-                        decision.level3_material = disp_en
-                        decision.level3_material_vi = disp_vi
-                        decision.decision_level = "LEVEL_2_FAMILY"
-                        decision.abstention_reason = None
                     else:
                         _abstain_unvetted_fallback_blend(
                             "Secondary composite component lacked mandatory peak confirmation and primary fit was insufficient.",
@@ -1403,43 +1378,22 @@ def _apply_v5_engines(
                 and not bool(ud.get("v30_low_dof_inorganic_capped", False))
                 and not bool(ud.get("v30_nc_filter_drowned", False))
                 and not forensics_blocked
-                and not has_falsif_fail
-                and len(tc) >= 1
-                and tc[0].get("family_id")
+                and len(tc) >= 1 and tc[0].get("family_id")
             ):
                 top_raw_fid = str(tc[0]["family_id"])
                 top_low = top_raw_fid.strip().lower().split("/", 1)[0]
                 top_canon = V4_FAMILY_TO_CANONICAL.get(top_low, canonicalize_family(top_raw_fid) or top_low)
                 if (
-                    top_canon
-                    and top_canon not in lib_groups
-                    and float(ep.calibrated_reliability) >= 0.60
-                    and tc0_sup >= 0.85
-                    and tc_margin >= 0.30
-                    and env_cos is not None
-                    and float(env_cos) >= 0.78
-                    and d1_cos is not None
-                    and float(d1_cos) >= 0.48
+                    top_canon and top_canon not in lib_groups
+                    and (not has_falsif_fail) and float(ep.calibrated_reliability) >= 0.60
+                    and tc0_sup >= 0.85 and tc_margin >= 0.30
+                    and env_cos is not None and float(env_cos) >= 0.78
+                    and d1_cos is not None and float(d1_cos) >= 0.48
                 ):
                     disp_en, disp_vi = GROUP_DISPLAY_NAMES.get(top_canon, (top_raw_fid, top_raw_fid))
-                    ep.family_id = top_raw_fid
-                    ep.species_id = None
-                    ep.verdict_tier = "T3_POLYMER_FAMILY"
-                    ep.verdict_tier_vi = "T3 — Xác định họ vật liệu (v4 physics)"
-                    ep.verdict_label_en = disp_en
-                    ep.verdict_label_vi = disp_vi
-                    ep.should_abstain = False
-                    ep.self_error_detected = False
-                    ep.abstention_explanation_en = None
-                    ep.abstention_explanation_vi = None
-                    ep.reliability_band = (
-                        "HIGH" if float(ep.calibrated_reliability) >= 0.85
-                        else ("MODERATE" if float(ep.calibrated_reliability) >= 0.65 else "LOW")
+                    _commit_named_verdict(
+                        top_raw_fid, None, disp_en, disp_vi, "T3 — Xác định họ vật liệu (v4 physics)",
                     )
-                    decision.level3_material = disp_en
-                    decision.level3_material_vi = disp_vi
-                    decision.decision_level = "LEVEL_2_FAMILY"
-                    decision.abstention_reason = None
 
         ep.identified_name = _ep_current_name()
         ep.engine_source = "v4_physics_fallback"
@@ -1712,16 +1666,17 @@ def extract_unified_verdict(decision_or_dict: HierarchicalDecision | dict[str, A
             return asdict(uv)
         ep = decision_or_dict.expert_protocol
         is_named = bool(ep is not None and str(ep.verdict_tier)[:2] in ("T3", "T4") and not ep.should_abstain)
+        conf_raw = float(ep.calibrated_reliability if ep is not None else decision_or_dict.confidence)
         return {
             "is_named": is_named,
             "status": "IDENTIFIED" if is_named else "ABSTAIN",
             "decision_level": decision_or_dict.decision_level,
             "verdict_tier": str(ep.verdict_tier) if ep is not None else "T0_ABSTAIN_INSUFFICIENT_EVIDENCE",
             "canonical_name": ep.identified_name if (ep is not None and is_named) else None,
-            "display_name_vi": (ep.verdict_label_vi if (ep is not None and is_named) else "chưa đủ căn cứ"),
-            "display_name_en": (ep.verdict_label_en if (ep is not None and is_named) else "insufficient evidence"),
-            "confidence": round(float(ep.calibrated_reliability if ep is not None else decision_or_dict.confidence), 4),
-            "confidence_band_vi": _confidence_band_vi(float(ep.calibrated_reliability if ep is not None else decision_or_dict.confidence), is_named),
+            "display_name_vi": ep.verdict_label_vi if (ep is not None and is_named) else "chưa đủ căn cứ",
+            "display_name_en": ep.verdict_label_en if (ep is not None and is_named) else "insufficient evidence",
+            "confidence": round(conf_raw, 4),
+            "confidence_band_vi": _confidence_band_vi(conf_raw, is_named),
             "evidence_bands": list(ep.evidence_bands[:3]) if (ep is not None and getattr(ep, "evidence_bands", None)) else [],
             "closest_rival": getattr(ep, "closest_rival", None) if ep is not None else None,
             "separating_band": getattr(ep, "separating_band", None) if ep is not None else None,
@@ -1730,7 +1685,6 @@ def extract_unified_verdict(decision_or_dict: HierarchicalDecision | dict[str, A
             "engine_source": str(getattr(ep, "engine_source", "") or "") if ep is not None else "",
         }
 
-    # Serialized dict path (used by report_8d.py, GUI, JSON consumers)
     existing = decision_or_dict.get("unified_verdict")
     if isinstance(existing, dict) and "is_named" in existing:
         return dict(existing)

@@ -220,6 +220,55 @@ def _vectorized_lib_physics_mask(
     return keep
 
 
+def _nnls_residual_setup(
+    y: np.ndarray,
+    A: np.ndarray,
+    w_ov: np.ndarray,
+    mask_silicate_substrate: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Solve nonnegative cone projection and return (yhat, r_pos, pos_res, diag_mask)."""
+    An = A / np.maximum(np.linalg.norm(A, axis=0), 1e-9)
+    coef, _ = nnls(An, y)
+    yhat = An @ coef
+    r_pos = np.maximum(0.0, y - yhat)
+    pos_res = r_pos / float(np.max(y))
+    diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
+    if mask_silicate_substrate:
+        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+    return yhat, r_pos, pos_res, diag
+
+
+def _extract_unexplained_residual_peaks(
+    res_diag: np.ndarray,
+    wd: np.ndarray,
+    yhat: np.ndarray,
+    w_ov: np.ndarray,
+    scale: float,
+    sigma: float,
+) -> tuple[list[int], float, list[int], list[int], list[int]]:
+    """Detect unexplained sharp positive residual peaks outside modeled reference shoulders."""
+    pks, props = find_peaks(
+        res_diag,
+        height=max(0.30, 8.0 * sigma / scale),
+        prominence=max(0.20, 6.0 * sigma / scale),
+        distance=3,
+    )
+    true_pks: list[int] = []
+    true_proms: list[float] = []
+    for k_i, pk in enumerate(pks):
+        wp = float(wd[pk])
+        near = (w_ov >= wp - 24.0) & (w_ov <= wp + 24.0)
+        if np.any(near) and float(np.max(yhat[near])) >= 0.22 * scale:
+            continue
+        true_pks.append(int(pk))
+        true_proms.append(float(props["prominences"][k_i]))
+    max_res_pk = float(np.max([res_diag[pk] for pk in true_pks])) if true_pks else 0.0
+    fg_pks = [pk for pk in true_pks if wd[pk] >= 1500.0 and res_diag[pk] >= 0.38]
+    fp_pks = [pk for pk in true_pks if wd[pk] < 1500.0]
+    very_strong = [pk for pk, pr in zip(true_pks, true_proms) if res_diag[pk] >= 0.54 and pr >= 0.34]
+    return true_pks, max_res_pk, fg_pks, fp_pks, very_strong
+
+
 def _check_residual_veto(
     q_bc_shift: np.ndarray,
     q_mbc_shift: np.ndarray,
@@ -238,49 +287,18 @@ def _check_residual_veto(
         return True, 0.0
 
     y = q_bc_shift[ov].astype(np.float64)
-    A = lib_bc_cols[ov].astype(np.float64)
-    w_ov = wn[ov]
     scale = float(np.max(y))
     if scale <= 1e-8:
         return False, 1.0
-
-    col_norms = np.maximum(np.linalg.norm(A, axis=0), 1e-9)
-    An = A / col_norms
-    coef, _ = nnls(An, y)
-    yhat = An @ coef
-    pos_res = np.maximum(0.0, y - yhat) / scale
-
-    diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
-    if mask_silicate_substrate:
-        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+    w_ov = wn[ov]
+    yhat, _, pos_res, diag = _nnls_residual_setup(y, lib_bc_cols[ov].astype(np.float64), w_ov, mask_silicate_substrate)
     if not np.any(diag):
         return True, 0.0
 
-    res_diag = pos_res[diag]
-    w_diag = w_ov[diag]
-    min_h = max(0.30, 8.0 * sigma / scale)
-    min_p = max(0.20, 6.0 * sigma / scale)
-    pks, props = find_peaks(res_diag, height=min_h, prominence=min_p, distance=3)
-
-    true_pks: list[int] = []
-    true_proms: list[float] = []
-    for k_i, p in enumerate(pks):
-        wp = float(w_diag[p])
-        near = (w_ov >= wp - 24.0) & (w_ov <= wp + 24.0)
-        if np.any(near) and float(np.max(yhat[near])) >= 0.22 * scale:
-            continue
-        true_pks.append(int(p))
-        true_proms.append(float(props["prominences"][k_i]))
-
-    max_res_pk = float(np.max([res_diag[p] for p in true_pks])) if true_pks else 0.0
-    fg_pks = [p for p in true_pks if w_diag[p] >= 1500.0 and res_diag[p] >= 0.38]
-    very_strong = [
-        p for p, pr in zip(true_pks, true_proms)
-        if res_diag[p] >= 0.54 and pr >= 0.34
-    ]
-    if fg_pks or len(very_strong) >= 1 or len(true_pks) >= 3:
-        return False, max_res_pk
-    return True, max_res_pk
+    true_pks, max_res_pk, fg_pks, _, very_strong = _extract_unexplained_residual_peaks(
+        pos_res[diag], w_ov[diag], yhat, w_ov, scale, sigma
+    )
+    return (not (fg_pks or very_strong or len(true_pks) >= 3)), max_res_pk
 
 
 def _vim_residual_check(
@@ -294,12 +312,6 @@ def _vim_residual_check(
 ) -> tuple[bool, float, float, float, int, int]:
     """Non-IR ViM (Wang et al. 2022) + D-KNN (Peng et al. 2026) + DD-SIMCA (Kucheryavskiy et al. 2024).
 
-    Projects query onto the nonnegative cone of top-K class exemplars (K<=6) and evaluates:
-      - Q_orth: ViM orthogonal positive residual energy ratio ||r_+||_2^2 / ||y||_2^2 on diagnostic region
-      - D_loc:  D-KNN max localized 60 cm^-1 window positive residual norm / ||y||_2
-      - Q_str:  DD-SIMCA noise-normalized structured residual rms(r_+) / max(sigma, 1e-4)
-      - n_fg:   count of unexplained functional-group peaks (>= 1500 cm^-1, >= 0.38)
-      - n_fp:   count of unexplained fingerprint peaks (< 1500 cm^-1, >= 0.30)
     Returns (passes_strict, max_res_pk, Q_orth, D_loc, n_fg, n_fp).
     """
     ov = (q_mbc_shift > 0.5) & (lib_mbc_cols[:, 0] > 0.5)
@@ -308,32 +320,16 @@ def _vim_residual_check(
     good_c = np.all(lib_mbc_cols[ov] > 0.5, axis=0)
     A = (lib_bc_cols[ov][:, good_c] if np.any(good_c) else lib_bc_cols[ov][:, :1]).astype(np.float64)
     y = q_bc_shift[ov].astype(np.float64)
-    w_ov = wn[ov]
     scale = float(np.max(y))
     if scale <= 1e-8:
         return False, 1.0, 1.0, 1.0, 1, 0
-
-    An = A / np.maximum(np.linalg.norm(A, axis=0), 1e-9)
-    coef, _ = nnls(An, y)
-    yhat = An @ coef
-    r_pos = np.maximum(0.0, y - yhat)
-    pos_res = r_pos / scale
-
-    diag = (w_ov >= 580.0) & (w_ov <= 2285.0)
-    if mask_silicate_substrate:
-        diag &= ~(((w_ov >= 970.0) & (w_ov <= 1065.0)) | ((w_ov >= 680.0) & (w_ov <= 815.0)))
+    w_ov = wn[ov]
+    yhat, r_pos, pos_res, diag = _nnls_residual_setup(y, A, w_ov, mask_silicate_substrate)
     if not np.any(diag):
         return True, 0.0, 0.0, 0.0, 0, 0
 
-    yd = y[diag]
-    rd = r_pos[diag]
-    yhd = yhat[diag]
-    wd = w_ov[diag]
-    res_diag = pos_res[diag]
-
-    # ViM orthogonal positive residual energy fraction
+    yd, rd, yhd, wd = y[diag], r_pos[diag], yhat[diag], w_ov[diag]
     q_orth = float(np.dot(rd, rd) / max(float(np.dot(yd, yd)), 1e-12))
-    # D-KNN localized 60 cm^-1 band positive residual energy ratio
     y_norm = max(float(np.linalg.norm(y)), 1e-9)
     d_loc = 0.0
     for c_wn in range(610, 2260, 30):
@@ -344,28 +340,11 @@ def _vim_residual_check(
                 val *= 0.5
             if val > d_loc:
                 d_loc = val
-    # DD-SIMCA structured residual SNR (noise-normalized)
     q_str = float(np.sqrt(np.mean(rd * rd)) / max(sigma, 1e-4))
 
-    min_h = max(0.30, 8.0 * sigma / scale)
-    min_p = max(0.20, 6.0 * sigma / scale)
-    pks, props = find_peaks(res_diag, height=min_h, prominence=min_p, distance=3)
-    true_pks: list[int] = []
-    true_proms: list[float] = []
-    for k_i, pk in enumerate(pks):
-        wp = float(wd[pk])
-        near = (w_ov >= wp - 24.0) & (w_ov <= wp + 24.0)
-        if np.any(near) and float(np.max(yhat[near])) >= 0.22 * scale:
-            continue
-        true_pks.append(int(pk))
-        true_proms.append(float(props["prominences"][k_i]))
-
-    max_res_pk = float(np.max([res_diag[pk] for pk in true_pks])) if true_pks else 0.0
-    fg_pks = [pk for pk in true_pks if wd[pk] >= 1500.0 and res_diag[pk] >= 0.38]
-    fp_pks = [pk for pk in true_pks if wd[pk] < 1500.0]
-    very_strong = [pk for pk, pr in zip(true_pks, true_proms) if res_diag[pk] >= 0.54 and pr >= 0.34]
-
-    # Strict DD-SIMCA + ViM + D-KNN pass (catches broad unexplained OOD bands too)
+    true_pks, max_res_pk, fg_pks, fp_pks, very_strong = _extract_unexplained_residual_peaks(
+        pos_res[diag], wd, yhat, w_ov, scale, sigma
+    )
     broad_ood = (q_orth >= 0.42 and d_loc >= 0.45 and q_str >= 25.0)
     passes = not (fg_pks or very_strong or len(true_pks) >= 3 or broad_ood)
     return passes, max_res_pk, q_orth, d_loc, len(fg_pks), len(fp_pks)

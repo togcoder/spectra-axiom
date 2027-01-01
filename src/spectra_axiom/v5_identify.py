@@ -148,6 +148,16 @@ def _build_cache(lib) -> dict[str, Any]:
     groups = groups_all[keep_idx]
     mcls = mcls_all[keep_idx]
     is_ood = groups == "OOD"
+    raw_src_ids = getattr(lib, "source_id", None)
+    if raw_src_ids is not None and len(raw_src_ids) == groups_all.size:
+        src_kept = np.asarray(raw_src_ids, dtype=object)[keep_idx]
+        user_groups = frozenset(
+            str(groups[i])
+            for i in range(groups.size)
+            if (not is_ood[i]) and str(src_kept[i]).startswith("user_ref:")
+        )
+    else:
+        user_groups = frozenset()
 
     group_rows: dict[str, np.ndarray] = {}
     for g in np.unique(groups):
@@ -176,6 +186,7 @@ def _build_cache(lib) -> dict[str, Any]:
         is_ood=is_ood,
         group_rows=group_rows,
         ood_rows=ood_rows,
+        user_groups=user_groups,
         fresnel_kk=None,
         fresnel_kk_built=False,
         w_atr_to_tr=np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
@@ -385,13 +396,14 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if not (has_mid_min or has_clean_oxide):
         return False, "mineral_no_inorganic_stretch"
 
+    use_vim_inorg = not is_feature_off("vim_residual_ood")
     if not is_feature_off("ric_emsc"):
         # PTFE CF2 triad (1146/1200 stretch + 640 wag + 505 rock): 0/572 DEV mineral false positives
         cf_hi_p, obs_cfh = _band_prom(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_hi_m, _ = _band_max(wn, bc, valid, scale, 1130.0, 1230.0)
         cf_640_p, obs_cf6 = _band_prom(wn, bc, valid, scale, 615.0, 665.0)
         cf_505_m, obs_cf5 = _band_max(wn, bc, valid, scale, 480.0, 540.0)
-        cf_hi_ok = (cf_hi_p >= 0.50) or ((not is_feature_off("vim_residual_ood")) and cf_hi_m >= 0.70 and cf_640_p >= 0.50 and cf_505_m >= 0.60)
+        cf_hi_ok = (cf_hi_p >= 0.50) or (use_vim_inorg and cf_hi_m >= 0.70 and cf_640_p >= 0.50 and cf_505_m >= 0.60)
         if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_ok and cf_640_p >= 0.35 and cf_505_m >= 0.45:
             return False, "mineral_veto_ptfe_cf2"
 
@@ -1039,6 +1051,13 @@ def _identify_from_query(
         return None, 0.0
 
     pruned = not is_feature_off("prune_single_lab_rules")
+    use_vim = not is_feature_off("vim_residual_ood")
+    _strict_inorg_cache: list[bool] = []
+
+    def _get_strict_inorg() -> bool:
+        if not _strict_inorg_cache:
+            _strict_inorg_cache.append(_is_strict_inorganic_mineral(q)[0])
+        return _strict_inorg_cache[0]
 
     D1, D1_sq, M1 = cache["D1"], cache["D1_sq"], cache["M1"]
     BC, BC_sq, MBC = cache["BC"], cache["BC_sq"], cache["MBC"]
@@ -1252,8 +1271,16 @@ def _identify_from_query(
         ranked_groups.append((g_score, top1, g, pos_list))
     ranked_groups.sort(key=lambda t: t[0], reverse=True)
 
+    # Never let built-in optical/PTFE shortcuts hijack a user-enrolled material already ranked #1
+    user_groups = cache.get("user_groups", frozenset())
+    top_user_group = (
+        ranked_groups[0][2]
+        if (ranked_groups and ranked_groups[0][2] in user_groups and ranked_groups[0][1] >= 0.80)
+        else None
+    )
+
     # Multi-lab verified PTFE-on-silicate doublet physics (3 DEV labs: gicquel, primpke, kozloski)
-    if ptfe_on_sil and "fluoro" in group_entries:
+    if ptfe_on_sil and "fluoro" in group_entries and (top_user_group is None or top_user_group == "fluoro"):
         f_pos = group_entries["fluoro"]
         f_p0 = f_pos[0]
         f_top1 = float(best_score[f_p0])
@@ -1271,7 +1298,7 @@ def _identify_from_query(
     use_pc = not is_feature_off("peak_constellation")
     bc_q = q["bc_clean"]; val_q = q["valid_good"]; sc_q0 = float(np.max(bc_q[val_q]))
     opt_lbl, opt_conf = _check_optical_constellations(q, best_ood, use_pc)
-    if opt_lbl is not None:
+    if opt_lbl is not None and (top_user_group is None or top_user_group == opt_lbl.split("/")[0]):
         return opt_lbl, opt_conf
 
     if not ranked_groups:
@@ -1286,7 +1313,7 @@ def _identify_from_query(
 
     valid_ranked = [entry for entry in ranked_groups[:6] if phys_status.get(entry[2], False)]
     if use_pc and valid_ranked and any(e[2] == "mineral" for e in valid_ranked):
-        if not _is_strict_inorganic_mineral(q)[0]:
+        if not _get_strict_inorg():
             valid_ranked = [e for e in valid_ranked if e[2] != "mineral"]
     if not valid_ranked:
         return None, 0.0
@@ -1373,7 +1400,7 @@ def _identify_from_query(
     # Gate 2: Dual-view similarity floor
     is_min_group = g in _MINERAL_ALL
     if is_min_group:
-        strict_inorg = _is_strict_inorganic_mineral(q)[0]
+        strict_inorg = _get_strict_inorg()
         if not strict_inorg and g == "mineral":
             return None, 0.0
         fp_min_ok = (strict_inorg and top1 >= 0.62 and rfp_0 >= 0.70 and r1_0 >= 0.50 and rb_0 >= 0.48 and ood_margin >= 0.10)
@@ -1408,14 +1435,13 @@ def _identify_from_query(
 
         rival_min = min_rivals[0][0] if min_rivals else 0.0
         margin = g_score - max(rival_non_min, rival_min)
-        strict_inorg = _is_strict_inorganic_mineral(q)[0]
+        strict_inorg = _get_strict_inorg()
 
         if g == "mineral":
             if not strict_inorg or top1 < 0.62 or r1_0 < 0.48:
                 return None, 0.0
             out_g = "mineral"
         else:
-            use_vim = not is_feature_off("vim_residual_ood")
             fine_ok = (
                 (strict_inorg or (not use_vim))
                 and top1 >= 0.80
@@ -1451,83 +1477,90 @@ def _identify_from_query(
             return None, 0.0
         out_g = g
 
+    # Lazy per-query memoizers shared across ViM relief, A-S-Norm, subspace OOD, and cut-margin gates
+    _zq_cache: dict[str, float] = {}
+    _tnorm_cache: list[dict[str, tuple[float, float]]] = []
+    _pfp_cache: list[float] = []
+    _sub_cache: list[tuple[float, float]] = []
+    _bidir_f1_cache: list[float] = []
+
+    def _get_zq(g_name: str) -> float:
+        if g_name not in _zq_cache:
+            rivals = [float(item[1]) for item in ranked_groups if item[2] != g_name and item[2] not in _MINERAL_ALL]
+            _zq_cache[g_name] = cohort_znorm_score(top1, rivals, top_k=10, min_std=0.025)
+        return _zq_cache[g_name]
+
+    def _get_tnorm() -> dict[str, tuple[float, float]]:
+        if not _tnorm_cache:
+            _tnorm_cache.append(compute_class_tnorm_stats(cache))
+        return _tnorm_cache[0]
+
+    def _get_pfp() -> float:
+        if not _pfp_cache:
+            _pfp_cache.append(shift_tolerant_pos_residual_fp(
+                cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
+            )[1])
+        return _pfp_cache[0]
+
+    def _get_sub() -> tuple[float, float]:
+        if not _sub_cache:
+            _sub_cache.append(local_subspace_svd_residuals(
+                Q_d1, Q_m1, Q_bc, Q_mbc, c_d1, c_m1, c_bc, c_mbc,
+                best_shift, pos_list, w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
+            ))
+        return _sub_cache[0]
+
+    def _get_bidir_f1() -> float:
+        if not _bidir_f1_cache:
+            _bidir_f1_cache.append(bidir_peak_accountability(
+                Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
+                w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
+            )[2])
+        return _bidir_f1_cache[0]
+
     # Gate 3: ViM orthogonal subspace + D-KNN localized band + DD-SIMCA structured residual gate
-    use_vim = not is_feature_off("vim_residual_ood")
     si0 = int(best_shift[p0])
     if use_vim:
-        k_sub = 3 if (out_g in _MINERAL_ALL) else 6
-        ex_pos = pos_list[:k_sub]
+        ex_pos = pos_list[:(3 if out_g in _MINERAL_ALL else 6)]
         res_ok, max_res, q_orth, d_loc, n_fg, n_fp = _vim_residual_check(
-            Q_bc[si0], Q_mbc[si0],
-            c_bc[:, ex_pos], c_mbc[:, ex_pos],
-            q["wn"], q["sigma"],
-            mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
+            Q_bc[si0], Q_mbc[si0], c_bc[:, ex_pos], c_mbc[:, ex_pos],
+            q["wn"], q["sigma"], mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
         )
         if not res_ok:
             if out_g not in _MINERAL_ALL:
-                # High-confidence single-band fingerprint polymorph/copolymer relief (zero unexplained FG >=1500 cm^-1)
                 poly_relief = (
-                    n_fg == 0
-                    and n_fp <= 1
-                    and top1 >= 0.80
-                    and rfp_0 >= 0.78
-                    and margin >= 0.05
-                    and ood_margin >= 0.14
-                    and q_orth < 0.36
-                    and d_loc < 0.46
+                    n_fg == 0 and n_fp <= 1 and top1 >= 0.80 and rfp_0 >= 0.78
+                    and margin >= 0.05 and ood_margin >= 0.14 and q_orth < 0.36 and d_loc < 0.46
                 )
                 minor_add_ok = (
-                    n_fg == 0
-                    and top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
+                    n_fg == 0 and top1 >= 0.84 and rfp_0 >= 0.80
+                    and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
                 )
                 pc_weather_ok = False
                 if use_pc and (not (poly_relief or minor_add_ok)):
-                    if (
-                        n_fg == 1 and n_fp == 0
-                        and top1 >= 0.78 and rfp_0 >= 0.78 and margin >= 0.04 and ood_margin >= 0.14
-                        and q_orth < 0.32 and d_loc < 0.42
-                    ):
+                    if n_fg == 1 and n_fp == 0 and top1 >= 0.78 and rfp_0 >= 0.78 and margin >= 0.04 and ood_margin >= 0.14 and q_orth < 0.32 and d_loc < 0.42:
                         cf1_v, _, _, _, ufp_v = _get_pc(p0)
                         pc_weather_ok = (cf1_v >= 0.28 and ufp_v <= 0.16)
-                    elif (
-                        n_fg == 1 and n_fp == 0
-                        and top1 >= 0.85 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.25
-                        and q_orth < 0.40 and d_loc < 0.32
-                    ):
+                    elif n_fg == 1 and n_fp == 0 and top1 >= 0.85 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.25 and q_orth < 0.40 and d_loc < 0.32:
                         cf1_v, _, _, _, ufp_v = _get_pc(p0)
                         pc_weather_ok = (cf1_v >= 0.18 and ufp_v <= 0.22)
-                    elif (
-                        n_fg == 0 and n_fp <= 1
-                        and top1 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.030 and ood_margin >= 0.16
-                        and q_orth < 0.38 and d_loc < 0.52
-                    ):
+                    elif n_fg == 0 and n_fp <= 1 and top1 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.030 and ood_margin >= 0.16 and q_orth < 0.38 and d_loc < 0.52:
                         cf1_v, _, _, _, ufp_v = _get_pc(p0)
                         pc_weather_ok = (cf1_v >= 0.55 and ufp_v <= 0.05)
-                    elif (
-                        n_fg == 0 and n_fp <= 1
-                        and top1 >= 0.78 and r1_0 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.08 and ood_margin >= 0.12
-                        and q_orth < 0.38 and d_loc < 0.52
-                    ):
-                        cf1_v, _, _, _, _ = _get_pc(p0)
-                        pc_weather_ok = (cf1_v >= 0.60)
+                    elif n_fg == 0 and n_fp <= 1 and top1 >= 0.78 and r1_0 >= 0.80 and rfp_0 >= 0.78 and margin >= 0.08 and ood_margin >= 0.12 and q_orth < 0.38 and d_loc < 0.52:
+                        pc_weather_ok = (_get_pc(p0)[0] >= 0.60)
                 if not (poly_relief or minor_add_ok or pc_weather_ok):
                     return None, 0.0
             else:
-                # Mineral polymorph relief: strict inorganic mineral with bounded ViM & D-KNN residual and zero FG band
                 min_poly_ok = (
-                    strict_inorg
-                    and n_fg == 0
-                    and n_fp <= 1
-                    and top1 >= 0.66
-                    and ood_margin >= 0.06
-                    and q_orth < 0.22
-                    and d_loc < 0.26
+                    strict_inorg and n_fg == 0 and n_fp <= 1 and top1 >= 0.66
+                    and ood_margin >= 0.06 and q_orth < 0.22 and d_loc < 0.26
                 )
                 min_pc_ok = False
                 if use_pc and (not min_poly_ok) and strict_inorg:
                     if n_fg == 1 and n_fp == 0 and top1 >= 0.65 and rb_0 >= 0.78 and ood_margin >= 0.01 and q_orth < 0.22 and d_loc < 0.26:
-                        _, _, _, _, ufp_m = _get_pc(p0)
-                        if ufp_m <= 0.22:
+                        if _get_pc(p0)[4] <= 0.22:
                             min_pc_ok = True
                             out_g = "mineral"
                     elif n_fg == 0 and n_fp <= 1 and top1 >= 0.65 and rfp_0 >= 0.65 and ood_margin >= 0.14 and q_orth < 0.56 and d_loc < 0.52:
@@ -1538,83 +1571,47 @@ def _identify_from_query(
     else:
         ex_pos = pos_list[:3]
         res_ok, max_res = _check_residual_veto(
-            Q_bc[si0], Q_mbc[si0],
-            c_bc[:, ex_pos], c_mbc[:, ex_pos],
-            q["wn"], q["sigma"],
-            mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
+            Q_bc[si0], Q_mbc[si0], c_bc[:, ex_pos], c_mbc[:, ex_pos],
+            q["wn"], q["sigma"], mask_silicate_substrate=(out_g == "fluoro" and ptfe_on_sil),
         )
         if not res_ok:
             if out_g not in _MINERAL_ALL:
-                minor_add_ok = (
-                    top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50
-                )
-                if not minor_add_ok:
+                if not (top1 >= 0.84 and rfp_0 >= 0.80 and margin >= 0.06 and ood_margin >= 0.14 and max_res < 0.50):
                     return None, 0.0
             else:
                 if pruned:
                     return None, 0.0
-            if not (_is_strict_inorganic_mineral(q)[0] and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
+            if not (_get_strict_inorg() and top1 >= 0.62 and r1_0 >= 0.50 and max_res < 0.68):
                 return None, 0.0
             out_g = "mineral"
 
-    if not is_feature_off("r3_asnorm_cohort") and (out_g not in _MINERAL_ALL):
-        rival_scores = [
-            float(item[1]) for item in ranked_groups
-            if item[2] != out_g and item[2] not in _MINERAL_ALL
-        ]
-        z_q = cohort_znorm_score(top1, rival_scores, top_k=10, min_std=0.025)
-        pos_fp_val: float | None = None
+    vgap_raw = top1_overall - top1
 
-        if top1_overall_vetoed and (ranked_groups[0][2] not in _MINERAL_ALL) and top1 < 0.85:
-            veto_gap_raw = top1_overall - top1
-            if veto_gap_raw > 0.020:
-                if veto_gap_raw > 0.12 and z_q < 1.0:
-                    return None, 0.0
-                if z_q < 1.68:
-                    _, pos_fp_val = shift_tolerant_pos_residual_fp(
-                        cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-                        w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
-                    )
-                    if pos_fp_val > 0.15:
-                        return None, 0.0
+    if not is_feature_off("r3_asnorm_cohort") and (out_g not in _MINERAL_ALL):
+        z_q = _get_zq(out_g)
+
+        if top1_overall_vetoed and (ranked_groups[0][2] not in _MINERAL_ALL) and top1 < 0.85 and vgap_raw > 0.020:
+            if (vgap_raw > 0.12 and z_q < 1.0) or (z_q < 1.68 and _get_pfp() > 0.15):
+                return None, 0.0
 
         # Symmetric Adaptive S-Norm (query-side Z-norm + class-side impostor T-norm)
         if top1 < 0.88:
             if z_q < 0.85:
                 return None, 0.0
-            tnorm = compute_class_tnorm_stats(cache)
+            tnorm = _get_tnorm()
             if out_g in tnorm:
                 mu_t, sd_t = tnorm[out_g]
                 z_t = (top1 - mu_t) / sd_t
                 s_as = 0.5 * (z_q + z_t)
-                if s_as < 1.30 and (z_t < 1.35 or z_q < 1.10):
-                    if pos_fp_val is None:
-                        _, pos_fp_val = shift_tolerant_pos_residual_fp(
-                            cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-                            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
-                        )
-                    if pos_fp_val > 0.15 or s_as < 0.80:
-                        return None, 0.0
+                if s_as < 1.30 and (z_t < 1.35 or z_q < 1.10) and (_get_pfp() > 0.15 or s_as < 0.80):
+                    return None, 0.0
 
     if not is_feature_off("r3_mahavar_subspace_ood") and (out_g not in _MINERAL_ALL) and top1 < 0.90 and q["q_wn_min"] <= 950.0:
-        rival_scores_sub = [
-            float(item[1]) for item in ranked_groups
-            if item[2] != out_g and item[2] not in _MINERAL_ALL
-        ]
-        z_q_sub = cohort_znorm_score(top1, rival_scores_sub, top_k=10, min_std=0.025)
+        z_q_sub = _get_zq(out_g)
         if z_q_sub < 4.5:
-            sub0, sub1 = local_subspace_svd_residuals(
-                Q_d1, Q_m1, Q_bc, Q_mbc,
-                c_d1, c_m1, c_bc, c_mbc,
-                best_shift, pos_list,
-                w_atr_to_tr, w_tr_to_atr,
-                use_ric=use_ric_emsc, k_max=5,
-            )
+            sub0, sub1 = _get_sub()
             if sub0 > 0.37:
-                _, pos_fp_sub = shift_tolerant_pos_residual_fp(
-                    cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-                    w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
-                )
+                pos_fp_sub = _get_pfp()
                 if (
                     (sub0 > 0.410 and pos_fp_sub > 0.20)
                     or (sub0 > 0.400 and pos_fp_sub > 0.25)
@@ -1631,50 +1628,25 @@ def _identify_from_query(
             return None, 0.0
 
     if not is_feature_off("r4_unknown_margin") and (out_g not in _MINERAL_ALL) and q["q_wn_min"] <= 950.0:
-        rival_scores_r4 = [
-            float(item[1]) for item in ranked_groups
-            if item[2] != out_g and item[2] not in _MINERAL_ALL
-        ]
-        z_q_r4 = cohort_znorm_score(top1, rival_scores_r4, top_k=10, min_std=0.025)
-        tnorm_r4 = compute_class_tnorm_stats(cache)
+        z_q_r4 = _get_zq(out_g)
+        tnorm_r4 = _get_tnorm()
         z_t_r4 = (top1 - tnorm_r4[out_g][0]) / tnorm_r4[out_g][1] if out_g in tnorm_r4 else 9.9
         s_as_r4 = 0.5 * (z_q_r4 + z_t_r4)
-        vgap_r4 = top1_overall - top1
-        if top1_overall_vetoed and vgap_r4 >= 0.045 and z_q_r4 < 1.50:
-            _, sub1_vc = local_subspace_svd_residuals(
-                Q_d1, Q_m1, Q_bc, Q_mbc,
-                c_d1, c_m1, c_bc, c_mbc,
-                best_shift, pos_list,
-                w_atr_to_tr, w_tr_to_atr,
-                use_ric=use_ric_emsc, k_max=5,
-            )
-            if sub1_vc >= 0.55:
+        if top1_overall_vetoed and vgap_raw >= 0.045 and z_q_r4 < 1.50:
+            if _get_sub()[1] >= 0.55:
                 return None, 0.0
-        need_pfp_r4 = (
-            (z_t_r4 < 1.25 and s_as_r4 < 1.85)
-            or (top1_overall_vetoed and vgap_r4 > 0.008 and z_q_r4 < 3.5)
-        )
-        if need_pfp_r4:
-            _, pfp_r4 = shift_tolerant_pos_residual_fp(
-                cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-                w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
-            )
+        if (z_t_r4 < 1.25 and s_as_r4 < 1.85) or (top1_overall_vetoed and vgap_raw > 0.008 and z_q_r4 < 3.5):
+            pfp_r4 = _get_pfp()
             if z_t_r4 < 1.25 and s_as_r4 < 1.85 and pfp_r4 > 0.26:
                 return None, 0.0
-            if top1_overall_vetoed and vgap_r4 > 0.008 and z_q_r4 < 3.5 and pfp_r4 >= 0.17:
-                sub0_r4, sub1_r4 = local_subspace_svd_residuals(
-                    Q_d1, Q_m1, Q_bc, Q_mbc,
-                    c_d1, c_m1, c_bc, c_mbc,
-                    best_shift, pos_list,
-                    w_atr_to_tr, w_tr_to_atr,
-                    use_ric=use_ric_emsc, k_max=5,
-                )
+            if top1_overall_vetoed and vgap_raw > 0.008 and z_q_r4 < 3.5 and pfp_r4 >= 0.17:
+                sub0_r4, sub1_r4 = _get_sub()
                 if sub0_r4 >= 0.38 and sub1_r4 >= 0.55:
                     return None, 0.0
 
     cut_abstained = False
     if not is_feature_off("cut_climb_rlap") and q["q_wn_min"] > 950.0:
-        strict_inorg_cut = _is_strict_inorganic_mineral(q)[0] if (out_g in _MINERAL_ALL) else False
+        strict_inorg_cut = _get_strict_inorg() if (out_g in _MINERAL_ALL) else False
         climbed = _cut_climb_rlap_gate(
             q, cache, out_g, top1, r1_0, rfp_0, margin, ood_margin, strict_inorg_cut, valid_ranked
         )
@@ -1684,27 +1656,11 @@ def _identify_from_query(
             out_g = climbed
 
     if not is_feature_off("r4_cut_margin_guard") and q["q_wn_min"] > 950.0 and (out_g not in _MINERAL_ALL):
-        sub0_cut, sub1_cut = local_subspace_svd_residuals(
-            Q_d1, Q_m1, Q_bc, Q_mbc,
-            c_d1, c_m1, c_bc, c_mbc,
-            best_shift, pos_list,
-            w_atr_to_tr, w_tr_to_atr,
-            use_ric=use_ric_emsc, k_max=5,
-        )
-        _, pfp_cut = shift_tolerant_pos_residual_fp(
-            cache["wn"], Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-            w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5, dil_bins=3,
-        )
-        rival_scores_cut = [
-            float(item[1]) for item in ranked_groups
-            if item[2] != out_g and item[2] not in _MINERAL_ALL
-        ]
-        z_q_cut = cohort_znorm_score(top1, rival_scores_cut, top_k=10, min_std=0.025)
-        vgap_cut = top1_overall - top1
+        sub0_cut, sub1_cut = _get_sub()
         cut_abstained = _r4_cut_margin_guard(
             q, cache, out_g, cut_abstained, top1, r1_0,
-            sub0_cut, sub1_cut, pfp_cut, z_q_cut,
-            top1_overall_vetoed, vgap_cut,
+            sub0_cut, sub1_cut, _get_pfp(), _get_zq(out_g),
+            top1_overall_vetoed, vgap_raw,
         )
 
     if cut_abstained:

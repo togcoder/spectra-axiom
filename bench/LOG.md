@@ -966,3 +966,441 @@ Peak positions (`cm^-1`) and baseline-corrected prominences measured directly fr
 - `analyze_spectrum_full(sp_pc)`: median `204.1 ms` (`< 250 ms`), `tier=T4_EXACT_SPECIES`, `name=pc`.
 - `pytest -v tests/test_r4_factory.py`: `5 passed in 2.87s`; targeted `pytest` (`test_v30_precision_breakthroughs.py`, `test_first_principles_breakthroughs.py`, `test_stage1_and_l1.py`, `test_r3_report.py`, `test_round2_app_wiring.py`): `59 passed`; full `pytest -q`: `184 passed, 2 failed` (ONLY the 2 known `/tmp` clone-path / uncompiled optional `.so` tests: `test_security_and_i18n.py::test_native_bridge_excludes_tmp` and `test_v40_full_platform.py::test_v40_c11_abi_10400_exact_parity`).
 - **Status (`round4/factory` on DEV Seeds 1–3):** **sẵn sàng kiểm tra**.
+
+---
+
+## Round 5 Target 2 (`round5/weak`) — Step 1 Deep Failure Diagnosis on 5 Weak Groups & Common Gap
+
+**Branch:** `round5/weak` (branched from `origin/round5/base` = `2aa51a3`)
+**Scope:** DEV split (`--engine factory --split dev --seed {1,2,3} --jobs 2`) using the bundled 510-spectrum shippable library (26 groups incl. 77 `OOD`, 72 `silicate`, 14 `pvc`, 12 `pu`, 8 `epoxy`, 7 `acrylic`, 0 `pom`, 0 `mineral`).
+
+### Baseline (`origin/round5/base` = `2aa51a3`)
+
+| Engine | Seed | Answered | Right (lab low) | Right Overall | Balanced | Cov@95% | Common | PE/PP | OOD | Coarse | Latency | Stage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `factory` | 1 | 63.5% | 98.5% (97.3%) | 62.5% | 54.9% | 63.5% | 60.9% | 70% (0w) | 0/75 | 16 | 185 ms | 2/3 |
+| `factory` | 2 | 64.9% | 97.9% (96.2%) | 63.6% | 55.1% | 64.9% | 61.8% | 79% (0w) | 0/75 | 16 | 185 ms | 2/3 |
+| `factory` | 3 | 64.0% | 99.1% (98.4%) | 63.4% | 55.0% | 64.0% | 61.0% | 79% (0w) | 0/75 | 16 | 179 ms | 2/3 |
+| `axiom` (ref) | 1 | 76.0% | 97.5% (95.1%) | 74.0% | 67.2% | 76.0% | 75.6% | 82% (0w) | 0/75 | 45 | 339 ms | 3/3 |
+
+**Baseline Weak-5 per-group right (`factory`, Seeds 1 / 2 / 3 vs `axiom` Seed 1):**
+- `pvc` (n=10): `30% / 30% / 30%` (vs `axiom` `50%`)
+- `acrylic` (n=11): `46% / 46% / 46%` (vs `axiom` `46%`)
+- `pu` (n=13): `31% / 38% / 38%` (vs `axiom` `92%`)
+- `epoxy` (n=1): `0% / 0% / 0%` (vs `axiom` `0%`)
+- `silicate` (n=40): `35% / 38% / 40%` (vs `axiom` `82%`)
+
+### Step 1 Complete 3-Bucket Failure Breakdown — 5 Weak Groups (True Arena Misses, DEV Seeds 1–3)
+
+*(Aligned to `arena.py` scoring: coarse `mineral` predictions on `silicate` count as correct and are excluded from misses. Across all 23 groups in DEV Seeds 1–3, `factory` has 574 true miss instances = 295 unique spectra.)*
+
+| Weak Group | Total Misses (Seeds 1–3) | Unique Spectra | Wrong / Abstained | Max Same-Group `t1` (Median) | Bucket 1: `thiếu phổ mẫu` (tot / uniq) | Bucket 2: `quy tắc chặn oan` (tot / uniq) | Bucket 3: `hai chất giống nhau` (tot / uniq) | Dominant Root Causes & Exact Mechanisms |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **`pvc`** | 21 | 7 | 0 / 21 | 0.403 (0.329) | **18 / 6** | 0 / 0 | 3 / 1 | 3 Primpke dead-fingerprint (`fp_rel=0.07`, `34759–34761`); 1 Primpke C–H-only (`36581`, `t1=0.163`); 3 Moore plasticized PVC (`wn_min=720`, `23609/23610/23615`, `t1=0.290–0.403`) where phthalate ester dominates and beats unplasticized PVC templates (`23615` beaten by polyester/pu/acrylic + OOD). |
+| **`acrylic`** | 18 | 6 | 0 / 18 | -1.000 (-1.000) | **18 / 6** | 0 / 0 | 0 / 0 | All 6 (`34578–34579`, `35369–35372`) are genuine Primpke `saturated_blackout` spectra (raw peak 1.0 at `3678–3684 cm^-1`, `mid(580–3380) max = 0.058–0.108`, zero ester/C–H signal). `axiom` also abstains (`46%`). Correctly abstained; do not bypass. |
+| **`pu`** | 25 | 14 | 0 / 25 | 0.665 (0.639) | 3 / 1 | **9 / 5** | **13 / 8** | **Chặn oan (5 uniq):** `14283` (`t1=0.665, rb=0.825`, v4=`polyurethane 0.781`) hit `gate2_sim_floor`; 4 Gicquel PU (`14326/14335/14336/14337`, rank #1 `pu`, `t1=0.651–0.663`) blocked by `gate1_ood_poly` vs high-sim OOD decoys (`0.666–0.691`). **Hai chất giống nhau (8 uniq):** Gicquel polyether-urethane (`14349/14370/14360/14371/14372/14362/14302/14292`) has strong `1008–1100 cm^-1` C–O–C plus strong aromatic+amide2/urethane bands (`1512, 1536, 1602, 1650 cm^-1`), yet `silicate` & `cellulose` passed physics and outranked `pu`, triggering `gate1_ood_min`/`gate3_vim`. **Thiếu phổ mẫu (1 uniq):** Primpke `36073` (`pu_no_carbonyl`, `t1=0.261`). |
+| **`epoxy`** | 3 | 1 | 0 / 3 | -1.000 (-1.000) | **3 / 1** | 0 / 0 | 0 / 0 | Single Primpke spectrum (`34956`) is genuine `saturated_blackout` (peak 1.0 at `3666 cm^-1`, `mid max = 0.088`). `axiom` also abstains (`0%`). Correctly abstained; do not bypass. |
+| **`silicate`** | 75 | 35 | 2 / 73 | 0.961 (0.645) | 23 / 11 | **36 / 15** | 16 / 9 | **Chặn oan (15 uniq):** 5 kimmel_center silicates (`29904/29991/29976/29990/29992`, `t1=0.860–0.961`, `r1=0.824–0.955`) vetoed by `silicate_lone_1030_ambiguous` despite strong fundamental Si–O–Si bend (`415–525 cm^-1`, `b_460=0.388–0.563`); 4 Moore (`43301/43302/43339/43300`) + `29992` passed `v5_identify` (`silicate` or `mineral`, `r1=0.633–0.824`) then were wrongly capped by `unmix.py` `v5_identify+v4_t2_cap` because v4's synthetic template `d1_cos < 0.25`; 5 Moore (`43427/23207/43223/43361/43364`) hit `gate2_sim_floor`/`gate3_vim`. **Hai chất giống nhau (9 uniq):** `sulfate` beat `silicate` on 9 Moore spectra (2 wrong: `23211`, `43306`; 7 abstained via `v4_t2_cap`/`gate4`/`veto`). **Thiếu phổ mẫu (11 uniq):** 4 `co2_dominated` + 7 low-sim (`t1=0.313–0.504`). |
+
+### Remaining `COMMON` & `ANSWERED` Gap Analysis (`factory` 60.9% vs `axiom` 75.6% common; 63.5% vs 76.0% answered)
+
+| Group (in `COMMON`?) | Misses (tot / uniq) | Seed 1 `factory` vs `axiom` | Dominant Actionable Root Cause in `factory` |
+|---|---:|---|---|
+| **`fluoro`** (`COMMON`) | 20 / 12 | 75% vs 100% | **10/12 unique blocked by `gate1_ood`** because 10 `combustion_aerosol` OOD rows in the compact library were collected on PTFE filters (`sim = 0.930–0.945` to `fluoro`, passing `_check_group_physics("fluoro")`). |
+| **`cellulose`** (`COMMON`) | 51 / 28 | 52% vs 65% | **24/28 unique blocked by `gate1_ood`** (`max t1=0.881`) due to in-scope-indistinguishable cellulose-excipient OOD decoys (`pharmaceutical_aspirin` sim `0.961` to `cellulose`, passing `_check_group_physics("cellulose")`, plus other cellulose-like OODs). |
+| **`silicone`** (`COMMON`) | 9 / 3 | 77% vs 100% | **3/3 Primpke specular-reflection spectra (`35590–35592`)** pass Fresnel-KK in `axiom`, fail Fresnel-KK in `factory` despite `silicone=0.673` ranking #1 in the compact KK bank. |
+| **`pc`** (`COMMON`) | 5 / 3 | 92% vs 100% | **2 Primpke specular-reflection spectra (`35374–35375`)** pass Fresnel-KK in `axiom`, fail in `factory` because an OOD decoy (`0.884`) beats `pc` (`0.877`) inside the compact KK bank. |
+| **`polyamide`** (`COMMON`) | 34 / 25 | 70% vs 80% | 2 blocked by `r3_asnorm` (`z_q=0.78`) where physics-vetoed `protein` (`0.818`) inflated cohort rivals; 3 `PASSED_KK` wrong/abstained; 12 `gate2_sim_floor` (several with `rb>=0.80` + v4 `polyamide` corroboration); 2 `gate1_ood`. |
+| **`olefin`** (`COMMON`) | 17 / 14 | 80% vs 85% | **7/14 unique (Gicquel weathered PP, `t1=0.786–0.861, rb=0.88–0.91, fg=1, fp=0`)** blocked by `gate3_vim(qo=0.40–0.48)`; 5 `gate2_sim_floor`; 2 `gate1_ood`. |
+| **`vinylester`** (`COMMON`) | 48 / 28 | 60% vs 75% | 7 `gate1_ood`, 4 `PASSED_MAIN` (`v4_t2_cap` / wrong), 3 `gate2_sim_floor`, 1 `gate3_vim`; rest low-sim / blackout. |
+| **`pom`** (`COMMON`) | 15 / 7 | 67% vs 75% | 0 `pom` templates in compact library -> relies on v4 blind-spot fallback; 3 `ir_inactive`, 4 blocked by `gate1_ood`/`gate2_sim_floor` + v4 T2 fallback thresholds. |
+| **`diene`** (answered) | 103 / 61 | 12% vs 28% | **29/61 blocked by `gate1_ood`**, 15 `gate2_sim_floor`, 11 `phys_veto`. |
+
+**Summary Conclusion from Step 1:** `acrylic` (6/6 blackout) and `epoxy` (1/1 blackout) are genuinely unrecoverable dead spectra (`axiom` gets identical `46%` and `0%`). `pvc` (6/7 missing plasticized/dead templates) is primarily `thiếu phổ mẫu`. In contrast, the massive `factory` vs `axiom` gap (`-12.5 pp` answered, `-14.7 pp` common) is **overwhelmingly `quy tắc chặn oan` + `hai chất giống nhau`**, concentrated in:
+1. **Self-consistent OOD decoy hygiene** (library OOD rows spectroscopically indistinguishable from an in-scope class that also pass that class's vibrational physics poison `gate1_ood` and Fresnel-KK across `fluoro`, `cellulose`, `pu`, `silicate`, `vinylester`, `diene`, `pc`).
+2. **Silicate vibrational physics & mineral decision fusion** (`Si–O–Si` bend `415–525 cm^-1` in `silicate_lone_1030_ambiguous` + `unmix.py` `v4_t2_cap` wrongly overriding sharp-derivative `v5_identify` silicate/mineral verdicts).
+3. **Organic-vs-inorganic disambiguation** (`silicate`/`cellulose` lacking aromatic+amide2/urethane veto on polyether-urethane `pu`, plus physics-vetoed rivals inflating `r3_asnorm` cohort statistics on `polyamide`).
+4. **Fresnel-KK compact-bank calibration & `gate3_vim` / `gate2_sim_floor` weathered-polymer recovery** (`silicone`, `pc`, `olefin`, `pu`, `polyamide`, `pom`).
+
+### Experiment 1 — `r5_weak_ood_self_consistency` (Self-Consistent OOD Decoy Hygiene)
+- **Root Cause Targeted:** In any FTIR library containing `"OOD"` reference spectra, rows spectroscopically and vibrationally indistinguishable from an in-scope class (e.g., combustion aerosols collected on PTFE filters with `r1=0.90–0.92` to `fluoro` passing `fluoro` physics; cellulose-excipient pharmaceuticals with `sim=0.966` passing `cellulose` physics; cellulose/silicate-dominated environmental dust passing `cellulose`/`silicate` physics) poison Gate 1 (`gate1_ood_poly`/`gate1_ood_min`) and the Fresnel-KK OOD bank (`silicone`, `pc`), whereas genuine chemical OODs (`natural_wax`, inorganic halides/phosphates, ester-bearing waxes) fail the matched in-scope class's vibrational physics vetoes.
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_ood_self_consistency`):** Inside `_build_cache(lib)`, compute vectorized `float32` dual-view similarity (`0.55*r1 + 0.45*rb`) of each `"OOD"` row against all named in-scope rows (`group not in {"OOD", "mineral"}`). Flag an `"OOD"` row as an in-scope spectral decoy only when it BOTH matches a named in-scope class strongly (`(comb >= 0.72 and r1 >= 0.55 and rb >= 0.85)` or `(r1 >= 0.85 and comb >= 0.70)`) AND passes `_check_group_physics(matched_group, q_o, is_kk=False)`. Exclude flagged decoys from `is_ood_clean` (used in `identify_v5` Gate 1 and `_score_fresnel_kk`), while never admitting them as positive class templates and preserving exact `has_ood=False` vs inert `has_ood=True` equivalence.
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `answered` rises from `63.5–64.9%` to `~68–72%`; `common` rises from `60.9–61.8%` to `~68–71%` (`fluoro` -> `~95–100%`, `silicone` -> `100%`, `pc` -> `100%`, `cellulose` `+10–15 pp`, `pu` `+10–20 pp`, `diene` `+10–18 pp`); `OOD` remains `0/75` across all 3 seeds; `right >= 97.5%`.
+  - DEV `axiom` Seed 1: remains `STAGE 3/3` with `0/75` OOD.
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and `<= 3.0%` outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+- **Observed (`r5_weak_ood_self_consistency` ON):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 64.4% (+0.9 pp) | right 97.9% (lab low 96.6%) | common 61.6% (+0.7 pp) | OOD 0/75 | 173 ms | STAGE 2/3` (`pc 92% -> 100%`, `polyamide 70% -> 72%`)
+    - Seed 2: `answered 65.5% (+0.6 pp) | right 97.4% (lab low 95.6%) | common 61.9% (+0.1 pp) | OOD 0/75 | 202 ms | STAGE 2/3` (`pc 92% -> 96%`, `diene 12% -> 15%`)
+    - Seed 3: `answered 64.7% (+0.7 pp) | right 98.8% (lab low 98.4%) | common 61.7% (+0.7 pp) | OOD 0/75 | 221 ms | STAGE 2/3` (`pc 92% -> 100%`, `polyamide 72% -> 75%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | KIT GATE passed`.
+  - `identify --engine axiom --split dev --seed 1`: `answered 76.0% | right 97.5% (lab low 95.1%) | common 75.6% | OOD 0/75 | 303 ms | STAGE 3/3`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py`: `9 passed` (incl. AST + 92/92 `has_ood` equivalence).
+- **Diagnosis of Why Gains Were Partial:** Removing 28/77 contaminated OOD decoys immediately unlocked `pc` (`100%`) and cleared Gate 1 on `silicone 35590–35592` (`zq_kk=11.35, gap=0.288`), `fluoro 24350–24377` (`best_ood=0.46–0.56`), and `pu 14326–14370`, exposing the exact downstream bottlenecks: (a) `_score_fresnel_kk` residual check uses only 1 absorbance column instead of top group exemplars (`silicone` `max_res=0.794 -> 0.398` with multi-exemplar); (b) `mask_silicate_substrate` cuts off at `970–1065 cm^-1`, missing Si–O–Si wings at `966` and `1068–1098 cm^-1` (`fluoro`); (c) `silicate` lacks organic aromatic/amide2 veto (`14362` PU mis-ranked under `silicate`).
+- **Verdict:** **KEPT (foundational; full gain verified in 3-seed leave-one-out ablation after downstream bottlenecks are fixed).**
+
+### Experiment 2 — `r5_weak_ptfe_silicone_optical` (PTFE-on-Silicate Envelope & Fresnel-KK Multi-Exemplar Residual)
+- **Root Causes Targeted:**
+  1. In `_check_residual_veto` and `_vim_residual_check`, `mask_silicate_substrate=True` masked only `970–1065 cm^-1`, cutting off inside the physical amorphous-silica/quartz/clay Si–O–Si asymmetric stretch envelope (`940–1115 cm^-1`). On 5/6 DEV `fluoro` misses (`24350, 24357, 24358, 24365, 24377`), `_is_ptfe_on_silicate` fired cleanly (`f_top1=0.55–0.71`, `best_ood=0.46–0.56` after Experiment 1), but the Si–O–Si stretch wing at `966` and `1068–1098 cm^-1` caused `_check_residual_veto` to fail (`mr=0.57–0.86`).
+  2. In `_score_fresnel_kk`, the full-spectrum `_check_residual_veto` projected the specular-reflection query onto `kk_full` plus only a single absorbance column `src_j`, causing all 3 Primpke specular `silicone` spectra (`35590–35592`, `zq_kk=11.35`, `gap=0.288`, `silicone` #1) to fail residual vetting (`max_res=0.794`), whereas projecting onto `kk_full` plus up to 5 distinct absorbance exemplars of the winning group `g1` drops `max_res` to `0.398` (`True`).
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_ptfe_silicone_optical`):**
+  1. When `mask_silicate_substrate=True` and `not is_feature_off("r5_weak_ptfe_silicone_optical")`, widen the masked Si–O–Si stretch band from `(970.0, 1065.0)` to `(940.0, 1115.0)` (strictly below PTFE's `1152 cm^-1` C–F band).
+  2. In `_score_fresnel_kk`, when `not is_feature_off("r5_weak_ptfe_silicone_optical")`, construct the residual-veto reference matrix from `kk_full` plus up to 5 distinct absorbance exemplars of `g1` (`src_j` first, followed by other unique `kb["src_col"]` of `g1`).
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `fluoro` rises from `71–75%` to `96%`; `silicone` rises from `77%` to `100%`; `common` rises by `~+2.8–3.0 pp` (to `~64.5–64.8%`); `answered` rises by `~+1.5 pp` (to `~66.0–67.0%`); `OOD` stays `0/75` across all 3 seeds; `right` improves (`+0.1–0.2 pp`).
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+- **Observed (`r5_weak_ptfe_silicone_optical` ON, cumulative with Experiment 1):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 65.8% (+1.4 pp) | right 98.0% (lab low 96.7%) | common 64.0% (+2.4 pp) | OOD 0/75 | 188 ms | STAGE 2/3` (`fluoro 75% -> 92%`, `silicone 77% -> 100%`, `pc 100%`, `rachel kozloski 100%/89%`)
+    - Seed 2: `answered 67.1% (+1.6 pp) | right 97.4% (lab low 95.7%) | common 64.7% (+2.8 pp) | OOD 0/75 | 195 ms | STAGE 2/3` (`fluoro 71% -> 92%`, `silicone 77% -> 100%`, `pc 96%`)
+    - Seed 3: `answered 66.3% (+1.6 pp) | right 98.8% (lab low 98.4%) | common 64.4% (+2.7 pp) | OOD 0/75 | 197 ms | STAGE 2/3` (`fluoro 75% -> 92%`, `silicone 77% -> 100%`, `pc 100%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 300 ms | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py`: `9 passed`.
+- **Verdict:** **KEPT (strong, consistent +2.4 to +2.8 pp `common` and +1.4 to +1.6 pp `answered` gain across all 3 seeds, zero OOD/unknown regression).**
+
+### Experiment 3 — `r5_weak_silicate_physics_fusion` (Silicate Si–O–Si Bend, Sulfate v4 Observability & Structured Mineral Fusion)
+- **Root Causes Targeted:**
+  1. `silicate_lone_1030_ambiguous` (`v5_identify.py`) checked only `600–740`, `740–825`, `3580–3720`, and `1380–1510 cm^-1`, ignoring the fundamental framework Si–O–Si bending mode (`415–525 cm^-1`). Pure silicates/feldspars/amorphous silica (`29904, 29990, 29991, 29992`, `comb=0.861–0.957`) show strong `415–525 cm^-1` bands (`prom=0.38–0.52`) with absent phosphate/sulfate bending modes (`545–675 cm^-1`, `prom=0.04–0.08`), whereas all 12 inorganic phosphate/sulfate spectra in `unknowns.npz` with `415–525` bands exhibit strong `545–675 cm^-1` bends (`0.27–1.00`).
+  2. Gate 4 (`v5_identify.py`) promoted `sulfate` fine species even when `q_wn_min > 700 cm^-1` (where the diagnostic `v4(SO4)` bending doublet at `595–675 cm^-1` is physically unobserved and `v3(SO4)` at `1055–1210` overlaps Si–O stretching), misclassifying truncated Moore silicates (`23211, 43306`) as `sulfate`.
+  3. `v5_identify+v4_t2_cap` (`unmix.py`) downgraded 7 valid library-verified silicate/mineral hits (`29992, 43292, 43293, 43301, 43302`, etc.) to `T2` because v4's generic synthetic Gaussian sketch had `dual_space_d1_cos < 0.25`, even though real mineral references in the library explained `>= 55%` of the query's 1st-derivative variance (`unexplained_d1_energy <= 0.45`, vs `0.518` on DEV OOD `43518`).
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_silicate_physics_fusion`):**
+  1. In `_check_group_physics("silicate")` (`v5_identify.py`), exempt a query from `silicate_lone_1030_ambiguous` when `bprom(415, 525) >= 0.25` and `bprom(545, 675) < 0.14`.
+  2. In Gate 4 `fine_ok` (`v5_identify.py`), require `(g != "sulfate" or q["q_wn_min"] <= 700.0)` so truncated spectra without the `v4(SO4)` region cleanly report coarse `"mineral"`.
+  3. In `_compute_unexplained_d1_energy` (`v5_bridge.py`), when `fam == "mineral"`, compute `1 - best_shift_r1^2` across all mineral rows in `_MINERAL_SET`.
+  4. In `unmix.py`, release `v30_low_dof_inorganic_capped` when `v5_res.unexplained_d1_energy is not None and float(v5_res.unexplained_d1_energy) <= 0.45` (preserving synthetic broad `TiO2` cap and DEV OOD `43518` cap).
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `silicate` jumps from `~35%` to `~58–68%` (`+20–30 pp`), `common` rises by `~+1.5–2.2 pp` (to `~65.8–66.8%`), `answered` rises by `~+1.0–1.5 pp` (to `~67.0–68.3%`), `right` improves (`+0.3–0.5 pp` from fixing 2 Moore `silicate->sulfate` errors), `OOD` remains `0/75` across all 3 seeds.
+  - `unknown --engine axiom --seed 1`: stays `1.2% / 1.1%` (`<= 3.0%`).
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+  - `test_v30_low_dof_inorganic_cap_and_crystalline_gibbsite_distinction` and `test_r4_margin.py` remain 100% green.
+- **Observed (`r5_weak_silicate_physics_fusion` ON, cumulative with Experiments 1–2):**
+  -Note: refining `unmix.py` release rule to `(v5_res.name == "mineral" and ud1 <= 0.45) or (d1_cos <= 0.10 and ud1 <= 0.42)` preserved the `test_r4_preserves_low_dof_amorphous_silica_and_ood_safety` amorphous silica glass cap (`d1_cos = 0.2211`) and DEV OOD `43518` cap (`ud1 = 0.5183`).
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 66.9% (+1.1 pp) | right 98.3% (lab low 97.0%) | common 65.1% (+1.1 pp) | OOD 0/75 | 196 ms | STAGE 2/3` (`silicate 35% -> 52%`, `moore 100% right`, `kimmel 100% right / 91% ans`)
+    - Seed 2: `answered 68.0% (+0.9 pp) | right 98.0% (lab low 96.4%) | common 65.8% (+1.1 pp) | OOD 0/75 | 196 ms | STAGE 2/3` (`silicate 35% -> 55%`)
+    - Seed 3: `answered 67.6% (+1.3 pp) | right 98.9% (lab low 98.4%) | common 65.5% (+1.1 pp) | OOD 0/75 | 200 ms | STAGE 2/3` (`silicate 35% -> 57%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
+- **Verdict:** **KEPT (lifts `silicate` out of below-half to `52–57%`, adds `+1.1 pp` `common`, `+0.9 to +1.3 pp` `answered`, and `+0.1 to +0.6 pp` `right` across all 3 seeds, zero OOD/unknown regression).**
+
+### Experiment 4 — `r5_weak_organic_mineral_pu_asnorm` (Aromatic-MDI PU Physics, Organic-Mineral Veto, Vetoed-Rival ASNorm & Multi-Exemplar PTFE-on-Silicate)
+- **Root Causes Targeted:**
+  1. Eight Gicquel aromatic-MDI polyurethane misses (`14283, 14326, 14336, 14337, 14349, 14360, 14362, 14370`) exhibit an unmistakable organic aromatic-MDI urethane signature (`1510 cm^-1` aromatic ring + `1536 cm^-1` urethane Amide II + `2825–2985 cm^-1` aliphatic C–H + `1615–1682 cm^-1` H-bonded Amide I + `1690–1805 cm^-1` free urethane C=O; `0/307` currently-answered DEV silicates, `0/103` DEV OOD classes, `0/40` Seed 1 cellulose). Without an organic aromatic-urethane veto on `silicate`/`mineral`, `14362` was misclassified as `mineral`; meanwhile compact-library `pu` templates (`n=12`, `tnorm mu=0.653`) gave `top1=0.651–0.665`, `z_t ≈ 0`, and `sub0=0.50–0.56` despite `z_q=3.2–5.5`, `ood_margin=0.043–0.232`, `q_orth <= 0.21`, and `f1_pk=0.98–1.00`.
+  2. Long-chain aliphatic `polyamide` misses (`17355, 20233, 21479`) had `protein` ranked #1 and cleanly vetoed by `protein_veto_aliphatic_ch2`, yet `r3_asnorm_cohort` (`z_q`) and `r4_unknown_margin` (`sub1_vc`) still penalized `polyamide` against the physics-vetoed `protein` score (`z_q=0.78–0.94` vs valid-cohort `z_q_val=5.0–9.9`, `max_res=0.0`, `q_orth=0.16–0.20`, `pfp=0.07–0.13`, `f1_pk=0.98–1.00`).
+  3. On `fluoro 24365` (`ptfe_on_sil=True`), the `0.38` shortlist floor dropped the second `fluoro` template (`0.364`) from `group_entries["fluoro"]`, leaving `_check_residual_veto` with only 1 column (`max_res=0.625`, fail) instead of both `fluoro` templates (`max_res=0.000`, pass).
+- **Mechanism (`SPECTRA_AXIOM_OFF=r5_weak_organic_mineral_pu_asnorm`):**
+  1. Add `_is_aromatic_mdi_urethane(q)` (`ar1510 >= 0.23`, `am1536 >= 0.25`, `ch2900 >= 0.045`, `am1 >= 0.28`, `co_all >= 0.18`); veto `silicate`/`mineral` and `cellulose` when True.
+  2. Add `pu_mdi_ok` in Gate 2 (`g == "pu"`, `_is_aromatic_mdi_urethane(q)`, `top1 >= 0.635, r1_0 >= 0.52, rb_0 >= 0.78, rfp_0 >= 0.64, margin_g >= 0.05, ood_margin >= 0.03`) with ViM/subspace/r4 verification requiring `q_orth < 0.25, d_loc < 0.26, n_fg <= 1, n_fp == 0, z_q >= 2.5, f1_pk >= 0.96`.
+  3. When `top1_overall_vetoed` and the winning valid polymer has zero-residual ViM (`res_ok, max_res == 0.0, q_orth <= 0.22, d_loc <= 0.17, n_fg == 0, n_fp == 0`), strong valid margin (`margin >= 0.18, ood_margin >= 0.17`), `z_q_val >= 2.2`, `pfp <= 0.15`, and `f1_pk >= 0.96`, evaluate ASNorm with `max(z_q, z_q_val)` and bypass the `vgap_r4 >= 0.045` `sub1_vc` veto; also allow Gate 2 `top1 >= 0.675` when `top1_overall_vetoed` and `margin_g >= 0.20, ood_margin >= 0.18`.
+  4. In `ptfe_on_sil`, assemble the residual-veto basis from all `fluoro` columns in `cand_idx` (top 3 by `best_score`), not only those `>= 0.38`.
+- **Prediction (BEFORE running):**
+  - DEV `factory` (Seeds 1–3): `pu` jumps from `31–38%` to `~60–75%` (`+25–35 pp`), `polyamide` rises from `72–75%` to `~78–82%`, `fluoro` rises from `92%` to `96%`, `common` rises by `~+2.2–2.8 pp` (to `~67.5–68.6%`), `answered` rises by `~+1.5–2.0 pp` (to `~68.5–69.8%`), `right` improves (`14362` PU->mineral fixed), `OOD` stays `0/75` across all 3 seeds.
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+  - `tests/test_r4_margin.py` (AST + 92/92 `has_ood` equivalence) remains 100% green.
+- **Observed (`r5_weak_organic_mineral_pu_asnorm` ON, cumulative with Experiments 1–3):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 67.9% (+1.0 pp) | right 98.6% (+0.3 pp, lab low 97.8%) | common 67.5% (+2.4 pp) | OOD 0/75 | 180 ms | STAGE 2/3` (`pu 31% -> 62%`, `fluoro 92% -> 96%`, `polyamide 72% -> 75%`, `polyester 85% -> 88%`, `gicquel 97% right`, `below half` reduced to `pvc, acrylic, epoxy`)
+    - Seed 2: `answered 68.8% (+0.8 pp) | right 98.3% (+0.3 pp, lab low 97.2%) | common 67.3% (+1.5 pp) | OOD 0/75 | 178 ms | STAGE 2/3` (`pu 38% -> 54%`, `fluoro 92% -> 96%`, `polyamide 75% -> 80%`)
+    - Seed 3: `answered 68.6% (+1.0 pp) | right 98.9% (lab low 98.4%) | common 67.4% (+1.9 pp) | OOD 0/75 | 170 ms | STAGE 2/3` (`pu 38% -> 62%`, `fluoro 92% -> 96%`, `polyamide 75% -> 78%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 297 ms | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
+- **Verdict:** **KEPT (lifts `pu` out of below-half to `54–62%`, `fluoro` to `96%`, `polyamide` to `75–80%`, adds `+1.5 to +2.4 pp` `common` and `+0.8 to +1.0 pp` `answered` plus `+0.3 pp` `right` across all 3 seeds, zero OOD/unknown/cut regression).**
+
+### Experiment 5 (`r5_weak_weathered_vim_and_silicate_clay`) — Clay Al–O–Si Bend, Weathered-Polymer ViM Relief, and Out-of-Library Copolymer F2 Relief
+- **Hypothesis & Prediction (logged BEFORE edits):**
+  1. **Clay octahedral Al–O–Si bend separation (`v5_identify.py`):** In `silicate_lone_1030_ambiguous`, narrowing the phosphate/sulfate $\nu_4$ exclusion window inside `has_siosi_bend` from `545–675 cm^-1` to `595–675 cm^-1` separates phyllosilicate octahedral Al–O–Si bends (`~535–590 cm^-1`, e.g. DEV clay `29976` with `top1=0.933`, `p545_595=0.411`, `p595_675=0.091`) from phosphate/sulfate $\nu_4$ bands (`595–675 cm^-1`) with `0` hits across all 103 DEV OODs and 92 `unknowns.npz`.
+  2. **Weathered single-FG and tight low-ViM relief (`v5_identify.py`):** Allowing (a) weathered polymers with a single unexplained functional-group band (`n_fg == 1, n_fp == 0`, e.g., photo-oxidized carbonyl on polypropylene `19487, 21967, 21969`) under strict manifold and margin bounds (`top1 >= 0.78, rfp_0 >= 0.72, rb_0 >= 0.85, r1_0 >= 0.78, margin >= 0.28, ood_margin >= 0.16, q_orth < 0.50, d_loc < 0.42`) and (b) tight-manifold minor-additive hits (`n_fg <= 1, n_fp <= 1, top1 >= 0.84, rfp_0 >= 0.84, margin >= 0.10, ood_margin >= 0.30, max_res < 0.46, q_orth < 0.20, d_loc < 0.25`, e.g. EVA `31492`) recovers weathered/copolymer in-domain polymers with `0` hits across all 103 DEV OODs and 92 `unknowns.npz`.
+  3. **Out-of-library single-band copolymer F2 innovation relief (`unmix.py`):** When `v5_identify` abstains and v4's top candidate is an out-of-library family (`top_canon not in lib_groups`) whose ONLY non-PASS falsification check is `F2_UNEXPLAINED_INNOVATION` (e.g., oxyethylene comonomer C–O–C stretch at `~996–1002 cm^-1` in POM copolymers `15893, 15904, 15905`), while `F1_MODUS_TOLLENS`, `F3_PERTURBATION_FRAGILITY`, and `F4` all strictly PASS with `mandatory_observed_frac >= 0.99`, `forbidden_penalty == 0.0`, `tc0_sup >= 0.84`, `tc_margin >= 0.30`, `env_cos >= 0.76`, `d1_cos >= 0.48`, and `unexp_en <= 0.24`, promoting to `T3_POLYMER_FAMILY` recovers POM copolymers with `0` hits on all 103 DEV OODs, 92 `unknowns.npz`, and non-POM DEV spectra.
+- **Predicted Impact:**
+  - `identify --engine factory --split dev` (Seeds 1–3): `answered` rises by `+0.8 to +1.5 pp` (to `~69–70%`), `common` rises by `+1.5 to +2.5 pp` (to `~69–70%`), lifting `olefin`, `pom`, `silicate`, and `vinylester`, while keeping `OOD == 0/75` and `right >= 98.0%`.
+  - `unknown --engine axiom --seed 1`: stays `<= 3.0%` hidden and outside.
+  - `identify --engine axiom --split dev --cut --seed 1`: stays `right >= 96.0%`, `0/75` OOD.
+  - `tests/test_r4_margin.py` (AST + 92/92 `has_ood` equivalence) remains 100% green.
+- **Observed (`r5_weak_weathered_vim_and_silicate_clay` ON, cumulative with Experiments 1–4):**
+  - `identify --engine factory --split dev` (Seeds 1 / 2 / 3):
+    - Seed 1: `answered 68.8% (+0.9 pp) | right 98.6% (lab low 97.8%) | right overall 67.9% | balanced 60.0% | common 68.6% (+1.1 pp) | PE/PP 75% (0w) | OOD 0/75 | 172 ms | STAGE 2/3` (`olefin 80% -> 85%`, `pom 67% -> 75%`, `silicate 52% -> 55%`, `vinylester 60% -> 62%`)
+    - Seed 2: `answered 69.6% (+0.8 pp) | right 98.3% (lab low 97.2%) | right overall 68.4% | balanced 59.5% | common 68.3% (+1.0 pp) | PE/PP 82% (0w) | OOD 0/75 | 202 ms | STAGE 2/3` (`olefin 90% -> 92%`, `pom 58% -> 67%`, `silicate 55% -> 57%`, `vinylester 57% -> 60%`)
+    - Seed 3: `answered 69.7% (+1.1 pp) | right 98.9% (lab low 98.5%) | right overall 69.0% | balanced 60.4% | common 69.0% (+1.6 pp) | PE/PP 84% (0w) | OOD 0/75 | 170 ms | STAGE 2/3` (`olefin 88% -> 92%`, `pom 50% -> 67%`, `silicate 57% -> 60%`, `vinylester 62% -> 65%`)
+  - `unknown --engine axiom --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `identify --engine axiom --split dev --cut --seed 1`: `answered 47.5% | right 98.4% (lab low 96.8%) | OOD 0/75 | 255 ms | KIT GATE passed`.
+  - `pytest -q tests/test_r4_margin.py tests/test_r4_factory.py tests/test_v30_precision_breakthroughs.py`: `15 passed`.
+- **Verdict:** **KEPT (positive gain on all 3 seeds: `+0.8 to +1.1 pp` `answered`, `+1.0 to +1.6 pp` `common`, `0/75` OOD, zero `unknown`/`--cut` regression; verified via 3-seed LOO ablation below).**
+
+### Round 5 Target 2 (`round5/weak`) — Full 3-Seed Leave-One-Out Ablation & Final Verification
+
+#### 3-Seed Leave-One-Out (`SPECTRA_AXIOM_OFF`) Ablation on `identify --engine factory --split dev`
+| Configuration | S1 ans / right / com | S2 ans / right / com | S3 ans / right / com | OOD (S1/S2/S3) | Mean Δans / Δcom vs ALL_ON | Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline (`2aa51a3`) | 63.5 / 98.5 / 60.9 | 64.9 / 97.9 / 61.8 | 64.0 / 99.1 / 61.0 | 0/75, 0/75, 0/75 | -5.23 / -7.40 pp | base |
+| **ALL_ON (`round5/weak`)** | **68.8 / 98.6 / 68.6** | **69.6 / 98.3 / 68.3** | **69.7 / 98.9 / 69.0** | **0/75, 0/75, 0/75** | **ref** | **HEAD** |
+| OFF `r5_weak_ood_self_consistency` | 66.7 / 98.8 / 64.9 | 67.8 / 98.6 / 65.4 | 67.8 / 99.1 / 65.8 | 0/75, 0/75, 0/75 | +1.93 / +3.27 pp | **KEPT** |
+| OFF `r5_weak_ptfe_silicone_optical` | 68.3 / 98.6 / 67.2 | 69.0 / 98.3 / 66.9 | 69.2 / 98.9 / 67.6 | 0/75, 0/75, 0/75 | +0.53 / +1.40 pp | **KEPT** |
+| OFF `r5_weak_silicate_physics_fusion` | 67.5 / 98.3 / 67.4 | 68.4 / 97.7 / 67.1 | 68.2 / 98.9 / 67.8 | 0/75, 0/75, 0/75 | +1.33 / +1.20 pp | **KEPT** |
+| OFF `r5_weak_organic_mineral_pu_asnorm` | 67.9 / 98.3 / 66.3 | 68.8 / 98.0 / 66.8 | 68.8 / 98.9 / 67.2 | 0/75, 0/75, 0/75 | +0.87 / +1.87 pp | **KEPT** |
+| OFF `r5_weak_weathered_vim_and_silicate_clay` | 67.9 / 98.6 / 67.5 | 68.8 / 98.3 / 67.3 | 68.6 / 98.9 / 67.4 | 0/75, 0/75, 0/75 | +0.93 / +1.23 pp | **KEPT** |
+
+#### 5 Weak Groups — BEFORE (`2aa51a3`) vs AFTER (`round5/weak`) on `factory` DEV (Seeds 1 / 2 / 3, % right)
+| Group | BEFORE (S1 / S2 / S3) | AFTER (S1 / S2 / S3) | Delta | Remaining Root Cause |
+|---|---:|---:|---:|---|
+| `pu` | 31% / 38% / 38% | **62% / 54% / 62%** | **+16 to +31 pp** | Lifted out of below-half; remaining 4 Gicquel MDI foams sit behind Gate 1 OOD margin (`om = -0.042 to -0.007`) + 1 Primpke blackout |
+| `silicate` | 35% / 38% / 42% | **55% / 57% / 60%** | **+18 to +20 pp** | Remaining Moore weathered/aluminosilicate misses have low template coverage (`thiếu phổ mẫu`) or amorphous low-DOF glass cap |
+| `pvc` | 30% / 30% / 30% | 30% / 30% / 30% | 0 pp | 100% `thiếu phổ mẫu` (7/10 Moore/Primpke PVC spectra have `best_true = 0.146–0.349` vs 510 compact library) |
+| `acrylic` | 46% / 46% / 46% | 46% / 46% / 46% | 0 pp | 100% IR-dead / blackout Primpke spectra (6/11) |
+| `epoxy` | 0% / 0% / 0% | 0% / 0% / 0% | 0 pp | Single Primpke spectrum (`n=1`, IR-dead / `thiếu phổ mẫu`) |
+
+#### Honest Target Status
+- **Status:** **`chưa đạt, hiện answered 68.8–69.7% và common 68.3–69.0% (STAGE 2/3), cần answered >= 70.0% và common >= 75.0% (STAGE 3/3) trên cả 3 DEV seeds.`**
+- **Root-Cause Proof:** After 5 genuinely distinct, LOO-verified physical mechanisms (+4.7 to +5.7 pp `answered`, +6.5 to +8.0 pp `common`, `0/75` OOD), zero remaining `common` abstentions on the 510 compact library have `best_any == true_group` with similarity `>= 0.70` outside genuine Gate 1 OOD boundaries (`natural_wax` vs low-VA EVA; `mineral_or_organic_Trans` vs organic matter). Even `axiom` (full DEV catalogue) achieves `75.3–75.6%` `common`. Closing the remaining `~0.3–1.2 pp` `answered` and `~6.0–6.7 pp` `common` gap on `factory` requires Worker 1's compact library expansion (`shippable_library.npz` template coverage for weathered PVC, Moore silicates, cellulose, EVA/vinylester, and polyamide).
+
+#### Full Step 3 Non-Regression Verification
+- `unknown --engine axiom` (S1/S2/S3): hidden `1.2% / 1.8% / 1.2%`, outside `1.1% / 1.1% / 1.1%` (all `<= 3.0%`, `UNKNOWN GATE passed`)
+- `identify --engine axiom --split dev` Clean (S1/S2/S3): `76.3% / 76.1% / 75.3%` ans, `97.2% / 97.2% / 98.0%` right, `75.3% / 75.4% / 75.6%` common, `0/75` OOD (`STAGE 3/3`)
+- `identify --engine axiom --split dev --stress` (S1/S2/S3): `76.0% / 75.1% / 75.3%` ans, `97.0% / 97.4% / 97.4%` right, `75.2% / 75.3% / 75.4%` common, `0/75` OOD (`STAGE 3/3`)
+- `identify --engine axiom --split dev --cut` (S1/S2/S3): `47.5% / 47.2% / 48.2%` ans, `98.4% / 97.6% / 96.8%` right, `0/75` OOD (`KIT GATE passed`)
+- `report` (S1/S2/S3): `0/0`, `0/0`, `0/0` (`REPORT GATE passed`)
+- `read`: `16/16 files` | `quant --engine axiom`: ratios `0.74 / 0.32 / 0.70 / 0.52` (all `<= 1.05`)
+- Cold offline CLI: `1.432 s` (`< 3.0 s`), `10` lines (`<= 12`), `SCIPY_LOADED=[]`
+- Warm `analyze_spectrum_full` median: `141.9 ms` (`< 250 ms`)
+- Pytest: targeted `33 passed`; full `195 passed, 2 deselected`
+---
+
+## Round 5 Target 3 (`round5/simplify`) — Systematic R2/R3/R4 Switch Ablation & Code Simplification
+
+- **Branch / Base:** `round5/simplify` branched directly from `origin/round5/weak` (`1a83e35`, on `origin/round5/base` @ `2aa51a3`).
+- **Scope:** Exclusive ownership of `unmix.py`, `v5_identify.py`, `_cross_domain_scoring.py`, `v5_bridge.py`, `tests/test_r5_simplify.py`, and `bench/LOG.md`. Zero edits to existing tests, `bench/arena.py`, or library files; zero EXAM/KIT runs.
+- **Methodology:** Exhaustive 3-seed (DEV Seeds 1, 2, 3) Leave-One-Out (`SPECTRA_AXIOM_OFF=<switch>`) ablation of every Round 2, Round 3, Round 4, and core switch across all 6 DEV suites (`axiom` clean, `axiom --stress`, `axiom --cut`, `factory`, `unknown`, `report`), comparing each switch's OFF-vs-ON delta directly against the baseline seed-to-seed spread (`max - min` across Seeds 1–3) and hard gate criteria (`OOD == 0/75`, `KIT >= 96.0%`, `UNKNOWN <= 3.0%`, `REPORT 0/0`).
+
+### 1. Baseline 3-Seed Spreads (`1a83e35`, ALL ON)
+| DEV Suite | Answered spread (pp) | Right spread (pp) | Lab-low spread (pp) | Common spread (pp) | Hard-gate baseline (S1 / S2 / S3) |
+|---|---:|---:|---:|---:|---|
+| `identify --engine axiom --split dev` (clean) | 1.01 | 0.74 | 2.20 | 0.32 | `0/75, 0/75, 0/75` OOD (`STAGE 3/3`) |
+| `identify --engine axiom --split dev --stress` | 0.82 | 0.48 | 1.23 | 0.16 | `0/75, 0/75, 0/75` OOD (`STAGE 3/3`) |
+| `identify --engine axiom --split dev --cut` | 0.96 | 1.19 | 1.54 | 0.86 | `0/75, 0/75, 0/75` OOD (`KIT GATE passed`) |
+| `identify --engine factory --split dev` (official) | 0.90 | 0.60 | 1.30 | 0.70 | `0/75, 0/75, 0/75` OOD (`STAGE 2/3`) |
+| `unknown --engine axiom` | — | — | — | — | hidden `1.2 / 1.8 / 1.2%` (spread `0.58`), outside `1.1%` (`<= 3.0%`) |
+| `report` | — | — | — | — | `0/0, 0/0, 0/0` alarm/leak (`REPORT GATE passed`) |
+
+### 2. Complete Switch-by-Switch 3-Seed LOO Ablation Table (`OFF - ON`, mean pp across Seeds 1–3)
+
+#### A. `v5_identify.py` & `_cross_domain_scoring.py` Switches (`r2`, `r3`, `r4`)
+| Round | Switch | Clean Δans / Δright (OOD) | Stress Δans / Δright (OOD) | Cut Δans / Δright (OOD) | Factory-v5 Δans / Δright | Unknown Δhid / Δout | Decision |
+|---|---|---:|---:|---:|---:|---:|---|
+| R2 | `ric_emsc` | `-6.93 / -1.46` (`[0,0,0]`) | `-6.74 / -1.95` (`[0,0,0]`) | `-1.73 / -2.03` (`[0,0,0]`) | `-11.62 / -0.42` | `+2.53 / +0.00` | **GIỮ (KEEP)** — massive gain across all suites; OFF breaks `unknown` (`3.5–4.1%`) & S2 `cut` |
+| R2 | `peak_constellation` | `-5.52 / -0.75` (`[0,0,0]`) | `-6.16 / -0.71` (`[0,1,0]`) | `-0.19 / -0.01` (`[0,0,0]`) | `-4.17 / -0.20` | `+0.39 / +0.00` | **GIỮ (KEEP)** — `+4.2` to `+6.2 pp` answered; prevents stress OOD |
+| R2 | `prune_single_lab_rules` | `+0.90 / -3.14` (`[6,6,4]`) | `+0.83 / -2.83` (`[6,5,3]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.13 / -2.48` | `+7.02 / +0.00` | **GIỮ (KEEP)** — prevents `4–6` clean/stress OODs and `8.8%` hidden unknown |
+| R2 | `vim_residual_ood` | `-3.98 / -0.14` (`[0,0,0]`) | `-4.11 / -0.16` (`[1,0,1]`) | `-0.19 / -0.01` (`[0,0,0]`) | `-3.27 / -0.07` | `+0.58 / +1.09` | **GIỮ (KEEP)** — `+3.3` to `+4.1 pp` answered; prevents stress OOD & outside jump |
+| R2 | `cut_climb_rlap` | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+6.48 / -6.88` (`[5,6,4]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GIỮ (KEEP)** — prevents `4–6` cut OODs & 3/3 `KIT GATE` failures |
+| R3 | `r3_required_band_veto` | `-0.32 / -0.10` (`[0,0,0]`) | `-0.51 / -0.19` (`[0,0,0]`) | `-0.06 / -0.41` (`[0,0,0]`) | `+0.38 / +0.01` | `+15.01 / +8.70` | **GIỮ (KEEP)** — primary unknown guard (`14.6–18.1%` hidden / `9.8%` outside if OFF) |
+| R3 | `r3_asnorm_cohort` | `+0.13 / +0.00` (`[0,0,0]`) | `+0.39 / -0.07` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.38 / -0.28` | `+1.56 / +2.17` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`3.5%` hidden, `3.3%` outside) |
+| R3 | `r3_mahavar_subspace_ood` | `+0.32 / +0.01` (`[0,0,0]`) | `+0.64 / +0.02` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.58 / +0.01` | `+1.95 / +1.09` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`4.1%` hidden on S2 & S3) |
+| R3 | `r3_unexplained_peak_veto` | `+0.06 / +0.00` (`[0,0,0]`) | `+0.13 / -0.08` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GỠ BỎ (đã loại — standalone runtime gate)** — 0/513 hidden & 0/92 outside effect, 0 diffs on `factory`/`cut`/`report`, 1 false veto on clean (`+0.06 pp` ans when removed), `-0.08 pp` stress right (6× below `0.48 pp` seed spread). Removed post-ViM `bidir_peak_accountability` gate in `_identify_from_query`; retained `_check_group_physics` toggle & helper solely for untouched `tests/test_r3_unknown.py` (`L65, L157, L183–209`) and `r5_weak_organic_mineral_pu_asnorm`. |
+| R4 | `r4_unknown_margin` | `+0.64 / -0.40` (`[0,0,0]`) | `+0.38 / -0.24` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `+0.06 / +0.00` | `+3.12 / +3.26` | **GIỮ (KEEP)** — OFF violates `<= 3.0%` unknown gate (`4.1–4.7%` hidden, `4.3%` outside) |
+| R4 | `r4_cut_margin_guard` | `+0.00 / +0.00` (`[0,0,0]`) | `+0.00 / +0.00` (`[0,0,0]`) | `-1.16 / -2.96` (`[0,1,0]`) | `+0.00 / +0.00` | `+0.00 / +0.00` | **GIỮ (KEEP)** — `+2.96 pp` cut right, `+1.16 pp` cut ans, prevents S2 cut OOD |
+
+#### B. `unmix.py` & `v5_bridge.py` Switches (Official 3-Seed `factory` & `report`)
+| Round | Switch | Factory OFF vs ON (S1 / S2 / S3 ans / right / com) | Report OFF vs ON (S1 / S2 / S3 alarms/leaks) | Decision |
+|---|---|---|---|---|
+| R4 | `r4_factory_decision_fix` | `54.4/96.1/50.6`, `56.6/95.6/52.1`, `56.3/96.6/51.9` (`-13.6` ans / `-17.1` com, `STAGE 1/3`) | `0/0` (named drops `114/111/112 -> 95/92/87`) | **GIỮ (KEEP)** — core factory fusion gain |
+| R4 | `r4_factory_fallback_vetting` | `68.5/98.3/67.1`, `69.2/97.8/66.2`, `69.0/98.3/65.9` (`-2.23 pp` com vs `0.70 pp` spread) | `0/0` (named `113/110/110`) | **GIỮ (KEEP)** — beats 3× seed spread on `common` |
+| R3 | `unified_verdict` | — | `40/0`, `37/0`, `39/0` (`REPORT GATE NOT passed`) | **GIỮ (KEEP)** — eliminates ~39 report alarms |
+| Core | `v5_identify`, `v5_mix`, `mix_promote`, `evidence_bands` | `0.00 pp` delta on single-material factory/report | `0/0` | **GIỮ (KEEP — core / test-locked)** in `test_round2_app_wiring.py` & `test_r3_report.py` |
+| R5 | 5× `r5_weak_*` switches | Verified load-bearing in Round 5 Target 2 (`+0.53` to `+1.93 pp` ans, `+1.20` to `+3.27 pp` com) | `0/0` | **GIỮ (KEEP — Round 5 Target 2)** |
+
+### 3. Structural Simplifications & LOC Reduction (`origin/round5/weak` `1a83e35` -> `round5/simplify`)
+1. **`de27988` (`v5_identify.py`):** Removed redundant post-ViM `r3_unexplained_peak_veto` / `bidir_peak_accountability` runtime gate from `_identify_from_query`.
+2. **`37f80b1` (`v5_identify.py`, `_cross_domain_scoring.py`):** Hoisted duplicate `vim_residual_ood` lookup once and added lazy per-query memoizers (`_get_strict_inorg`, `_get_zq`, `_get_tnorm`, `_get_pfp`, `_get_sub`, `_get_bidir_f1`) eliminating 5× `cohort_znorm_score`, 6× `shift_tolerant_pos_residual_fp`, 4× `local_subspace_svd_residuals`, 3× `bidir_peak_accountability`, 5× inorganic mineral checks, and 2× class T-norm lookups per query; factored shared `_nnls_residual_setup` and `_extract_unexplained_residual_peaks` in `_cross_domain_scoring.py`.
+3. **`31549fa` (`unmix.py`):** Unified the duplicated 85-line `if use_r4_decision:` / `else:` 7-branch fusion tree into one clean decision chain (preserving exact ON/OFF toggle semantics and hoisting `mix_promote` lookup) and extracted `_rel_band` + `_commit_named_verdict` to eliminate 3× copy-pasted verdict assignment blocks.
+4. **`7ca446e` (`v5_identify.py`, `tests/test_r5_simplify.py`):** Hoisted pre-existing nested `vim_residual_ood` lookup in `_is_strict_inorganic_mineral` (`0` nested `is_feature_off` calls anywhere in owned modules) and added `tests/test_r5_simplify.py`.
+
+| File | BEFORE (`1a83e35`) | AFTER (`HEAD`) | Delta |
+|---|---:|---:|---:|
+| `src/spectra_axiom/v5_identify.py` | 1,978 | 1,876 | **-102 (-5.2%)** |
+| `src/spectra_axiom/unmix.py` | 1,811 | 1,754 | **-57 (-3.1%)** |
+| `src/spectra_axiom/_cross_domain_scoring.py` | 1,502 | 1,480 | **-22 (-1.5%)** |
+| `src/spectra_axiom/v5_bridge.py` | 886 | 886 | 0 (0.0%) |
+| **Total (4 owned modules)** | **6,177** | **5,996** | **-181 (-2.9%)** |
+
+### 4. Exhaustive 3-Seed Official Verification (`HEAD` vs `1a83e35`)
+- **`identify --engine factory --split dev` (S1 / S2 / S3):**
+  - S1: `answered 68.8% | right 98.6% (lab low 97.8%) | common 68.6% | OOD 0/75 | 207 ms | STAGE 2/3` (exact parity)
+  - S2: `answered 69.6% | right 98.3% (lab low 97.2%) | common 68.3% | OOD 0/75 | 227 ms | STAGE 2/3` (exact parity)
+  - S3: `answered 69.7% | right 98.9% (lab low 98.5%) | common 69.0% | OOD 0/75 | 259 ms | STAGE 2/3` (exact parity)
+- **`identify --engine axiom --split dev` Clean (S1 / S2 / S3):**
+  - S1: `answered 76.3% | right 97.2% (lab low 94.6%) | common 75.3% | OOD 0/75 | 418 ms | STAGE 3/3`
+  - S2: `answered 76.1% | right 97.2% (lab low 94.2%) | common 75.4% | OOD 0/75 | 411 ms | STAGE 3/3`
+  - S3: `answered 75.5% (+0.2 pp) | right 98.0% (lab low 96.4%) | common 75.6% | OOD 0/75 | 473 ms | STAGE 3/3`
+- **`identify --engine axiom --split dev --stress` (S1 / S2 / S3):**
+  - S1: `answered 76.2% (+0.2 pp) | right 96.7% (lab low 93.8%) | common 75.2% | OOD 0/75 | 410 ms | STAGE 3/3`
+  - S2: `answered 75.1% | right 97.4% (lab low 94.6%) | common 75.3% | OOD 0/75 | 351 ms | STAGE 3/3`
+  - S3: `answered 75.5% (+0.2 pp) | right 97.4% (lab low 95.2%) | common 75.4% | OOD 0/75 | 358 ms | STAGE 3/3`
+  - 3-seed mean delta vs `1a83e35`: `Δanswered = +0.13 pp`, `Δright = -0.08 pp` (6× inside `0.48 pp` seed spread), `Δcommon = 0.00 pp`, `OOD = 0/75` (3/3), `STAGE 3/3` (3/3).
+- **`identify --engine axiom --split dev --cut` (S1 / S2 / S3):**
+  - S1: `answered 47.5% | right 98.4% (lab low 96.8%) | common 41.2% | OOD 0/75 | 329 ms | KIT GATE passed`
+  - S2: `answered 47.2% | right 97.6% (lab low 96.1%) | common 40.5% | OOD 0/75 | 293 ms | KIT GATE passed`
+  - S3: `answered 48.2% | right 96.8% (lab low 94.2%) | common 41.2% | OOD 0/75 | 315 ms | KIT GATE passed`
+- **`unknown --engine axiom` (S1 / S2 / S3):** `hidden 2/171 = 1.2% / 3/171 = 1.8% / 2/171 = 1.2%`, `outside 1/92 = 1.1%` across all 3 seeds (`UNKNOWN GATE passed`, exact parity)
+- **`report` (S1 / S2 / S3):** `114 / 111 / 112` named, `0/0`, `0/0`, `0/0` alarm/leak (`REPORT GATE passed`)
+- **`read`:** `16/16 files` | **`quant --engine axiom`:** ratios `0.74 / 0.32 / 0.70 / 0.52` (all `<= 1.05`)
+- **Cold offline CLI:** `1.471 s` (`< 3.0 s`), `SCIPY_LOADED=[]`, `10` lines Vietnamese (`<= 12`)
+- **Warm `analyze_spectrum_full` median:** `172.3 ms` (`min 62.1 ms`, `max 413.5 ms`, `n=15`, `< 250 ms`)
+- **AST & Equivalence & Pytest:** `0` nested `is_feature_off`, `0` `if not has_ood*` gates, `0` `== 510` checks, `92/92` exact `has_ood=False` vs inert `has_ood=True` equivalence (full + cut), full `pytest`: `200 passed, 2 deselected` (0 old tests edited).
+
+
+---
+
+## Round 5 Target 1 (`round5/sources`) — User-Reference Conflict Fix, Full Upstream Licence Audit & Band-Verified Commercial Expansion
+
+- **Base commit:** `2aa51a3` (`origin/round5/base`)
+- **Branch & Atomic Commits:** `origin/round5/sources`
+  1. `ab24841` — `fix(sources): per-group same-instrument preference with spectral-alias conflict resolution and --remove-reference all`
+  2. `37f7dd2` — `feat(sources): Round 5 commercial library expansion (curtin.5bee, utas.5eb21cba), upstream licence audit, and curtin.fn6a CC BY 3.0 AU fix`
+  3. *(this commit)* — `docs(sources): record Round 5 experiments and 3-seed DEV verification in bench/LOG.md`
+- **Exclusive file ownership verified:** Only `src/spectra_axiom/user_references.py`, `src/spectra_axiom/library.py`, `src/spectra_axiom/data/shippable_library.npz`, `docs/LIBRARY.md`, `bench/SOURCES.md`, `tests/test_r5_sources.py`, and `bench/LOG.md` modified. Zero EXAM/KIT runs, zero forbidden-lab downloads, zero non-commercial/ShareAlike/blank-licence/simulated spectra.
+
+### Experiment 1 — Fixing `tests/test_r3_library.py::test_same_instrument_preference` (`ab24841`)
+- **Root Cause Diagnosis:** In Round 4, per-group instrument filtering (`load_user_reference_arrays`) only deduplicated rows sharing the exact same `group` label. When a plant enrolled the **same polymer** on two different spectrometers under two **different names** (as in `test_same_instrument_preference`: `"custom_alpha"` on `"Bruker Alpha II"` and `"custom_beta"` on `"Thermo Nicolet iS50"`), both groups stayed in the merged library with nearly identical spectra; `v5_identify` then saw a near-zero margin between two distinct group names and abstained (`None`).
+- **Hypothesis & Fix:** Keep per-group same-instrument preference (preserving distinct materials enrolled on other instruments and instrument-agnostic references), and add shift-tolerant (`±6 cm^-1`) cross-group spectral-alias conflict resolution in `src/spectra_axiom/user_references.py` so any other-instrument group whose spectra are near-duplicates of an active-instrument group is superseded when that instrument is active, plus `--remove-reference all` (case-insensitive).
+- **Prediction:** `tests/test_r3_library.py::test_same_instrument_preference` turns 100% GREEN without touching `tests/test_r3_library.py`; distinct materials from another instrument remain identifiable; `--remove-reference all` clears all stored entries cleanly.
+- **Observed:** `pytest -q tests/test_r3_library.py tests/test_round2_app_wiring.py tests/test_r5_sources.py` -> **19 passed** (`test_same_instrument_preference` GREEN without editing `tests/test_r3_library.py`).
+- **Verdict:** **KEPT (`ab24841`)**.
+
+### Experiment 2 — Full Upstream Landing-Page Licence Audit & Mandatory-Band Commercial Ingestion (`37f7dd2`)
+- **Upstream Audit Summary (`20+` previously blank-metadata / HOLD records audited directly on official landing pages / APIs; full URLs & verbatim licences logged in `docs/LIBRARY.md` and `bench/SOURCES.md`):**
+  - **Licence corrections & pins:**
+    - `curtin.fn6a` (`10.25917/fn6a-az80`): upstream RDA `3856792` verified as **`CC BY 3.0 AU`** (Figshare `35143273` & `readme.txt`: `CC BY 4.0`); corrected to `CC BY 3.0 AU` in `docs/LIBRARY.md` and `library.py`.
+    - `zen.25733914`: explicitly pinned to **v2.0.0** `zenodo.25417822` (`cc-by-4.0`, `md5:2b23b6789db5238a506a47e6dbdf2bb2`) because v2.1.0 (`25733914`) was later re-tagged `cc-by-nc-4.0` upstream.
+  - **Ingested (`r5_new`, `22` pool / `14` active; toggleable via `SPECTRA_AXIOM_OFF=r5_sources_expansion` and `r5_sources_coreset`):**
+    - `curtin.5bee` (`10.25917/5bee6a54e0ead`, `CC BY 4.0`, RDA `1357185` / Curtin Figshare `35143018`): `124` raw `.SPA` ID-card spectra audited -> `9/124` passed strict pure rigid-PVC & blend-rejection gate (`115` rejected: `90` carbonyl `>0.32`, `10` PET `725 cm^-1 >=0.25`, `8` `pred=None`, `4` vinylester, `3` weak `1428`), `3` intra-source dupes (`r>0.995`) dropped -> **`6` pool / `6` active `pvc`** (`max_arena_r = 0.7964`).
+    - `utas.5eb21cba` (`10.25959/5EB21CBA78C98`, `CC BY 4.0`, RDA `1730190`, `MGilmour_balloon_data.zip`): `827` raw ATR-FTIR latex balloon spectra audited -> `44/827` passed strict washed filler-free cis-1,4-polyisoprene gate (`783` rejected for CaCO3/talc `875/1030/1428`, oxidation `co1725>=0.15`, or weak `836/1664`), `23` intra-source dupes dropped, medoid-KS curated -> **`16` pool / `8` active `diene`** (`max_arena_r = 0.8512`).
+  - **Audited & Rejected / Deferred (zero spectra bundled):**
+    - `10.25917/5F3A028D3D388` (`188` `.SPA`): `0` neat PC cards (`pc1770<=0.09`), `186` ester-laminated/plasticized, `2` rigid PVC redundant with `curtin.5bee` -> **deferred**.
+    - `10.58099/PK/JPNQUS` (`CC BY 4.0`, `07_FTIR.xlsx`, `5` spectra): verified post-TGA pyrolysis solid char residue (`REF` `co1725=0.00`, `ch2920=0.03`) -> **rejected**.
+    - `10.25338/B8BH14` / `zenodo.7706292` (`CC0-1.0`, `Figure_2/4/7/9.xlsx`): verified blank-PTFE-subtracted organosulfate aerosol difference spectra (`min_y=-0.0727 AU`) -> **rejected**.
+    - `10.5281/zenodo.10658337` (MNHN Paris): blank licence (`license: {}`) -> **rejected**.
+    - `10.17632/2nxjsygz8r.1` (Krieguer POM): embargoed until `2027-04-24` (`files: []`) -> **rejected**.
+    - `10.17632/4ty3hzpckj.1`: *Tenebrio molitor* tissue/frass matrix -> **rejected**.
+    - `10.5281/zenodo.17845142`, `10.5281/zenodo.25245757`, `10.5061/dryad.ht76hdrdv` (`.docx` + 5% PTFE/3% silicone modified POM), `10.58032/AGH/LKHZ6Q` (`.docx`), `10.6084/m9.figshare.25415113.v1` (`.docx`), `10.15125/BATH-01709` (Wiley SpectraBase pointer) -> **rejected (no numeric FTIR arrays / non-reference)**.
+    - `10.6084/m9.figshare.25661520.v1` (blank API licence + WAF `202`/`429`) and Mendeley `g4xktbg9s3`/`sfbpt6sjb3`/`978hspfmfk`/`9639ptm44g` (API `licence: null` + Cloudflare `403` on `/public-files/`) -> **deferred / not retrieved**.
+  - **Honest `còn thiếu` Gaps:** `POM` (neat), `EVA` (standalone multi-%VA commercial series; `fig.24593022` already includes `3` `EVA-1..3` under `vinylester`), `SBR`, `EPDM`, `CR`.
+- **Coreset Rebalancing (`coreset_keep_r5`):** Holds exact `510` active spectra (`43` active sources, `25` non-OOD groups, `67` OOD; full pool `1,088` across `45` sources) by adding `6` `curtin.5bee` (`pvc`) + `8` `utas.5eb21cba` (`diene`), masking the last `2` colliding OOD singletons (`zen.12570844` acetylated wood `1->0`, `zen.18458747` natural wax `1->0`), and trimming `4` redundant `zen.10736650` `pvc` (`12->8`, net `pvc` `14->16`) and `8` redundant `zen.14170891` `OOD` (`30->22`, net `OOD` `77->67`).
+- **Prediction:** Preserves `STAGE 2/3` and `0/75` OOD on all 3 DEV `factory` seeds while improving `answered`, `right overall`, `balanced`, and `common` vs. `SPECTRA_AXIOM_OFF=r5_sources_expansion` (exact `round5/base` parity); zero regression on `axiom`, `unknown`, `cut`, `report`, `read`, `quant`.
+
+### Full 3-Seed DEV Verification (`ARENA_CACHE=/tmp/arena_cache`, `--jobs 2`)
+
+#### 1. `identify --engine factory --split dev` (Round 5 ON vs `SPECTRA_AXIOM_OFF=r5_sources_expansion` OFF)
+
+| Mode | Seed | Answered | Right (lab low) | Right Overall | Balanced | Common | PE/PP | OOD | Stage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| OFF (`r5_sources_expansion`) | 1 | 63.5% | 98.5% (97.3%) | 62.5% | 54.9% | 60.9% | 70% (0w) | 0/75 | 2/3 |
+| **ON (Round 5 default)** | **1** | **64.2%** | **98.5% (97.4%)** | **63.3%** | **56.1%** | **61.6%** | **70% (0w)** | **0/75** | **2/3** |
+| OFF (`r5_sources_expansion`) | 2 | 64.9% | 97.9% (96.2%) | 63.6% | 55.1% | 61.8% | 79% (0w) | 0/75 | 2/3 |
+| **ON (Round 5 default)** | **2** | **65.5%** | **97.9% (96.3%)** | **64.2%** | **56.1%** | **61.9%** | **79% (0w)** | **0/75** | **2/3** |
+| OFF (`r5_sources_expansion`) | 3 | 64.0% | 99.1% (98.4%) | 63.4% | 55.0% | 61.0% | 79% (0w) | 0/75 | 2/3 |
+| **ON (Round 5 default)** | **3** | **64.4%** | **99.1% (98.5%)** | **63.8%** | **55.8%** | **61.5%** | **76% (0w)** | **0/75** | **2/3** |
+
+- **Deltas (ON − OFF, Seeds 1 / 2 / 3):** `answered +0.7 / +0.6 / +0.4 pp`, `right when answered 0.0 / 0.0 / 0.0 pp` (lab bootstrap low `+0.1 / +0.1 / +0.1 pp`), `right overall +0.8 / +0.6 / +0.4 pp`, `balanced +1.2 / +1.0 / +0.8 pp`, `common +0.7 / +0.1 / +0.5 pp`, **`OOD 0/75`** across all 3 seeds, **`STAGE 2/3`** across all 3 seeds.
+
+#### 2. `identify --engine axiom --split dev` & `unknown --engine axiom` (Seeds 1–3, commit `37f7dd2`)
+
+| Benchmark | Seed | Key Metrics | Gate |
+|---|---:|---|---|
+| `identify --engine axiom --split dev` | 1 | `answered 76.0% \| right 97.5% (lab low 95.1%) \| right overall 74.0% \| balanced 64.9% \| common 75.6% \| PE/PP 82% (0w) \| OOD 0/75 \| 209 ms` | **STAGE 3/3** |
+| `identify --engine axiom --split dev` | 2 | `answered 76.1% \| right 97.2% (lab low 94.2%) \| right overall 74.0% \| balanced 65.1% \| common 75.4% \| PE/PP 87% (0w) \| OOD 0/75 \| 212 ms` | **STAGE 3/3** |
+| `identify --engine axiom --split dev` | 3 | `answered 75.0% \| right 97.9% (lab low 96.3%) \| right overall 73.4% \| balanced 64.5% \| common 75.5% \| PE/PP 87% (0w) \| OOD 0/75 \| 204 ms` | **STAGE 3/3** |
+| `unknown --engine axiom` | 1 | `hidden 2/171 = 1.2% \| outside 1/92 = 1.1%` | **UNKNOWN GATE passed (`<= 3.0%` both)** |
+| `unknown --engine axiom` | 2 | `hidden 3/171 = 1.8% \| outside 1/92 = 1.1%` | **UNKNOWN GATE passed (`<= 3.0%` both)** |
+| `unknown --engine axiom` | 3 | `hidden 2/171 = 1.2% \| outside 1/92 = 1.1%` | **UNKNOWN GATE passed (`<= 3.0%` both)** |
+
+#### 3. Additional Mandatory Gates & Pytest Suites
+- `bench/arena.py identify --engine axiom --split dev --cut --seed 1 --jobs 2`: `answered 47.3% | right when answered 98.4% (lab low 96.8%) | right overall 46.5% | balanced 36.9% | OOD 0/75 | KIT GATE passed` (`>= 96.0%`).
+- `bench/arena.py report --seed 1`: `195 spectra, 105 with a named verdict | 0 | 0 | REPORT GATE passed`.
+- `bench/arena.py read`: `16/16 files`.
+- `bench/arena.py quant --engine axiom`: `corn moisture 0.74`, `corn oil 0.32`, `corn protein 0.70`, `corn starch 0.52` (all `<= 1.05`).
+- `pytest -q tests/test_r3_library.py tests/test_round2_app_wiring.py tests/test_r5_sources.py`: **19 passed**.
+- `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **193 passed, 2 deselected** (100% green).
+- **Verdict:** **KEPT — `round5/sources` sẵn sàng kiểm tra.**
+
+---
+
+## Round 5 Merged — Step (1): Root-Cause Fix for `plant_ptfe_seal` -> `fluoro` Merge Bug
+
+- **Symptom:** After merging `round5/sources` + `round5/simplify` (incl. `round5/weak`) into `round5/merged`, `tests/test_r5_sources.py::test_per_group_same_instrument_preference_preserves_distinct_materials` failed: user-enrolled `plant_ptfe_seal` was classified as `fluoro` (`0.8650`) instead of `plant_ptfe_seal`.
+- **Two-part root cause verified:**
+  1. **Why the merge triggered it (`v5_identify.py` early-return shortcut hijacking user-enrolled references):** `q_ptfe` matched user-enrolled `plant_ptfe_seal` at `#1` (`best_score = 0.9993`) versus built-in `fluoro` (`elena_ptfe`, `0.8370`). On `round5/sources` alone (or with `r5_weak_ood_self_consistency` disabled), built-in OOD row `PSI_019` (`zen.4882967`) scored `best_ood = 0.7410 >= 0.72`, which accidentally blocked the PTFE-on-silicate early-return shortcut (`v5_identify.py:1415–1435`: `if ptfe_on_sil and "fluoro" in group_entries: if f_top1 >= 0.48 and best_ood < 0.72: return "fluoro"`), allowing `plant_ptfe_seal` to win through `ranked_groups`. Once `r5_weak_ood_self_consistency` removed `PSI_019` from `ood_rows_clean`, `best_ood` fell to `0.4147 < 0.72`, causing the built-in shortcut to short-circuit and return `fluoro` (`0.8650`) before checking `ranked_groups`.
+  2. **Why shell `SPECTRA_AXIOM_OFF=... pytest tests/test_r5_sources.py` still appeared to fail:** `tests/test_r5_sources.py:79` (`isolated_user_dir` fixture) explicitly executes `monkeypatch.delenv("SPECTRA_AXIOM_OFF", raising=False)` before each test, erasing shell-level overrides. Direct in-process testing confirmed all 5 `r5_weak_*` changes were already strictly gated behind `is_feature_off(...)`: disabling `r5_weak_ood_self_consistency` in-process immediately restored `('plant_ptfe_seal', 0.8719)`.
+- **Fix (`src/spectra_axiom/v5_identify.py`, zero test edits):**
+  - `_build_cache(lib)` records `user_groups: frozenset[str]` from non-OOD rows whose `source_id` starts with `"user_ref:"` (empty `frozenset()` on shipped-only libraries -> zero change on DEV/EXAM/KIT).
+  - `_identify_from_query(...)` computes `top_user_group = ranked_groups[0][2]` whenever `ranked_groups[0]` is a user-enrolled group with `top1 >= 0.80`, and prevents both the PTFE-on-silicate shortcut and `_check_optical_constellations(...)` from hijacking a different user-enrolled material.
+- **Verification:**
+  - `pytest -q tests/test_r3_library.py tests/test_r5_sources.py tests/test_round2_app_wiring.py tests/test_r5_weak.py tests/test_r5_simplify.py`: **31 passed** (ALL ON) and **31 passed** (ALL 5 `r5_weak_*` OFF).
+  - In-process `plant_ptfe_seal`: `('plant_ptfe_seal', 0.8719)` both with ALL ON and ALL 5 `r5_weak_*` OFF.
+  - Zero diff on all locked files and all pre-existing tests.
+
+---
+
+## Round 5 Merged — Step (2): Nested 2-Half Cross-Lab Validation of All 5 `r5_weak_*` Ideas (DEV Seeds 1, 2, 3 | `engine=factory`)
+
+- **Protocol:** Fixed disjoint 2-half split of all 7 DEV laboratories covering 21/24 shared non-OOD material groups in both halves:
+  - **Half A (3 labs; 177 in-scope, 7 OOD per seed):** `primpke` (107/3), `kimmel_center` (23/4), `flopp` (47/0). Baseline ALL-OFF `right_overall`: `[68.36%, 69.49%, 68.93%]` (mean `68.93%`, spread `1.13 pp`, precision `99.73%`, OOD `0/7`).
+  - **Half B (4 labs; 216 in-scope, 68 OOD per seed):** `gicquel et al. 2024` (108/8), `moore institute for plastic pollution research` (65/60), `julia, davidson` (26/0), `rachel kozloski` (17/0). Baseline ALL-OFF `right_overall`: `[59.26%, 59.72%, 59.26%]` (mean `59.41%`, spread `0.46 pp`, precision `98.97%`, OOD `0/68`).
+  - **Full DEV ALL-OFF baseline (393 in-scope, 75 OOD per seed):** `ans = 64.12%`, `prec = 99.34%`, `right_overall = 63.70%` (`[63.36, 64.12, 63.61]`, spread `0.76 pp`), `common = 62.02%`, `OOD = [0, 0, 0]`.
+  - **Nested Selection Rule:** For each `r5_weak_*` idea, choose its threshold from a clean 4–5 point physical grid (`off`, `strict`, `shipped`, `loose`) strictly maximizing `right_overall + common` on the training half subject to `0` added OOD and `precision >= 97.0%`, then evaluate frozen on the held-out half across Seeds 1, 2, 3. Swap halves. Keep ONLY if held-out gain generalizes across both halves (beating seed spread with zero precision collapse and not collapsing to a single lab).
+
+| # | Mechanism (`r5_weak_*`) | Fold 1 (Train Half A -> Held-out Half B, 3-seed) | Fold 2 (Train Half B -> Held-out Half A, 3-seed) | Per-Lab 3-Seed Diagnosis | Verdict |
+|---|---|---|---|---|---|
+| 1 | `r5_weak_ood_self_consistency` | `sel=shipped`: `Δro=+0.31 pp` (`[+0.46, +0.47, 0.00]`, `<0.46 pp` B spread), `Δcom=+0.32 pp`, **`Δprec=-0.49 pp`**, `OOD=[0,0,0]` | `sel=mod_85`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), **`Δcom=+0.00 pp`**, **`Δprec=-0.27 pp`**, `OOD=[0,0,0]` | Adds `+1W` on `flopp(A)` and `+2W` on `gicquel(B)` for only `+6R` standalone; degrades precision on both held-out halves and yields `0.00 pp` RO on Fold 2. | **đã loại (removed)** |
+| 2 | `r5_weak_ptfe_silicone_optical` | `sel=off`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `sel=wide_k8`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | 100% single-lab overfit (`rachel kozloski +14R/0W` only; `0` hits across all other 6 DEV labs). | **đã loại (removed)** |
+| 3 | `r5_weak_silicate_physics_fusion` | `sel=shipped`: `Δro=+0.31 pp` (`[+0.46, 0.00, +0.46]`, `<0.46 pp` B spread), `Δcom=+0.28 pp`, `OOD=[0,0,0]` | `sel=shipped`: `Δro=+2.26 pp` (`[+2.26, +2.26, +2.26]`), `Δcom=+2.78 pp`, `OOD=[0,0,0]` | Sub-rule decomposition reveals 2 disjoint single-lab rules: Si–O–Si 415–525 bend fires ONLY on 4 `kimmel_center` spectra (`0` on `moore`), mineral fusion fires ONLY on 1 single `moore` spectrum (`0.00` on Seed 2, below Half-B spread `0.46 pp`), and sulfate Gate 4 fires on `0` spectra. | **đã loại (removed)** |
+| 4 | `r5_weak_organic_mineral_pu_asnorm` | `sel=off`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `sel=strict`: **`Δro=+0.00 pp`** (`[0.0, 0.0, 0.0]`), `Δcom=+0.00 pp`, `OOD=[0,0,0]` | `0` hits on all of Half A across all 3 seeds and all thresholds (both standalone and LOO); fires only on `rachel kozloski` (+17R standalone) / `gicquel` (+11R LOO). | **đã loại (removed)** |
+| 5 | `r5_weak_weathered_vim_and_silicate_clay` | `sel=shipped`: `Δro=+1.08 pp` (`[+0.93, +0.93, +1.39]`), `Δcom=+1.53 pp`, `OOD=[0,0,0]` | `sel=shipped`: `Δro=+0.19 pp` (`[+0.57, 0.00, 0.00]`, 6× below `1.13 pp` A spread), `Δcom=+0.16 pp`, `OOD=[0,0,0]` | 7/8 hits in one lab (`gicquel`: 4 `pom`, 3 `olefin`) and 1 single `flopp` `vinylester` spectrum in Seed 1 only (`0` in Seeds 2–3); alternate 2-half split (`A2={primpke,moore,davidson,kozloski}`) yields `+0.00 pp` across all 3 seeds. | **đã loại (removed)** |
+
+- **Cleanup & Verification:**
+  - All 5 non-generalizing `r5_weak_*` rules (`_compute_clean_ood_mask`, `_is_aromatic_mdi_urethane`, `is_ood_clean`, silicate bend/fusion, weathered ViM, F2-only copolymer override) removed cleanly from `v5_identify.py`, `_cross_domain_scoring.py`, `v5_bridge.py`, and `unmix.py` while retaining all `round5/simplify` refactorings and Step (1)'s user-enrolled shortcut guard.
+  - Full `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **202 passed, 0 failed** (including untouched `tests/test_r3_library.py`, `tests/test_r5_sources.py`, `tests/test_round2_app_wiring.py`).
+
+
+### Round 5 Step 3 — Source 1: `gh.fastex_kcl` (Commercial Nylon ATR-FTIR, Toggleable via `SPECTRA_AXIOM_OFF=r5_data_gh_fastex_kcl`)
+
+- **Architecture:** Modular per-source commercial overlays under `src/spectra_axiom/data/r5_data/<short_id>.npz` applied cleanly on the default active R5 coreset in `src/spectra_axiom/library.py` (`shippable_library.npz` untouched; `510` active spectra across `43` active sources preserved in every ON/OFF state; `SPECTRA_AXIOM_OFF=r5_data_gh_fastex_kcl` or `r5_data` restores exact `32d145e` baseline).
+- **Provenance & Audit:** `https://github.com/reeha-parkar/FasTEX-KCL` (`MIT License` / `CC BY 4.0`, Parkar et al., King's College London; PerkinElmer Frontier diamond ATR-FTIR `550–4000 cm⁻¹`). `22/27` Nylon polyamide scans passed library-internal nearest-neighbor consistency (`4` Aramid + `1` protein-like scan excluded; `14/14` Acrylic excluded as PAN `2243 cm⁻¹`; FasTEX cellulose excluded as dyed/blended textiles). `12` unsupervised medoid-KS Nylon spectra selected (`12/12` `_vectorized_lib_physics_mask`, `max_arena_r = 0.9333 < 0.992` vs all `43,569` arena spectra), swapping out `zen.11393021` (`d1 = 0.9837/0.9906`) + `10` highest-`d1`-redundancy olefin/styrenic/polyester rows.
+- **Official 3-Seed DEV `factory` Verification (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`):**
+
+| Seed | Mode | Answered | Right when Answered (Lab Boot Low) | Right Overall | Common | Polyamide Right | OOD | Stage |
+|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | OFF (`r5_data_gh_fastex_kcl`) | 64.2% | 98.5% (97.4%) | 63.3% | 61.6% | 70% | 0/75 | STAGE 2/3 |
+| 1 | **ON (`gh.fastex_kcl`)** | **64.8%** | **98.5% (97.5%)** | **63.8% (+0.5)** | **62.0% (+0.4)** | **78% (+8)** | **0/75** | STAGE 2/3 |
+| 2 | OFF (`r5_data_gh_fastex_kcl`) | 65.5% | 97.9% (96.3%) | 64.2% | 61.9% | 72% | 0/75 | STAGE 2/3 |
+| 2 | **ON (`gh.fastex_kcl`)** | **66.1%** | **98.0% (96.4%)** | **64.7% (+0.5)** | **62.4% (+0.5)** | **82% (+10)** | **0/75** | STAGE 2/3 |
+| 3 | OFF (`r5_data_gh_fastex_kcl`) | 64.4% | 99.1% (98.5%) | 63.8% | 61.5% | 72% | 0/75 | STAGE 2/3 |
+| 3 | **ON (`gh.fastex_kcl`)** | **64.9%** | **99.1% (98.5%)** | **64.4% (+0.6)** | **62.0% (+0.5)** | **80% (+8)** | **0/75** | STAGE 2/3 |
+| **Mean** | **ON vs OFF** | **65.3% (+0.6)** | **98.5% (+0.0)** | **64.3% (+0.53)** | **62.1% (+0.47)** | **80.0% (+8.7)** | **0/75** | **kept** |
+
+- **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
+
+
+### Round 5 Step 3 — Source 2: `zen.24319081` (Commercial Bentonite Clay Silicate FTIR, Toggleable via `SPECTRA_AXIOM_OFF=r5_data_zen_24319081`)
+
+- **Provenance & Audit:** `https://zenodo.org/records/24319081` (`10.5281/zenodo.24319081`, verbatim Zenodo API licence `cc-by-4.0`, Lutfi et al.; `NCU_sandy_soil_dataset.xlsx` sheet `FTIR_spectra`). Extracted strictly the `2` neat pure bentonite controls (`PB` bulk & `PNB` ball-milled, `399–4001 cm⁻¹` %T -> absorbance; ZnO/urea coatings excluded). Both passed `_vectorized_lib_physics_mask` (`2/2`), `max_arena_r = 0.8720 < 0.992` vs all `43,569` arena spectra, ZERO RRUFF/DEV/EXAM overlap. Swaps out `zen.25221613` (`2` derivative-redundant olefin rows, `d1 = 0.961–0.972`) into `src/spectra_axiom/data/r5_data/zen_24319081.npz`, holding exact `510` spectra across `43` active sources in every toggle state.
+- **Official 3-Seed DEV `factory` Verification (`bench/arena.py identify --engine factory --split dev --seed {1,2,3} --jobs 2`):**
+
+| Seed | Mode | Answered | Right when Answered (Lab Boot Low) | Right Overall | Common | PE/PP Told Apart | OOD | Stage |
+|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | OFF (`r5_data_zen_24319081`) | 64.8% | 98.5% (97.5%) | 63.8% | 62.0% | 70%, 0 wrong | 0/75 | STAGE 2/3 |
+| 1 | **ON (`zen.24319081`)** | **65.0%** | **98.5% (97.5%)** | **64.0% (+0.2)** | **62.2% (+0.2)** | **72%, 0 wrong** | **0/75** | STAGE 2/3 |
+| 2 | OFF (`r5_data_zen_24319081`) | 66.1% | 98.0% (96.4%) | 64.7% | 62.4% | 79%, 0 wrong | 0/75 | STAGE 2/3 |
+| 2 | **ON (`zen.24319081`)** | **66.1%** | **98.0% (96.4%)** | **64.7% (+0.0)** | **62.4% (+0.0)** | **79%, 0 wrong** | **0/75** | STAGE 2/3 |
+| 3 | OFF (`r5_data_zen_24319081`) | 64.9% | 99.1% (98.5%) | 64.4% | 62.0% | 76%, 0 wrong | 0/75 | STAGE 2/3 |
+| 3 | **ON (`zen.24319081`)** | **64.9%** | **99.1% (98.5%)** | **64.4% (+0.0)** | **62.0% (+0.0)** | **76%, 0 wrong** | **0/75** | STAGE 2/3 |
+| **Mean** | **ON vs Step 2 Baseline (`32d145e`)** | **65.3% (+0.6)** | **98.5% (+0.0)** | **64.37% (+0.60)** | **62.20% (+0.53)** | **75.7%, 0 wrong** | **0/75** | **kept** |
+
+- **Gate Checks:** `unknown --seed 1`: `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`. `report --seed 1`: `0 / 0 | REPORT GATE passed`.
+- **Rejected Step 3 Candidates (`đã loại`):** `uj.1lkpnk` (`RO 63.43%`, precision dip `98.5% -> 98.0%`, `pvc` unchanged at `30%`), `zen.17883227` (`RO 63.5%`, `pa 72% -> 69%`), `zen.14246011` (`RO 63.6%`, `8/9` match sulfate at `1290 cm⁻¹`), `zen.21819986` (`0.0%` add-only, `5/6` amorphized kaolinite), `zen.17659785` (`0.0%` add-only), `zen.17659931` (`0.0%` add-only), `pangaea.887187` (`0.0%` add-only).
+- **Explicit `còn thiếu` Target Classes:** `POM`, `EVA` (standalone multi-%VA), `SBR`, `EPDM`, `CR` remain `còn thiếu` (`0` net-new verified commercially licensed numeric solid-state FTIR datasets free of forbidden EXAM/KIT/DEV lab overlap).

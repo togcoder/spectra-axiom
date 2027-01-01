@@ -80,6 +80,34 @@ def _band_area(
     return area, height
 
 
+def _saub_chord_area(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    lo: float,
+    hi: float,
+) -> float:
+    """Standard SAUB (Almond et al. 2020) area on [lo, hi] cm^-1 above straight endpoint-to-endpoint chord."""
+    m = valid & (wn >= lo) & (wn <= hi)
+    if int(np.sum(m)) < 3:
+        return 0.0
+    wx = wn[m].astype(np.float64, copy=False)
+    yx = y[m].astype(np.float64, copy=False)
+    if wx[0] > wx[-1]:
+        wx = wx[::-1]
+        yx = yx[::-1]
+    y0, y1 = float(yx[0]), float(yx[-1])
+    dwx = np.diff(wx)
+    med_step = float(np.median(dwx)) if dwx.size else 1.0
+    if dwx.size and med_step > 0.0 and float(np.ptp(dwx)) <= 0.01 * med_step:
+        chord = np.linspace(y0, y1, wx.size)
+    else:
+        chord = y0 + (y1 - y0) * (wx - wx[0]) / max(float(wx[-1] - wx[0]), 1e-9)
+    y_net = np.maximum(yx - chord, 0.0)
+    trap = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+    return float(trap(y_net, wx))
+
+
 def _shared_baseline_doublet_areas(
     wn: np.ndarray,
     y: np.ndarray,
@@ -817,7 +845,7 @@ class ProcessGaugeReading:
     unit: str
     target_band_cm1: str
     reference_band_cm1: str
-    status: str  # "NOMINAL" | "UNDER_CURED" | "CURED" | "AGED_OXIDIZED" | "HYDROLYZED" | "HIGH_CRYSTALLINITY" | "LOW_CRYSTALLINITY" | "NOT_APPLICABLE"
+    status: str  # "NOT_VALIDATED" | "NOMINAL" | "UNDER_CURED" | "CURED" | "AGED_OXIDIZED" | "HYDROLYZED" | "HIGH_CRYSTALLINITY" | "LOW_CRYSTALLINITY" | "NOT_APPLICABLE"
     calibrated: bool
     diagnostic_code: str
     interpretation: str
@@ -857,29 +885,445 @@ class ProcessGaugeSuiteReport:
         }
 
 
+@dataclass(frozen=True)
+class GaugeValidationRecord(dict):
+    """Authoritative empirical validation record for one industrial process gauge.
+
+    Subclasses ``dict`` (read-only) so callers can inspect either dataclass attributes
+    (``rec.validated``, ``rec.data_sources``, ``rec.measured_metrics``, ``rec.limitation_note``)
+    or dictionary keys (``rec["validated"]``, ``rec.get("data_sources")``).
+    """
+
+    gauge_id: str
+    validated: bool
+    data_sources: tuple[str, ...]
+    measured_metrics: str
+    limitation_note: str
+
+    def __post_init__(self) -> None:
+        dict.__init__(
+            self,
+            gauge_id=self.gauge_id,
+            validated=self.validated,
+            data_sources=self.data_sources,
+            measured_metrics=self.measured_metrics,
+            limitation_note=self.limitation_note,
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.gauge_id, self.validated, self.data_sources, self.measured_metrics, self.limitation_note))
+
+    def _immutable(self, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError("GaugeValidationRecord is immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    pop = _immutable
+    popitem = _immutable
+    clear = _immutable
+    update = _immutable
+    setdefault = _immutable
+
+
+# Single authoritative validation registry for all industrial process gauges emitted by
+# compute_industrial_process_gauges(). A gauge MUST remain validated=False until independent
+# multi-lab held-out verification certifies all accuracy and non-applicable leak gates.
+GAUGE_VALIDATION_REGISTRY: dict[str, GaugeValidationRecord] = {
+    "carbonyl_oxidation_index": GaugeValidationRecord(
+        gauge_id="carbonyl_oxidation_index",
+        validated=False,
+        data_sources=(
+            "z14591484 (Latvia UV PE+PP)",
+            "z18946029 (Poznan Thermal LDPE)",
+            "z7920327 (NIVA PE+PP UV-B)",
+            "z14417456 (Augsburg PE UV/abr)",
+        ),
+        measured_metrics=(
+            "DEV plain SAUB (1550–1850 / 1400–1500 cm^-1): Latvia |rho|=0.9600 (ErrRatio=1.000), "
+            "Poznan |rho|=0.9418 (ErrRatio=1.065 vs Anisko 1600–1850), NIVA PE |rho|=1.0000 (ErrRatio=1.000), "
+            "NIVA PP |rho|=0.8571 (ErrRatio=1.000), Augsburg UV |rho|=0.4273 (ErrRatio=1.000), "
+            "Augsburg Author CI |rho|=0.8235 (ErrRatio=0.996); chờ kiểm chứng độc lập trên held-out vòng 2."
+        ),
+        limitation_note=(
+            "Chỉ áp dụng cho polyolefin không chứa carbonyl tự nhiên; "
+            "giá trị CI phụ thuộc độ sâu xuyên bề mặt ATR và mức nền vùng 1550–1850 cm^-1."
+        ),
+    ),
+    "uv_acrylate_cc_ratio": GaugeValidationRecord(
+        gauge_id="uv_acrylate_cc_ratio",
+        validated=False,
+        data_sources=(
+            "z5800056 (Torino/ICGM Cardanol Methacrylate UV)",
+            "z14723415 (UMCS Lublin 6 formulations binary)",
+        ),
+        measured_metrics=(
+            "DEV z5800056 |rho|=1.0000, ErrRatio=0.975 (n=107, 10 chuỗi); "
+            "DEV z14723415 định hướng nhị phân 6/6; thiếu dữ liệu held-out liên tục do tệp DSC .ngb-sd7 độc quyền."
+        ),
+        limitation_note=(
+            "Thiếu dữ liệu held-out liên tục độc lập (DSC .ngb-sd7 độc quyền); "
+            "cần đối chiếu trực tiếp với mẫu chuẩn chưa phản ứng của cùng hệ nhựa."
+        ),
+    ),
+    "uv_acrylate_conversion": GaugeValidationRecord(
+        gauge_id="uv_acrylate_conversion",
+        validated=False,
+        data_sources=(
+            "z5800056 (Torino/ICGM Cardanol Methacrylate UV)",
+            "z14723415 (UMCS Lublin 6 formulations binary)",
+        ),
+        measured_metrics=(
+            "DEV z5800056 |rho|=1.0000, ErrRatio=0.975 (n=107, 10 chuỗi); "
+            "DEV z14723415 định hướng nhị phân 6/6; thiếu dữ liệu held-out liên tục do tệp DSC .ngb-sd7 độc quyền."
+        ),
+        limitation_note=(
+            "Thiếu dữ liệu held-out liên tục độc lập (DSC .ngb-sd7 độc quyền); "
+            "độ chuyển hóa phụ thuộc trực tiếp vào mẫu chuẩn R0 của chính công thức."
+        ),
+    ),
+    "epoxy_oxirane_ratio": GaugeValidationRecord(
+        gauge_id="epoxy_oxirane_ratio",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có bộ chuẩn định lượng epoxy ATR-FTIR đa điểm công khai).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; tỷ số A915/A_phenyl chịu ảnh hưởng nền phụ gia và hệ nhựa.",
+    ),
+    "epoxy_cure_conversion": GaugeValidationRecord(
+        gauge_id="epoxy_cure_conversion",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có bộ chuẩn định lượng epoxy ATR-FTIR đa điểm công khai).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; cần mẫu chuẩn R0 cùng công thức và đối chứng DSC/chuẩn độ.",
+    ),
+    "pu_residual_nco": GaugeValidationRecord(
+        gauge_id="pu_residual_nco",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có chuỗi định lượng -NCO công khai đa điểm).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; vùng 2270 cm^-1 có thể bị suy giảm tín hiệu trên ATR kim cương hoặc nhiễu CO2.",
+    ),
+    "pu_hbond_index": GaugeValidationRecord(
+        gauge_id="pu_hbond_index",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có đối chứng tách pha vi mô độc lập).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; tỷ số C=O liên kết hydro/tự do nhạy với nhiệt độ và lịch sử nhiệt.",
+    ),
+    "silicone_sih_cure": GaugeValidationRecord(
+        gauge_id="silicone_sih_cure",
+        validated=False,
+        data_sources=("z12667603 (UCSB/Dow Silicone N=3 preliminary)",),
+        measured_metrics=(
+            "Chỉ có 3 phổ sơ bộ z12667603 (transmission: 0.0017 / 0.0965 / 0.0014), "
+            "chưa kiểm chứng trên chuỗi đa điểm hoặc held-out."
+        ),
+        limitation_note=(
+            "Chỉ có 3 phổ sơ bộ, chưa kiểm chứng trên chuỗi đa điểm/held-out; "
+            "tự động từ chối vùng mù ATR kim cương 1900–2235 cm^-1 (cần ATR Ge/ZnSe hoặc truyền qua)."
+        ),
+    ),
+    "hydroxyl_hydrolysis_index": GaugeValidationRecord(
+        gauge_id="hydroxyl_hydrolysis_index",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng định lượng trên dữ liệu thật (chưa có chuỗi thủy phân công khai kèm chuẩn độ -OH/GPC).",
+        limitation_note="Chưa kiểm chứng định lượng trên dữ liệu thật; dải 3150–3600 cm^-1 nhạy mạnh với ẩm bề mặt và nhóm -OH/-NH ngoại lai.",
+    ),
+    "crystallinity_pe": GaugeValidationRecord(
+        gauge_id="crystallinity_pe",
+        validated=False,
+        data_sources=(
+            "z14591484 (Latvia PE vs DSC)",
+            "z18946029 (Poznan LDPE vs DSC)",
+            "mds2-3035 (NIST PE vs DSC)",
+            "z25221613 (Pamukkale LDPE vs DSC)",
+        ),
+        measured_metrics=(
+            "Cả Zerbi I730/I720 lẫn Axiom đều không đạt |rho| >= 0.90 so với DSC ở cả 4 phòng lab: "
+            "Latvia rho=-0.1469 (BL -0.4056), Poznan rho=-0.4912 (BL -0.4597), "
+            "NIST rho=+0.2330 (BL +0.1490), Pamukkale rho=+0.1515 (BL +0.3212)."
+        ),
+        limitation_note=(
+            "Giới hạn vật lý: ATR chỉ đo lớp bề mặt ~1–2 µm so với nhiệt chảy khối DSC; "
+            "kết tinh hóa học khi lão hóa, phụ gia và deuter hóa chọn lọc làm tỷ số 730/720 cm^-1 không theo sát DSC khối."
+        ),
+    ),
+    "crystallinity_pp": GaugeValidationRecord(
+        gauge_id="crystallinity_pp",
+        validated=False,
+        data_sources=(
+            "z14591484 (Latvia PP vs DSC)",
+            "z17533338 (FTPO PP/CF vs DSC)",
+        ),
+        measured_metrics=(
+            "Cả Luongo A998/A973 lẫn Axiom đều không đạt |rho| >= 0.90 so với DSC ở cả 2 phòng lab: "
+            "Latvia rho=-0.8333 (BL -0.8571), FTPO rho=+0.0857 (BL +0.0857)."
+        ),
+        limitation_note=(
+            "Giới hạn vật lý: ATR chỉ đo bề mặt ~1–2 µm so với nhiệt chảy khối DSC "
+            "và biên độ kết tinh hẹp làm A998/A973 không tương quan tin cậy với DSC khối."
+        ),
+    ),
+    "crystallinity_pet": GaugeValidationRecord(
+        gauge_id="crystallinity_pet",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có bộ dữ liệu PET ATR-FTIR + DSC đa điểm công khai).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; tỷ số đồng phân 1340/1370 cm^-1 phụ thuộc định hướng kéo dãn và lớp bề mặt ATR.",
+    ),
+    "crystallinity_pa": GaugeValidationRecord(
+        gauge_id="crystallinity_pa",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có bộ dữ liệu polyamide ATR-FTIR + DSC đa điểm công khai).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; tỷ số pha alpha 1201/1540 cm^-1 nhạy với ẩm hấp phụ và pha gamma.",
+    ),
+    "crystallinity_ptfe": GaugeValidationRecord(
+        gauge_id="crystallinity_ptfe",
+        validated=False,
+        data_sources=(),
+        measured_metrics="Chưa kiểm chứng trên dữ liệu thật (chưa có bộ dữ liệu PTFE ATR-FTIR + DSC đa điểm công khai).",
+        limitation_note="Chưa kiểm chứng trên dữ liệu thật; tỷ số dải 778/1150 cm^-1 phụ thuộc độ dày lớp đo và độ sâu xuyên ATR.",
+    ),
+}
+
+
+def _apply_validation_guard(
+    reading: ProcessGaugeReading,
+    *,
+    raw_measurement: str | None = None,
+) -> ProcessGaugeReading:
+    """Enforce GAUGE_VALIDATION_REGISTRY safety contract on every emitted gauge reading.
+
+    - Non-applicable readings keep their existing NOT_APPLICABLE / GAUGE_SILICONE_SIH_MASKED status.
+    - Applicable readings whose registry entry has validated=False (or missing) are downgraded to
+      status='NOT_VALIDATED', diagnostic_code='GAUGE_NOT_VALIDATED', with a strictly raw-measurement
+      reference-only interpretation starting with 'Chưa kiểm chứng — ' and ZERO pass/fail verdicts.
+    """
+    if not reading.applicable:
+        return reading
+
+    entry = GAUGE_VALIDATION_REGISTRY.get(reading.gauge_id)
+    if entry is not None and entry.validated:
+        return reading
+
+    limitation = (
+        entry.limitation_note
+        if entry is not None
+        else "Chỉ số chưa có hồ sơ kiểm chứng trong GAUGE_VALIDATION_REGISTRY."
+    )
+    if raw_measurement:
+        meas = raw_measurement
+    elif reading.value is not None:
+        if reading.unit == "%":
+            meas = f"{reading.name}: {reading.value:.1f}% ({reading.target_band_cm1} / {reading.reference_band_cm1})"
+        else:
+            meas = f"{reading.name}: {reading.value:.4f} {reading.unit} ({reading.target_band_cm1} / {reading.reference_band_cm1})"
+    else:
+        meas = f"{reading.name} ({reading.target_band_cm1} / {reading.reference_band_cm1})"
+
+    interp = (
+        f"Chưa kiểm chứng — {meas}; "
+        f"trị số chỉ để tham khảo khi so với mẫu chuẩn của chính xưởng, không dùng để kết luận phân loại. "
+        f"{limitation}"
+    )
+    return ProcessGaugeReading(
+        gauge_id=reading.gauge_id,
+        category=reading.category,
+        name=reading.name,
+        applicable=reading.applicable,
+        value=reading.value,
+        unit=reading.unit,
+        target_band_cm1=reading.target_band_cm1,
+        reference_band_cm1=reading.reference_band_cm1,
+        status="NOT_VALIDATED",
+        calibrated=reading.calibrated,
+        diagnostic_code="GAUGE_NOT_VALIDATED",
+        interpretation=interp,
+    )
+
+
 _CI_ALLOWED_TOKS = frozenset({
     "pe", "hdpe", "ldpe", "lldpe", "polyethylene", "pp", "polypropylene", "polyolefin",
     "ps", "polystyrene", "styrenic", "epdm", "sbr", "sbs", "nbr", "abs", "san",
-    "elastomer", "diene", "pvc", "rigid", "rubber", "pib", "butyl", "wax",
+    "elastomer", "diene", "pvc", "rigid", "rubber", "pib", "butyl",
 })
 
 _CI_BLOCKED_TOKS = frozenset({
     "pet", "pbt", "pen", "par", "lcp", "pmma", "pc", "polycarbonate", "polyester", "acrylate", "acrylic",
     "methacrylate", "pu", "polyurethane", "urethane", "tpu", "pa", "pa6", "pa66", "pa12", "nylon", "polyamide",
     "eva", "pvac", "pla", "pva", "pvoh", "alkyd", "polyimide", "pi", "pei", "phthalate", "plasticizer",
-    "plasticized", "phenolic", "ppo", "epoxy", "carboxylate", "stearate", "soap", "lipid", "oil", "cellulose",
-    "starch", "sugar", "protein", "melamine", "urea", "silicone", "pdms", "inorganic", "silicate", "carbonate",
+    "plasticized", "phenolic", "ppo", "epoxy", "carboxylate", "stearate", "soap", "lipid", "oil", "wax", "fat", "resin",
+    "cellulose", "starch", "sugar", "protein", "melamine", "urea", "silicone", "pdms", "inorganic", "silicate", "carbonate",
     "caco3", "alumina", "hydroxide", "ptfe", "pvdf", "fkm", "fluoropolymer", "polysulfone", "psu", "pes", "peek",
+})
+
+_HI_ALLOWED_TOKS = frozenset({
+    "pe", "hdpe", "ldpe", "lldpe", "polyethylene", "pp", "polypropylene", "ipp", "polyolefin",
+    "pet", "pbt", "pen", "polyester", "pla", "pcl", "pga",
+    "pc", "polycarbonate", "pmma", "acrylic", "acrylate", "methacrylate",
+    "ps", "polystyrene", "styrenic", "abs", "san",
+    "pvc", "vinyl", "eva", "pvac", "vinylester", "pom", "acetal",
+    "epdm", "sbr", "sbs", "nbr", "rubber", "diene", "elastomer", "pib", "butyl",
+    "pan", "polyacrylonitrile",
 })
 
 _HI_NATIVE_OH_NH_BLOCKED = frozenset({
     "pa", "pa6", "pa66", "pa12", "nylon", "polyamide", "pu", "polyurethane", "urethane", "tpu",
-    "pva", "pvoh", "pvb", "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate",
-    "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "melamine", "urea",
-    "hydroxide", "ath", "alumina", "inorganic", "silicate", "carbonate", "caco3", "sulfate", "phosphate",
-    "ptfe", "fep", "pvdf", "fkm", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes",
-    "silicone", "pdms",
+    "pva", "pvoh", "pvb", "peg", "peo", "glycol", "polyether",
+    "cellulose", "paper", "fiber", "starch", "sugar", "carbohydrate", "cotton", "linen", "wood", "lignin",
+    "wax", "fat", "resin", "lipid", "oil",
+    "phenolic", "ppo", "epoxy", "dgeba", "protein", "biological", "silk", "wool", "keratin", "chitin", "melamine", "urea",
+    "hydroxide", "ath", "alumina", "inorganic", "mineral", "oxide", "silicate", "silica", "quartz", "talc", "kaolinite", "clay",
+    "mica", "feldspar", "opal", "corundum", "hematite", "goethite", "rutile", "glass", "ceramic",
+    "carbonate", "caco3", "calcite", "aragonite", "dolomite", "magnesite",
+    "sulfate", "gypsum", "barite", "anhydrite", "phosphate", "fluorite", "sulfur", "salt", "metal",
+    "unknown", "nonpolymer", "ood",
+    "ptfe", "fep", "pvdf", "fkm", "fluoro", "fluoropolymer", "polyimide", "pi", "pei", "lcp", "polysulfone", "psu", "pes", "peek",
+    "silicone", "pdms", "siloxane",
 })
+
+
+def _has_positive_polyolefin_fingerprint(
+    wn: np.ndarray,
+    y: np.ndarray,
+    valid: np.ndarray,
+    y_max: float,
+    *,
+    max_oh_ratio: float = 0.25,
+) -> tuple[bool, str]:
+    """Positive vibrational-spectroscopy detector for polyethylene (PE) or isotactic polypropylene (iPP).
+
+    Built strictly from group-frequency vibrational physics (zero material-name rules) so auto-mode
+    aging gauges (CI and HI) fire ONLY when positive polyolefin backbone bands are present and
+    ester-wax / triglyceride / terpene-resin / aromatic / mineral interfering modes are absent.
+
+    Returns ``(is_polyolefin, matched_class)`` where ``matched_class`` is ``"PE"``, ``"iPP"``, or ``""``.
+    """
+    if y_max <= 1e-6:
+        return False, ""
+    yn = y / y_max
+
+    def _mx(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(np.max(yn[m])) if np.any(m) else 0.0
+
+    def _bh(lo: float, hi: float) -> float:
+        _, h = _band_area(wn, yn, valid, lo, hi)
+        return float(h)
+
+    def _pk(lo: float, hi: float) -> float:
+        m = valid & (wn >= lo) & (wn <= hi)
+        return float(wn[m][int(np.argmax(yn[m]))]) if np.any(m) else 0.0
+
+    # Aliphatic C-H stretching (CH3 asym 2955, CH2 asym 2918, CH3 sym 2870, CH2 sym 2850) & bending (1465, 1376)
+    y2955 = _mx(2945.0, 2970.0)
+    y2918 = _mx(2905.0, 2932.0)
+    y2850 = _mx(2838.0, 2862.0)
+    y2870 = _mx(2862.0, 2882.0)
+    y1465 = _mx(1445.0, 1482.0)
+    h1465 = _bh(1435.0, 1485.0)
+    y1376 = _mx(1365.0, 1388.0)
+    h1376 = _bh(1355.0, 1398.0)
+
+    # Shared non-polyolefin functional-group vetoes:
+    # - Inorganic carbonate matrix (broad 1415 cm^-1 CO3^2- dominating CH2 1465 cm^-1; preserves minor CaCO3 filler)
+    # - Amide II (1515-1565 cm^-1), carboxylate/soap (1525-1595 cm^-1)
+    # - Localized aromatic/olefinic/terpene C=C stretch (1580-1665 cm^-1)
+    # - Native -OH/-NH stretch (3150-3600 cm^-1), carboxylic acid dimer O-H oop (915-965 cm^-1)
+    # - Native carbonyl matrix (h_co >= 0.45 * y_max)
+    h_oh = _bh(3150.0, 3600.0)
+    h_am2 = _bh(1515.0, 1565.0)
+    h_ar_cc = _bh(1580.0, 1665.0)
+    h_carb875 = _bh(855.0, 892.0)
+    y1415 = _mx(1390.0, 1435.0)
+    is_inorganic_carbonate = (y1415 > 1.15 * max(y1465, 1e-6) and y1415 >= 0.15) or (
+        h_carb875 >= 0.25 and y1415 >= 0.70 * max(y1465, 1e-6)
+    )
+    h_co = _bh(1685.0, 1765.0)
+    pk_co = _pk(1685.0, 1765.0)
+    y1735 = _mx(1728.0, 1758.0)
+    y1715 = _mx(1700.0, 1726.0)
+    h1165_est = _bh(1145.0, 1195.0)
+    h1240_est = _bh(1205.0, 1280.0)
+    h1000_1135 = _bh(1000.0, 1135.0)
+    h_acid940 = _bh(915.0, 965.0)
+    h_coo_soap = _bh(1525.0, 1595.0)
+
+    if (
+        is_inorganic_carbonate
+        or h_am2 >= 0.10
+        or h_ar_cc >= 0.065
+        or h_oh >= max_oh_ratio
+        or h_coo_soap >= 0.15
+        or h_acid940 >= 0.12
+        or h_co >= 0.45
+    ):
+        return False, ""
+
+    # --- Positive Detector A: Polyethylene (PE: HDPE / LDPE / LLDPE) ---
+    # Requires CH2 stretching doublet (2918 & 2850) dominating CH3 (2955), CH2 scissor (1462-1473),
+    # weak CH3 umbrella bend (1376), mandatory long-chain (CH2)_n rocking (710-740 when covered),
+    # and absence of aliphatic ester-wax / triglyceride / acetate C=O (1726-1760) + C-O-C (1145-1280).
+    has_720_coverage = bool(np.any(valid & (wn <= 705.0)))
+    y720 = _mx(710.0, 740.0)
+    h720 = _bh(700.0, 750.0)
+    looks_ester_wax_or_triglyceride = (
+        (h_co >= 0.06 or y1735 >= 0.10)
+        and pk_co >= 1726.0
+        and y1735 >= 1.08 * max(y1715, 1e-6)
+        and (h1165_est >= 0.035 or h1240_est >= 0.045)
+    )
+    looks_non_pe_fingerprint = (
+        looks_ester_wax_or_triglyceride
+        or h1240_est >= 0.08
+        or h1165_est >= 0.14
+        or h1000_1135 >= 0.35
+    )
+    is_pe_pos = (
+        y2918 >= 0.35
+        and y2850 >= 0.25
+        and y2955 <= 0.42 * y2918
+        and y1465 >= 0.18
+        and h1465 >= 0.12
+        and y1376 <= 0.32
+        and (not has_720_coverage or (y720 >= 0.16 and h720 >= 0.10))
+        and (not looks_non_pe_fingerprint)
+    )
+    if is_pe_pos:
+        return True, "PE"
+
+    # --- Positive Detector B: Isotactic Polypropylene (iPP) ---
+    # Requires CH3 (2952) + CH2 (2918) + CH3 sym (2870), strong 1456 & dominant 1376 cm^-1 CH3 umbrella,
+    # mandatory isotactic helical triad (973, 998, 1167 cm^-1), and clean non-iPP fingerprint.
+    h973 = _bh(960.0, 985.0)
+    h998 = _bh(987.0, 1009.0)
+    h1167 = _bh(1152.0, 1182.0)
+    looks_ester_on_pp = (
+        (h_co >= 0.10 or y1735 >= 0.15)
+        and pk_co >= 1732.0
+        and y1735 >= 1.25 * max(y1715, 1e-6)
+        and h1240_est >= 0.08
+    )
+    is_ipp_pos = (
+        y2955 >= 0.22
+        and y2918 >= 0.40
+        and y2870 >= 0.15
+        and y1465 >= 0.20
+        and h1465 >= 0.12
+        and y1376 >= 0.22
+        and h1376 >= 0.12
+        and h973 >= 0.035
+        and h998 >= 0.025
+        and h1167 >= 0.018
+        and h1000_1135 < 0.20
+        and h1240_est < 0.15
+        and (not looks_ester_on_pp)
+    )
+    if is_ipp_pos:
+        return True, "iPP"
+
+    return False, ""
 
 
 def compute_industrial_process_gauges(
@@ -938,19 +1382,25 @@ def compute_industrial_process_gauges(
         if "epoxy_915_ref" in refs and refs["epoxy_915_ref"] > 1e-6:
             conv = float(np.clip((1.0 - r_ep / refs["epoxy_915_ref"]) * 100.0, 0.0, 100.0))
             st = "CURED" if conv >= 85.0 else "UNDER_CURED"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="epoxy_cure_conversion", category="cure", name="Epoxy Cure Conversion (Oxirane 915 cm^-1)",
-                applicable=True, value=conv, unit="%", target_band_cm1="895-935 cm^-1", reference_band_cm1=ref_ep_lbl,
-                status=st, calibrated=True, diagnostic_code="GAUGE_EPOXY_CURED" if st == "CURED" else "GAUGE_EPOXY_UNDERCURED",
-                interpretation=f"Calibrated oxirane conversion = {conv:.1f}% (A915/Aref = {r_ep:.4f} vs uncured R0={refs['epoxy_915_ref']:.4f}).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="epoxy_cure_conversion", category="cure", name="Epoxy Cure Conversion (Oxirane 915 cm^-1)",
+                    applicable=True, value=conv, unit="%", target_band_cm1="895-935 cm^-1", reference_band_cm1=ref_ep_lbl,
+                    status=st, calibrated=True, diagnostic_code="GAUGE_EPOXY_CURED" if st == "CURED" else "GAUGE_EPOXY_UNDERCURED",
+                    interpretation=f"Calibrated oxirane conversion = {conv:.1f}% (A915/Aref = {r_ep:.4f} vs uncured R0={refs['epoxy_915_ref']:.4f}).",
+                ),
+                raw_measurement=f"tỷ lệ quy đổi oxirane = {conv:.1f}% (A915/A_phenyl = {r_ep:.4f}, R0 = {refs['epoxy_915_ref']:.4f})",
             ))
         else:
             st = "CURED" if r_ep < 0.06 else "UNDER_CURED"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="epoxy_oxirane_ratio", category="cure", name="Epoxy Residual Oxirane Ratio (A915 / A_phenyl)",
-                applicable=True, value=r_ep, unit="ratio", target_band_cm1="895-935 cm^-1", reference_band_cm1=ref_ep_lbl,
-                status=st, calibrated=False, diagnostic_code="GAUGE_EPOXY_CURED" if st == "CURED" else "GAUGE_EPOXY_UNDERCURED",
-                interpretation=f"Residual oxirane ratio A915/A_phenyl = {r_ep:.4f} ({'low residual oxirane / high cure' if st == 'CURED' else 'unreacted epoxide ring present'}; supply uncured R0 for exact %).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="epoxy_oxirane_ratio", category="cure", name="Epoxy Residual Oxirane Ratio (A915 / A_phenyl)",
+                    applicable=True, value=r_ep, unit="ratio", target_band_cm1="895-935 cm^-1", reference_band_cm1=ref_ep_lbl,
+                    status=st, calibrated=False, diagnostic_code="GAUGE_EPOXY_CURED" if st == "CURED" else "GAUGE_EPOXY_UNDERCURED",
+                    interpretation=f"Residual oxirane ratio A915/A_phenyl = {r_ep:.4f} ({'low residual oxirane / high cure' if st == 'CURED' else 'unreacted epoxide ring present'}; supply uncured R0 for exact %).",
+                ),
+                raw_measurement=f"tỷ số dải A915/A_phenyl = {r_ep:.4f} (895–935 cm^-1 / {ref_ep_lbl})",
             ))
     else:
         gauges.append(ProcessGaugeReading(
@@ -964,26 +1414,51 @@ def compute_industrial_process_gauges(
     a_nco, h_nco = _band_area(wn, y, valid, 2240.0, 2298.0)
     a_co_hb, _ = _band_area(wn, y, valid, 1685.0, 1715.0)
     a_co_free, _ = _band_area(wn, y, valid, 1718.0, 1752.0)
-    a_pu_ar, _ = _band_area(wn, y, valid, 1580.0, 1620.0)
+    a_pu_ar, h_pu_ar = _band_area(wn, y, valid, 1580.0, 1620.0)
     pu_ref_area = a_ch if a_ch > 1e-6 else a_pu_ar
     pu_ref_lbl = "2810-2990 cm^-1" if a_ch > 1e-6 else "1580-1620 cm^-1 (aromatic)"
-    is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or ((not has_hint) and h_nco > 0.06 * y_max)
+    sigma_n = max(float(getattr(spec, "sigma_noise", 0.0) or 0.0), 1e-6)
+    m_nco = valid & (wn >= 2240.0) & (wn <= 2298.0)
+    pk_nco = float(wn[m_nco][int(np.argmax(y[m_nco]))]) if np.any(m_nco) else 0.0
+    m_ur_co = valid & (wn >= 1690.0) & (wn <= 1755.0)
+    y_ur_co = float(np.max(y[m_ur_co])) if np.any(m_ur_co) else 0.0
+    m_am1_ar = valid & (wn >= 1640.0) & (wn <= 1672.0)
+    y_am1_ar = float(np.max(y[m_am1_ar])) if np.any(m_am1_ar) else 0.0
+    has_urethane_co = (
+        h_co_all >= 0.08 * y_max
+        and y_ur_co >= 0.12 * y_max
+        and y_ur_co >= y_am1_ar  # Reject aromatic amide I (1645-1668 cm^-1) dominating urethane C=O
+    )
+    is_pu_auto = (
+        (not has_hint)
+        and h_nco > 0.06 * y_max
+        and h_nco >= 8.0 * sigma_n
+        and (2256.0 <= pk_nco <= 2285.0)  # Reject PAN nitrile (2242-2246) & CO2 shoulder (>2290)
+        and has_urethane_co
+    )
+    is_pu = bool(toks & {"pu", "polyurethane", "urethane", "tpu"}) or is_pu_auto
     if is_pu and pu_ref_area > 1e-6:
         nco_ratio = a_nco / pu_ref_area
         st_nco = "UNDER_CURED" if (h_nco > 0.025 * y_max or nco_ratio > 0.02) else "CURED"
-        gauges.append(ProcessGaugeReading(
-            gauge_id="pu_residual_nco", category="cure", name="PU Residual Isocyanate (-N=C=O 2270 cm^-1 / Ref)",
-            applicable=True, value=nco_ratio, unit="ratio", target_band_cm1="2240-2298 cm^-1", reference_band_cm1=pu_ref_lbl,
-            status=st_nco, calibrated=("pu_nco_ref" in refs), diagnostic_code="GAUGE_PU_NCO_RESIDUAL" if st_nco == "UNDER_CURED" else "GAUGE_PU_CURED",
-            interpretation=f"Residual -NCO/ref ratio = {nco_ratio:.4f} ({'unreacted isocyanate detected — incomplete cure or off-ratio mix' if st_nco == 'UNDER_CURED' else 'free -NCO depleted'}).",
+        gauges.append(_apply_validation_guard(
+            ProcessGaugeReading(
+                gauge_id="pu_residual_nco", category="cure", name="PU Residual Isocyanate (-N=C=O 2270 cm^-1 / Ref)",
+                applicable=True, value=nco_ratio, unit="ratio", target_band_cm1="2240-2298 cm^-1", reference_band_cm1=pu_ref_lbl,
+                status=st_nco, calibrated=("pu_nco_ref" in refs), diagnostic_code="GAUGE_PU_NCO_RESIDUAL" if st_nco == "UNDER_CURED" else "GAUGE_PU_CURED",
+                interpretation=f"Residual -NCO/ref ratio = {nco_ratio:.4f} ({'unreacted isocyanate detected — incomplete cure or off-ratio mix' if st_nco == 'UNDER_CURED' else 'free -NCO depleted'}).",
+            ),
+            raw_measurement=f"tỷ số dải A(2240–2298)/A_ref = {nco_ratio:.4f} (chuẩn {pu_ref_lbl})",
         ))
         if (a_co_hb + a_co_free) > 1e-6:
             hbi = a_co_hb / max(a_co_free, 1e-6)
-            gauges.append(ProcessGaugeReading(
-                gauge_id="pu_hbond_index", category="crystallinity", name="PU Carbonyl H-Bonding Index (A1700 / A1732)",
-                applicable=True, value=hbi, unit="ratio", target_band_cm1="1685-1715 cm^-1", reference_band_cm1="1718-1752 cm^-1",
-                status="HIGH_CRYSTALLINITY" if hbi >= 1.2 else "NOMINAL", calibrated=False, diagnostic_code="GAUGE_PU_HBI",
-                interpretation=f"H-bonded/free urethane C=O ratio = {hbi:.3f} (higher values indicate stronger hard-segment phase separation).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="pu_hbond_index", category="crystallinity", name="PU Carbonyl H-Bonding Index (A1700 / A1732)",
+                    applicable=True, value=hbi, unit="ratio", target_band_cm1="1685-1715 cm^-1", reference_band_cm1="1718-1752 cm^-1",
+                    status="HIGH_CRYSTALLINITY" if hbi >= 1.2 else "NOMINAL", calibrated=False, diagnostic_code="GAUGE_PU_HBI",
+                    interpretation=f"H-bonded/free urethane C=O ratio = {hbi:.3f} (higher values indicate stronger hard-segment phase separation).",
+                ),
+                raw_measurement=f"tỷ số dải A(1685–1715)/A(1718–1752) = {hbi:.3f}",
             ))
     else:
         gauges.append(ProcessGaugeReading(
@@ -994,17 +1469,33 @@ def compute_industrial_process_gauges(
         ))
 
     # --- 3. SILICONE HYDROSILYLATION CURE (Si-H 2160 / Si-CH3 1260 cm^-1) ---
+    n_sih_valid = int(np.sum(valid & (wn >= 2115.0) & (wn <= 2210.0)))
     a_sih, h_sih = _band_area(wn, y, valid, 2115.0, 2210.0)
     a_sich3, h_sich3 = _band_area(wn, y, valid, 1242.0, 1278.0)
-    is_sil = bool(toks & {"silicone", "pdms", "siloxane"}) or ((not has_hint) and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
-    if is_sil and a_sich3 > 1e-6:
+    is_sil_hint = bool(toks & {"silicone", "pdms", "siloxane"})
+    is_sil = is_sil_hint or ((not has_hint) and n_sih_valid >= 5 and h_sich3 > 0.15 * y_max and h_sih > 0.02 * y_max)
+    if is_sil and n_sih_valid < 5:
+        gauges.append(ProcessGaugeReading(
+            gauge_id="silicone_sih_cure", category="cure", name="Silicone Residual Si-H (2160 cm^-1)",
+            applicable=False, value=None, unit="ratio", target_band_cm1="2115-2210 cm^-1", reference_band_cm1="1242-1278 cm^-1",
+            status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_SILICONE_SIH_MASKED",
+            interpretation=(
+                f"Not applicable: only {n_sih_valid} valid spectral channels in the 2115-2210 cm^-1 Si-H window "
+                "(masked by diamond ATR two-phonon blind zone or missing spectral coverage); "
+                "use Ge/ZnSe ATR or transmission mode to quantify residual Si-H."
+            ),
+        ))
+    elif is_sil and a_sich3 > 1e-6:
         sih_ratio = a_sih / a_sich3
         st_sil = "UNDER_CURED" if (h_sih > 0.02 * y_max or sih_ratio > 0.05) else "CURED"
-        gauges.append(ProcessGaugeReading(
-            gauge_id="silicone_sih_cure", category="cure", name="Silicone Residual Si-H Ratio (A2160 / A1260)",
-            applicable=True, value=sih_ratio, unit="ratio", target_band_cm1="2115-2210 cm^-1", reference_band_cm1="1242-1278 cm^-1",
-            status=st_sil, calibrated=("silicone_sih_ref" in refs), diagnostic_code="GAUGE_SILICONE_UNDERCURED" if st_sil == "UNDER_CURED" else "GAUGE_SILICONE_CURED",
-            interpretation=f"Residual Si-H / Si-CH3 ratio = {sih_ratio:.4f} ({'unreacted Si-H hydrosilylation crosslinker detected' if st_sil == 'UNDER_CURED' else 'Si-H consumed / cured'}).",
+        gauges.append(_apply_validation_guard(
+            ProcessGaugeReading(
+                gauge_id="silicone_sih_cure", category="cure", name="Silicone Residual Si-H Ratio (A2160 / A1260)",
+                applicable=True, value=sih_ratio, unit="ratio", target_band_cm1="2115-2210 cm^-1", reference_band_cm1="1242-1278 cm^-1",
+                status=st_sil, calibrated=("silicone_sih_ref" in refs), diagnostic_code="GAUGE_SILICONE_UNDERCURED" if st_sil == "UNDER_CURED" else "GAUGE_SILICONE_CURED",
+                interpretation=f"Residual Si-H / Si-CH3 ratio = {sih_ratio:.4f} ({'unreacted Si-H hydrosilylation crosslinker detected' if st_sil == 'UNDER_CURED' else 'Si-H consumed / cured'}).",
+            ),
+            raw_measurement=f"tỷ số dải A2160/A1260 = {sih_ratio:.4f} (2115–2210 / 1242–1278 cm^-1)",
         ))
     else:
         gauges.append(ProcessGaugeReading(
@@ -1014,35 +1505,59 @@ def compute_industrial_process_gauges(
             interpretation="Not applicable: sample is not a silicone / PDMS elastomer.",
         ))
 
-    # --- 4. UV-ACRYLATE / METHACRYLATE CURE (C=C 810 & 1635 / C=O 1725 cm^-1) ---
-    a_810, _ = _band_area(wn, y, valid, 795.0, 825.0)
-    a_1635, _ = _band_area(wn, y, valid, 1618.0, 1650.0)
-    a_co_ac, _ = _band_area(wn, y, valid, 1695.0, 1765.0)
+    # --- 4. UV-ACRYLATE / METHACRYLATE CURE (C=C 1635 / C=O 1725 cm^-1 primary; 810 cm^-1 secondary) ---
+    # Use raw un-interpolated absorbance with local linear tangent baseline to avoid arPLS baseline erosion
+    # of weak late-cure vinyl peaks; 1625-1655 cm^-1 avoids the 1605-1610 cm^-1 aromatic ring shoulder and
+    # 1685-1765 cm^-1 captures both uncured conjugated and cured saturated ester C=O wings.
+    r_wn_raw = spec.raw_wavenumbers if (spec.raw_wavenumbers is not None and spec.raw_wavenumbers.size >= 50) else wn
+    r_y_raw = spec.raw_absorbance if (spec.raw_absorbance is not None and spec.raw_absorbance.size == r_wn_raw.size) else y
+    r_val_raw = np.ones_like(r_wn_raw, dtype=bool)
+    a_810, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 795.0, 825.0)
+    a_1635, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 1625.0, 1655.0)
+    a_co_ac, _ = _band_area(r_wn_raw, r_y_raw, r_val_raw, 1685.0, 1765.0)
     is_acr = bool(toks & {"acrylate", "acrylic", "pmma", "methacrylate", "uv"}) and not bool(toks & {"polyethylene", "polypropylene"})
     if is_acr and a_co_ac > 1e-6:
         r_810 = a_810 / a_co_ac
         r_1635 = a_1635 / a_co_ac
-        if "acrylate_810_ref" in refs and refs["acrylate_810_ref"] > 1e-6:
+        if "acrylate_1635_ref" in refs and refs["acrylate_1635_ref"] > 1e-6:
+            conv = float(np.clip((1.0 - r_1635 / refs["acrylate_1635_ref"]) * 100.0, 0.0, 100.0))
+            st_ac = "CURED" if conv >= 85.0 else "UNDER_CURED"
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="uv_acrylate_conversion", category="cure", name="UV-Acrylate Conversion (C=C 1635 / C=O 1725 cm^-1)",
+                    applicable=True, value=conv, unit="%", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
+                    status=st_ac, calibrated=True, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
+                    interpretation=f"UV-acrylate conversion = {conv:.1f}% (A1635/A1725={r_1635:.4f}, A810/A1725={r_810:.4f}).",
+                ),
+                raw_measurement=f"quy đổi C=C tương đối = {conv:.1f}% (A1635/A1725 = {r_1635:.4f}, A810/A1725 = {r_810:.4f})",
+            ))
+        elif "acrylate_810_ref" in refs and refs["acrylate_810_ref"] > 1e-6:
             conv = float(np.clip((1.0 - r_810 / refs["acrylate_810_ref"]) * 100.0, 0.0, 100.0))
             st_ac = "CURED" if conv >= 85.0 else "UNDER_CURED"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="uv_acrylate_conversion", category="cure", name="UV-Acrylate Conversion (C=C 810 / C=O 1725 cm^-1)",
-                applicable=True, value=conv, unit="%", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
-                status=st_ac, calibrated=True, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
-                interpretation=f"UV-acrylate conversion = {conv:.1f}% (A810/A1725={r_810:.4f}, A1635/A1725={r_1635:.4f}).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="uv_acrylate_conversion", category="cure", name="UV-Acrylate Conversion (C=C 810 / C=O 1725 cm^-1)",
+                    applicable=True, value=conv, unit="%", target_band_cm1="795-825 cm^-1", reference_band_cm1="1685-1765 cm^-1",
+                    status=st_ac, calibrated=True, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
+                    interpretation=f"UV-acrylate conversion = {conv:.1f}% (A810/A1725={r_810:.4f}, A1635/A1725={r_1635:.4f}).",
+                ),
+                raw_measurement=f"quy đổi C=C tương đối = {conv:.1f}% (A810/A1725 = {r_810:.4f}, A1635/A1725 = {r_1635:.4f})",
             ))
         else:
-            st_ac = "UNDER_CURED" if (r_810 > 0.04 or r_1635 > 0.04) else "CURED"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C Ratio (A810 / A1725)",
-                applicable=True, value=r_810, unit="ratio", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
-                status=st_ac, calibrated=False, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
-                interpretation=f"Residual acrylate C=C ratio A810/A1725 = {r_810:.4f}, A1635/A1725 = {r_1635:.4f}.",
+            st_ac = "UNDER_CURED" if (r_1635 > 0.04 or r_810 > 0.04) else "CURED"
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C Ratio (A1635 / A1725)",
+                    applicable=True, value=r_1635, unit="ratio", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
+                    status=st_ac, calibrated=False, diagnostic_code="GAUGE_ACRYLATE_CURED" if st_ac == "CURED" else "GAUGE_ACRYLATE_UNDERCURED",
+                    interpretation=f"Residual acrylate C=C ratio A1635/A1725 = {r_1635:.4f}, A810/A1725 = {r_810:.4f}.",
+                ),
+                raw_measurement=f"tỷ số dải A1635/A1725 = {r_1635:.4f}, A810/A1725 = {r_810:.4f}",
             ))
     else:
         gauges.append(ProcessGaugeReading(
-            gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C (810/1635 cm^-1)",
-            applicable=False, value=None, unit="ratio", target_band_cm1="795-825 cm^-1", reference_band_cm1="1695-1765 cm^-1",
+            gauge_id="uv_acrylate_cc_ratio", category="cure", name="UV-Acrylate Residual C=C (1635/810 cm^-1)",
+            applicable=False, value=None, unit="ratio", target_band_cm1="1625-1655 cm^-1", reference_band_cm1="1685-1765 cm^-1",
             status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
             interpretation="Not applicable: sample is not an acrylate/methacrylate resin.",
         ))
@@ -1051,59 +1566,103 @@ def compute_industrial_process_gauges(
     a_co_ox, h_co_ox = _band_area(wn, y, valid, 1685.0, 1765.0)
     a_ch2_sc, h_ch2_sc = _band_area(wn, y, valid, 1435.0, 1485.0)
     is_non_co_hint = bool(toks & _CI_ALLOWED_TOKS) and not bool(toks & _CI_BLOCKED_TOKS)
+    # Acetate/ester veto (e.g. EVA): sharp ester C=O apex >= 1735 cm^-1 dominating ketone 1715 cm^-1 + localized 1235 cm^-1 C-O
+    m_co_win = valid & (wn >= 1685.0) & (wn <= 1765.0)
+    pk_co_ox = float(wn[m_co_win][int(np.argmax(y[m_co_win]))]) if np.any(m_co_win) else 0.0
+    m_1735 = valid & (wn >= 1728.0) & (wn <= 1752.0)
+    y_1735 = float(np.max(y[m_1735])) if np.any(m_1735) else 0.0
+    m_1715 = valid & (wn >= 1700.0) & (wn <= 1726.0)
+    y_1715 = float(np.max(y[m_1715])) if np.any(m_1715) else 0.0
+    _, h_1235_ac = _band_area(wn, y, valid, 1205.0, 1265.0)
+    looks_acetate_ester = (
+        pk_co_ox >= 1735.0
+        and h_co_ox >= 0.15 * y_max
+        and y_1735 >= 1.15 * max(y_1715, 1e-6)
+        and h_1235_ac >= 0.05 * y_max
+    )
     # Spectral veto for native carbonyl polymers / fatty acids / esters / phenolics
     looks_native_carbonyl = (
-        h_co_ox >= 0.35 * y_max
-        and (
-            h_ester_co >= 0.30 * y_max
-            or h_am2 >= 0.14 * y_max
-            or h_ar1600 >= 0.20 * y_max
-            or h_acid_940 >= 0.12 * y_max
+        (
+            h_co_ox >= 0.35 * y_max
+            and (
+                h_ester_co >= 0.30 * y_max
+                or h_am2 >= 0.14 * y_max
+                or h_ar1600 >= 0.20 * y_max
+                or h_acid_940 >= 0.12 * y_max
+            )
         )
+        or looks_acetate_ester
     )
     if has_hint:
         is_ci_ok = is_non_co_hint and (not looks_native_carbonyl) and (h_ch2_sc >= 0.12 * y_max) and (h_ch >= 0.15 * y_max)
     else:
+        is_polyolefin_ci, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.25)
         is_ci_ok = (
-            h_ch >= 0.35 * y_max
-            and h_ch2_sc >= 0.20 * y_max
+            is_polyolefin_ci
             and (not looks_native_carbonyl)
-            and h_oh < 0.20 * y_max
-            and h_ester_co < 0.25 * y_max
-            and h_am2 < 0.10 * y_max
-            and h_co_ox < 0.45 * y_max
+            and h_ch >= 0.30 * y_max
+            and h_ch2_sc >= 0.12 * y_max
         )
 
     if is_ci_ok and a_ch2_sc > 1e-6:
-        ci = a_co_ox / a_ch2_sc
+        # Plain textbook SAUB (Specified Area Under Band, Almond et al. 2020) on raw un-baselined
+        # absorbance: 1550-1850 cm^-1 / 1400-1500 cm^-1 above straight endpoint-to-endpoint chords.
+        # Shift left bound to 1660 cm^-1 ONLY on explicit styrenic hints (never on PE/PP water/oxidation
+        # bands near 1580-1600 cm^-1, which otherwise tilt the chord and truncate carbonyl area).
+        is_styrenic_hint = bool(toks & {"ps", "polystyrene", "styrenic", "abs", "san", "sbr", "sbs"})
+        ci_co_lo, ci_co_hi = (1660.0, 1850.0) if is_styrenic_hint else (1550.0, 1850.0)
+        a_co_saub = _saub_chord_area(r_wn_raw, r_y_raw, r_val_raw, ci_co_lo, ci_co_hi)
+        a_ref_saub = _saub_chord_area(r_wn_raw, r_y_raw, r_val_raw, 1400.0, 1500.0)
+        ci = (a_co_saub / a_ref_saub) if a_ref_saub > 1e-6 else (a_co_ox / a_ch2_sc)
         st_ci = "AGED_OXIDIZED" if ci >= 0.15 else "NOMINAL"
-        gauges.append(ProcessGaugeReading(
-            gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (CI = A1715 / A1462)",
-            applicable=True, value=ci, unit="ratio", target_band_cm1="1685-1765 cm^-1", reference_band_cm1="1435-1485 cm^-1",
-            status=st_ci, calibrated=False, diagnostic_code="GAUGE_OXIDATION_AGED" if st_ci == "AGED_OXIDIZED" else "GAUGE_OXIDATION_NOMINAL",
-            interpretation=f"Carbonyl Index CI = {ci:.3f} ({'thermal/UV oxidative degradation detected (CI >= 0.15)' if st_ci == 'AGED_OXIDIZED' else 'low oxidative aging'}).",
+        co_lbl = f"{int(ci_co_lo)}-{int(ci_co_hi)} cm^-1"
+        gauges.append(_apply_validation_guard(
+            ProcessGaugeReading(
+                gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (SAUB CI = A_CO / A1462)",
+                applicable=True, value=ci, unit="ratio", target_band_cm1=co_lbl, reference_band_cm1="1400-1500 cm^-1",
+                status=st_ci, calibrated=False, diagnostic_code="GAUGE_OXIDATION_AGED" if st_ci == "AGED_OXIDIZED" else "GAUGE_OXIDATION_NOMINAL",
+                interpretation=f"Carbonyl Index CI = {ci:.3f} (SAUB {co_lbl} / 1400-1500 cm^-1; {'thermal/UV oxidative degradation detected (CI >= 0.15)' if st_ci == 'AGED_OXIDIZED' else 'low oxidative aging'}).",
+            ),
+            raw_measurement=f"tỷ số diện tích SAUB CI = {ci:.4f} ({co_lbl} / 1400-1500 cm^-1)",
         ))
     else:
         gauges.append(ProcessGaugeReading(
             gauge_id="carbonyl_oxidation_index", category="aging", name="Carbonyl Oxidation Index (CI)",
-            applicable=False, value=None, unit="ratio", target_band_cm1="1685-1765 cm^-1", reference_band_cm1="1435-1485 cm^-1",
+            applicable=False, value=None, unit="ratio", target_band_cm1="1550-1850 cm^-1", reference_band_cm1="1400-1500 cm^-1",
             status="NOT_APPLICABLE", calibrated=False, diagnostic_code="GAUGE_NOT_APPLICABLE",
             interpretation="Not applicable: native carbonyl-bearing polymer, fatty acid/ester, or non-polyolefin matrix.",
         ))
 
-    # Hydroxyl / Hydrolysis Index: exclude native-OH/NH matrices AND require real aliphatic C-H reference (>=15% y_max)
+    # Hydroxyl / Hydrolysis Index:
+    # - Hinted mode: require explicit non-OH organic polymer family allowlist (excluding native-OH/NH, PEG, minerals/OOD)
+    #   plus real aliphatic C-H reference band (>=15% y_max).
+    # - Auto mode: require genuine localized aliphatic C-H stretch (2840-2970 cm^-1, SNR >= 8) + C-H bending (1445-1480 cm^-1),
+    #   and veto inorganic carbonates (855-892 / 1390-1435 cm^-1), silicates/ethers/PEG (980-1150 cm^-1), amides, and native-OH.
     has_real_ch_ref = (h_ch >= 0.15 * y_max) and (a_ch > 1e-3)
-    hi_ok = has_real_ch_ref and not bool(toks & _HI_NATIVE_OH_NH_BLOCKED)
-    if (not has_hint) and (h_am2 >= 0.18 * y_max or h_oh >= 0.65 * y_max):
-        hi_ok = False
+    if has_hint:
+        is_hi_allowed_hint = bool(toks & _HI_ALLOWED_TOKS) and not bool(toks & _HI_NATIVE_OH_NH_BLOCKED)
+        hi_ok = has_real_ch_ref and is_hi_allowed_hint
+    else:
+        a_ch_n, h_ch_n = _band_area(wn, y, valid, 2840.0, 2970.0)
+        is_polyolefin_hi, _ = _has_positive_polyolefin_fingerprint(wn, y, valid, y_max, max_oh_ratio=0.35)
+        hi_ok = (
+            is_polyolefin_hi
+            and (not looks_native_carbonyl)
+            and h_ch_n >= 0.30 * y_max
+            and a_ch_n > 1e-3
+            and h_ch_n >= 8.0 * sigma_n
+        )
     if hi_ok:
         hi = a_oh / a_ch
         st_hi = "HYDROLYZED" if hi >= 0.25 else "NOMINAL"
-        gauges.append(ProcessGaugeReading(
-            gauge_id="hydroxyl_hydrolysis_index", category="aging", name="Hydroxyl / Hydrolysis Index (HI = A3350 / A_CH)",
-            applicable=True, value=hi, unit="ratio", target_band_cm1="3150-3600 cm^-1", reference_band_cm1="2810-2990 cm^-1",
-            status=st_hi, calibrated=False, diagnostic_code="GAUGE_HYDROLYSIS_ELEVATED" if st_hi == "HYDROLYZED" else "GAUGE_HYDROLYSIS_NOMINAL",
-            interpretation=f"Hydroxyl/CH ratio HI = {hi:.3f} ({'elevated -OH / moisture uptake or hydrolytic chain scission' if st_hi == 'HYDROLYZED' else 'nominal low -OH'}).",
+        gauges.append(_apply_validation_guard(
+            ProcessGaugeReading(
+                gauge_id="hydroxyl_hydrolysis_index", category="aging", name="Hydroxyl / Hydrolysis Index (HI = A3350 / A_CH)",
+                applicable=True, value=hi, unit="ratio", target_band_cm1="3150-3600 cm^-1", reference_band_cm1="2810-2990 cm^-1",
+                status=st_hi, calibrated=False, diagnostic_code="GAUGE_HYDROLYSIS_ELEVATED" if st_hi == "HYDROLYZED" else "GAUGE_HYDROLYSIS_NOMINAL",
+                interpretation=f"Hydroxyl/CH ratio HI = {hi:.3f} ({'elevated -OH / moisture uptake or hydrolytic chain scission' if st_hi == 'HYDROLYZED' else 'nominal low -OH'}).",
+            ),
+            raw_measurement=f"tỷ số dải A(3150–3600)/A(2810–2990) = {hi:.4f}",
         ))
     else:
         gauges.append(ProcessGaugeReading(
@@ -1121,11 +1680,14 @@ def compute_industrial_process_gauges(
         if a_973 > 1e-6:
             r_pp = a_998 / a_973
             st_pp = "HIGH_CRYSTALLINITY" if r_pp >= 0.80 else ("LOW_CRYSTALLINITY" if r_pp < 0.55 else "NOMINAL")
-            gauges.append(ProcessGaugeReading(
-                gauge_id="crystallinity_pp", category="crystallinity", name="PP Isotactic Crystallinity Index (A998 / A973)",
-                applicable=True, value=r_pp, unit="ratio", target_band_cm1="987-1009 cm^-1", reference_band_cm1="960-985 cm^-1",
-                status=st_pp, calibrated=False, diagnostic_code="GAUGE_CRYST_PP",
-                interpretation=f"iPP helical regularity ratio A998/A973 = {r_pp:.3f} (typical isotactic PP: 0.70-0.98; quenched/amorphous < 0.55).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="crystallinity_pp", category="crystallinity", name="PP Isotactic Crystallinity Index (A998 / A973)",
+                    applicable=True, value=r_pp, unit="ratio", target_band_cm1="987-1009 cm^-1", reference_band_cm1="960-985 cm^-1",
+                    status=st_pp, calibrated=False, diagnostic_code="GAUGE_CRYST_PP",
+                    interpretation=f"iPP helical regularity ratio A998/A973 = {r_pp:.3f} (typical isotactic PP: 0.70-0.98; quenched/amorphous < 0.55).",
+                ),
+                raw_measurement=f"tỷ số dải A998/A973 = {r_pp:.3f} (987–1009 / 960–985 cm^-1)",
             ))
 
     # 6b. Polyethylene (PE): Zerbi orthorhombic crystalline splitting 730 / (730 + 720)
@@ -1144,11 +1706,14 @@ def compute_industrial_process_gauges(
             ratio_ab = a_730 / max(a_720, 1e-9)
             x_c = float(np.clip((1.0 - (1.0 - ratio_ab / 1.233) / (1.0 + ratio_ab)) * 100.0, 0.0, 100.0))
             st_pe = "HIGH_CRYSTALLINITY" if x_c >= 62.0 else ("LOW_CRYSTALLINITY" if x_c < 42.0 else "NOMINAL")
-            gauges.append(ProcessGaugeReading(
-                gauge_id="crystallinity_pe", category="crystallinity", name="PE Orthorhombic Crystallinity (Zerbi 730/720 cm^-1)",
-                applicable=True, value=x_c, unit="%", target_band_cm1="725.5-738 cm^-1", reference_band_cm1="710-725.5 cm^-1",
-                status=st_pe, calibrated=False, diagnostic_code="GAUGE_CRYST_PE",
-                interpretation=f"Zerbi PE crystallinity proxy X_c = {x_c:.1f}% (shared-baseline raw A730/A720 = {ratio_ab:.3f}; HDPE typically >60%, LDPE 35-50%).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="crystallinity_pe", category="crystallinity", name="PE Orthorhombic Crystallinity (Zerbi 730/720 cm^-1)",
+                    applicable=True, value=x_c, unit="%", target_band_cm1="725.5-738 cm^-1", reference_band_cm1="710-725.5 cm^-1",
+                    status=st_pe, calibrated=False, diagnostic_code="GAUGE_CRYST_PE",
+                    interpretation=f"Zerbi PE crystallinity proxy X_c = {x_c:.1f}% (shared-baseline raw A730/A720 = {ratio_ab:.3f}; HDPE typically >60%, LDPE 35-50%).",
+                ),
+                raw_measurement=f"chỉ số Zerbi X_c = {x_c:.1f}% (tỷ số A730/A720 = {ratio_ab:.3f})",
             ))
 
     # 6c. PET: trans-glycol crystalline 1340 vs gauche amorphous 1370 cm^-1 (T17 dual-gate: exclude PAR/PEN/PBT/TPC)
@@ -1162,11 +1727,14 @@ def compute_industrial_process_gauges(
         if (a_1340 + a_1370) > 1e-6 and max(h_1340, h_1370) >= 0.04 * y_max and (a_1340 > 1e-5 or "pet" in toks):
             trans_frac = (a_1340 / (a_1340 + a_1370)) * 100.0
             st_pet = "HIGH_CRYSTALLINITY" if trans_frac >= 65.0 else ("LOW_CRYSTALLINITY" if trans_frac < 35.0 else "NOMINAL")
-            gauges.append(ProcessGaugeReading(
-                gauge_id="crystallinity_pet", category="crystallinity", name="PET Trans-Crystalline Fraction (1340 / [1340+1370])",
-                applicable=True, value=trans_frac, unit="%", target_band_cm1="1326-1354 cm^-1", reference_band_cm1="1356-1384 cm^-1",
-                status=st_pet, calibrated=False, diagnostic_code="GAUGE_CRYST_PET",
-                interpretation=f"PET trans-conformer crystalline proxy = {trans_frac:.1f}% (annealed/biaxial PET >65%; amorphous bottle preform <35%).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="crystallinity_pet", category="crystallinity", name="PET Trans-Crystalline Fraction (1340 / [1340+1370])",
+                    applicable=True, value=trans_frac, unit="%", target_band_cm1="1326-1354 cm^-1", reference_band_cm1="1356-1384 cm^-1",
+                    status=st_pet, calibrated=False, diagnostic_code="GAUGE_CRYST_PET",
+                    interpretation=f"PET trans-conformer crystalline proxy = {trans_frac:.1f}% (annealed/biaxial PET >65%; amorphous bottle preform <35%).",
+                ),
+                raw_measurement=f"tỷ lệ dải A1340/(A1340+A1370) = {trans_frac:.1f}%",
             ))
 
     # 6d. Polyamide (PA6 / PA66): alpha-crystalline 1201 / Amide II 1540 cm^-1
@@ -1176,11 +1744,14 @@ def compute_industrial_process_gauges(
         if a_1540 > 1e-6:
             r_pa = a_1201 / a_1540
             st_pa = "HIGH_CRYSTALLINITY" if r_pa >= 0.14 else "NOMINAL"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="crystallinity_pa", category="crystallinity", name="Polyamide alpha-Crystalline Index (A1201 / A1540)",
-                applicable=True, value=r_pa, unit="ratio", target_band_cm1="1188-1214 cm^-1", reference_band_cm1="1510-1575 cm^-1",
-                status=st_pa, calibrated=False, diagnostic_code="GAUGE_CRYST_PA",
-                interpretation=f"PA alpha-phase crystallinity ratio A1201/A1540 = {r_pa:.3f}.",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="crystallinity_pa", category="crystallinity", name="Polyamide alpha-Crystalline Index (A1201 / A1540)",
+                    applicable=True, value=r_pa, unit="ratio", target_band_cm1="1188-1214 cm^-1", reference_band_cm1="1510-1575 cm^-1",
+                    status=st_pa, calibrated=False, diagnostic_code="GAUGE_CRYST_PA",
+                    interpretation=f"PA alpha-phase crystallinity ratio A1201/A1540 = {r_pa:.3f}.",
+                ),
+                raw_measurement=f"tỷ số dải A1201/A1540 = {r_pa:.3f} (1188–1214 / 1510–1575 cm^-1)",
             ))
 
     # 6e. PTFE: crystalline helix 638 vs 625 cm^-1 & amorphous 778 cm^-1
@@ -1191,11 +1762,14 @@ def compute_industrial_process_gauges(
         if a_1150 > 1e-6:
             am_ratio = a_778 / a_1150
             st_ptfe = "LOW_CRYSTALLINITY" if am_ratio >= 0.04 else "HIGH_CRYSTALLINITY"
-            gauges.append(ProcessGaugeReading(
-                gauge_id="crystallinity_ptfe", category="crystallinity", name="PTFE Amorphous Band Ratio (A778 / A1150)",
-                applicable=True, value=am_ratio, unit="ratio", target_band_cm1="765-792 cm^-1", reference_band_cm1="1120-1180 cm^-1",
-                status=st_ptfe, calibrated=False, diagnostic_code="GAUGE_CRYST_PTFE",
-                interpretation=f"PTFE amorphous index A778/A1150 = {am_ratio:.4f} (lower = higher crystallinity; A638={a_638:.3f}).",
+            gauges.append(_apply_validation_guard(
+                ProcessGaugeReading(
+                    gauge_id="crystallinity_ptfe", category="crystallinity", name="PTFE Amorphous Band Ratio (A778 / A1150)",
+                    applicable=True, value=am_ratio, unit="ratio", target_band_cm1="765-792 cm^-1", reference_band_cm1="1120-1180 cm^-1",
+                    status=st_ptfe, calibrated=False, diagnostic_code="GAUGE_CRYST_PTFE",
+                    interpretation=f"PTFE amorphous index A778/A1150 = {am_ratio:.4f} (lower = higher crystallinity; A638={a_638:.3f}).",
+                ),
+                raw_measurement=f"tỷ số dải A778/A1150 = {am_ratio:.4f} (A638 = {a_638:.3f})",
             ))
 
     app = [g for g in gauges if g.applicable]

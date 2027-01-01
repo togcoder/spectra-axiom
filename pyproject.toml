@@ -29,7 +29,7 @@ spectra-axiom = "spectra_axiom.user_references:cli_entry"
 where = ["src"]
 
 [tool.setuptools.package-data]
-spectra_axiom = ["ui/*", "data/*"]
+spectra_axiom = ["ui/*", "data/*", "data/r5_data/*.npz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
