@@ -862,3 +862,47 @@ Total elapsed: 159.9s
    - **Lỗi #1 — Ngưỡng sàn cứng `max(0.80, ...)` cho `min_pearson_r` trong `_calibrate_oof_statistics` (`golden_lot.py`):** Trực tiếp gây ra 43/43 FP trên `holdout_pvc_tape` (`57.3%` FPR) và 11/12 FP trên `holdout_analgesics` (`24.0%` FPR), đẩy MacroFPR từ `~2–4%` tiềm năng lên `15.0%`. Nếu không kẹp sàn `0.80` (như `baseline_corr`), cả hai tập này có FPR `0.0%`.
    - **Lỗi #2 — Độ nhạy phát hiện kém hơn `baseline_pca_t2q` trên phổ vân tay hẹp (`holdout_fresh_meat`: `22.5%` vs `90.0%`; `holdout_fruit_puree`: `48.9%` vs `67.7%`; `holdout_pvc_tape`: `50.3%` vs `64.9%`) và trên `dev_orange_juice` (`6.5%`):** Khi không có đầy đủ dải 400–4000 cm⁻¹ hoặc khi EMSC + giới hạn OOF quá bảo thủ, `golden_lot` đánh mất độ nhạy rõ rệt so với PCA chuẩn `T² + Q`.
    - **Lỗi #3 — `lab_tools_compare` và `lab_tools_subtract` không kiểm soát FPR đa lô (`63%–96%` FPR):** Bản chất so sánh 1-với-1 không học phương sai giữa các lô tốt; chỉ phù hợp như công cụ đối chiếu thủ công 1 cặp phổ, không đạt chuẩn cổng kiểm soát lô tự động (`FPR <= 5.0%`).
+
+---
+
+## 6. Round 6 (Vòng 6, mục 4) — Pre-Inspection Split Lock (10 DEV Materials / 6 Labs + Brand-New Factory-Priority HELD-OUT Slate)
+
+**Base sync commit:** `3a37f8a` (`merge(side/lot): sync round6/base into side/lot for Round 6 track 4`, `237 passed`).
+**Mandatory Round 6 objectives (`bench/ROUND6.md` §4):**
+1. Replace `golden_lot.py` core detector with cross-validated (LOCO/LOO) **PCA $T^2+Q$**; keep `golden_lot.py`'s multi-band change-naming layer (`97%` precision on Round 1 DEV & `96.8%` on Round 1 HELD-OUT) to explain what changed; if new code does not beat plain `baseline_pca_t2q`, adopt plain PCA $T^2+Q$ directly and delete redundant layers rather than stacking more stages.
+2. Remove the hardcoded `0.80` Pearson correlation floor (`min_pearson_r`) that caused 54/62 Round 1 HELD-OUT false alarms (`holdout_pvc_tape` 43/43, `holdout_analgesics` 11/12).
+3. Clearly mark `lab_tools.compare_spectra` and `lab_tools.subtract_reference_spectrum` (API, CLI, GUI/JS, reports) as manual two-spectrum inspection tools only — never emitting a lot pass/fail verdict.
+4. Promote all 6 Round 1 HELD-OUT materials into **Round 6 DEV** (now **10 DEV materials across 6 independent labs**) and lock a **brand-new Round 6 HELD-OUT set** from **at least 4 independent unseen laboratories** (prioritizing factory-relevant materials: plastics, rubber, polyurethane, coatings, adhesives/epoxies, oils/bitumen) **BEFORE inspecting any new HELD-OUT spectra or modifying `src/`**.
+5. Regression gate: run `bench/arena.py identify --engine factory --split dev` BEFORE and AFTER all `src/` changes (`crashes == 0`, zero score drop).
+
+### 6.1 Blocked / Skipped External Hosts (Logged & Bypassed Without Waiting)
+| Host | Observed Issue | Decision |
+|---|---|---|
+| `nist-oar-cache.s3.amazonaws.com` | Blocked / hanging awaiting egress approval during Round 6 scouting | **Skipped permanently**; replaced by open direct `zenodo.org` CC BY 4.0 deposits. |
+| `data.mendeley.com/public-files/...`, `ndownloader.figshare.com` (`s3-eu-west-1.amazonaws.com`), `pureportal.strath.ac.uk` | HTTP 403 to automated HTTP (Round 1) | **Skipped**; zero dependency on blocked hosts. |
+
+### 6.2 Round 6 DEV Set (10 Materials, 6 Independent Labs — Old DEV + Old HELD-OUT)
+1. `dev_olive_oil`, `dev_coffee`, `dev_orange_juice` (`Lab_A_YildizTech_Batayhi2026`, CC BY 4.0)
+2. `dev_asphalt_aging` (`Lab_B_FHWA_TFHRC_Abdollahi2025`, GPL-3.0 download-only)
+3. `dev_fresh_meat`, `dev_fruit_puree` (`Lab_H2_QIB_UK`, CC0-1.0 — promoted from Round 1 HELD-OUT)
+4. `dev_pvc_tape` (`Lab_H4_SHSU_NIJ_Buzzini2026`, CC BY 4.0 — promoted from Round 1 HELD-OUT)
+5. `dev_wood_coatings_alkyd`, `dev_wood_coatings_acrylic` (`Lab_H5_WoodCoatings_Teramoto2026`, CC BY 4.0 — promoted from Round 1 HELD-OUT)
+6. `dev_analgesics` (`Lab_H6_ParaguayOTC_Zenodo20517832`, CC BY 4.0 — promoted from Round 1 HELD-OUT)
+
+### 6.3 Pre-Registered Round 6 HELD-OUT Candidate Slate (LOCKED BEFORE DOWNLOADING OR VIEWING SPECTRA — Factory-Priority, Zero Overlap with 6 DEV Labs or Banned EXAM Labs)
+All candidates are open `CC BY 4.0` deposits hosted directly on `zenodo.org` (`< 30 MB` per file). Schema/header verification (`verify-schema --split holdout`, zero spectral values viewed, zero model calls) will confirm which `>= 4` independent labs meet the `SIDE.md` sample-count gate (`5–20` good training spectra + unseen good controls + real chemical changes):
+
+| Candidate ID | Independent Lab / Institution | DOI / Direct Zenodo File | Licence | Factory Material & Real Change |
+|---|---|---|---|---|
+| `r6_holdout_plastics_ageing` | **Lab R6-1** — NIVA (Norwegian Inst. for Water Research; Binda & Nizzetto) | `10.5281/zenodo.7920327` (`All samples dataset FTIR.xlsx`, 3.48 MB) | `CC BY 4.0` | Plastics (PE/PP/PS/PET etc.): pristine vs UV abiotic & biotic ageing |
+| `r6_holdout_pu_foam` | **Lab R6-2** — Czech Academy of Sciences, Inst. of Macromolecular Chemistry (Sklenickova & Abbrent) | `10.5281/zenodo.23689334` (`001_Raw_Data.zip`, 16.08 MB) | `CC BY 4.0` | Aliphatic polyurethane foams: unaged vs natural degradation |
+| `r6_holdout_rubber_aging` | **Lab R6-3** — Kazimierz Pułaski Univ. Radom / Centre of Polymer Systems (Bakar & Sola-Wdowska) | `10.5281/zenodo.13890906` (`RAW_DATA_Research_paper_2024-Oct04.zip`, 3.25 MB) | `CC BY 4.0` | Rubber nanocomposites: unaged vs combined aging & stress softening |
+| `r6_holdout_ldpe_filler` | **Lab R6-4** — Pamukkale Univ. (Konukman et al.) | `10.5281/zenodo.25221613` (`LDPE_Diatomite_MCC_Data_v1.1.0.zip`, 4.56 MB) | `CC BY 4.0` | Neat LDPE vs 1, 3, 5, 7, 10 wt% diatomite / MCC filler loadings |
+| `r6_holdout_epoxy_additives` | **Lab R6-5** — Poznań Univ. of Technology (Barczewski et al.) | `10.5281/zenodo.25754029` (`FTIR.zip`, 0.61 MB) & `10.5281/zenodo.18945942` (`FTIR_spectra.zip`, `FTIR_CI.zip`, 1.40 MB) | `CC BY 4.0` | Polymer + multifunctional epoxy copolymer (Joncryl ADR-4468) / epoxidized linseed oil / PE composite oxidation |
+| `r6_holdout_oil_paint_uv` | **Lab R6-6** — Kuancai Coatings Study (Wenjia Liu) | `10.5281/zenodo.23971563` (`Kuancai_data.zip`, 29.76 MB) | `CC BY 4.0` | Red-ochre oil-paint coating formulations across UV ageing (108 ATR-FTIR spectra) |
+| `r6_holdout_pmb_tfot` | **Lab R6-7** — Warsaw Univ. of Technology (Farid & Król) | `10.5281/zenodo.10866787` (`OPUS Spectroscopy files.zip`, 0.55 MB) | `CC BY 4.0` | Polymer-modified bitumen `PMB 25/55-60` unaged vs TFOT thermal ageing (1–5 h × 120–200 °C) |
+| `r6_holdout_waterborne_steel` | **Lab R6-8** — Fudan Univ. / Shanghai Hilong (Zhang et al.) | `10.5281/zenodo.24330279` (`waterborne-coating-reproducibility_v1.0.0.zip`, 0.17 MB) | `CC BY 4.0` | Waterborne polyester–acrylic–aminoplast coatings on Q235 steel (39 formulation/bake conditions) |
+| `r6_holdout_tape_hydrolysis` | **Lab R6-9** — Paul Scherrer Institute PSI (Harrison et al.) | `10.5281/zenodo.21478967` (`RepositoryData.zip`, 0.43 MB) | `CC BY 4.0` | Polymer magnetic tape binder hydrolysis degradation (ATR-FTIR) |
+| `r6_holdout_cds_paint` | **Lab R6-10** — CNR-SCITEC / Univ. Perugia (Monico et al.) | `10.5281/zenodo.21652776` (`cadmium yellow paint mock-ups_ER FTIR_VIS spectroscopy data.zip`, 8.98 MB) | `CC BY 4.0` | Oil paint photooxidation (CdS -> CdSO4 + oil binder oxidation, ER-FTIR) |
+| `r6_holdout_soil_plastics` | **Lab R6-11** — Lancaster Univ. (Severe & Quinton) | `10.5281/zenodo.14469240` (`ESR13_32.csv`, 3.92 MB; `ESR13_31.csv`, 0.29 MB) | `CC BY 4.0` | Pristine vs chemically aged PE/PS plastics (FTIR) |
+| `r6_holdout_biobinder_oil` | **Lab R6-12** — Brazil Biobinder Study (Tavares Marinho et al.) | `10.5281/zenodo.24507425` (`Data_Article_Biobinder_2026.zip`, 1.14 MB) | `CC BY 4.0` | Asphalt binders modified with cottonseed oil & RAP |
