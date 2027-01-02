@@ -83,7 +83,7 @@ def test_t1_exact_shift_immunity_trace_detection_and_purity_audit() -> None:
 
     # 1. Clean training lots with small random spectrometer drift (+/- 0.25 cm^-1) and realistic linear/quadratic baseline
     train_specs = []
-    for i in range(10):
+    for i in range(15):
         dx = float(rng.uniform(-0.25, 0.25))
         scale = float(1.0 + rng.normal(0.0, 0.04))
         u = (wn - 2250.0) / 1750.0

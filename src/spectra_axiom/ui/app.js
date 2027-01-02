@@ -295,7 +295,7 @@ function setupGlobalDragAndDrop() {
 /* ==================== BADGES & DISPLAY HELPERS ==================== */
 function badgeClass(level) {
   if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'PASS', 'CLEAN', 'IDENTICAL_MATCH', 'T4_EXACT_SPECIES', 'HIGH'].includes(level)) return 'b-ok';
-  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'NOT_VALIDATED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE', 'MEDIUM'].includes(level)) return 'b-warn';
+  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'NOT_VALIDATED', 'LOT_QC_NOT_VALIDATED', 'INSUFFICIENT_REFERENCE_SPECTRA', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE', 'MEDIUM'].includes(level)) return 'b-warn';
   if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL', 'FAIL', 'T0_ABSTAIN_INSUFFICIENT_EVIDENCE', 'ABSTAIN'].includes(level)) return 'b-alert';
   if (['DUAL_CRYSTAL_DEPTH_PROFILE', 'T1_DE_NOVO_STRUCTURAL_SKETCH', 'T3_COMPOSITE_BLEND'].includes(level)) return 'b-lab';
   return 'b-info';
@@ -557,6 +557,17 @@ function renderItem(item) {
       <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, Math.max(0, cp))}%; background:${col};"></div></div>${warnLine}</div>`;
   } else {
     cureWrap.style.display = 'none';
+  }
+
+  const glWrap = document.getElementById('goldenLotWrap');
+  if (glWrap) {
+    if (item.golden_lot) {
+      glWrap.style.display = 'block';
+      renderGoldenLotCard(item.golden_lot, glWrap);
+    } else {
+      glWrap.style.display = 'none';
+      glWrap.innerHTML = '';
+    }
   }
 
   document.getElementById('quickKpis').innerHTML = `
@@ -1028,6 +1039,75 @@ function renderFolderSearchResult(data) {
     <td class="mono">${h.optimal_shift_cm1 >= 0 ? '+' : ''}${escHtml(h.optimal_shift_cm1)}</td>
     <td class="muted mono">${escHtml(h.modality)}</td>
   </tr>`).join('') || '<tr><td colspan="9" class="muted">—</td></tr>';
+}
+
+function renderGoldenLotCard(glPayload, containerEl) {
+  if (!containerEl || !glPayload) return;
+  const gl = glPayload.golden_lot || glPayload;
+  const dec = (gl.decisions && gl.decisions.length) ? gl.decisions[0] : gl;
+  const verdict = String(dec.verdict || 'INSUFFICIENT_REFERENCE_SPECTRA');
+  const nRef = dec.n_reference_spectra ?? gl.n_train ?? 0;
+  const minRef = dec.min_reference_spectra ?? gl.min_reference_spectra ?? 15;
+  const needMore = Number(dec.additional_spectra_needed ?? gl.additional_spectra_needed ?? Math.max(0, minRef - nRef));
+  const issued = dec.lot_verdict_issued !== false && verdict !== 'INSUFFICIENT_REFERENCE_SPECTRA';
+  const warnTxt = (currentLang === 'vi'
+    ? (dec.validation_warning_vi || gl.validation_warning_vi)
+    : (dec.validation_warning_en || gl.validation_warning_en || dec.validation_warning_vi || gl.validation_warning_vi))
+    || 'Chưa kiểm chứng — kết luận kiểm lô đầu vào chỉ để tham khảo.';
+  const sumTxt = (currentLang === 'vi'
+    ? (dec.summary_vi || '')
+    : (dec.summary_en || dec.summary_vi || ''));
+
+  const statusHtml = !issued
+    ? `<span class="badge b-warn">INSUFFICIENT_REFERENCE_SPECTRA</span> <span class="badge b-warn">NOT_VALIDATED · Chưa kiểm chứng</span>`
+    : `<span class="badge ${badgeClass(verdict)}">${escHtml(verdict)}</span> <span class="badge b-warn">NOT_VALIDATED · Chưa kiểm chứng</span>`;
+
+  const bodyHtml = !issued
+    ? `<div class="callout warn" style="margin-top:8px;"><strong>Chưa đủ phổ chuẩn (${escHtml(nRef)}/${escHtml(minRef)}) — KHÔNG kết luận ĐẠT hay KHÔNG ĐẠT.</strong> Cần đo thêm <strong>${escHtml(needMore)}</strong> phổ chuẩn nữa.</div>`
+    : `<div class="kpi-grid" style="margin-top:8px;">
+        <div class="kpi"><div class="k-lbl">Ref Spectra</div><div class="k-val">${escHtml(nRef)} / ${escHtml(minRef)}</div><div class="k-sub">NOT_VALIDATED</div></div>
+        <div class="kpi"><div class="k-lbl">Hotelling T²</div><div class="k-val">${Number(dec.hotelling_t2 || 0).toFixed(2)}</div><div class="k-sub">limit ${Number(dec.t2_limit || 0).toFixed(2)}</div></div>
+        <div class="kpi"><div class="k-lbl">Q Residual</div><div class="k-val">${Number(dec.q_residual || 0).toFixed(4)}</div><div class="k-sub">limit ${Number(dec.q_limit || 0).toFixed(4)}</div></div>
+        <div class="kpi"><div class="k-lbl">Max GLRT-Z</div><div class="k-val">${Number(dec.max_glrt_z || 0).toFixed(2)}</div><div class="k-sub">r = ${Number(dec.pearson_r || 0).toFixed(4)}</div></div>
+      </div>`;
+
+  containerEl.innerHTML = `
+    <div class="card-hdr" style="margin-bottom:6px;">
+      <h3 class="card-title">${escHtml(gt('glTitle'))}</h3>
+      <div>${statusHtml}</div>
+    </div>
+    <div class="callout warn" style="font-weight:600;"><strong>[NOT_VALIDATED · Chưa kiểm chứng]</strong> ${escHtml(warnTxt)}</div>
+    ${bodyHtml}
+    ${sumTxt ? `<div class="muted" style="margin-top:6px;">${escHtml(sumTxt)}</div>` : ''}
+  `;
+}
+
+async function runFolderGoldenLot() {
+  if (!fldState.fileQ) return;
+  const folderPath = document.getElementById('folderPathInput').value.trim();
+  if (!folderPath) { alert('Folder path required.'); return; }
+  document.getElementById('folderStatus').textContent = 'Running Golden-Lot screening (NOT_VALIDATED)...';
+  const resp = await apiFetch('/api/v1/golden_lot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      reference_dir: folderPath,
+      test_sample: fldState.fileQ,
+      lang: currentLang,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    document.getElementById('folderStatus').textContent = 'Error: ' + (data.error || 'Golden-Lot failed');
+    alert(data.error || 'Golden-Lot screening error');
+    return;
+  }
+  const panel = document.getElementById('folderGoldenLotPanel');
+  panel.style.display = 'block';
+  renderGoldenLotCard(data, panel);
+  const gl = data.golden_lot || {};
+  document.getElementById('folderStatus').textContent =
+    `Golden-Lot [NOT_VALIDATED · Chưa kiểm chứng]: n_ref=${gl.n_train ?? 0}/${gl.min_reference_spectra ?? 15} (need_more=${gl.additional_spectra_needed ?? 0}).`;
 }
 
 async function runFolderAudit() {
@@ -1679,7 +1759,7 @@ function bindAllInputs() {
   bindSingle('subFileB', 'subDropB', 'subLabelB', o => { subState.fileB = o; document.getElementById('btnRunSub').disabled = !(subState.fileA && subState.fileB); });
   bindSingle('cmpFileA', 'cmpDropA', 'cmpLabelA', o => { cmpState.fileA = o; document.getElementById('btnRunCmp').disabled = !(cmpState.fileA && cmpState.fileB); });
   bindSingle('cmpFileB', 'cmpDropB', 'cmpLabelB', o => { cmpState.fileB = o; document.getElementById('btnRunCmp').disabled = !(cmpState.fileA && cmpState.fileB); });
-  bindSingle('fldFileQ', 'fldDropQ', 'fldLabelQ', o => { fldState.fileQ = o; document.getElementById('btnRunFolder').disabled = false; });
+  bindSingle('fldFileQ', 'fldDropQ', 'fldLabelQ', o => { fldState.fileQ = o; document.getElementById('btnRunFolder').disabled = false; const glBtn = document.getElementById('btnGoldenLotFolder'); if (glBtn) glBtn.disabled = false; });
   bindSingle('kkFile', 'kkDrop', 'kkLabel', o => { kkState.file = o; document.getElementById('btnRunKK').disabled = false; });
   bindSingle('frontierFile', 'phyOptDrop', 'phyOptLabel', o => { phyState.optFile = o; });
 

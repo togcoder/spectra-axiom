@@ -695,6 +695,10 @@ def create_server(
                                 "over_subtraction_warning": bool(sub_rep.over_subtraction_warning),
                                 "residual_snr": round(float(sub_rep.residual_snr), 2),
                                 "summary_vi": sub_rep.summary_vi,
+                                "manual_comparison_only": bool(sub_rep.manual_comparison_only),
+                                "lot_qc_applicable": bool(sub_rep.lot_qc_applicable),
+                                "scope_notice_vi": sub_rep.scope_notice_vi,
+                                "scope_notice_en": sub_rep.scope_notice_en,
                                 "top_residual_peaks_cm1": sub_rep.top_residual_peaks_cm1,
                             },
                             "residual_analysis": env,
@@ -999,18 +1003,34 @@ def create_server(
                     req = json.loads(raw.decode("utf-8"))
                     ref_dir = _validate_path(str(req.get("reference_dir", "")).strip())
                     test_fps = [_validate_path(str(p)) for p in (req.get("test_file_paths") or [])]
+                    test_specs = []
+                    if req.get("test_sample"):
+                        t_name, t_sp = _load_b64_spectrum(req["test_sample"], modality=str(req.get("modality", "auto")))
+                        test_specs.append((t_name, t_sp))
+                    for ts_obj in (req.get("test_samples") or []):
+                        t_name, t_sp = _load_b64_spectrum(ts_obj, modality=str(req.get("modality", "auto")))
+                        test_specs.append((t_name, t_sp))
+                    min_ref_req = req.get("min_reference_spectra", None)
                     gl = evaluate_folder_golden_lot(
                         ref_dir,
                         material_name=str(req.get("material_name", ref_dir.name)),
                         test_files=test_fps if test_fps else None,
+                        test_spectra=test_specs if test_specs else None,
                         lang=normalize_lang(req.get("lang", "vi")),
                         use_irls_emsc=bool(req.get("use_irls_emsc", False)),
+                        min_reference_spectra=int(min_ref_req) if min_ref_req is not None else None,
                     )
                     self._send_json(
                         200,
                         {
                             "schema_version": SCHEMA_VERSION,
                             "engine_version": ENGINE_VERSION,
+                            "validation_status": gl["validation_status"],
+                            "validation_warning_vi": gl["validation_warning_vi"],
+                            "validation_warning_en": gl["validation_warning_en"],
+                            "min_reference_spectra": gl["min_reference_spectra"],
+                            "additional_spectra_needed": gl["additional_spectra_needed"],
+                            "has_sufficient_references": gl["has_sufficient_references"],
                             "golden_lot": gl,
                         },
                     )

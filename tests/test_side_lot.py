@@ -234,8 +234,8 @@ def test_r6_no_080_correlation_floor_on_broad_authentic_lot_dispersion() -> None
     """Authentic multi-lot material spanning legitimate 2-component filler/matrix variance (r ~ 0.65-0.78)
     MUST NOT trigger QC_CORRELATION_FAIL under the removed 0.80 floor, while true foreign chemistry fails."""
     train_specs = []
-    # 12 IID authentic lots spanning a broad legitimate plasticizer/filler ratio along 1 PC
-    for i, frac in enumerate(np.linspace(0.02, 0.98, 12)):
+    # 15 IID authentic lots (>= MIN_REFERENCE_SPECTRA=15) spanning a broad legitimate plasticizer/filler ratio along 1 PC
+    for i, frac in enumerate(np.linspace(0.02, 0.98, 15)):
         train_specs.append(
             _make_spectrum(
                 [
@@ -387,3 +387,287 @@ def test_exp4_lab_tools_multiband_abstention_and_dilution_guard() -> None:
     _, sub_rep = subtract_reference_spectrum(sp_a, sp_b)
     assert sub_rep.residual_detected is True
     assert any("Cellulose" in p["hint_vi"] or "O–H" in p["hint_vi"] for p in sub_rep.top_residual_peaks_cm1)
+
+
+# ---------------------------------------------------------------------------
+# Round 7: Minimum Reference Count (N_min = 15), Unverified Caveat Everywhere,
+# MultiSubtractionReport Manual-Only Fields, and 4-Lang UI Label Cleanup
+# ---------------------------------------------------------------------------
+
+
+def test_r7_min_reference_spectra_refusal_and_exact_shortfall(tmp_path) -> None:
+    """Below MIN_REFERENCE_SPECTRA=15, golden_lot and folder helper MUST NOT emit PASS/WARNING/FAIL,
+    and MUST state exact additional_spectra_needed plus NOT_VALIDATED / Chưa kiểm chứng."""
+    from spectra_axiom.golden_lot import (
+        LOT_QC_UNVERIFIED_PREFIX,
+        LOT_QC_VALIDATION_STATUS,
+        MIN_REFERENCE_SPECTRA,
+        build_golden_lot_envelope,
+    )
+    from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+
+    assert MIN_REFERENCE_SPECTRA == 15
+    base = [(2920.0, 0.90, 26.0), (2850.0, 0.65, 22.0), (1465.0, 0.45, 18.0), (720.0, 0.28, 14.0)]
+    specs_16 = [
+        _make_spectrum(base, noise_sigma=0.002, scale=0.96 + 0.005 * i, seed=2000 + i, name=f"ref_{i}.0")
+        for i in range(16)
+    ]
+    probe_ok = _make_spectrum(base, noise_sigma=0.002, seed=2100, name="probe_ok.0")
+    probe_bad = _make_spectrum(
+        base + [(1260.0, 0.30, 14.0), (1085.0, 0.35, 32.0), (800.0, 0.25, 20.0)],
+        noise_sigma=0.002,
+        seed=2101,
+        name="probe_bad.0",
+    )
+
+    # Check direct envelope refusal for n = 3, 5, 10, 14
+    for n_ref in (3, 5, 10, 14):
+        env = build_golden_lot_envelope(specs_16[:n_ref], envelope_id=f"pe_{n_ref}", material_name="PE_Ref")
+        assert env.min_reference_spectra == 15
+        assert env.has_sufficient_references is False
+        assert env.additional_spectra_needed == 15 - n_ref
+        assert env.validation_status == LOT_QC_VALIDATION_STATUS == "NOT_VALIDATED"
+
+        for sp in (probe_ok, probe_bad):
+            dec = env.evaluate(sp, sample_name=sp.metadata["file"])
+            assert dec.verdict == "INSUFFICIENT_REFERENCE_SPECTRA"
+            assert dec.verdict not in ("PASS", "WARNING", "FAIL_OUT_OF_SPEC")
+            assert dec.lot_verdict_issued is False
+            assert dec.n_reference_spectra == n_ref
+            assert dec.min_reference_spectra == 15
+            assert dec.additional_spectra_needed == 15 - n_ref
+            assert dec.validation_status == "NOT_VALIDATED"
+            assert "QC_INSUFFICIENT_REFERENCE_SPECTRA" in dec.diagnostic_codes
+            assert "LOT_QC_NOT_VALIDATED" in dec.diagnostic_codes
+            assert f"thêm ít nhất {15 - n_ref}" in dec.summary_vi
+            assert LOT_QC_UNVERIFIED_PREFIX in dec.summary_vi
+            assert f"{15 - n_ref} more" in dec.summary_en
+            assert "NOT VALIDATED" in dec.summary_en
+
+    # Check folder helper for n = 1, 2, 5 (below 3 must NOT crash; all < 15 must refuse)
+    def _write_csv(path, sp):
+        path.write_text(
+            "wn,abs\n" + "\n".join(f"{w:.1f},{v:.5f}" for w, v in zip(sp.wavenumbers, sp.corrected)),
+            encoding="utf-8",
+        )
+
+    probe_csv = tmp_path / "probe_bad.csv"
+    _write_csv(probe_csv, probe_bad)
+
+    for n_ref in (1, 2, 5):
+        ref_dir = tmp_path / f"refs_{n_ref}"
+        ref_dir.mkdir()
+        for i in range(n_ref):
+            _write_csv(ref_dir / f"r_{i}.csv", specs_16[i])
+        res = evaluate_folder_golden_lot(ref_dir, material_name="PE_Lot", test_files=[probe_csv], lang="vi")
+        assert res["n_train"] == n_ref
+        assert res["min_reference_spectra"] == 15
+        assert res["additional_spectra_needed"] == 15 - n_ref
+        assert res["has_sufficient_references"] is False
+        assert res["validation_status"] == "NOT_VALIDATED"
+        assert LOT_QC_UNVERIFIED_PREFIX in res["validation_warning_vi"]
+        d0 = res["decisions"][0]
+        assert d0["verdict"] == "INSUFFICIENT_REFERENCE_SPECTRA"
+        assert d0["lot_verdict_issued"] is False
+        assert d0["additional_spectra_needed"] == 15 - n_ref
+        assert f"thêm ít nhất {15 - n_ref}" in d0["summary_vi"]
+
+    # At n = 15: verdict is issued AND carries NOT_VALIDATED / Chưa kiểm chứng
+    env15 = build_golden_lot_envelope(specs_16[:15], envelope_id="pe_15", material_name="PE_Ref")
+    assert env15.has_sufficient_references is True
+    assert env15.additional_spectra_needed == 0
+    dec_ok = env15.evaluate(probe_ok, sample_name="probe_ok.0")
+    dec_bad = env15.evaluate(probe_bad, sample_name="probe_bad.0")
+    assert dec_ok.lot_verdict_issued is True
+    assert dec_ok.verdict in ("PASS", "WARNING")
+    assert dec_bad.lot_verdict_issued is True
+    assert dec_bad.verdict == "FAIL_OUT_OF_SPEC"
+    for d in (dec_ok, dec_bad):
+        assert d.validation_status == "NOT_VALIDATED"
+        assert "LOT_QC_NOT_VALIDATED" in d.diagnostic_codes
+        assert LOT_QC_UNVERIFIED_PREFIX in d.summary_vi
+        assert "NOT VALIDATED" in d.summary_en
+
+
+def test_r7_unverified_caveat_across_cli_api_mcp_provenance_8d_and_ui(tmp_path) -> None:
+    """Every lot surface (CLI, REST API, MCP, Plant Provenance, 8D HTML, Web UI) must carry
+    NOT_VALIDATED / Chưa kiểm chứng and surface exact shortfall below 15 reference spectra."""
+    import base64
+    import json
+    import threading
+    import urllib.request
+    from pathlib import Path
+
+    from spectra_axiom.agent_protocol import handle_mcp_message
+    from spectra_axiom.cli import _format_golden_lot_cli
+    from spectra_axiom.diagnostic_codes import render_diagnostic, verify_4lang_completeness
+    from spectra_axiom.gui_app import create_server
+    from spectra_axiom.lab_tools import evaluate_folder_golden_lot
+    from spectra_axiom.plant_provenance import evaluate_plant_provenance
+
+    assert verify_4lang_completeness() == {}
+    assert "Chưa kiểm chứng" in render_diagnostic("LOT_QC_NOT_VALIDATED", "vi")
+    assert "NOT VALIDATED" in render_diagnostic("LOT_QC_NOT_VALIDATED", "en")
+
+    base = [(2920.0, 0.90, 26.0), (2850.0, 0.65, 22.0), (1465.0, 0.45, 18.0), (720.0, 0.28, 14.0)]
+
+    def _write_csv(path, sp):
+        path.write_text(
+            "wn,abs\n" + "\n".join(f"{w:.1f},{v:.5f}" for w, v in zip(sp.wavenumbers, sp.corrected)),
+            encoding="utf-8",
+        )
+
+    ref_dir_small = tmp_path / "refs_6"
+    ref_dir_small.mkdir()
+    for i in range(6):
+        _write_csv(ref_dir_small / f"r_{i}.csv", _make_spectrum(base, noise_sigma=0.002, seed=3000 + i))
+
+    ref_dir_full = tmp_path / "refs_15"
+    ref_dir_full.mkdir()
+    for i in range(15):
+        _write_csv(ref_dir_full / f"r_{i}.csv", _make_spectrum(base, noise_sigma=0.002, seed=3100 + i))
+
+    test_csv = tmp_path / "test_lot.csv"
+    _write_csv(test_csv, _make_spectrum(base, noise_sigma=0.002, seed=3200))
+
+    # 1. CLI formatter (small < 15 and full >= 15)
+    gl_small = evaluate_folder_golden_lot(ref_dir_small, material_name="PE", test_files=[test_csv])
+    cli_small = _format_golden_lot_cli(gl_small, ref_dir=str(ref_dir_small), lang="vi")
+    assert "NOT_VALIDATED" in cli_small and "Chưa kiểm chứng" in cli_small
+    assert "INSUFFICIENT_REFERENCE_SPECTRA" in cli_small
+    assert "thêm 9" in cli_small
+
+    gl_full = evaluate_folder_golden_lot(ref_dir_full, material_name="PE", test_files=[test_csv])
+    cli_full = _format_golden_lot_cli(gl_full, ref_dir=str(ref_dir_full), lang="vi")
+    assert "NOT_VALIDATED" in cli_full and "Chưa kiểm chứng" in cli_full
+    assert gl_full["decisions"][0]["verdict"] in cli_full
+
+    # 2. MCP evaluate_golden_lot_qc
+    mcp_resp = handle_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_golden_lot_qc",
+                "arguments": {"reference_dir": str(ref_dir_small), "test_file_path": str(test_csv)},
+            },
+        }
+    )
+    mcp_data = json.loads(mcp_resp["result"]["content"][0]["text"])
+    assert mcp_data["validation_status"] == "NOT_VALIDATED"
+    assert "Chưa kiểm chứng" in mcp_data["validation_warning_vi"]
+    assert mcp_data["additional_spectra_needed"] == 9
+    assert mcp_data["golden_lot"]["decisions"][0]["verdict"] == "INSUFFICIENT_REFERENCE_SPECTRA"
+
+    # 3. REST API POST /api/v1/golden_lot (both test_file_paths and browser test_sample)
+    server = create_server(host="127.0.0.1", port=0, allowed_root=tmp_path)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = server.server_address[1]
+        b64 = base64.b64encode(test_csv.read_bytes()).decode("ascii")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/golden_lot",
+            data=json.dumps(
+                {
+                    "reference_dir": str(ref_dir_small),
+                    "test_sample": {"filename": "test_lot.csv", "content_b64": b64},
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            api_data = json.loads(r.read().decode("utf-8"))
+        assert api_data["validation_status"] == "NOT_VALIDATED"
+        assert "Chưa kiểm chứng" in api_data["validation_warning_vi"]
+        assert api_data["additional_spectra_needed"] == 9
+        assert api_data["golden_lot"]["decisions"][0]["verdict"] == "INSUFFICIENT_REFERENCE_SPECTRA"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # 4. Plant Provenance Section A tags Golden-Lot as NOT_VALIDATED · Chưa kiểm chứng
+    prov_small = evaluate_plant_provenance(
+        verified_species_or_family="PE_HDPE",
+        golden_lot_result=gl_small["decisions"][0],
+        lang="vi",
+    )
+    assert any("NOT_VALIDATED" in str(s) and "Chưa kiểm chứng" in str(s) and "9" in str(s) for s in prov_small.section_a_verified_evidence)
+
+    prov_full = evaluate_plant_provenance(
+        verified_species_or_family="PE_HDPE",
+        golden_lot_result=gl_full["decisions"][0],
+        lang="vi",
+    )
+    assert any("NOT_VALIDATED" in str(s) and "Chưa kiểm chứng" in str(s) for s in prov_full.section_a_verified_evidence)
+
+    # 5. 8D HTML Report (both mode="golden_lot" and embedded in mode="single")
+    html_gl_small = generate_8d_report_html(mode="golden_lot", payload=gl_small, lang="vi")
+    assert "NOT_VALIDATED" in html_gl_small and "Chưa kiểm chứng" in html_gl_small
+    assert "INSUFFICIENT_REFERENCE_SPECTRA" in html_gl_small and "9" in html_gl_small
+
+    html_gl_full = generate_8d_report_html(mode="golden_lot", payload=gl_full, lang="vi")
+    assert "NOT_VALIDATED" in html_gl_full and "Chưa kiểm chứng" in html_gl_full
+
+    # 6. Web UI static contract (i18n.js 4-lang cleanup + app.js / index.html)
+    repo_root = Path(__file__).resolve().parents[1]
+    ui_i18n = (repo_root / "src" / "spectra_axiom" / "ui" / "i18n.js").read_text(encoding="utf-8")
+    for forbidden_ui in (
+        "So sánh Lô A vs B",
+        "Kiểm toán Trôi lô",
+        "Lô kiểm tra",
+        "trước khi chốt lô",
+        "Lot Comparison A vs B",
+        "Batch-Drift Audit",
+        "Test Lot / Ge Surface",
+        "Golden Ref / Diamond Bulk",
+        "before releasing lot",
+        "ロット比較 A vs B",
+        "検査ロット / Ge 表面",
+        "ロット判定してください",
+        "批次对比 A vs B",
+        "待检批次 / Ge 表层",
+        "黄金标准 / Diamond 深层",
+    ):
+        assert forbidden_ui not in ui_i18n, f"Stale lot label remained in ui/i18n.js: {forbidden_ui}"
+
+    ui_app = (repo_root / "src" / "spectra_axiom" / "ui" / "app.js").read_text(encoding="utf-8")
+    assert "INSUFFICIENT_REFERENCE_SPECTRA" in ui_app
+    assert "NOT_VALIDATED · Chưa kiểm chứng" in ui_app
+    assert "renderGoldenLotCard" in ui_app
+    assert "runFolderGoldenLot" in ui_app
+
+
+def test_r7_multi_subtraction_report_manual_only_and_no_duplicate_fields() -> None:
+    """MultiSubtractionReport must carry all 4 manual-only fields and SubtractionReport must have no duplicate declarations."""
+    import ast
+    from pathlib import Path
+
+    from spectra_axiom.lab_tools import subtract_multiple_references
+
+    base = [(2920.0, 0.85, 26.0), (2850.0, 0.60, 22.0), (1465.0, 0.40, 18.0)]
+    ref1 = _make_spectrum(base, noise_sigma=0.001, seed=4001, name="ref1.0")
+    ref2 = _make_spectrum([(1738.0, 0.75, 24.0), (1165.0, 0.55, 28.0)], noise_sigma=0.001, seed=4002, name="ref2.0")
+    mix = _make_spectrum(base + [(1738.0, 0.55, 24.0), (1165.0, 0.40, 28.0), (1260.0, 0.25, 16.0)], noise_sigma=0.001, seed=4003, name="mix.0")
+
+    for refs in ([ref1], [ref1, ref2]):
+        _, mrep = subtract_multiple_references(mix, refs)
+        assert mrep.manual_comparison_only is True
+        assert mrep.lot_qc_applicable is False
+        assert "KHÔNG dùng để kết luận lô" in mrep.scope_notice_vi
+        assert "NOT a lot pass/fail verdict" in mrep.scope_notice_en
+        assert "không dùng để kết luận lô" in mrep.summary_vi.lower()
+
+    # AST check: zero duplicate dataclass field annotations in SubtractionReport or MultiSubtractionReport
+    lt_path = Path(__file__).resolve().parents[1] / "src" / "spectra_axiom" / "lab_tools.py"
+    tree = ast.parse(lt_path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name in ("SubtractionReport", "MultiSubtractionReport"):
+            fields = [
+                stmt.target.id
+                for stmt in node.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            ]
+            assert len(fields) == len(set(fields)), f"Duplicate field declarations in {node.name}: {fields}"

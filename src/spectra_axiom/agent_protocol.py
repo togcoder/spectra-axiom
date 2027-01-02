@@ -550,14 +550,15 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "evaluate_golden_lot_qc",
-        "description": "v4.0 Golden-Lot incoming QC envelope (ExactShift-EMSC + Hotelling T2 + Q + Signed GLRT) with optional Huber-IRLS EMSC for multi-supplier cross-lab drift.",
+        "description": "v4.0 Golden-Lot incoming QC envelope (CV-PCA T2 + Q + Signed GLRT) [NOT_VALIDATED / Chưa kiểm chứng — reference-only screening]. Requires >= 15 OK reference spectra before issuing PASS/WARNING/FAIL; below 15 returns INSUFFICIENT_REFERENCE_SPECTRA with exact additional_spectra_needed.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "reference_dir": {"type": "string", "description": "Folder containing >= 3 OK reference spectra."},
+                "reference_dir": {"type": "string", "description": "Folder containing OK reference spectra (>= 15 required before issuing PASS/FAIL; below 15 refuses verdict and reports additional_spectra_needed)."},
                 "test_file_path": {"type": "string", "description": "Suspect lot spectrum to screen."},
                 "material_name": {"type": "string", "default": "Golden_Lot"},
                 "use_irls_emsc": {"type": "boolean", "default": False},
+                "min_reference_spectra": {"type": "integer", "default": 15, "description": "Minimum reference spectra required before issuing PASS/FAIL (default: 15)."},
                 "lang": {"type": "string", "default": "vi"},
             },
             "required": ["reference_dir", "test_file_path"],
@@ -803,16 +804,24 @@ def _execute_mcp_tool(
     if tool_name == "evaluate_golden_lot_qc":
         from spectra_axiom.lab_tools import evaluate_folder_golden_lot
 
+        min_ref_arg = arguments.get("min_reference_spectra", None)
         gl = evaluate_folder_golden_lot(
             Path(arguments["reference_dir"]),
             material_name=str(arguments.get("material_name", "Golden_Lot")),
             test_files=[Path(arguments["test_file_path"])],
             lang=str(arguments.get("lang", "vi")),
             use_irls_emsc=bool(arguments.get("use_irls_emsc", False)),
+            min_reference_spectra=int(min_ref_arg) if min_ref_arg is not None else None,
         )
         return {
             "schema_version": SCHEMA_VERSION,
             "engine_version": ENGINE_VERSION,
+            "validation_status": gl["validation_status"],
+            "validation_warning_vi": gl["validation_warning_vi"],
+            "validation_warning_en": gl["validation_warning_en"],
+            "min_reference_spectra": gl["min_reference_spectra"],
+            "additional_spectra_needed": gl["additional_spectra_needed"],
+            "has_sufficient_references": gl["has_sufficient_references"],
             "golden_lot": gl,
         }
     if tool_name == "compute_process_gauges":

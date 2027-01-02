@@ -191,7 +191,7 @@ def test_v40_t16_golden_lot_ols_and_irls_emsc(tmp_path: Path) -> None:
     base_peaks = [(2918, 0.90, 22), (2850, 0.72, 18), (1468, 0.52, 16), (720, 0.32, 14)]
     refs = [
         _make_lorentz_spec(base_peaks, noise=0.004, seed=4100 + i, name=f"ref_{i}")
-        for i in range(6)
+        for i in range(15)
     ]
     sp_ok = _make_lorentz_spec(base_peaks, noise=0.004, seed=4120, name="lot_ok")
     sp_spiked = _make_lorentz_spec(

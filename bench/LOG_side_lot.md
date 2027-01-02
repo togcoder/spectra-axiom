@@ -1575,3 +1575,96 @@ baseline_pca_t2q     |  100.0% | AA
 ## KẾT LUẬN CUỐI CÙNG
 
 **CHƯA ĐẠT, hiện HELD-OUT `golden_lot` có MacroFPR = `17.0%` / MicroFPR = `16.1%` (`10/62`), MacroCatch = `34.0%` / MicroCatch = `39.3%` (`68/173`), Change-Naming Precision = `73.3%` (`33/45` đúng, `23` abstained); DEV `golden_lot` có MacroCatch = `64.1%` / MicroCatch = `56.6%` (`1248/2204`); đồng thời `ui/i18n.js` vẫn giữ nhãn "So sánh Lô / Kiểm toán Trôi lô / Lot Comparison / Batch-Drift Audit" và `MultiSubtractionReport` thiếu 4 trường manual-only do khai báo trùng trong `SubtractionReport`; cần Unseen-Good FPR `<= 5.0%` (Macro & Micro), Real-Change Catch `>= 80.0%` (Macro & Micro), Change-Naming Precision `>= 90.0%`, cải thiện rõ rệt so với `baseline_pca_t2q` ở chế độ FPR kiểm soát, và hoàn thiện đầy đủ hợp đồng manual-only 1-với-1 trên toàn bộ giao diện & dataclass.**
+---
+
+# VÒNG 7 — ĐÓNG ĐỀ TÀI KIỂM LÔ (`round7/lot`, phân nhánh từ `round7/base` `7d4497b`)
+
+> **Trạng thái hiện tại:** Đã hoàn tất 4 hạng mục kỹ thuật theo `bench/ROUND7.md` mục 2 trên nhánh `round7/lot` (chưa ghi "đạt" — chờ agent **KIỂM TRA** độc lập clone mới xác minh và kết luận). Không tìm thuật toán mới; không tải thêm dữ liệu; không đụng tệp khóa; không chạy split `exam` hay `kit`.
+
+## 1. Ghép `side/lot` lên `round7/base` (`4398ebd`)
+
+- Phân nhánh `round7/lot` từ `origin/round7/base` (`7d4497b604ba2b1821668adedceca9f6c31b9911`) và ghép `origin/side/lot` (`91532990935e9958116924630e8f2508ce0435a8`).
+- Giải quyết xung đột tại `src/spectra_axiom/lab_tools.py` và bảo toàn 100% cảnh báo `Chưa kiểm chứng` / `NOT_VALIDATED` của `side/gauges` (bao gồm `tests/test_side_gauges.py` và toàn bộ nhãn UI cho chỉ số công nghiệp).
+
+## 2. Đường cong cỡ mẫu DEV (`N_ref = 5, 8, 10, 15, 20, 30`) và ngưỡng tối thiểu `MIN_REFERENCE_SPECTRA = 15`
+
+Đo bằng `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -u bench/side_lot.py sample-curve --split dev --sizes 5 8 10 15 20 30` với chọn mẫu huấn luyện phân tầng theo nhóm (`_stratified_train_select`), hoàn toàn tách rời `sample_id` và `group_id` so với tập kiểm tra `unseen_good` trên từng fold.
+
+### 2.1. Nhóm khớp toàn bộ 6 mốc cỡ mẫu (8 vật liệu DEV, 5 phòng thí nghiệm; `n_unseen_good = 974`, `n_changed = 1.884`)
+
+| N_ref (phổ chuẩn) | golden_lot MacroFPR (%) | golden_lot MicroFPR (FP/n_good) | golden_lot MacroCatch (%) | golden_lot MicroCatch (TP/n_changed) | PCA T²+Q MacroFPR (%) | PCA T²+Q MicroFPR (FP/n_good) | PCA T²+Q MacroCatch (%) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 5.5% | 3.5% (34/974) | 28.0% | 24.5% (461/1884) | 69.7% | 64.7% (630/974) | 90.7% |
+| 8 | 5.1% | 4.4% (43/974) | 42.1% | 34.0% (640/1884) | 35.9% | 31.9% (311/974) | 79.6% |
+| 10 | 6.5% | 6.3% (61/974) | 45.4% | 35.6% (670/1884) | 31.6% | 27.2% (265/974) | 77.7% |
+| 15 | 4.7% | 3.8% (37/974) | 52.7% | 46.8% (882/1884) | 18.9% | 17.6% (171/974) | 75.9% |
+| 20 | 8.3% | 7.2% (70/974) | 53.0% | 45.7% (861/1884) | 18.9% | 15.8% (154/974) | 72.9% |
+| 30 | 9.5% | 6.8% (66/974) | 51.8% | 43.3% (816/1884) | 19.1% | 15.4% (150/974) | 71.7% |
+
+### 2.2. Toàn bộ vật liệu DEV đủ nguồn tại từng mốc `N_ref`
+
+| N_ref (phổ chuẩn) | Số vật liệu (Số lab) | golden_lot MacroFPR (%) | golden_lot MicroFPR (FP/n_good) | golden_lot MacroCatch (%) | golden_lot MicroCatch (TP/n_changed) | PCA T²+Q MacroFPR (%) | PCA T²+Q MacroCatch (%) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 10 (6) | 4.4% | 3.4% (34/1014) | 42.4% | 35.4% (781/2204) | 65.8% | 92.6% |
+| 8 | 10 (6) | 4.0% | 4.2% (43/1014) | 53.7% | 43.6% (960/2204) | 28.7% | 83.7% |
+| 10 | 10 (6) | 5.2% | 6.0% (61/1014) | 56.3% | 44.9% (990/2204) | 25.3% | 82.2% |
+| 15 | 8 (5) | 4.7% | 3.8% (37/974) | 52.7% | 46.8% (882/1884) | 18.9% | 75.9% |
+| 20 | 8 (5) | 8.3% | 7.2% (70/974) | 53.0% | 45.7% (861/1884) | 18.9% | 72.9% |
+| 30 | 8 (5) | 9.5% | 6.8% (66/974) | 51.8% | 43.3% (816/1884) | 19.1% | 71.7% |
+
+*(Lưu ý: `dev_wood_coatings_acrylic` và `dev_wood_coatings_alkyd` chỉ có 10 phổ tốt độc lập khác nhóm mỗi fold nên chỉ góp mặt ở `N = 5, 8, 10`.)*
+
+### 2.3. Chi tiết từng vật liệu DEV (`golden_lot` FPR / Catch)
+
+| Vật liệu DEV | Phòng thí nghiệm | N=5 (FPR/Catch) | N=8 (FPR/Catch) | N=10 (FPR/Catch) | N=15 (FPR/Catch) | N=20 (FPR/Catch) | N=30 (FPR/Catch) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| dev_analgesics | Lab_H6_ParaguayOTC_Zenodo20517832 | 4.0% / 25.0% | 0.0% / 78.0% | 0.0% / 88.0% | 2.0% / 84.0% | 4.0% / 93.0% | 12.0% / 99.0% |
+| dev_asphalt_aging | Lab_B_FHWA_TFHRC_Abdollahi2025 | 9.5% / 58.7% | 9.5% / 58.0% | 9.5% / 55.1% | 9.5% / 55.1% | 9.5% / 58.7% | 11.9% / 56.5% |
+| dev_coffee | Lab_A_YildizTech_Batayhi2026 | 0.0% / 57.7% | 10.5% / 63.2% | 17.8% / 39.5% | 1.3% / 94.5% | 18.4% / 73.9% | 15.8% / 52.2% |
+| dev_fresh_meat | Lab_H2_QIB_UK | 7.5% / 20.0% | 10.0% / 46.2% | 10.0% / 61.3% | 10.0% / 52.5% | 17.5% / 61.3% | 22.5% / 80.0% |
+| dev_fruit_puree | Lab_H2_QIB_UK | 0.3% / 11.7% | 1.4% / 16.8% | 1.4% / 20.4% | 2.6% / 30.9% | 2.8% / 31.5% | 2.3% / 34.3% |
+| dev_olive_oil | Lab_A_YildizTech_Batayhi2026 | 1.0% / 38.4% | 1.0% / 61.6% | 0.0% / 66.0% | 4.9% / 78.8% | 5.9% / 83.6% | 7.8% / 85.2% |
+| dev_orange_juice | Lab_A_YildizTech_Batayhi2026 | 8.0% / 0.8% | 8.0% / 1.2% | 12.3% / 3.3% | 7.4% / 2.0% | 8.0% / 2.4% | 3.7% / 0.4% |
+| dev_pvc_tape | Lab_H4_SHSU_NIJ_Buzzini2026 | 13.3% / 11.4% | 0.0% / 11.9% | 1.3% / 29.7% | 0.0% / 23.8% | 0.0% / 20.0% | 0.0% / 6.5% |
+| dev_wood_coatings_acrylic | Lab_H5_WoodCoatings_Teramoto2026 | 0.0% / 100.0% | 0.0% / 100.0% | 0.0% / 100.0% | N/A | N/A | N/A |
+| dev_wood_coatings_alkyd | Lab_H5_WoodCoatings_Teramoto2026 | 0.0% / 100.0% | 0.0% / 100.0% | 0.0% / 100.0% | N/A | N/A | N/A |
+
+### 2.4. Lý do chọn `MIN_REFERENCE_SPECTRA = 15` và hành vi dưới ngưỡng
+
+- **Điểm gãy thực nghiệm tại `N = 15`:** Trên nhóm khớp 8 vật liệu / 5 lab, `golden_lot` đạt báo nhầm thấp nhất tại `N = 15` (`MacroFPR = 4,7%`, `MicroFPR = 3,8% [37/974]`) trong khi khả năng bắt sai khác tăng mạnh từ `28,0%` (`N = 5`) lên `52,7%` (`N = 15`, `MicroCatch = 46,8% [882/1.884]`) và bão hòa ở `N = 20..30` (`53,0%` và `51,8%`). Đồng thời, đường cơ sở `PCA T²+Q` giảm `MacroFPR` từ `69,7%` (`N = 5`) xuống `18,9%` (`N = 15`) rồi đi ngang (`18,9%` ở `N = 20`, `19,1%` ở `N = 30`). Khi tăng lên `N = 20..30`, `MacroFPR` của `golden_lot` nhích lên `8,3%..9,5%` mà không cải thiện thêm độ bắt lỗi.
+- **Từ chối kết luận dưới 15 phổ chuẩn:** Đặt `MIN_REFERENCE_SPECTRA = 15` trong `src/spectra_axiom/golden_lot.py` (xuất ra `spectra_axiom.__init__`). Khi `n_train < min_reference_spectra` (kể cả thư mục chỉ có `1–2` phổ chuẩn trong `evaluate_folder_golden_lot`), phần mềm **tuyệt đối không kết luận `PASS`, `WARNING_DRIFT` hay `FAIL_OUT_OF_SPEC`**; thay vào đó trả về `verdict = "INSUFFICIENT_REFERENCE_SPECTRA"`, `lot_verdict_issued = False`, `additional_spectra_needed = min_reference_spectra - n_train`, và thông báo rõ số phổ chuẩn tối thiểu cần đo thêm (ví dụ với 6 phổ: cần đo thêm ít nhất `9` phổ chuẩn).
+
+## 3. Gắn nhãn `Chưa kiểm chứng` / `NOT_VALIDATED` đồng nhất trên mọi bề mặt
+
+Mọi kết luận kiểm lô trên toàn bộ hệ thống đều mang trạng thái `validation_status = "NOT_VALIDATED"` và nhãn `Chưa kiểm chứng` (nhất quán với quy ước của `side/gauges`):
+- **Lõi & mã chẩn đoán:** `src/spectra_axiom/golden_lot.py`, `src/spectra_axiom/diagnostic_codes.py` (`LOT_QC_NOT_VALIDATED`, `QC_INSUFFICIENT_REFERENCE_SPECTRA`, cập nhật đủ 4 ngôn ngữ `vi/en/ja/zh` cho `GLOT_PASS_IN_SPEC`, `GLOT_WARNING_DRIFT`, `GLOT_FAIL_OUT_OF_SPEC`).
+- **Thư viện thư mục & nguồn gốc xưởng:** `src/spectra_axiom/lab_tools.py` (`evaluate_folder_golden_lot`), `src/spectra_axiom/plant_provenance.py` (`[NOT_VALIDATED · Chưa kiểm chứng]` ở mục `GOLDEN_LOT_QC`).
+- **CLI:** `src/spectra_axiom/cli.py` (`--golden-lot-dir`, `--report-8d` với `mode="golden_lot"`).
+- **API & MCP:** `src/spectra_axiom/gui_app.py` (`POST /api/v1/golden_lot`, `POST /api/v1/subtract`), `src/spectra_axiom/agent_protocol.py` (`evaluate_golden_lot_qc`).
+- **Giao diện web (UI):** `src/spectra_axiom/ui/app.js`, `src/spectra_axiom/ui/index.html`, `src/spectra_axiom/ui/i18n.js` (thẻ kiểm lô ở chế độ phân tích & thư mục qua `apiFetch('/api/v1/golden_lot', ...)`, giữ nguyên 100% nhãn `side/gauges` và 0 URL ngoài).
+- **Báo cáo 8D HTML:** `src/spectra_axiom/report_8d.py` và `src/spectra_axiom/i18n.py` (biểu ngữ `[NOT_VALIDATED · Chưa kiểm chứng]` bắt buộc và bảng hiển thị thiếu phổ chuẩn khi `< 15`).
+
+## 4. Khắc phục tồn đọng kiểm toán Vòng 6 (`ui/i18n.js` & `MultiSubtractionReport`)
+
+- **Xóa nhãn lô cũ trong `src/spectra_axiom/ui/i18n.js` (đủ 4 ngôn ngữ `vi/en/ja/zh`):** Thay toàn bộ nhãn cũ "So sánh Lô / Kiểm toán Trôi lô / Lô kiểm tra / Phổ chuẩn vàng / Chốt lô / Lot Comparison / Batch-Drift Audit / Test Lot / Golden Reference" ở chức năng So sánh 1-với-1 và Trừ phổ bằng nhãn so sánh/trừ phổ thủ công 1-với-1 kèm biểu ngữ phạm vi thủ công; làm sạch khóa `r8d.cmp.sec1` trong `src/spectra_axiom/i18n.py` và docstring `compare_spectra` / `ComparisonReport`.
+- **Sửa khai báo trùng & bổ sung 4 trường manual-only cho `MultiSubtractionReport`:** Xóa khai báo lặp trong `SubtractionReport` và bổ sung đầy đủ `manual_comparison_only`, `lot_qc_applicable`, `scope_notice_vi`, `scope_notice_en` cho `MultiSubtractionReport` trong `src/spectra_axiom/lab_tools.py` (và API `POST /api/v1/subtract`).
+
+## 5. Kiểm thử hồi quy trước nộp (Thợ)
+
+- **Toàn bộ bộ test `pytest`:** `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -m pytest -q` -> `259 passed, 8 warnings in 120.09s (0:02:00)`.
+- **Kiểm tra nhận diện `bench/arena.py identify --engine factory --split dev --seed 1`:**
+  - **TRƯỚC (`round7/base`, `7d4497b`):**
+```text
+arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
+  answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0%
+  coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 186 ms | STAGE 2/3
+  common plant materials right 61.4%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
+```
+  - **SAU (`round7/lot`):**
+```text
+arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
+  answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0%
+  coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 129 ms | STAGE 2/3
+  common plant materials right 61.4%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
+```
+  - Dòng `crashes`: `coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 129 ms | STAGE 2/3` (`crashes = 0`, giữ nguyên từng chỉ số nhận diện so với `7d4497b`).

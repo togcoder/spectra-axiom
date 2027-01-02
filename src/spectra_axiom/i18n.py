@@ -100,6 +100,12 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "ja": "8D 報告書 — Kramers–Kronig 分散位相回復（カーボンブラック・正反射歪み補正）",
         "zh": "8D 报告 — Kramers–Kronig 色散相位恢复（炭黑/镜面反射校正）",
     },
+    "r8d.title.golden_lot": {
+        "vi": "BÁO CÁO SÀNG LỌC LÔ ĐẦU VÀO GOLDEN-LOT QC (CHƯA KIỂM CHỨNG)",
+        "en": "GOLDEN-LOT INCOMING QC SCREENING REPORT (NOT VALIDATED)",
+        "ja": "Golden-Lot 受入ロット検査報告書（未検証・参考）",
+        "zh": "Golden-Lot 进料批次筛查报告（未验证・仅供参考）",
+    },
     "r8d.title.mcr": {
         "vi": "BÁO CÁO 8D — TÁCH MÙ ĐA ĐIỂM MCR-ALS (KHÔNG CẦN PHỔ KEO GỐC)",
         "en": "8D REPORT — BLIND MULTI-POINT MCR-ALS UNMIXING (REFERENCE-FREE)",
@@ -248,7 +254,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "r8d.sub.th_hint": {"vi": "Giải mã hóa học", "en": "Chemical Assignment", "ja": "化学帰属・推定", "zh": "化学归属与提示"},
 
     # Compare mode
-    "r8d.cmp.sec1": {"vi": "1. Kết luận So sánh Công thức / Phân tầng Chiều sâu", "en": "1. Formula Comparison & Depth Stratigraphy Verdict", "ja": "1. 処方比較および深さ方向プロファイリング判定", "zh": "1. 配方对比与深度分层判定结论"},
+    "r8d.cmp.sec1": {"vi": "1. So sánh Thủ công 2 Phổ & Phân tầng Chiều sâu (Không kết luận lô)", "en": "1. Manual Two-Spectrum Comparison & Depth Stratigraphy (Not a Lot Verdict)", "ja": "1. 2スペクトル手動比較および深さ方向プロファイリング（ロット判定対象外）", "zh": "1. 双谱手动比对与深度分层分析（非批次判定）"},
     "r8d.cmp.d1": {"vi": "Đạo hàm bậc 1:", "en": "1st-Deriv Corr:", "ja": "1次微分相関:", "zh": "一阶导相关性:"},
     "r8d.cmp.fp": {"vi": "Vân tay:", "en": "Fingerprint:", "ja": "指紋領域:", "zh": "指纹区:"},
     "r8d.cmp.drift_box": {"vi": "Ghi chú Chênh lệch 2 Phổ & Vi cấu trúc (So sánh thủ công)", "en": "Two-Spectrum Difference & Microstructure Notes (Manual Inspection)", "ja": "2スペクトル差分・微細構造メモ（手動比較）", "zh": "双谱差异与微结构说明（手动比对）"},

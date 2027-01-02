@@ -380,6 +380,50 @@ def _format_subtraction(sub: SubtractionReport) -> str:
     return "\n".join(lines)
 
 
+def _format_golden_lot_cli(
+    gl: dict[str, Any],
+    *,
+    ref_dir: str,
+    use_irls: bool = False,
+    lang: str = "vi",
+) -> str:
+    mode_lbl = "IRLS-EMSC" if use_irls else "OLS-EMSC"
+    n_train = int(gl.get("n_train", 0))
+    min_ref = int(gl.get("min_reference_spectra", 15))
+    need_more = int(gl.get("additional_spectra_needed", max(0, min_ref - n_train)))
+    warn_txt = (
+        str(gl.get("validation_warning_vi") or "")
+        if lang == "vi"
+        else str(gl.get("validation_warning_en") or gl.get("validation_warning_vi") or "")
+    )
+    lines = [
+        f"[North Star III Golden-Lot QC | {mode_lbl} | NOT_VALIDATED · Chưa kiểm chứng] ref={ref_dir} (n_train={n_train}/{min_ref})",
+        f"  [NOT_VALIDATED · Chưa kiểm chứng] {warn_txt}",
+    ]
+    for dec in (gl.get("decisions") or []):
+        sname = dec.get("sample_name") or dec.get("file") or "sample"
+        verdict = str(dec.get("verdict", "INSUFFICIENT_REFERENCE_SPECTRA"))
+        summary = dec.get("summary_vi") if lang == "vi" else (dec.get("summary_en") or dec.get("summary_vi") or "")
+        if verdict == "INSUFFICIENT_REFERENCE_SPECTRA" or not dec.get("lot_verdict_issued", True):
+            dec_need = int(dec.get("additional_spectra_needed", need_more))
+            lines.append(
+                f"  Sample: {sname} | Verdict: INSUFFICIENT_REFERENCE_SPECTRA "
+                f"(Chưa đủ phổ chuẩn — KHÔNG kết luận ĐẠT/KHÔNG ĐẠT; cần đo thêm {dec_need} phổ chuẩn, hiện có {n_train}/{min_ref})"
+            )
+            if summary:
+                lines.append(f"  Summary: {summary}")
+        else:
+            lines.append(
+                f"  Sample: {sname} | Verdict: {verdict} [NOT_VALIDATED · Chưa kiểm chứng] | "
+                f"T2={float(dec.get('hotelling_t2', 0.0)):.2f}/{float(dec.get('t2_limit', 0.0)):.2f} | "
+                f"Q={float(dec.get('q_residual', 0.0)):.4f}/{float(dec.get('q_limit', 0.0)):.4f} | "
+                f"MaxGLRT-Z={float(dec.get('max_glrt_z', 0.0)):.2f}"
+            )
+            if summary:
+                lines.append(f"  Summary: {summary}")
+    return "\n".join(lines)
+
+
 def _format_comparison(comp: ComparisonReport) -> str:
     disp = comp.display_label_vi or comp.display_label_en or comp.verdict_vi
     lines = [
@@ -589,7 +633,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-wv-suppress", action="store_true", help="Disable automatic atmospheric water-vapor comb suppression.")
     parser.add_argument("--subtract", metavar="REF_FILE", help="Subtract known glue/matrix spectrum B from sample A and analyze residual R.")
     parser.add_argument("--alpha", type=float, default=None, help="Manual subtraction factor alpha for --subtract (omit for auto).")
-    parser.add_argument("--compare", metavar="REF_FILE", help="Deep A-vs-B / Ge-vs-Di formula & batch-drift comparison against REF_FILE.")
+    parser.add_argument("--compare", metavar="REF_FILE", help="Manual two-spectrum (1-vs-1) A-vs-B / Ge-vs-Di inspection against REF_FILE (NOT a lot pass/fail verdict).")
     parser.add_argument("--search-dir", metavar="FOLDER", help="100%% offline local company folder search across multi-vendor FTIR files.")
     parser.add_argument("--audit-dir", metavar="FOLDER", help="Stage 5.3 automated corpus label-hygiene, OOD, composite, duplicate & MCT-650 cutoff audit across a directory tree.")
     parser.add_argument("--audit-json", metavar="OUT_JSON", help="Optional JSON output path for --audit-dir.")
@@ -626,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--field-optics", action="store_true", help="v4.0 North Star II Field-Ready Optical Physics (Silent-Window FP de-fringer, ATR-Locked RMieS-EMSC, DRIFTS K-M).")
     parser.add_argument("--process-gauges", action="store_true", help="v4.0 North Star IV 6 Industrial Process Gauges (Epoxy/PU/Silicone/UV-Acrylate cure, Carbonyl Index, PET Crystallinity).")
     parser.add_argument("--provenance", action="store_true", help="v4.0 North Star VII Split Section A (Verified FTIR) / Section B (Advisory Plant Provenance & Checklist).")
-    parser.add_argument("--golden-lot-dir", metavar="REF_DIR", help="v4.0 North Star III Train Golden-Lot envelope from REF_DIR and screen input spectrum.")
+    parser.add_argument("--golden-lot-dir", metavar="REF_DIR", help="v4.0 North Star III Golden-Lot incoming QC envelope (NOT_VALIDATED / Chưa kiểm chứng; requires >=15 reference spectra in REF_DIR before issuing PASS/FAIL).")
     parser.add_argument("--golden-lot-irls", action="store_true", help="Use opt-in Huber-IRLS EMSC for multi-supplier cross-lab Golden-Lot screening.")
     parser.add_argument("--crystal", default="diamond", help="ATR crystal for --optical-invert (diamond, ge, znse, si).")
     parser.add_argument("--n-inf", type=float, default=1.50, help="High-frequency refractive index n_inf for --optical-invert (default: 1.50).")
@@ -1055,11 +1099,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.json or args.agent_json:
             print(json.dumps(gl, indent=2, ensure_ascii=False))
         else:
-            dec0 = gl["decisions"][0]
             print(
-                f"[North Star III Golden-Lot QC | {'IRLS-EMSC' if args.golden_lot_irls else 'OLS-EMSC'}] {src_path.name} vs {args.golden_lot_dir} (n_train={gl['n_train']})\n"
-                f"  Verdict: {dec0['verdict']} | T2={dec0['hotelling_t2']:.2f}/{dec0['t2_limit']:.2f} | Q={dec0['q_residual']:.4f}/{dec0['q_limit']:.4f} | MaxGLRT-Z={dec0['max_glrt_z']:.2f}"
+                _format_golden_lot_cli(
+                    gl,
+                    ref_dir=str(args.golden_lot_dir),
+                    use_irls=bool(args.golden_lot_irls),
+                    lang=args.lang,
+                )
             )
+        _write_8d_if_requested(args, mode="golden_lot", payload=gl, source_path=src_path)
         return 0
 
     if args.process_gauges:

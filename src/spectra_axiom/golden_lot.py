@@ -37,6 +37,41 @@ from scipy.spatial.distance import pdist, squareform
 from spectra_axiom.opus_io import Spectrum
 
 
+# Empirically chosen from the Round 7 DEV sample-size curve (n_train = 5, 8, 10, 15, 20, 30):
+# below 15 reference spectra, CV-PCA T^2+Q control limits lack degrees of freedom and catch drops sharply.
+MIN_REFERENCE_SPECTRA: int = 15
+LOT_QC_VALIDATION_STATUS: str = "NOT_VALIDATED"
+LOT_QC_UNVERIFIED_PREFIX: str = "Chưa kiểm chứng"
+LOT_QC_UNVERIFIED_WARNING_VI: str = (
+    "Chưa kiểm chứng — kiểm lô Golden-Lot chưa đạt cổng kiểm định độc lập trên dữ liệu thực "
+    "(vòng 6 giấu kín: báo nhầm 16,1%, bắt được 39,3%); kết luận chỉ để tham khảo nội bộ, "
+    "không dùng để tự động phê duyệt hay từ chối lô hàng."
+)
+LOT_QC_UNVERIFIED_WARNING_EN: str = (
+    "NOT VALIDATED (Chưa kiểm chứng) — Golden-Lot QC has not passed independent real-data validation "
+    "(Round 6 held-out: 16.1% FPR, 39.3% catch); verdict is for internal reference only and must not "
+    "be used for automated lot release or rejection."
+)
+
+
+def format_insufficient_reference_summary(
+    n_ref: int,
+    min_ref: int = MIN_REFERENCE_SPECTRA,
+    *,
+    lang: str = "vi",
+) -> str:
+    need = max(0, int(min_ref) - int(n_ref))
+    if lang == "vi":
+        return (
+            f"{LOT_QC_UNVERIFIED_PREFIX} — KHÔNG KẾT LUẬN ĐẠT/KHÔNG ĐẠT: mới có {n_ref}/{min_ref} phổ chuẩn, "
+            f"cần đo thêm ít nhất {need} phổ chuẩn nữa trước khi kiểm lô."
+        )
+    return (
+        f"NOT VALIDATED ({LOT_QC_UNVERIFIED_PREFIX}) — NO PASS/FAIL VERDICT: only {n_ref}/{min_ref} reference "
+        f"spectra provided; measure at least {need} more reference spectra before lot screening."
+    )
+
+
 # Universal Mid-IR vibrational group-frequency clue table (used with multi-band confirmation in _clue_for_peak)
 _TRACE_CLUE_BANDS: list[tuple[str, str, list[tuple[float, float]]]] = [
     ("silicone_pdms", "Silicone / PDMS (Si-CH3 / Si-O-Si)", [(1250.0, 1272.0), (1000.0, 1110.0), (780.0, 820.0)]),
@@ -85,12 +120,12 @@ class TraceAnomalyPeak:
 
 @dataclass
 class LotReleaseDecision:
-    """Complete IQC/OQC incoming-lot release evaluation against a GoldenLotEnvelope."""
+    """Complete IQC/OQC incoming-lot evaluation against a GoldenLotEnvelope (currently NOT_VALIDATED)."""
 
     sample_name: str
     envelope_id: str
     material_name: str
-    verdict: str  # "PASS" | "WARNING" | "FAIL_OUT_OF_SPEC"
+    verdict: str  # "PASS" | "WARNING" | "FAIL_OUT_OF_SPEC" | "INSUFFICIENT_REFERENCE_SPECTRA"
     hotelling_t2: float
     t2_limit: float
     q_residual: float
@@ -108,6 +143,15 @@ class LotReleaseDecision:
     residual_wavenumbers: list[float] = field(default_factory=list)
     residual_positive: list[float] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    lot_verdict_issued: bool = True
+    n_reference_spectra: int = 0
+    min_reference_spectra: int = MIN_REFERENCE_SPECTRA
+    additional_spectra_needed: int = 0
+    validation_status: str = LOT_QC_VALIDATION_STATUS
+    validation_warning_vi: str = LOT_QC_UNVERIFIED_WARNING_VI
+    validation_warning_en: str = LOT_QC_UNVERIFIED_WARNING_EN
+    summary_vi: str = ""
+    summary_en: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -115,6 +159,15 @@ class LotReleaseDecision:
             "envelope_id": self.envelope_id,
             "material_name": self.material_name,
             "verdict": self.verdict,
+            "lot_verdict_issued": bool(self.lot_verdict_issued),
+            "n_reference_spectra": int(self.n_reference_spectra),
+            "min_reference_spectra": int(self.min_reference_spectra),
+            "additional_spectra_needed": int(self.additional_spectra_needed),
+            "validation_status": self.validation_status,
+            "validation_warning_vi": self.validation_warning_vi,
+            "validation_warning_en": self.validation_warning_en,
+            "summary_vi": self.summary_vi,
+            "summary_en": self.summary_en,
             "hotelling_t2": round(self.hotelling_t2, 4),
             "t2_limit": round(self.t2_limit, 4),
             "q_residual": round(self.q_residual, 6),
@@ -609,6 +662,16 @@ class GoldenLotEnvelope:
     supplier_lot_ids: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     use_exact_shift_emsc: bool = True
+    min_reference_spectra: int = MIN_REFERENCE_SPECTRA
+    validation_status: str = LOT_QC_VALIDATION_STATUS
+
+    @property
+    def additional_spectra_needed(self) -> int:
+        return max(0, int(self.min_reference_spectra) - int(self.n_training_lots))
+
+    @property
+    def has_sufficient_references(self) -> bool:
+        return int(self.n_training_lots) >= int(self.min_reference_spectra)
 
     def _model_dict(self) -> dict[str, Any]:
         return {
@@ -635,7 +698,83 @@ class GoldenLotEnvelope:
         change-naming residual while sharing the exact same CV-calibrated T² + Q detector.
         """
         sname = sample_name or str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "incoming_lot")
+        min_ref = max(3, int(self.min_reference_spectra))
+        need_more = max(0, min_ref - int(self.n_training_lots))
         x_norm, raw_norm = _resample_normalized(spec, self.wn_grid, self.valid_mask)
+        if need_more > 0:
+            sum_vi = format_insufficient_reference_summary(self.n_training_lots, min_ref, lang="vi")
+            sum_en = format_insufficient_reference_summary(self.n_training_lots, min_ref, lang="en")
+            notes_insuf = [sum_vi, LOT_QC_UNVERIFIED_WARNING_VI]
+            codes_insuf = ["QC_INSUFFICIENT_REFERENCE_SPECTRA", "LOT_QC_NOT_VALIDATED"]
+            if raw_norm <= 1e-9:
+                codes_insuf.append("QC_NO_SIGNAL_OR_EMPTY")
+                notes_insuf.append("Incoming spectrum also has near-zero absorbance signal (check ATR contact/crystal).")
+                return LotReleaseDecision(
+                    sample_name=sname,
+                    envelope_id=self.envelope_id,
+                    material_name=self.material_name,
+                    verdict="INSUFFICIENT_REFERENCE_SPECTRA",
+                    hotelling_t2=0.0,
+                    t2_limit=self.t2_limit,
+                    q_residual=0.0,
+                    q_limit=self.q_limit,
+                    max_glrt_z=0.0,
+                    glrt_limit=self.glrt_limit,
+                    pearson_r=0.0,
+                    min_pearson_r=self.min_pearson_r,
+                    estimated_contaminant_pct=0.0,
+                    shift_drift_cm1=0.0,
+                    intensity_ratio=0.0,
+                    diagnostic_codes=codes_insuf,
+                    notes=notes_insuf,
+                    lot_verdict_issued=False,
+                    n_reference_spectra=int(self.n_training_lots),
+                    min_reference_spectra=min_ref,
+                    additional_spectra_needed=need_more,
+                    validation_status=self.validation_status,
+                    validation_warning_vi=LOT_QC_UNVERIFIED_WARNING_VI,
+                    validation_warning_en=LOT_QC_UNVERIFIED_WARNING_EN,
+                    summary_vi=sum_vi,
+                    summary_en=sum_en,
+                )
+            md_ins = self._model_dict()
+            proj_ins = _project_residual(x_norm, md_ins, wn_grid=self.wn_grid, valid_mask=self.valid_mask)
+            x_al_ins = proj_ins["x_aligned"]
+            c_ins = np.corrcoef(x_al_ins[self.valid_mask], self.mu[self.valid_mask])
+            pr_ins = float(c_ins[0, 1]) if np.isfinite(c_ins[0, 1]) else 0.0
+            res_ins = np.where(self.valid_mask, proj_ins["residual"], 0.0)
+            res_pos_ins = np.maximum(res_ins, 0.0)
+            return LotReleaseDecision(
+                sample_name=sname,
+                envelope_id=self.envelope_id,
+                material_name=self.material_name,
+                verdict="INSUFFICIENT_REFERENCE_SPECTRA",
+                hotelling_t2=float(proj_ins["t2"]),
+                t2_limit=self.t2_limit,
+                q_residual=float(proj_ins["q_spe"]),
+                q_limit=self.q_limit,
+                max_glrt_z=0.0,
+                glrt_limit=self.glrt_limit,
+                pearson_r=pr_ins,
+                min_pearson_r=self.min_pearson_r,
+                estimated_contaminant_pct=0.0,
+                shift_drift_cm1=float(proj_ins["shift_cm1"]),
+                intensity_ratio=raw_norm / max(self.mean_raw_norm, 1e-9),
+                diagnostic_codes=codes_insuf,
+                residual_wavenumbers=[round(float(v), 2) for v in self.wn_grid[::4]],
+                residual_positive=[round(float(v), 6) for v in res_pos_ins[::4]],
+                notes=notes_insuf,
+                lot_verdict_issued=False,
+                n_reference_spectra=int(self.n_training_lots),
+                min_reference_spectra=min_ref,
+                additional_spectra_needed=need_more,
+                validation_status=self.validation_status,
+                validation_warning_vi=LOT_QC_UNVERIFIED_WARNING_VI,
+                validation_warning_en=LOT_QC_UNVERIFIED_WARNING_EN,
+                summary_vi=sum_vi,
+                summary_en=sum_en,
+            )
+
         if raw_norm <= 1e-9:
             return LotReleaseDecision(
                 sample_name=sname,
@@ -653,8 +792,20 @@ class GoldenLotEnvelope:
                 estimated_contaminant_pct=100.0,
                 shift_drift_cm1=0.0,
                 intensity_ratio=0.0,
-                diagnostic_codes=["QC_NO_SIGNAL_OR_EMPTY"],
-                notes=["Incoming lot spectrum has near-zero absorbance signal (check ATR contact/crystal)."],
+                diagnostic_codes=["QC_NO_SIGNAL_OR_EMPTY", "LOT_QC_NOT_VALIDATED"],
+                notes=[
+                    LOT_QC_UNVERIFIED_WARNING_VI,
+                    "Incoming lot spectrum has near-zero absorbance signal (check ATR contact/crystal).",
+                ],
+                lot_verdict_issued=True,
+                n_reference_spectra=int(self.n_training_lots),
+                min_reference_spectra=min_ref,
+                additional_spectra_needed=0,
+                validation_status=self.validation_status,
+                validation_warning_vi=LOT_QC_UNVERIFIED_WARNING_VI,
+                validation_warning_en=LOT_QC_UNVERIFIED_WARNING_EN,
+                summary_vi=f"{LOT_QC_UNVERIFIED_PREFIX} — FAIL_OUT_OF_SPEC (tín hiệu phổ gần bằng 0; kiểm tra tiếp xúc tinh thể ATR).",
+                summary_en=f"NOT VALIDATED ({LOT_QC_UNVERIFIED_PREFIX}) — FAIL_OUT_OF_SPEC (near-zero absorbance signal; check ATR contact/crystal).",
             )
 
         md = self._model_dict()
@@ -786,6 +937,25 @@ class GoldenLotEnvelope:
                     uniq_clues.append(a.chemical_clue_label)
             clue_summary = "; ".join(uniq_clues)
 
+        if "LOT_QC_NOT_VALIDATED" not in codes:
+            codes.append("LOT_QC_NOT_VALIDATED")
+        notes.insert(0, LOT_QC_UNVERIFIED_WARNING_VI)
+        verdict_vi_map = {
+            "PASS": "ĐẠT tham khảo (PASS)",
+            "WARNING": "CẢNH BÁO tham khảo (WARNING)",
+            "FAIL_OUT_OF_SPEC": "KHÔNG ĐẠT tham khảo (FAIL_OUT_OF_SPEC)",
+        }
+        sum_vi = (
+            f"{LOT_QC_UNVERIFIED_PREFIX} — {verdict_vi_map.get(verdict, verdict)} đối với '{self.material_name}' "
+            f"(n_chuẩn={self.n_training_lots}/{min_ref}, T²={t2:.2f}/{self.t2_limit:.2f}, "
+            f"Q={q_spe:.5f}/{self.q_limit:.5f}, r={pearson_r:.4f})."
+        )
+        sum_en = (
+            f"NOT VALIDATED ({LOT_QC_UNVERIFIED_PREFIX}) — {verdict} reference for '{self.material_name}' "
+            f"(n_ref={self.n_training_lots}/{min_ref}, T2={t2:.2f}/{self.t2_limit:.2f}, "
+            f"Q={q_spe:.5f}/{self.q_limit:.5f}, r={pearson_r:.4f})."
+        )
+
         return LotReleaseDecision(
             sample_name=sname,
             envelope_id=self.envelope_id,
@@ -808,6 +978,15 @@ class GoldenLotEnvelope:
             residual_wavenumbers=[round(float(v), 2) for v in self.wn_grid[::4]],
             residual_positive=[round(float(v), 6) for v in res_pos[::4]],
             notes=notes,
+            lot_verdict_issued=True,
+            n_reference_spectra=int(self.n_training_lots),
+            min_reference_spectra=min_ref,
+            additional_spectra_needed=0,
+            validation_status=self.validation_status,
+            validation_warning_vi=LOT_QC_UNVERIFIED_WARNING_VI,
+            validation_warning_en=LOT_QC_UNVERIFIED_WARNING_EN,
+            summary_vi=sum_vi,
+            summary_en=sum_en,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -840,6 +1019,12 @@ class GoldenLotEnvelope:
             "supplier_lot_ids": list(self.supplier_lot_ids),
             "metadata": dict(self.metadata),
             "use_exact_shift_emsc": bool(self.use_exact_shift_emsc),
+            "min_reference_spectra": int(self.min_reference_spectra),
+            "additional_spectra_needed": int(self.additional_spectra_needed),
+            "has_sufficient_references": bool(self.has_sufficient_references),
+            "validation_status": self.validation_status,
+            "validation_warning_vi": LOT_QC_UNVERIFIED_WARNING_VI,
+            "validation_warning_en": LOT_QC_UNVERIFIED_WARNING_EN,
         }
 
     @classmethod
@@ -876,6 +1061,8 @@ class GoldenLotEnvelope:
             supplier_lot_ids=[str(s) for s in data.get("supplier_lot_ids", [])],
             metadata=dict(data.get("metadata", {})),
             use_exact_shift_emsc=bool(data.get("use_exact_shift_emsc", False)),
+            min_reference_spectra=int(data.get("min_reference_spectra", MIN_REFERENCE_SPECTRA)),
+            validation_status=str(data.get("validation_status", LOT_QC_VALIDATION_STATUS)),
         )
 
 
@@ -1060,6 +1247,7 @@ def build_golden_lot_envelope(
     include_shift_mode: bool = True,
     include_tilt_mode: bool = True,
     grid_points: int = 850,
+    min_reference_spectra: int = MIN_REFERENCE_SPECTRA,
     metadata: dict[str, Any] | None = None,
 ) -> GoldenLotEnvelope:
     """Calibrate a GoldenLotEnvelope from OK lot spectra using Cross-Validated PCA T² + Q.
@@ -1181,9 +1369,13 @@ def build_golden_lot_envelope(
                     "robust_z": round(float(rz), 2),
                 })
 
+    min_ref_eff = max(3, int(min_reference_spectra))
     meta_out = dict(metadata or {})
     meta_out["algorithm"] = "OptC_ExactShift_EMSC_SignedGLRT"
     meta_out["detector"] = "CV_PCA_T2_Q"
+    meta_out["min_reference_spectra"] = min_ref_eff
+    meta_out["additional_spectra_needed"] = max(0, min_ref_eff - n_lots)
+    meta_out["validation_status"] = LOT_QC_VALIDATION_STATUS
     meta_out["cross_validation"] = {
         "mode": "LOCO" if use_loco else "LOO",
         "n_effective_groups": int(n_eff),
@@ -1223,4 +1415,6 @@ def build_golden_lot_envelope(
         supplier_lot_ids=lot_ids,
         metadata=meta_out,
         use_exact_shift_emsc=True,
+        min_reference_spectra=min_ref_eff,
+        validation_status=LOT_QC_VALIDATION_STATUS,
     )

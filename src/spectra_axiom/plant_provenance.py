@@ -575,12 +575,23 @@ def evaluate_plant_provenance(
     if golden_lot_result:
         gl_verdict = str(golden_lot_result.get("verdict", ""))
         if gl_verdict:
-            opt_flag_set.add(f"GLOT_{gl_verdict}")
-            sec_a.append({
-                "kind": "GOLDEN_LOT_QC",
-                "label": gl_verdict,
-                "detail": f"T2={golden_lot_result.get('hotelling_t2')}, Q={golden_lot_result.get('q_spe')}, max_GLRT={golden_lot_result.get('max_glrt_z')}",
-            })
+            q_val = golden_lot_result.get("q_residual", golden_lot_result.get("q_spe"))
+            if gl_verdict == "INSUFFICIENT_REFERENCE_SPECTRA":
+                need_more = golden_lot_result.get("additional_spectra_needed", "")
+                n_ref = golden_lot_result.get("n_reference_spectra", "")
+                min_ref = golden_lot_result.get("min_reference_spectra", 15)
+                sec_a.append({
+                    "kind": "GOLDEN_LOT_QC",
+                    "label": f"{gl_verdict} [NOT_VALIDATED · Chưa kiểm chứng]",
+                    "detail": f"Chưa kiểm chứng — không kết luận đạt/không đạt ({n_ref}/{min_ref} phổ chuẩn; cần đo thêm {need_more} phổ chuẩn).",
+                })
+            else:
+                opt_flag_set.add(f"GLOT_{gl_verdict}")
+                sec_a.append({
+                    "kind": "GOLDEN_LOT_QC",
+                    "label": f"{gl_verdict} [NOT_VALIDATED · Chưa kiểm chứng]",
+                    "detail": f"Chưa kiểm chứng (NOT_VALIDATED) | T2={golden_lot_result.get('hotelling_t2')}, Q={q_val}, max_GLRT={golden_lot_result.get('max_glrt_z')}",
+                })
         for pk in golden_lot_result.get("trace_anomalies", []) or []:
             clue = str(pk.get("chemical_clue", ""))
             if clue:

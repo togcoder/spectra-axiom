@@ -180,7 +180,7 @@ def test_destination3_golden_lot_envelope_and_trace_glrt(tmp_path: Path) -> None
     base = _lorentz_curve(wn, pp_peaks)
 
     train_specs = []
-    for i in range(12):
+    for i in range(15):
         scale = 1.0 + rng.normal(0.0, 0.03)
         y = scale * base + rng.normal(0.0, 0.002, size=wn.size)
         train_specs.append(condition_spectrum(wn, np.maximum(y, 0.0), modality="diamond_atr", metadata={"sample_name": f"PP_OK_{i}"}))
@@ -208,14 +208,14 @@ def test_destination3_golden_lot_envelope_and_trace_glrt(tmp_path: Path) -> None
     # Folder Golden-Lot helper check
     lot_dir = tmp_path / "lot_ok"
     lot_dir.mkdir()
-    for i in range(4):
+    for i in range(15):
         p = lot_dir / f"ok_{i}.csv"
-        y_i = (1.0 + 0.01 * i) * base + rng.normal(0.0, 0.001, size=wn.size)
+        y_i = (1.0 + 0.003 * i) * base + rng.normal(0.0, 0.001, size=wn.size)
         p.write_text("wn,abs\n" + "\n".join(f"{w:.1f},{v:.5f}" for w, v in zip(wn, np.maximum(y_i, 0.0))), encoding="utf-8")
     bad_p = tmp_path / "bad.csv"
     bad_p.write_text("wn,abs\n" + "\n".join(f"{w:.1f},{v:.5f}" for w, v in zip(wn, np.maximum(y_bad, 0.0))), encoding="utf-8")
     folder_res = evaluate_folder_golden_lot(lot_dir, material_name="PP_Folder", test_files=[bad_p], lang="vi")
-    assert folder_res["n_train"] == 4
+    assert folder_res["n_train"] == 15
     assert folder_res["decisions"][0]["verdict"] == "FAIL_OUT_OF_SPEC"
 
 

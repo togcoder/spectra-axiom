@@ -162,6 +162,74 @@ def _pick_text(obj: dict[str, Any], base_key: str, lang: str) -> str:
     return str(obj.get(f"{base_key}_{lang}") or obj.get(f"{base_key}_en") or obj.get(f"{base_key}_vi") or "")
 
 
+def _render_golden_lot_8d_section(gl_payload: dict[str, Any], eff_lang: str) -> str:
+    """Render Golden-Lot QC section for 8D HTML reports with mandatory NOT_VALIDATED / Chưa kiểm chứng banner."""
+    unval_msg = render_diagnostic("LOT_QC_NOT_VALIDATED", eff_lang)
+    unval_banner = (
+        f'<p class="alert-line"><strong>[NOT_VALIDATED · Chưa kiểm chứng]</strong> {_esc(unval_msg)}</p>'
+    )
+    decisions = gl_payload.get("decisions")
+    if isinstance(decisions, list):
+        items = [d for d in decisions if isinstance(d, dict)]
+        n_train_top = gl_payload.get("n_train")
+        min_ref_top = gl_payload.get("min_reference_spectra", 15)
+        need_top = gl_payload.get("additional_spectra_needed", 0)
+    else:
+        items = [gl_payload]
+        n_train_top = gl_payload.get("n_reference_spectra")
+        min_ref_top = gl_payload.get("min_reference_spectra", 15)
+        need_top = gl_payload.get("additional_spectra_needed", 0)
+
+    rows_html = []
+    notes_html = []
+    for item in items:
+        verdict = str(item.get("verdict", "-"))
+        n_ref = item.get("n_reference_spectra", n_train_top)
+        min_ref = item.get("min_reference_spectra", min_ref_top)
+        need_more = int(item.get("additional_spectra_needed", need_top or 0) or 0)
+        issued = item.get("lot_verdict_issued", verdict != "INSUFFICIENT_REFERENCE_SPECTRA")
+        summary = (
+            item.get("summary_vi")
+            if eff_lang == "vi"
+            else (item.get("summary_en") or item.get("summary_vi") or "")
+        )
+        if verdict == "INSUFFICIENT_REFERENCE_SPECTRA" or not issued:
+            v_cell = (
+                f"<strong>INSUFFICIENT_REFERENCE_SPECTRA</strong> "
+                f"(Chưa đủ phổ chuẩn — KHÔNG kết luận ĐẠT/KHÔNG ĐẠT; cần đo thêm <strong>{need_more}</strong> phổ chuẩn)"
+            )
+            t2_cell = "—"
+            q_cell = "—"
+            glrt_cell = "—"
+        else:
+            v_cell = f"<strong>{_esc(verdict)}</strong> [NOT_VALIDATED · Chưa kiểm chứng]"
+            t2_cell = f"{_esc(item.get('hotelling_t2', '-'))} / {_esc(item.get('t2_limit', '-'))}"
+            q_cell = f"{_esc(item.get('q_residual', '-'))} / {_esc(item.get('q_limit', '-'))}"
+            glrt_cell = f"{_esc(item.get('max_glrt_z', '-'))}"
+        ref_cell = f"{_esc(n_ref if n_ref is not None else '-')} / {_esc(min_ref)}"
+        sname = item.get("sample_name") or item.get("file") or "-"
+        rows_html.append(
+            f"<tr><td>{_esc(sname)}</td><td>{v_cell}</td><td>{ref_cell}</td>"
+            f"<td>{t2_cell}</td><td>{q_cell}</td><td>{glrt_cell}</td></tr>"
+        )
+        if summary:
+            notes_html.append(f'<p class="note">{_esc(summary)}</p>')
+
+    if not rows_html:
+        rows_html.append(
+            f'<tr><td colspan="6" class="muted">n_ref={_esc(n_train_top)}/{_esc(min_ref_top)} '
+            f'(additional_spectra_needed={_esc(need_top)})</td></tr>'
+        )
+    return (
+        f'<section class="sec"><h2>Golden-Lot Incoming QC (Section A — NOT_VALIDATED · Chưa kiểm chứng)</h2>'
+        f'{unval_banner}'
+        f'<table><thead><tr><th>Sample</th><th>Verdict (NOT_VALIDATED)</th><th>Ref Spectra (n / N_min)</th>'
+        f'<th>Hotelling T²</th><th>Q Residual</th><th>Max GLRT-Z</th></tr></thead>'
+        f'<tbody>{"".join(rows_html)}</tbody></table>'
+        f'{"".join(notes_html)}</section>'
+    )
+
+
 def generate_8d_report_html(
     *,
     mode: str,
@@ -176,7 +244,7 @@ def generate_8d_report_html(
     x_label = t("r8d.x_label", eff_lang)
     no_chart = t("r8d.no_chart", eff_lang)
 
-    mode_key = mode if mode in ("single", "subtract", "compare", "kk", "mcr") else "single"
+    mode_key = mode if mode in ("single", "subtract", "compare", "kk", "mcr", "golden_lot") else "single"
     report_title = t(f"r8d.title.{mode_key}", eff_lang)
 
     body_sections: list[str] = []
@@ -411,14 +479,7 @@ def generate_8d_report_html(
 
         gl_payload = payload.get("golden_lot")
         if isinstance(gl_payload, dict) and gl_payload:
-            body_sections.append(
-                f'<section class="sec"><h2>Golden-Lot Incoming QC (Section A)</h2>'
-                f'<table><thead><tr><th>Verdict</th><th>Hotelling T²</th><th>Q Residual</th><th>Max GLRT-Z</th></tr></thead>'
-                f'<tbody><tr><td><strong>{_esc(gl_payload.get("verdict", "-"))}</strong></td>'
-                f'<td>{_esc(gl_payload.get("hotelling_t2", "-"))} / {_esc(gl_payload.get("t2_limit", "-"))}</td>'
-                f'<td>{_esc(gl_payload.get("q_residual", "-"))} / {_esc(gl_payload.get("q_limit", "-"))}</td>'
-                f'<td>{_esc(gl_payload.get("max_glrt_z", "-"))}</td></tr></tbody></table></section>'
-            )
+            body_sections.append(_render_golden_lot_8d_section(gl_payload, eff_lang))
 
         # Optional Process Gauges inside Section A (direct physical measurements)
         gauges_payload = payload.get("process_gauges") or []
@@ -655,6 +716,9 @@ def generate_8d_report_html(
             )
             + "</section>"
         )
+
+    elif mode == "golden_lot":
+        body_sections.append(_render_golden_lot_8d_section(payload, eff_lang))
 
     elif mode == "mcr":
         mcr = payload

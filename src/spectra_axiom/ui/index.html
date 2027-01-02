@@ -238,6 +238,7 @@
                 <div id="processAlerts"></div>
               </div>
               <div id="cureGaugeWrap" style="display:none;"></div>
+              <div id="goldenLotWrap" style="display:none;"></div>
               <div class="kpi-grid" id="quickKpis"></div>
               <div id="crystalGuidance" class="callout info" style="display:none;"></div>
               <div>
@@ -361,6 +362,7 @@
             <div>
               <h2 class="card-title" data-i18n="subTitle">Tách Phổ Keo / Nền chuẩn khỏi Mẫu hỗn hợp (R = A − α·B)</h2>
               <div class="card-sub" data-i18n="subDesc"></div>
+              <div class="callout warn" style="font-weight:600; margin-top:8px;" data-i18n="manualScopeBanner">CHỈ DÙNG SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô đạt hay không đạt. Muốn sàng lọc lô cần ≥ 15 phổ chuẩn (hiện vẫn Chưa kiểm chứng).</div>
             </div>
           </div>
           <div class="grid-2">
@@ -444,6 +446,7 @@
             <div>
               <h2 class="card-title" data-i18n="cmpTitle"></h2>
               <div class="card-sub" data-i18n="cmpDesc"></div>
+              <div class="callout warn" style="font-weight:600; margin-top:8px;" data-i18n="manualScopeBanner">CHỈ DÙNG SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô đạt hay không đạt. Muốn sàng lọc lô cần ≥ 15 phổ chuẩn (hiện vẫn Chưa kiểm chứng).</div>
             </div>
           </div>
           <div class="grid-2">
@@ -541,11 +544,14 @@
                 </select>
                 <button type="button" class="btn" id="btnRunFolder" disabled onclick="runFolderSearch()" data-i18n="btnRunFld"></button>
                 <button type="button" class="btn teal" id="btnAuditFolder" onclick="runFolderAudit()" data-i18n="btnAuditFld"></button>
+                <button type="button" class="btn sec" id="btnGoldenLotFolder" disabled onclick="runFolderGoldenLot()" data-i18n="btnGoldenLotFld"></button>
               </div>
             </div>
           </div>
           <div id="folderStatus" class="muted" style="margin-top:10px;"></div>
         </div>
+
+        <div class="card" id="folderGoldenLotPanel" style="display:none;"></div>
 
         <div class="card" id="folderAuditPanel" style="display:none;">
           <div id="folderAuditSummary" class="callout lab" style="font-weight:600; margin-bottom:10px;"></div>

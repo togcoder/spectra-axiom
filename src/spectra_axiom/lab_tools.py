@@ -196,11 +196,13 @@ def _explain_wavenumber_vi(wn: float, context_wns: list[float] | None = None) ->
 
 MANUAL_COMPARISON_NOTICE_VI = (
     "CÔNG CỤ SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô hàng đạt hay không đạt "
-    "(độ báo nhầm đa lô 63–96%). Hãy dùng Golden Lot (nhiều mẫu lô chuẩn) để kiểm lô."
+    "(độ báo nhầm đa lô 63–96%). Nếu cần kiểm lô tham khảo, dùng Golden-Lot với tối thiểu 15 phổ chuẩn "
+    "(hiện ở trạng thái Chưa kiểm chứng)."
 )
 MANUAL_COMPARISON_NOTICE_EN = (
     "MANUAL TWO-SPECTRUM COMPARISON ONLY (1-vs-1): NOT a lot pass/fail verdict "
-    "(uncalibrated cross-lot FPR is 63–96%). Use Golden Lot multi-sample QC for lot acceptance."
+    "(uncalibrated cross-lot FPR is 63–96%). For reference lot screening, use Golden-Lot with >=15 "
+    "reference spectra (currently NOT VALIDATED / Chưa kiểm chứng)."
 )
 
 
@@ -220,10 +222,6 @@ class SubtractionReport:
     cross_crystal_harrick_applied: bool
     top_residual_peaks_cm1: list[dict[str, Any]] = field(default_factory=list)
     summary_vi: str = ""
-    manual_comparison_only: bool = True
-    lot_qc_applicable: bool = False
-    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
-    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
     # Curves for interactive plotting (downsampled to ~350-600 pts for fast SVG)
     wavenumbers: list[float] = field(default_factory=list)
     sample_curve: list[float] = field(default_factory=list)
@@ -499,6 +497,10 @@ class MultiSubtractionReport:
     estimated_lod_pct: float
     top_residual_peaks_cm1: list[dict[str, Any]] = field(default_factory=list)
     summary_vi: str = ""
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
 
 
 def subtract_multiple_references(
@@ -527,6 +529,10 @@ def subtract_multiple_references(
             estimated_lod_pct=rep.estimated_lod_pct,
             top_residual_peaks_cm1=rep.top_residual_peaks_cm1,
             summary_vi=rep.summary_vi,
+            manual_comparison_only=True,
+            lot_qc_applicable=False,
+            scope_notice_vi=MANUAL_COMPARISON_NOTICE_VI,
+            scope_notice_en=MANUAL_COMPARISON_NOTICE_EN,
         )
 
     from scipy.optimize import minimize
@@ -634,8 +640,10 @@ def subtract_multiple_references(
     sname = str(sample_spec.metadata.get("file", "Sample"))
     rnames = [str(r.metadata.get("file", f"Ref_{i+1}")) for i, r in enumerate(ref_specs)]
     sum_vi = (
-        f"Đã trừ đồng thời {len(ref_specs)} phổ nền ({', '.join(f'{n}: α={a:.2f}' for n, a in zip(rnames, alphas))}), "
-        f"loại {removed_pct:.1f}% năng lượng (GLRT Z_max={glrt_z:.1f}, LOD≈{lod_pct:.1f}%)."
+        f"So sánh tách trừ thủ công đa nền: đã trừ đồng thời {len(ref_specs)} phổ nền "
+        f"({', '.join(f'{n}: α={a:.2f}' for n, a in zip(rnames, alphas))}), "
+        f"loại {removed_pct:.1f}% năng lượng (GLRT Z_max={glrt_z:.1f}, LOD≈{lod_pct:.1f}%). "
+        f"Chỉ dùng phân tích dị vật/đối chiếu thủ công, KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
     )
     res_spec = Spectrum(
         wavenumbers=grid,
@@ -666,12 +674,16 @@ def subtract_multiple_references(
         estimated_lod_pct=lod_pct,
         top_residual_peaks_cm1=top_res_peaks,
         summary_vi=sum_vi,
+        manual_comparison_only=True,
+        lot_qc_applicable=False,
+        scope_notice_vi=MANUAL_COMPARISON_NOTICE_VI,
+        scope_notice_en=MANUAL_COMPARISON_NOTICE_EN,
     )
 
 
 @dataclass
 class ComparisonReport:
-    """Deep A vs B formula/batch/dual-crystal comparison with drift audit, GLRT residual check & chemical peak divergence."""
+    """Manual 1-vs-1 A-vs-B spectral comparison & verified Ge-vs-Di depth profiling (NOT a lot QC verdict)."""
 
     label_a: str
     label_b: str
@@ -737,7 +749,7 @@ def compare_spectra(
     max_shift_cm1: float = 6.0,
     cross_crystal_harrick: bool = True,
 ) -> ComparisonReport:
-    """Compare two company spectra (batch QC, glue formula comparison, or verified Ge vs Di depth profiling)."""
+    """Manual 1-vs-1 comparison of two spectra (formula/contaminant inspection or verified Ge vs Di depth profiling; NOT a lot pass/fail verdict)."""
     la = label_a or str(spec_a.metadata.get("file", "Mẫu A"))
     lb = label_b or str(spec_b.metadata.get("file", "Mẫu B"))
     grid, ya_raw, yb_raw, valid = _common_grid(spec_a, spec_b)
@@ -1151,28 +1163,114 @@ def evaluate_folder_golden_lot(
     *,
     material_name: str,
     test_files: list[str | Path] | None = None,
+    test_spectra: list[tuple[str, Spectrum]] | None = None,
     lang: str = "vi",
     use_irls_emsc: bool = False,
+    min_reference_spectra: int | None = None,
 ) -> dict[str, Any]:
-    """Train a Golden-Lot control envelope from all spectra in `folder` and optionally score `test_files`."""
-    from spectra_axiom.golden_lot import build_golden_lot_envelope
+    """Train a Golden-Lot control envelope from all spectra in `folder` and optionally score `test_files`.
+
+    Below `min_reference_spectra` (default 15, empirically derived from the Round 7 DEV curve),
+    NO PASS/FAIL verdict is emitted: decisions return `INSUFFICIENT_REFERENCE_SPECTRA` with
+    exact `additional_spectra_needed`. All outputs carry `NOT_VALIDATED` / `Chưa kiểm chứng`.
+    """
+    from spectra_axiom.golden_lot import (
+        LOT_QC_UNVERIFIED_WARNING_EN,
+        LOT_QC_UNVERIFIED_WARNING_VI,
+        LOT_QC_VALIDATION_STATUS,
+        MIN_REFERENCE_SPECTRA,
+        LotReleaseDecision,
+        build_golden_lot_envelope,
+        format_insufficient_reference_summary,
+    )
 
     root = Path(folder)
     exts = {".0", ".1", ".2", ".jdx", ".dx", ".spa", ".spg", ".spc", ".sp", ".csv", ".tsv", ".txt", ".asc", ".dpt"}
     train_paths = sorted(p for p in root.iterdir() if p.is_file() and p.suffix.lower() in exts)
     train_specs = [load_opus_file(p) for p in train_paths]
-    if len(train_specs) < 3:
-        raise ValueError(f"Golden-Lot envelope requires >= 3 readable spectra in {root}, found {len(train_specs)}.")
+    min_ref = MIN_REFERENCE_SPECTRA if min_reference_spectra is None else max(3, int(min_reference_spectra))
+    n_train = len(train_specs)
+    if n_train == 0:
+        raise ValueError(
+            f"No readable spectra found in {root} (minimum {min_ref} reference spectra required; "
+            f"need {min_ref} more reference spectra)."
+        )
+    need_more = max(0, min_ref - n_train)
     env_id = f"lot_{material_name.lower().replace(' ', '_')}"
-    env = build_golden_lot_envelope(train_specs, envelope_id=env_id, material_name=material_name)
+
+    if n_train < 3:
+        sum_vi = format_insufficient_reference_summary(n_train, min_ref, lang="vi")
+        sum_en = format_insufficient_reference_summary(n_train, min_ref, lang="en")
+        decisions = []
+        test_entries: list[tuple[str, str]] = [(str(tf), Path(tf).name) for tf in (test_files or [])]
+        for sname, _ in (test_spectra or []):
+            test_entries.append((sname, sname))
+        for file_ref, sname in test_entries:
+            dec = LotReleaseDecision(
+                sample_name=sname,
+                envelope_id=env_id,
+                material_name=material_name,
+                verdict="INSUFFICIENT_REFERENCE_SPECTRA",
+                hotelling_t2=0.0,
+                t2_limit=0.0,
+                q_residual=0.0,
+                q_limit=0.0,
+                max_glrt_z=0.0,
+                glrt_limit=0.0,
+                pearson_r=0.0,
+                min_pearson_r=0.0,
+                estimated_contaminant_pct=0.0,
+                shift_drift_cm1=0.0,
+                intensity_ratio=0.0,
+                diagnostic_codes=["QC_INSUFFICIENT_REFERENCE_SPECTRA", "LOT_QC_NOT_VALIDATED"],
+                notes=[sum_vi, LOT_QC_UNVERIFIED_WARNING_VI],
+                lot_verdict_issued=False,
+                n_reference_spectra=n_train,
+                min_reference_spectra=min_ref,
+                additional_spectra_needed=need_more,
+                validation_status=LOT_QC_VALIDATION_STATUS,
+                validation_warning_vi=LOT_QC_UNVERIFIED_WARNING_VI,
+                validation_warning_en=LOT_QC_UNVERIFIED_WARNING_EN,
+                summary_vi=sum_vi,
+                summary_en=sum_en,
+            )
+            decisions.append({"file": file_ref, **dec.to_dict()})
+        return {
+            "envelope": None,
+            "n_train": n_train,
+            "min_reference_spectra": min_ref,
+            "additional_spectra_needed": need_more,
+            "has_sufficient_references": False,
+            "validation_status": LOT_QC_VALIDATION_STATUS,
+            "validation_warning_vi": LOT_QC_UNVERIFIED_WARNING_VI,
+            "validation_warning_en": LOT_QC_UNVERIFIED_WARNING_EN,
+            "use_irls_emsc": bool(use_irls_emsc),
+            "decisions": decisions,
+        }
+
+    env = build_golden_lot_envelope(
+        train_specs,
+        envelope_id=env_id,
+        material_name=material_name,
+        min_reference_spectra=min_ref,
+    )
     decisions = []
     for tf in (test_files or []):
         sp = load_opus_file(Path(tf))
         dec = env.evaluate(sp, sample_name=Path(tf).name, use_irls_emsc=use_irls_emsc)
         decisions.append({"file": str(tf), **dec.to_dict()})
+    for sname, sp in (test_spectra or []):
+        dec = env.evaluate(sp, sample_name=sname, use_irls_emsc=use_irls_emsc)
+        decisions.append({"file": sname, **dec.to_dict()})
     return {
         "envelope": env.to_dict(),
-        "n_train": len(train_specs),
+        "n_train": n_train,
+        "min_reference_spectra": min_ref,
+        "additional_spectra_needed": need_more,
+        "has_sufficient_references": need_more == 0,
+        "validation_status": LOT_QC_VALIDATION_STATUS,
+        "validation_warning_vi": LOT_QC_UNVERIFIED_WARNING_VI,
+        "validation_warning_en": LOT_QC_UNVERIFIED_WARNING_EN,
         "use_irls_emsc": bool(use_irls_emsc),
         "decisions": decisions,
     }

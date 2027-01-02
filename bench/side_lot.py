@@ -385,14 +385,15 @@ def _select_evenly(items: list[RawRecord], k: int) -> list[RawRecord]:
 def _stratified_train_select(
     groups_to_recs: dict[str, list[RawRecord]],
     target_n: int = 16,
+    max_n: int = 20,
 ) -> list[RawRecord]:
-    """Deterministically select 5..20 training good spectra across training groups."""
+    """Deterministically select 5..max_n training good spectra across training groups."""
     groups = sorted(groups_to_recs.keys())
     if not groups:
         raise ValueError("No training groups available")
     total_avail = sum(len(groups_to_recs[g]) for g in groups)
     target = min(target_n, total_avail)
-    assert 5 <= target <= 20, f"Training sample count {target} outside [5, 20]"
+    assert 5 <= target <= max_n, f"Training sample count {target} outside [5, {max_n}]"
 
     base = target // len(groups)
     rem = target % len(groups)
@@ -412,7 +413,7 @@ def _stratified_train_select(
                         break
             if len(selected) >= target:
                 break
-    assert 5 <= len(selected) <= 20, f"Selected {len(selected)} training spectra, expected 5..20"
+    assert 5 <= len(selected) <= max_n, f"Selected {len(selected)} training spectra, expected 5..{max_n}"
     return selected
 
 
@@ -1971,9 +1972,11 @@ class MethodMaterialStats:
     n_unseen_good: int = 0
     fp_unseen_good: int = 0
     warn_unseen_good: int = 0
+    insufficient_unseen_good: int = 0
     n_changed: int = 0
     tp_changed: int = 0
     warn_changed: int = 0
+    insufficient_changed: int = 0
     dose_total: dict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
     dose_caught: dict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
     named_count: int = 0
@@ -2114,7 +2117,10 @@ def _evaluate_task(task: DatasetTask, methods: tuple[str, ...]) -> dict[str, Met
                     st.fp_unseen_good += 1
                     for code in dec.diagnostic_codes:
                         st.fail_reason_counter[f"FP:{code}"] += 1
-                elif dec.verdict == "WARNING_DRIFT_DETECTED":
+                elif dec.verdict == "INSUFFICIENT_REFERENCE_SPECTRA":
+                    st.insufficient_unseen_good += 1
+                    st.fail_reason_counter["REFUSED:INSUFFICIENT_REFERENCE_SPECTRA"] += 1
+                elif dec.verdict in ("WARNING", "WARNING_DRIFT_DETECTED"):
                     st.warn_unseen_good += 1
 
             if "golden_lot_irls" in methods and env is not None:
@@ -2125,7 +2131,10 @@ def _evaluate_task(task: DatasetTask, methods: tuple[str, ...]) -> dict[str, Met
                     st.fp_unseen_good += 1
                     for code in dec.diagnostic_codes:
                         st.fail_reason_counter[f"FP:{code}"] += 1
-                elif dec.verdict == "WARNING_DRIFT_DETECTED":
+                elif dec.verdict == "INSUFFICIENT_REFERENCE_SPECTRA":
+                    st.insufficient_unseen_good += 1
+                    st.fail_reason_counter["REFUSED:INSUFFICIENT_REFERENCE_SPECTRA"] += 1
+                elif dec.verdict in ("WARNING", "WARNING_DRIFT_DETECTED"):
                     st.warn_unseen_good += 1
 
             if "lab_tools_compare" in methods and medoid_spec is not None:
@@ -2178,7 +2187,10 @@ def _evaluate_task(task: DatasetTask, methods: tuple[str, ...]) -> dict[str, Met
                             st.named_correct += 1
                         else:
                             st.wrong_clue_counter[clue] += 1
-                elif dec.verdict == "WARNING_DRIFT_DETECTED":
+                elif dec.verdict == "INSUFFICIENT_REFERENCE_SPECTRA":
+                    st.insufficient_changed += 1
+                    st.fail_reason_counter["REFUSED:INSUFFICIENT_REFERENCE_SPECTRA"] += 1
+                elif dec.verdict in ("WARNING", "WARNING_DRIFT_DETECTED"):
                     st.warn_changed += 1
                     st.fail_reason_counter["FN:WARNING_ONLY"] += 1
                 else:
@@ -2202,7 +2214,10 @@ def _evaluate_task(task: DatasetTask, methods: tuple[str, ...]) -> dict[str, Met
                             st.named_correct += 1
                         else:
                             st.wrong_clue_counter[clue] += 1
-                elif dec.verdict == "WARNING_DRIFT_DETECTED":
+                elif dec.verdict == "INSUFFICIENT_REFERENCE_SPECTRA":
+                    st.insufficient_changed += 1
+                    st.fail_reason_counter["REFUSED:INSUFFICIENT_REFERENCE_SPECTRA"] += 1
+                elif dec.verdict in ("WARNING", "WARNING_DRIFT_DETECTED"):
                     st.warn_changed += 1
                     st.fail_reason_counter["FN:WARNING_ONLY"] += 1
                 else:
@@ -2435,6 +2450,143 @@ def run_benchmark(split: str, methods: tuple[str, ...], json_out: str | None = N
     print(f"\nTotal elapsed: {time.time() - t0:.1f}s")
 
 
+def run_sample_size_curve(
+    split: str = "dev",
+    sizes: tuple[int, ...] = (5, 8, 10, 15, 20, 30),
+    *,
+    seed: int = 42,
+    json_out: str | None = None,
+) -> dict[str, Any]:
+    """Measure FPR and Catch on DEV as a function of training reference spectrum count (N_train).
+
+    Explicitly sets min_reference_spectra=3 to evaluate the underlying CV-PCA T2+Q detector
+    across small-N regimes (5..30) and pick the production N_min cutoff empirically on DEV.
+    """
+    from spectra_axiom.golden_lot import build_golden_lot_envelope
+    from spectra_axiom.opus_io import condition_spectrum
+
+    if split != "dev":
+        raise ValueError("sample-curve is restricted strictly to --split dev (never touch holdout/exam).")
+    tasks = load_tasks("dev", schema_only=False)
+    print(f"Loaded {len(tasks)} DEV tasks for sample-size curve: sizes={list(sizes)} (seed={seed})")
+
+    task_specs: dict[str, dict[str, Any]] = {}
+    for task in tasks:
+        uniq: dict[str, RawRecord] = {}
+        for f in task.folds:
+            for r in f.train_good + f.unseen_good + f.changed:
+                if r.sample_id not in uniq:
+                    uniq[r.sample_id] = r
+        is_tr = _infer_is_transmittance([r.y for r in uniq.values() if r.y is not None])
+        cache = {}
+        for sid, r in uniq.items():
+            cache[sid] = condition_spectrum(
+                r.wn,
+                r.y,
+                is_transmittance=is_tr,
+                modality=task.modality,
+                metadata={"file": r.sample_id, "dataset": task.dataset_id},
+            )
+        task_specs[task.dataset_id] = cache
+
+    results: dict[str, dict[str, Any]] = {}
+    for n_req in sizes:
+        n_key = str(int(n_req))
+        results[n_key] = {}
+        for task in tasks:
+            cache = task_specs[task.dataset_id]
+            gl_fp = gl_ug = gl_tp = gl_ch = 0
+            pca_fp = pca_ug = pca_tp = pca_ch = 0
+            folds_used = 0
+            # Full uncapped authentic good pool across all folds (strictly disjoint by sample_id & group_id)
+            all_good_by_id: dict[str, RawRecord] = {}
+            for ff in task.folds:
+                for rr in ff.unseen_good + ff.train_good:
+                    if rr.sample_id not in all_good_by_id:
+                        all_good_by_id[rr.sample_id] = rr
+            for f_idx, fold in enumerate(task.folds):
+                held_sids = {r.sample_id for r in fold.unseen_good}
+                held_gids = {r.group_id for r in fold.unseen_good}
+                train_groups: dict[str, list[RawRecord]] = collections.defaultdict(list)
+                for rr in all_good_by_id.values():
+                    if rr.sample_id not in held_sids and rr.group_id not in held_gids:
+                        train_groups[rr.group_id].append(rr)
+                total_pool = sum(len(v) for v in train_groups.values())
+                if total_pool < n_req:
+                    continue
+                folds_used += 1
+                chosen_recs = _stratified_train_select(train_groups, target_n=int(n_req), max_n=max(20, int(n_req)))
+                assert len(chosen_recs) == int(n_req)
+                sub_train = [cache[r.sample_id] for r in chosen_recs]
+                env = build_golden_lot_envelope(
+                    sub_train,
+                    envelope_id=f"{task.dataset_id}_{fold.fold_name}_n{n_req}",
+                    material_name=task.material_name,
+                    min_reference_spectra=3,
+                )
+                pca_model = BaselinePcaT2QModel(sub_train)
+                for rec in fold.unseen_good:
+                    sp = cache[rec.sample_id]
+                    dec = env.evaluate(sp, sample_name=rec.sample_id, use_irls_emsc=False)
+                    gl_ug += 1
+                    if dec.verdict == "FAIL_OUT_OF_SPEC":
+                        gl_fp += 1
+                    pca_ug += 1
+                    if pca_model.predict_alarm(sp):
+                        pca_fp += 1
+                for rec in fold.changed:
+                    sp = cache[rec.sample_id]
+                    dec = env.evaluate(sp, sample_name=rec.sample_id, use_irls_emsc=False)
+                    gl_ch += 1
+                    if dec.verdict == "FAIL_OUT_OF_SPEC":
+                        gl_tp += 1
+                    pca_ch += 1
+                    if pca_model.predict_alarm(sp):
+                        pca_tp += 1
+            if folds_used == 0:
+                continue
+            results[n_key][task.dataset_id] = {
+                "folds_used": folds_used,
+                "total_folds": len(task.folds),
+                "gl_fp": gl_fp,
+                "gl_ug": gl_ug,
+                "gl_fpr": gl_fp / max(gl_ug, 1),
+                "gl_tp": gl_tp,
+                "gl_ch": gl_ch,
+                "gl_catch": gl_tp / max(gl_ch, 1),
+                "pca_fp": pca_fp,
+                "pca_ug": pca_ug,
+                "pca_fpr": pca_fp / max(pca_ug, 1),
+                "pca_tp": pca_tp,
+                "pca_ch": pca_ch,
+                "pca_catch": pca_tp / max(pca_ch, 1),
+            }
+
+    common_ds = sorted(set.intersection(*(set(results[str(int(s))].keys()) for s in sizes)))
+    print(f"\nMatched cohort across all sizes ({len(common_ds)} materials): {common_ds}")
+    for n_req in sizes:
+        n_key = str(int(n_req))
+        rows = [results[n_key][d] for d in common_ds]
+        m_fpr = float(np.mean([r["gl_fpr"] for r in rows])) * 100.0
+        m_catch = float(np.mean([r["gl_catch"] for r in rows])) * 100.0
+        p_fpr = float(np.mean([r["pca_fpr"] for r in rows])) * 100.0
+        p_catch = float(np.mean([r["pca_catch"] for r in rows])) * 100.0
+        u_fp = sum(r["gl_fp"] for r in rows)
+        u_ug = sum(r["gl_ug"] for r in rows)
+        u_tp = sum(r["gl_tp"] for r in rows)
+        u_ch = sum(r["gl_ch"] for r in rows)
+        print(
+            f"  N={int(n_req):2d} | golden_lot: MacroFPR={m_fpr:5.1f}% MicroFPR={u_fp/max(u_ug,1)*100:5.1f}% ({u_fp}/{u_ug}) "
+            f"MacroCatch={m_catch:5.1f}% MicroCatch={u_tp/max(u_ch,1)*100:5.1f}% ({u_tp}/{u_ch}) | "
+            f"PCA T2+Q: MacroFPR={p_fpr:5.1f}% MacroCatch={p_catch:5.1f}%"
+        )
+
+    if json_out:
+        Path(json_out).write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"[SAVED] sample-curve JSON -> {json_out}")
+    return results
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -2460,6 +2612,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_run.add_argument("--json-out", default=None, help="Optional path to save JSON summary")
 
+    p_curve = sub.add_parser("sample-curve", help="Measure DEV FPR & Catch vs reference spectrum count")
+    p_curve.add_argument("--split", choices=("dev",), default="dev")
+    p_curve.add_argument("--sizes", nargs="+", type=int, default=[5, 8, 10, 15, 20, 30])
+    p_curve.add_argument("--seed", type=int, default=42)
+    p_curve.add_argument("--json-out", default=None, help="Optional path to save JSON curve")
+
     args = parser.parse_args(argv)
     if args.cmd == "prepare":
         prepare_split(args.split)
@@ -2467,6 +2625,8 @@ def main(argv: list[str] | None = None) -> int:
         verify_schema(args.split)
     elif args.cmd == "run":
         run_benchmark(args.split, tuple(args.methods), json_out=args.json_out)
+    elif args.cmd == "sample-curve":
+        run_sample_size_curve(args.split, tuple(args.sizes), seed=args.seed, json_out=args.json_out)
     return 0
 
 
