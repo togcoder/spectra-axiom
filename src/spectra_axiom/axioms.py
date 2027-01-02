@@ -9,6 +9,7 @@ from spectra_axiom._fast_dsp import find_peaks, peak_widths
 
 from spectra_axiom.nomenclature import resolve_plain_label
 from spectra_axiom.opus_io import Spectrum
+from spectra_axiom.quant_assay import format_unvalidated_gauge_warning, is_gauge_validated
 from spectra_axiom.rules_l1 import Level1Report
 
 
@@ -33,6 +34,10 @@ class AxiomDiagnostics:
     diagnostic_signals: list[str] = field(default_factory=list)
     de_novo_family_vi: str = ""
     de_novo_role_vi: str = ""
+    cure_validation_status: str = "NOT_APPLICABLE"  # NOT_APPLICABLE | NOT_VALIDATED | VALIDATED
+    cure_warning: str = ""
+    oxidation_warning: str = ""
+    free_isocyanate_warning: str = ""
 
 
 def _find_band_peak(
@@ -195,6 +200,8 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
 
     cure_state = "NOT_APPLICABLE"
     cure_pct: float | None = None
+    cure_validation_status = "NOT_APPLICABLE"
+    cure_warning = ""
     if is_acrylate_like:
         cc_ratio = cc_1638_pk[1] if (cc_1638_pk is not None and cc_1638_pk[2] <= 28.0) else 0.0
         has_1298 = conj_1298_pk is not None and conj_1298_pk[2] <= 45.0
@@ -208,8 +215,9 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         if not monomer_confirmed and co_pk[0] >= 1725.0:
             cure_state = "CURED_ACRYLATE"
             cure_pct = 99.0 if (cc_ratio < 0.10 or not has_814) else round(float(np.clip(100.0 * (1.0 - h_814 / 0.14), 85.0, 99.0)), 1)
-            signals.append(
-                f"Cured methacrylate/acrylate (1298/814 cm^-1 monomer bands depleted, C=O blue-shifted to {co_pk[0]:.0f} cm^-1, est. {cure_pct:.0f}%)"
+            cure_meas = (
+                f"tín hiệu dải acrylate/methacrylate (1298/814 cm^-1 suy giảm, C=O {co_pk[0]:.0f} cm^-1, "
+                f"tỷ lệ quy đổi tham khảo {cure_pct:.0f}%)"
             )
         else:
             # Blend 1638 cm^-1 and 1298 cm^-1 monomer proxies into conversion estimate
@@ -220,15 +228,23 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
             cure_pct = round(conv, 1)
             if has_1298 or (has_814 and cc_ratio >= 0.14) or (cc_ratio >= 0.15 and co_pk[0] <= 1724.0):
                 cure_state = "UNCURED_MONOMER"
-                signals.append(
-                    f"Uncured methacrylate monomer: C=C {cc_1638_pk[0] if cc_1638_pk else 1638:.0f} / 1298 ({h_1298:.2f}) / 814 ({h_814:.2f}) cm^-1 + C=O {co_pk[0]:.0f} cm^-1"
+                cure_meas = (
+                    f"tín hiệu dải C=C acrylate/methacrylate ({cc_1638_pk[0] if cc_1638_pk else 1638:.0f} / "
+                    f"1298 [{h_1298:.2f}] / 814 [{h_814:.2f}] cm^-1 + C=O {co_pk[0]:.0f} cm^-1, "
+                    f"tỷ lệ quy đổi tham khảo {cure_pct:.0f}%)"
                 )
             elif has_814 or cc_ratio >= 0.09:
                 cure_state = "PARTIALLY_CURED"
-                signals.append(f"Residual acrylate unsaturation (est. conversion {cure_pct:.0f}%)")
+                cure_meas = f"dải C=C acrylate còn dư (tỷ lệ quy đổi tham khảo {cure_pct:.0f}%)"
             else:
                 cure_state = "CURED_ACRYLATE"
-                signals.append(f"Cured methacrylate/acrylate (C=C depleted, C=O at {co_pk[0]:.0f} cm^-1, est. {cure_pct:.0f}%)")
+                cure_meas = (
+                    f"tín hiệu dải acrylate/methacrylate (C=C thấp, C=O {co_pk[0]:.0f} cm^-1, "
+                    f"tỷ lệ quy đổi tham khảo {cure_pct:.0f}%)"
+                )
+        cure_validation_status = "VALIDATED" if is_gauge_validated("uv_acrylate_conversion") else "NOT_VALIDATED"
+        cure_warning = format_unvalidated_gauge_warning("uv_acrylate_conversion", cure_meas)
+        signals.append(cure_warning)
 
     # 6. Surface Paraffin Wax Bloom Axiom (razor-sharp symmetric CH2 2848-2852 cm^-1 + strong 2918 cm^-1 on ester/acrylate matrix)
     ch2_2918_h = _band_rel_max(wn, y, valid, scale, 2912.0, 2928.0)
@@ -259,8 +275,20 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         and oh_broad_pk is not None
         and oh_broad_pk[1] >= 0.30
     )
+    oxidation_warning = ""
     if oxidation:
-        signals.append(f"Severe hydrocarbon oxidation signature (broad C=O {co_pk[0]:.0f} cm^-1 FWHM={co_pk[2]:.0f} + broad O-H {oh_broad_pk[0]:.0f} cm^-1)")
+        oxidation_warning = format_unvalidated_gauge_warning(
+            "carbonyl_oxidation_index",
+            f"dải C=O rộng tại {co_pk[0]:.0f} cm^-1 (FWHM={co_pk[2]:.0f}) + O-H rộng tại {oh_broad_pk[0]:.0f} cm^-1",
+        )
+        signals.append(oxidation_warning)
+    free_isocyanate_warning = ""
+    if free_nco:
+        free_isocyanate_warning = format_unvalidated_gauge_warning(
+            "pu_residual_nco",
+            "tín hiệu dải -N=C=O quanh 2270 cm^-1",
+        )
+        signals.append(free_isocyanate_warning)
 
     # 8. Zero-Library De Novo Chemical Deduction (synthesizes scientist-grade structural call for any unknown)
     if co_class == "METAL_CARBOXYLATE_SALT" and (ch2_ch3 or 0) >= 2.0 and rock_720 >= 0.12:
@@ -320,7 +348,13 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         dn_exp = f"Coupled Amide I ({co_wn:.0f} cm^-1) + Amide II (~1535 cm^-1) + N-H stretch (~3300 cm^-1)."
     elif cure_state == "UNCURED_MONOMER":
         dn_fam = "Uncured Methacrylate / Acrylate Adhesive Monomer"
-        dn_exp = f"Active vinyl C=C (~1638 cm^-1) + conjugated ester C=O ({co_wn:.0f} cm^-1); estimated conversion {cure_pct:.0f}%."
+        dn_exp = (
+            f"Active vinyl C=C (~1638 cm^-1) + conjugated ester C=O ({co_wn:.0f} cm^-1); "
+            + format_unvalidated_gauge_warning(
+                "uv_acrylate_conversion",
+                f"tỷ lệ quy đổi tham khảo {cure_pct:.0f}%",
+            )
+        )
     elif surface_wax:
         dn_fam = "Acrylate / Ester Surface with Paraffin Wax Bloom"
         dn_exp = f"Crystalline paraffin CH2 doublet (2918/2850 cm^-1, CH2/CH3={ch2_ch3}) superimposed on ester C=O ({co_wn:.0f} cm^-1)."
@@ -357,4 +391,8 @@ def evaluate_spectroscopic_axioms(spec: Spectrum, l1_report: Level1Report) -> Ax
         diagnostic_signals=signals,
         de_novo_family_vi=plain_dn["vi_name"],
         de_novo_role_vi=plain_dn["role_hint"],
+        cure_validation_status=cure_validation_status,
+        cure_warning=cure_warning,
+        oxidation_warning=oxidation_warning,
+        free_isocyanate_warning=free_isocyanate_warning,
     )

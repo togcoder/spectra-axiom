@@ -10,6 +10,7 @@ from spectra_axiom._fast_dsp import find_peaks, median_filter_1d, peak_widths, s
 
 from spectra_axiom.axioms import AxiomDiagnostics
 from spectra_axiom.opus_io import Spectrum
+from spectra_axiom.quant_assay import format_unvalidated_gauge_warning
 from spectra_axiom.rules_l1 import Level1Report
 
 
@@ -571,14 +572,24 @@ def evaluate_microstructure(
         and axioms.carbonyl_class == "NONE"
     ):
         pp_iso = round(a_998 / max(a_973, 1e-5), 2)
-        notes.append(f"Chỉ số đẳng cấu tinh thể PP (A998/A973) = {pp_iso:.2f}")
+        notes.append(
+            format_unvalidated_gauge_warning(
+                "crystallinity_pp",
+                f"tỷ số dải PP A998/A973 = {pp_iso:.2f}",
+            )
+        )
 
     # PE HDPE doublet check (720 + 730 cm^-1)
     pk_720 = _band_peak(wn, y, scale, sigma, 715.0, 724.0, min_rel_h=0.08, min_rel_p=0.03)
     pk_730 = _band_peak(wn, y, scale, sigma, 726.0, 735.0, min_rel_h=0.06, min_rel_p=0.02)
     if pk_720 is not None and pk_730 is not None and axioms.carbonyl_class == "NONE" and (axioms.ch2_ch3_ratio or 0.0) >= 1.8:
         pe_hdpe = True
-        notes.append(f"Đỉnh đôi tinh thể CH₂ ({pk_720[0]:.0f}/{pk_730[0]:.0f} cm⁻¹) → Cấu trúc PE kết tinh cao (HDPE / Sáp tinh thể)")
+        notes.append(
+            format_unvalidated_gauge_warning(
+                "crystallinity_pe",
+                f"đỉnh đôi CH₂ ({pk_720[0]:.0f}/{pk_730[0]:.0f} cm⁻¹)",
+            )
+        )
 
     # PET crystallinity index (A1340 / A1410) when aromatic polyester C=O 1708-1726 + 1410 ring present (exclude Polyimide)
     a_1410 = _band_max(wn, y, 1404.0, 1416.0)
@@ -591,7 +602,12 @@ def evaluate_microstructure(
         and a_1340 / scale >= 0.06
     ):
         pet_cryst = round(a_1340 / max(a_1410, 1e-5), 2)
-        notes.append(f"Chỉ số kết tinh màng PET (trans/ring A1340/A1410) = {pet_cryst:.2f}")
+        notes.append(
+            format_unvalidated_gauge_warning(
+                "crystallinity_pet",
+                f"tỷ số dải PET A1340/A1410 = {pet_cryst:.2f}",
+            )
+        )
 
     # Carbonyl Aging Index (A1715 / A1460) strictly for hydrocarbon / polyolefin backbones (not TPU/imide/ester)
     if (
@@ -603,7 +619,12 @@ def evaluate_microstructure(
         a_1715 = _band_max(wn, y, 1705.0, 1728.0)
         ci_index = round(a_1715 / max(a_1460, 1e-5), 3)
         if ci_index >= 0.12:
-            notes.append(f"Chỉ số Carbonyl lão hóa nhiệt/UV (CI = A1715/A1460) = {ci_index:.2f}")
+            notes.append(
+                format_unvalidated_gauge_warning(
+                    "carbonyl_oxidation_index",
+                    f"tỷ số dải carbonyl A1715/A1460 = {ci_index:.2f}",
+                )
+            )
 
     # ABS Butadiene retention index (A966 / A700)
     a_700 = _band_max(wn, y, 694.0, 706.0)

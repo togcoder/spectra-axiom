@@ -235,19 +235,46 @@ def _format_detailed_report(title: str, report: Level1Report, decision: Hierarch
         f"CH2/CH3={ax.ch2_ch3_ratio if ax.ch2_ch3_ratio is not None else '-'} | "
         f"720-rock={ax.methylene_rock_720:.2f} | Arom={ax.aromaticity_index:.2f} | Hydr={ax.hydration_state}"
     )
+    from spectra_axiom.quant_assay import format_unvalidated_gauge_warning, is_gauge_validated
+
     if ax.methacrylate_cure_state != "NOT_APPLICABLE":
-        lines.append(
-            f"    SGA Cure State:    {ax.methacrylate_cure_state} (est. conversion {ax.estimated_cure_conversion_pct}%)"
-        )
+        if is_gauge_validated("uv_acrylate_conversion"):
+            lines.append(
+                f"    SGA Cure State:    {ax.methacrylate_cure_state} (est. conversion {ax.estimated_cure_conversion_pct}%)"
+            )
+        else:
+            cure_warn = getattr(ax, "cure_warning", "") or format_unvalidated_gauge_warning(
+                "uv_acrylate_conversion",
+                f"tỷ lệ quy đổi C=C acrylate/methacrylate tham khảo = {ax.estimated_cure_conversion_pct}%",
+            )
+            lines.append(f"    SGA Cure State:    [NOT_VALIDATED] {cure_warn}")
     alerts = []
     if ax.surface_wax_bloom:
         alerts.append("SURFACE_PARAFFIN_WAX_BLOOM")
     if ax.oxidation_alert:
-        alerts.append("HYDROCARBON_OXIDATION_ALERT")
+        if is_gauge_validated("carbonyl_oxidation_index"):
+            alerts.append("HYDROCARBON_OXIDATION_ALERT")
+        else:
+            alerts.append("HYDROCARBON_OXIDATION_INDICATOR [NOT_VALIDATED]")
     if ax.free_isocyanate_alert:
-        alerts.append("FREE_ISOCYANATE_NCO")
+        if is_gauge_validated("pu_residual_nco"):
+            alerts.append("FREE_ISOCYANATE_NCO")
+        else:
+            alerts.append("FREE_ISOCYANATE_NCO_INDICATOR [NOT_VALIDATED]")
     if alerts:
         lines.append(f"    Process Alerts:    {', '.join(alerts)}")
+    if ax.oxidation_alert and not is_gauge_validated("carbonyl_oxidation_index"):
+        ox_warn = getattr(ax, "oxidation_warning", "") or format_unvalidated_gauge_warning(
+            "carbonyl_oxidation_index",
+            "dải C=O và O-H rộng trên nền hydrocarbon",
+        )
+        lines.append(f"      ! {ox_warn}")
+    if ax.free_isocyanate_alert and not is_gauge_validated("pu_residual_nco"):
+        nco_warn = getattr(ax, "free_isocyanate_warning", "") or format_unvalidated_gauge_warning(
+            "pu_residual_nco",
+            "tín hiệu dải -N=C=O quanh 2270 cm^-1",
+        )
+        lines.append(f"      ! {nco_warn}")
     if decision.gated_out_slots:
         lines.append(f"    Physics Gates:     Blocked slots [{', '.join(decision.gated_out_slots)}]")
 
@@ -1049,6 +1076,8 @@ def main(argv: list[str] | None = None) -> int:
             for g in pg.all_gauges:
                 if g.applicable:
                     print(f"  - {g.gauge_id}: {g.value:.3f} {g.unit} [{g.status}]")
+                    if g.interpretation:
+                        print(f"      {g.interpretation}")
         return 0
 
     if args.denovo:

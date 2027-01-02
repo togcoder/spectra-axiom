@@ -390,3 +390,241 @@ def test_pu_nco_auto_rejects_aromatic_amide_overtone_without_urethane_co() -> No
     rep_am = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_amide, modality="diamond_atr"), material_family=""))
     assert rep_am["pu_residual_nco"].applicable is False
     assert rep_am["pu_residual_nco"].value is None
+
+
+def test_round6_unified_unvalidated_warning_across_axioms_cli_lab_tools_report_and_ui() -> None:
+    """Round 6 safety contract: every cure/aging/crystallinity surface uses GAUGE_VALIDATION_REGISTRY warning."""
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from spectra_axiom.axioms import evaluate_spectroscopic_axioms
+    from spectra_axiom.cli import _format_detailed_report
+    from spectra_axiom.forensics import evaluate_microstructure
+    from spectra_axiom.lab_tools import compare_spectra
+    from spectra_axiom.quant_assay import (
+        UNVALIDATED_GAUGE_PREFIX,
+        format_unvalidated_gauge_warning,
+        is_gauge_validated,
+    )
+    from spectra_axiom.report_8d import generate_8d_report_html
+    from spectra_axiom.rules_l1 import evaluate_level1_rules
+    from spectra_axiom.unmix import analyze_spectrum_full
+
+    wn = np.linspace(450.0, 4000.0, 1776)
+
+    # 1. Central helper contract
+    assert is_gauge_validated("uv_acrylate_conversion") is False
+    w = format_unvalidated_gauge_warning("uv_acrylate_conversion", "tỷ lệ tham khảo 85%")
+    assert w.startswith(UNVALIDATED_GAUGE_PREFIX)
+    assert "tham khảo" in w
+
+    # 2. Uncured vs cured methacrylate/acrylate spectra -> axioms, CLI, lab_tools, 8D report
+    y_uncured = (
+        _lorentz(wn, 2952.0, 0.45, 14.0)
+        + _lorentz(wn, 1720.0, 1.00, 14.0)
+        + _lorentz(wn, 1638.0, 0.32, 10.0)
+        + _lorentz(wn, 1450.0, 0.35, 12.0)
+        + _lorentz(wn, 1298.0, 0.38, 12.0)
+        + _lorentz(wn, 1165.0, 0.85, 18.0)
+        + _lorentz(wn, 814.0, 0.25, 8.0)
+    )
+    y_cured = (
+        _lorentz(wn, 2952.0, 0.45, 14.0)
+        + _lorentz(wn, 1730.0, 1.00, 14.0)
+        + _lorentz(wn, 1450.0, 0.35, 12.0)
+        + _lorentz(wn, 1150.0, 0.85, 18.0)
+    )
+    sp_unc = condition_spectrum(wn, y_uncured, modality="diamond_atr")
+    sp_cur = condition_spectrum(wn, y_cured, modality="diamond_atr")
+
+    l1_unc = evaluate_level1_rules(sp_unc)
+    l1_cur = evaluate_level1_rules(sp_cur)
+    ax_unc = evaluate_spectroscopic_axioms(sp_unc, l1_unc)
+    ax_cur = evaluate_spectroscopic_axioms(sp_cur, l1_cur)
+
+    assert ax_unc.methacrylate_cure_state == "UNCURED_MONOMER"
+    assert ax_cur.methacrylate_cure_state == "CURED_ACRYLATE"
+    for ax in (ax_unc, ax_cur):
+        assert ax.cure_validation_status == "NOT_VALIDATED"
+        assert ax.cure_warning.startswith(UNVALIDATED_GAUGE_PREFIX)
+        assert any(s.startswith(UNVALIDATED_GAUGE_PREFIX) for s in ax.diagnostic_signals)
+    assert UNVALIDATED_GAUGE_PREFIX in ax_unc.de_novo_explanation
+
+    # CLI detailed report must never print bare unwarned SGA Cure State verdict
+    _, dec_cur = analyze_spectrum_full(sp_cur, enable_perturbation_audit=False)
+    cli_txt = _format_detailed_report("sample_cured", l1_cur, dec_cur)
+    assert "SGA Cure State:" in cli_txt
+    assert "[NOT_VALIDATED]" in cli_txt
+    assert UNVALIDATED_GAUGE_PREFIX in cli_txt
+    assert "SGA Cure State:    CURED_ACRYLATE" not in cli_txt
+    assert "SGA Cure State:    UNCURED_MONOMER" not in cli_txt
+
+    # lab_tools.compare_spectra must route SGA cure drift notes through the same warning
+    comp = compare_spectra(sp_unc, sp_cur, label_a="uncured", label_b="cured")
+    assert comp.process_drift_notes, "Expected cure drift note between uncured and cured acrylate"
+    for note in comp.process_drift_notes:
+        assert "Lệch trạng thái đóng rắn keo SGA" not in note
+        assert "Chênh lệch độ đóng rắn keo SGA" not in note
+        assert "CURED_ACRYLATE" not in note
+        assert "UNCURED_MONOMER" not in note
+        if "acrylate" in note.lower():
+            assert note.startswith(UNVALIDATED_GAUGE_PREFIX)
+
+    # 3. Oxidation & free-NCO alerts in axioms and CLI
+    y_ox_nco = (
+        _lorentz(wn, 3380.0, 0.45, 110.0)
+        + _lorentz(wn, 2918.0, 0.90, 14.0)
+        + _lorentz(wn, 2850.0, 0.72, 12.0)
+        + _lorentz(wn, 2270.0, 0.55, 14.0)
+        + _lorentz(wn, 1712.0, 0.65, 35.0)
+        + _lorentz(wn, 1465.0, 0.40, 10.0)
+    )
+    sp_ox = condition_spectrum(wn, y_ox_nco, modality="diamond_atr")
+    l1_ox = evaluate_level1_rules(sp_ox)
+    ax_ox = evaluate_spectroscopic_axioms(sp_ox, l1_ox)
+    assert ax_ox.oxidation_alert is True
+    assert ax_ox.free_isocyanate_alert is True
+    assert ax_ox.oxidation_warning.startswith(UNVALIDATED_GAUGE_PREFIX)
+    assert ax_ox.free_isocyanate_warning.startswith(UNVALIDATED_GAUGE_PREFIX)
+
+    _, dec_ox = analyze_spectrum_full(sp_ox, enable_perturbation_audit=False)
+    cli_ox = _format_detailed_report("sample_ox_nco", l1_ox, dec_ox)
+    assert "HYDROCARBON_OXIDATION_INDICATOR [NOT_VALIDATED]" in cli_ox
+    assert "FREE_ISOCYANATE_NCO_INDICATOR [NOT_VALIDATED]" in cli_ox
+    assert "HYDROCARBON_OXIDATION_ALERT" not in cli_ox
+
+    # 4. Forensics microstructure notes (PP, PE, PET, Carbonyl) all route through the warning
+    y_ipp = (
+        _lorentz(wn, 2952.0, 0.72, 12.0)
+        + _lorentz(wn, 2918.0, 1.00, 12.0)
+        + _lorentz(wn, 2870.0, 0.45, 10.0)
+        + _lorentz(wn, 1456.0, 0.52, 9.0)
+        + _lorentz(wn, 1376.0, 0.78, 8.0)
+        + _lorentz(wn, 1167.0, 0.14, 7.0)
+        + _lorentz(wn, 998.0, 0.16, 6.0)
+        + _lorentz(wn, 973.0, 0.20, 6.0)
+    )
+    sp_pp = condition_spectrum(wn, y_ipp, modality="diamond_atr")
+    l1_pp = evaluate_level1_rules(sp_pp)
+    ms_pp = evaluate_microstructure(sp_pp, l1_pp, evaluate_spectroscopic_axioms(sp_pp, l1_pp))
+    assert ms_pp.pp_isotacticity_index is not None
+    assert any(n.startswith(UNVALIDATED_GAUGE_PREFIX) and "A998/A973" in n for n in ms_pp.notes)
+
+    y_pet_hi = (
+        _lorentz(wn, 1716.0, 1.00, 12.0)
+        + _lorentz(wn, 1410.0, 0.30, 8.0)
+        + _lorentz(wn, 1340.0, 0.32, 8.0)
+        + _lorentz(wn, 1245.0, 0.85, 14.0)
+        + _lorentz(wn, 1095.0, 0.70, 14.0)
+        + _lorentz(wn, 725.0, 0.55, 8.0)
+    )
+    y_pet_lo = (
+        _lorentz(wn, 1716.0, 1.00, 12.0)
+        + _lorentz(wn, 1410.0, 0.30, 8.0)
+        + _lorentz(wn, 1340.0, 0.08, 8.0)
+        + _lorentz(wn, 1245.0, 0.85, 14.0)
+        + _lorentz(wn, 1095.0, 0.70, 14.0)
+        + _lorentz(wn, 725.0, 0.55, 8.0)
+    )
+    sp_pet_hi = condition_spectrum(wn, y_pet_hi, modality="diamond_atr")
+    sp_pet_lo = condition_spectrum(wn, y_pet_lo, modality="diamond_atr")
+    comp_pet = compare_spectra(sp_pet_hi, sp_pet_lo, label_a="pet_hi", label_b="pet_lo")
+    pet_notes = [n for n in comp_pet.process_drift_notes if "A1340/A1410" in n]
+    assert pet_notes, "Expected PET crystallinity drift note"
+    assert all(n.startswith(UNVALIDATED_GAUGE_PREFIX) for n in pet_notes)
+    assert all("Lệch độ kết tinh PET" not in n for n in comp_pet.process_drift_notes)
+
+    # 5. 8D HTML report renders [NOT_VALIDATED] warnings in both single & compare modes
+    pg_cur = compute_industrial_process_gauges(sp_cur, material_family="PMMA")
+    single_payload = {
+        "decision": asdict(dec_cur),
+        "level1": asdict(l1_cur),
+        "process_gauges": pg_cur.to_dict(),
+    }
+    html_single = generate_8d_report_html(mode="single", payload=single_payload)
+    assert "[NOT_VALIDATED]" in html_single
+    assert UNVALIDATED_GAUGE_PREFIX in html_single
+
+    html_cmp = generate_8d_report_html(mode="compare", payload=asdict(comp))
+    assert UNVALIDATED_GAUGE_PREFIX in html_cmp
+    assert "Lệch trạng thái đóng rắn keo SGA" not in html_cmp
+
+    # 6. UI app.js static contract: no pass/fail badge coloring for unvalidated SGA cure
+    app_js = (Path(__file__).resolve().parents[1] / "src" / "spectra_axiom" / "ui" / "app.js").read_text(encoding="utf-8")
+    assert "'NOT_VALIDATED'" in app_js
+    assert "'CURED_ACRYLATE'" not in app_js.split("function badgeClass")[1].split("}")[0]
+    assert "'UNCURED_MONOMER'" not in app_js.split("function badgeClass")[1].split("}")[0]
+    assert "PP Iso (Chưa kiểm chứng)" in app_js
+    assert "PET Cryst (Chưa kiểm chứng)" in app_js
+    assert "CI (Chưa kiểm chứng)" in app_js
+    assert "OXIDATION · Chưa kiểm chứng" in app_js
+    assert "FREE -NCO · Chưa kiểm chứng" in app_js
+
+
+def test_round6_saturated_transmission_pe_accepted_and_non_pe_rejected() -> None:
+    """Thick-film transmission PE with flat-saturated 1465/720 cm^-1 bands & blacked-out 2918 cm^-1
+    must compute SAUB carbonyl_oxidation_index (NOT_VALIDATED) in both hinted and auto modes,
+    while rejecting hydroxyl_hydrolysis_index (no C-H reference) and saturated non-PE matrices."""
+    wn = np.linspace(550.0, 4000.0, 1726)
+
+    def _thick_pe(co_amp: float) -> np.ndarray:
+        # Flat-top saturated CH2 scissoring (1435-1485) & rocking (708-735) clipped at A=6.0,
+        # clean flanks at 1400/1500 and 700/750 cm^-1, blacked-out 2810-2990 C-H stretch,
+        # and linear unsaturated oxidation C=O at 1715 cm^-1 (matching thick-film transmission UHMWPE).
+        y = (
+            np.minimum(45.0 * np.exp(-0.5 * ((wn - 1465.0) / 10.5) ** 2), 6.0)
+            + np.minimum(45.0 * np.exp(-0.5 * ((wn - 722.0) / 6.5) ** 2), 6.0)
+            + _lorentz(wn, 1376.0, 1.2, 8.0)
+            + _lorentz(wn, 1715.0, co_amp, 16.0)
+        )
+        return np.clip(y, 0.0, 6.0)
+
+    sp_unaged = condition_spectrum(wn, _thick_pe(0.05), modality="transmission")
+    sp_aged = condition_spectrum(wn, _thick_pe(0.35), modality="transmission")
+
+    for hint in ("", "PE"):
+        r_un = _gauge_map(compute_industrial_process_gauges(sp_unaged, material_family=hint))
+        r_ag = _gauge_map(compute_industrial_process_gauges(sp_aged, material_family=hint))
+        assert r_un["carbonyl_oxidation_index"].applicable is True
+        assert r_ag["carbonyl_oxidation_index"].applicable is True
+        assert r_un["carbonyl_oxidation_index"].status == "NOT_VALIDATED"
+        assert r_ag["carbonyl_oxidation_index"].status == "NOT_VALIDATED"
+        assert r_un["carbonyl_oxidation_index"].interpretation.startswith("Chưa kiểm chứng")
+        assert r_ag["carbonyl_oxidation_index"].value > r_un["carbonyl_oxidation_index"].value
+        # Blacked-out 2810-2990 cm^-1 C-H stretch must keep HI rejected in both auto and hinted modes
+        assert r_un["hydroxyl_hydrolysis_index"].applicable is False
+        assert r_ag["hydroxyl_hydrolysis_index"].applicable is False
+
+    # Saturated non-PE controls must still be rejected in auto mode:
+    # (a) Saturated inorganic carbonate (broad 1415 + sharp 875)
+    y_sat_carb = np.clip(
+        np.minimum(_lorentz(wn, 1420.0, 35.0, 45.0), 6.0)
+        + np.minimum(_lorentz(wn, 875.0, 12.0, 10.0), 6.0)
+        + np.minimum(_lorentz(wn, 712.0, 12.0, 10.0), 6.0),
+        0.0,
+        6.0,
+    )
+    r_carb = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_carb, modality="transmission"), material_family=""))
+    assert r_carb["carbonyl_oxidation_index"].applicable is False
+
+    # (b) Saturated ester wax / triglyceride (1740 C=O + 1170 C-O-C + saturated 1465/720)
+    y_sat_est = np.clip(
+        _thick_pe(0.0)
+        + _lorentz(wn, 1740.0, 3.2, 14.0)
+        + _lorentz(wn, 1170.0, 2.6, 16.0),
+        0.0,
+        6.0,
+    )
+    r_est = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_est, modality="transmission"), material_family=""))
+    assert r_est["carbonyl_oxidation_index"].applicable is False
+
+    # (c) Saturated aromatic/amide polymer (1600/1540 present alongside saturated 1465/720)
+    y_sat_ar = np.clip(
+        _thick_pe(0.0)
+        + _lorentz(wn, 1600.0, 1.5, 12.0)
+        + _lorentz(wn, 1540.0, 1.5, 12.0),
+        0.0,
+        6.0,
+    )
+    r_ar = _gauge_map(compute_industrial_process_gauges(condition_spectrum(wn, y_sat_ar, modality="transmission"), material_family=""))
+    assert r_ar["carbonyl_oxidation_index"].applicable is False

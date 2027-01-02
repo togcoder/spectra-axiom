@@ -294,9 +294,9 @@ function setupGlobalDragAndDrop() {
 
 /* ==================== BADGES & DISPLAY HELPERS ==================== */
 function badgeClass(level) {
-  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'CURED_ACRYLATE', 'PASS', 'CLEAN', 'IDENTICAL_MATCH', 'T4_EXACT_SPECIES', 'HIGH'].includes(level)) return 'b-ok';
-  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'PARTIALLY_CURED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE', 'MEDIUM'].includes(level)) return 'b-warn';
-  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'UNCURED_MONOMER', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL', 'FAIL', 'T0_ABSTAIN_INSUFFICIENT_EVIDENCE', 'ABSTAIN'].includes(level)) return 'b-alert';
+  if (['LEVEL_3_SPECIFIC', 'BOM_CONSISTENT', 'EXPLAINED', 'PASS', 'CLEAN', 'IDENTICAL_MATCH', 'T4_EXACT_SPECIES', 'HIGH'].includes(level)) return 'b-ok';
+  if (['LEVEL_2_FAMILY', 'PROBABLE_TRUNCATED', 'NOT_VALIDATED', 'CAUTION', 'WARNING', 'WARN', 'SIMILAR_FAMILY_DIFFERENT_FORMULA', 'T3_POLYMER_FAMILY', 'T2_CHEMICAL_SUBCLASS', 'MODERATE', 'MEDIUM'].includes(level)) return 'b-warn';
+  if (['OPEN_SET_ALERT', 'OPEN_SET_CONTAMINANT', 'BOM_UNEXPECTED_MATERIAL', 'SATURATED_OR_CORRUPTED', 'REJECT_RECOMMENDED', 'LOW_SNR_UNRELIABLE', 'IR_INACTIVE_SUSPECT', 'BATCH_DRIFT_WARNING', 'DIFFERENT_MATERIAL', 'FAIL', 'T0_ABSTAIN_INSUFFICIENT_EVIDENCE', 'ABSTAIN'].includes(level)) return 'b-alert';
   if (['DUAL_CRYSTAL_DEPTH_PROFILE', 'T1_DE_NOVO_STRUCTURAL_SKETCH', 'T3_COMPOSITE_BLEND'].includes(level)) return 'b-lab';
   return 'b-info';
 }
@@ -312,10 +312,13 @@ function statusDotClass(level) {
 
 function summarizeProcess(ax) {
   const tags = [];
-  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') tags.push(`SGA ${ax.estimated_cure_conversion_pct ?? '-'}%`);
+  const cureValidated = ax.cure_validation_status === 'VALIDATED';
+  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') {
+    tags.push(cureValidated ? `SGA ${ax.estimated_cure_conversion_pct ?? '-'}%` : `SGA ${ax.estimated_cure_conversion_pct ?? '-'}% (Chưa kiểm chứng)`);
+  }
   if (ax.surface_wax_bloom) tags.push('WAX+');
-  if (ax.oxidation_alert) tags.push('OXIDATION');
-  if (ax.free_isocyanate_alert) tags.push('FREE -NCO');
+  if (ax.oxidation_alert) tags.push('OXIDATION (Chưa kiểm chứng)');
+  if (ax.free_isocyanate_alert) tags.push('FREE -NCO (Chưa kiểm chứng)');
   return tags.join(' · ') || ax.hydration_state;
 }
 
@@ -526,21 +529,32 @@ function renderItem(item) {
   document.getElementById('ringCap').textContent = ep ? `OOF (${ep.reliability_band})` : 'Conf.';
 
   // Right Quick Summary Panel
+  const cureValidated = ax.cure_validation_status === 'VALIDATED';
   let alertBadges = '';
-  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') alertBadges += `<span class="badge ${badgeClass(ax.methacrylate_cure_state)}">SGA ${escHtml(ax.estimated_cure_conversion_pct ?? '-')}%</span> `;
+  if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE') {
+    alertBadges += cureValidated
+      ? `<span class="badge ${badgeClass(ax.methacrylate_cure_state)}">SGA ${escHtml(ax.estimated_cure_conversion_pct ?? '-')}%</span> `
+      : `<span class="badge b-warn">SGA ${escHtml(ax.estimated_cure_conversion_pct ?? '-')}% · Chưa kiểm chứng</span> `;
+  }
   if (ax.surface_wax_bloom) alertBadges += `<span class="badge b-warn">WAX+</span> `;
-  if (ax.oxidation_alert) alertBadges += `<span class="badge b-alert">OXIDATION</span> `;
-  if (ax.free_isocyanate_alert) alertBadges += `<span class="badge b-alert">FREE -NCO</span> `;
+  if (ax.oxidation_alert) alertBadges += `<span class="badge b-warn">OXIDATION · Chưa kiểm chứng</span> `;
+  if (ax.free_isocyanate_alert) alertBadges += `<span class="badge b-warn">FREE -NCO · Chưa kiểm chứng</span> `;
   document.getElementById('processAlerts').innerHTML = alertBadges || `<span class="badge b-ok">OK</span>`;
 
   const cureWrap = document.getElementById('cureGaugeWrap');
   if (ax.methacrylate_cure_state !== 'NOT_APPLICABLE' && ax.estimated_cure_conversion_pct !== null) {
     const cp = Number(ax.estimated_cure_conversion_pct);
-    const col = cp >= 85 ? '#16a34a' : (cp >= 45 ? '#d97706' : '#dc2626');
+    const col = cureValidated ? (cp >= 85 ? '#16a34a' : (cp >= 45 ? '#d97706' : '#dc2626')) : '#64748b';
+    const badgeHtml = cureValidated
+      ? `<span class="badge ${badgeClass(ax.methacrylate_cure_state)}">${escHtml(ax.methacrylate_cure_state)}</span>`
+      : `<span class="badge b-warn">NOT_VALIDATED · Chưa kiểm chứng</span>`;
+    const warnLine = (!cureValidated)
+      ? `<div class="k-sub" style="margin-top:4px;">${escHtml(ax.cure_warning || 'Chưa kiểm chứng — trị số chỉ để tham khảo khi so với mẫu chuẩn của chính xưởng, không dùng để kết luận phân loại.')}</div>`
+      : '';
     cureWrap.style.display = 'block';
-    cureWrap.innerHTML = `<div class="kpi"><div class="k-lbl">SGA Cure Conversion</div>
-      <div class="row-flex" style="justify-content:space-between;"><div class="k-val">${cp.toFixed(1)}%</div><span class="badge ${badgeClass(ax.methacrylate_cure_state)}">${escHtml(ax.methacrylate_cure_state)}</span></div>
-      <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, Math.max(0, cp))}%; background:${col};"></div></div></div>`;
+    cureWrap.innerHTML = `<div class="kpi"><div class="k-lbl">${cureValidated ? 'SGA Cure Conversion' : 'SGA Cure Indicator (Chưa kiểm chứng — tham khảo)'}</div>
+      <div class="row-flex" style="justify-content:space-between;"><div class="k-val">${cp.toFixed(1)}%</div>${badgeHtml}</div>
+      <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, Math.max(0, cp))}%; background:${col};"></div></div>${warnLine}</div>`;
   } else {
     cureWrap.style.display = 'none';
   }
@@ -639,9 +653,9 @@ function renderItem(item) {
     : `<span class="badge b-info">650–3800 cm⁻¹</span>`;
   document.getElementById('microMeta').innerHTML =
     `<span>ATR hi/lo: <strong class="mono">${escHtml(mi.atr_depth_ratio_hi_lo ?? '—')}</strong></span>` +
-    (mi.pp_isotacticity_index != null ? `<span>PP Iso: <strong class="mono">${escHtml(mi.pp_isotacticity_index)}</strong></span>` : '') +
-    (mi.pet_crystallinity_index != null ? `<span>PET Cryst: <strong class="mono">${escHtml(mi.pet_crystallinity_index)}</strong></span>` : '') +
-    (mi.carbonyl_aging_index != null ? `<span>CI: <strong class="mono">${escHtml(mi.carbonyl_aging_index)}</strong></span>` : '') +
+    (mi.pp_isotacticity_index != null ? `<span title="Chưa kiểm chứng — chỉ tham khảo">PP Iso (Chưa kiểm chứng): <strong class="mono">${escHtml(mi.pp_isotacticity_index)}</strong></span>` : '') +
+    (mi.pet_crystallinity_index != null ? `<span title="Chưa kiểm chứng — chỉ tham khảo">PET Cryst (Chưa kiểm chứng): <strong class="mono">${escHtml(mi.pet_crystallinity_index)}</strong></span>` : '') +
+    (mi.carbonyl_aging_index != null ? `<span title="Chưa kiểm chứng — chỉ tham khảo">CI (Chưa kiểm chứng): <strong class="mono">${escHtml(mi.carbonyl_aging_index)}</strong></span>` : '') +
     (mi.abs_butadiene_retention != null ? `<span>ABS Butadiene: <strong class="mono">${escHtml(mi.abs_butadiene_retention)}</strong></span>` : '') +
     (mi.thin_film_thickness_um ? `<span>Film ≈ <strong class="mono">${escHtml(mi.thin_film_thickness_um)} µm</strong></span>` : '');
   const d2Txt = (mi.second_deriv_shoulders_cm1 && mi.second_deriv_shoulders_cm1.length)
@@ -1568,7 +1582,7 @@ function exportCSV() {
   const header = [
     'filename','decision_level','quality_grade','raw_snr','denoised','water_vapor','dispersive_distortion',
     'negative_ghosts','ir_inactive','max_absorbance','co2_flatline','confidence','explained_r2',
-    'nonconformity_score','plain_label_vi','de_novo_family','cure_state','cure_pct',
+    'nonconformity_score','plain_label_vi','de_novo_family','cure_state','cure_validation_status','cure_pct',
     'wax_bloom','oxidation_alert','far_ir_signals','mineral_oh_signals','pp_iso','pet_cryst',
     'carbonyl_aging_index','abs_butadiene','components','residual_disposition','bom_status'
   ];
@@ -1582,8 +1596,8 @@ function exportCSV() {
       csvCell(fr.denoised_applied ?? ''), csvCell(fr.water_vapor_interference ?? ''), csvCell(fr.dispersive_distortion ?? ''),
       csvCell((fr.negative_ghost_peaks_cm1||[]).join(';')), csvCell(fr.ir_inactive_suspect ?? ''),
       csvCell(fr.max_raw_absorbance ?? ''), csvCell(fr.straight_line_co2_edited ?? ''), csvCell(d.confidence), csvCell(d.residual.explained_r2),
-      csvCell(d.nonconformity_score), csvCell(vi), csvCell(ax.de_novo_family), csvCell(ax.methacrylate_cure_state),
-      csvCell(ax.estimated_cure_conversion_pct ?? ''), csvCell(ax.surface_wax_bloom), csvCell(ax.oxidation_alert),
+      csvCell(d.nonconformity_score), csvCell(vi), csvCell(ax.de_novo_family), csvCell(ax.methacrylate_cure_state === 'NOT_APPLICABLE' ? 'NOT_APPLICABLE' : (ax.cure_validation_status === 'VALIDATED' ? ax.methacrylate_cure_state : 'NOT_VALIDATED')),
+      csvCell(ax.cure_validation_status || 'NOT_VALIDATED'), csvCell(ax.estimated_cure_conversion_pct ?? ''), csvCell(ax.surface_wax_bloom), csvCell(ax.oxidation_alert),
       csvCell((mi.far_ir_signatures||[]).join('; ')), csvCell((mi.mineral_oh_signatures||[]).join('; ')),
       csvCell(mi.pp_isotacticity_index ?? ''), csvCell(mi.pet_crystallinity_index ?? ''), csvCell(mi.carbonyl_aging_index ?? ''),
       csvCell(mi.abs_butadiene_retention ?? ''), csvCell(comps), csvCell(d.residual.disposition), csvCell(d.bom_status)

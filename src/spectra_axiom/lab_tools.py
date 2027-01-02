@@ -12,6 +12,7 @@ from spectra_axiom._fast_dsp import find_peaks, savgol_filter
 
 from spectra_axiom.axioms import evaluate_spectroscopic_axioms
 from spectra_axiom.forensics import evaluate_measurement_forensics, evaluate_microstructure
+from spectra_axiom.quant_assay import format_unvalidated_gauge_warning, is_gauge_validated
 from spectra_axiom.nomenclature import resolve_plain_label
 from spectra_axiom.opus_io import (
     OPTICAL_MODALITIES,
@@ -708,15 +709,33 @@ def compare_spectra(
             f"vs B={spec_b.modality} ({getattr(spec_b, 'modality_provenance', 'unknown')}) — đã tắt tự động phân tầng Ge/Di để tránh diễn giải sai."
         )
     if ax_a.methacrylate_cure_state != ax_b.methacrylate_cure_state:
-        drift_notes.append(
-            f"Lệch trạng thái đóng rắn keo SGA: A={ax_a.methacrylate_cure_state} vs B={ax_b.methacrylate_cure_state}."
-        )
+        if is_gauge_validated("uv_acrylate_conversion"):
+            drift_notes.append(
+                f"Lệch trạng thái đóng rắn keo SGA: A={ax_a.methacrylate_cure_state} vs B={ax_b.methacrylate_cure_state}."
+            )
+        else:
+            pa = f"{ax_a.estimated_cure_conversion_pct:.0f}%" if ax_a.estimated_cure_conversion_pct is not None else "N/A"
+            pb = f"{ax_b.estimated_cure_conversion_pct:.0f}%" if ax_b.estimated_cure_conversion_pct is not None else "N/A"
+            drift_notes.append(
+                format_unvalidated_gauge_warning(
+                    "uv_acrylate_conversion",
+                    f"sai khác tín hiệu dải acrylate/methacrylate giữa hai phổ (tỷ lệ quy đổi tham khảo A={pa} vs B={pb})",
+                )
+            )
     elif ax_a.estimated_cure_conversion_pct is not None and ax_b.estimated_cure_conversion_pct is not None:
         dc = abs(ax_a.estimated_cure_conversion_pct - ax_b.estimated_cure_conversion_pct)
         if dc >= 8.0:
-            drift_notes.append(
-                f"Chênh lệch độ đóng rắn keo SGA: A={ax_a.estimated_cure_conversion_pct:.0f}% vs B={ax_b.estimated_cure_conversion_pct:.0f}% (Δ={dc:.0f}%)."
-            )
+            if is_gauge_validated("uv_acrylate_conversion"):
+                drift_notes.append(
+                    f"Chênh lệch độ đóng rắn keo SGA: A={ax_a.estimated_cure_conversion_pct:.0f}% vs B={ax_b.estimated_cure_conversion_pct:.0f}% (Δ={dc:.0f}%)."
+                )
+            else:
+                drift_notes.append(
+                    format_unvalidated_gauge_warning(
+                        "uv_acrylate_conversion",
+                        f"chênh lệch tỷ lệ quy đổi C=C acrylate/methacrylate tham khảo A={ax_a.estimated_cure_conversion_pct:.0f}% vs B={ax_b.estimated_cure_conversion_pct:.0f}% (Δ={dc:.0f}%)",
+                    )
+                )
     if ax_a.surface_wax_bloom != ax_b.surface_wax_bloom:
         drift_notes.append(
             f"Khác biệt lớp sáp nổi bề mặt (WAX+): A={'CÓ' if ax_a.surface_wax_bloom else 'KHÔNG'} vs B={'CÓ' if ax_b.surface_wax_bloom else 'KHÔNG'}."
@@ -724,15 +743,31 @@ def compare_spectra(
     if ms_a.carbonyl_aging_index is not None and ms_b.carbonyl_aging_index is not None:
         dci = abs(ms_a.carbonyl_aging_index - ms_b.carbonyl_aging_index)
         if dci >= 0.05:
-            drift_notes.append(
-                f"Lệch mức độ lão hóa nhiệt (Carbonyl Aging Index): A={ms_a.carbonyl_aging_index:.3f} vs B={ms_b.carbonyl_aging_index:.3f}."
-            )
+            if is_gauge_validated("carbonyl_oxidation_index"):
+                drift_notes.append(
+                    f"Lệch mức độ lão hóa nhiệt (Carbonyl Aging Index): A={ms_a.carbonyl_aging_index:.3f} vs B={ms_b.carbonyl_aging_index:.3f}."
+                )
+            else:
+                drift_notes.append(
+                    format_unvalidated_gauge_warning(
+                        "carbonyl_oxidation_index",
+                        f"chênh lệch tỷ số dải carbonyl tham khảo (A1715/A1460): A={ms_a.carbonyl_aging_index:.3f} vs B={ms_b.carbonyl_aging_index:.3f}",
+                    )
+                )
     if ms_a.pet_crystallinity_index is not None and ms_b.pet_crystallinity_index is not None:
         dpet = abs(ms_a.pet_crystallinity_index - ms_b.pet_crystallinity_index)
         if dpet >= 0.25:
-            drift_notes.append(
-                f"Lệch độ kết tinh PET (A1340/A1410): A={ms_a.pet_crystallinity_index:.2f} vs B={ms_b.pet_crystallinity_index:.2f}."
-            )
+            if is_gauge_validated("crystallinity_pet"):
+                drift_notes.append(
+                    f"Lệch độ kết tinh PET (A1340/A1410): A={ms_a.pet_crystallinity_index:.2f} vs B={ms_b.pet_crystallinity_index:.2f}."
+                )
+            else:
+                drift_notes.append(
+                    format_unvalidated_gauge_warning(
+                        "crystallinity_pet",
+                        f"chênh lệch tỷ số dải PET tham khảo (A1340/A1410): A={ms_a.pet_crystallinity_index:.2f} vs B={ms_b.pet_crystallinity_index:.2f}",
+                    )
+                )
     if dual_crystal:
         shallow_lbl = la if spec_a.modality == "ge_atr" else lb
         deep_lbl = lb if spec_a.modality == "ge_atr" else la

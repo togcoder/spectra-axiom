@@ -1350,3 +1350,110 @@ Pool composition: `TUBerlin` natural waxes (24), `Lancaster` propolis resin & wa
 1. **Exact SAUB parity vs. dataset physics (`HO2-CI-1` & `HO2-CI-2`):** On all four continuous held-out series, Axiom's plain SAUB (`1550–1850 / 1400–1500 cm^-1`) matched the published SAUB baseline identically (`ErrRatio = 1.000`, `|rho|_Ax == |rho|_BL`). The low rank correlations (`0.6250`–`0.6798` on Nanjing WPC; `0.3941` on Budhiraja field PE) reflect physical confounding in the datasets rather than an integration bug: Nanjing `z4970199` is a wood-plastic composite (WPC) where wood-lignin carbonyl photobleaching and UV stabilizer formulations (`HS-944`, `UV-327`) cause non-monotonic surface CI at 1500 h (`Control: 0.3109 -> 0.2265 -> 1.1515`), while Budhiraja `z13222145` consists of buried/field environmental PE (1983–2017) subject to uncontrolled burial oxygenation, biofilm/soil residues, and additive differences across sites.
 2. **Real applicability bug uncovered on `Aalto_VEXLPE` (`HO2-CI-3`):** All 8/8 `Aalto_VEXLPE` (`z18348784`) thick-film transmission spectra saturate at `y_abs = 6.000` with negative baseline excursions (`y_min` down to `-2.216`). Because the `carbonyl_oxidation_index` applicability check normalizes `h_ch2_sc` and `h_ch` against global `y_max = 6.000`, all 8 spectra are rejected (`0/8` applicable, `nan -> nan`) even in hinted `pe` mode, whereas plain SAUB succeeds directionally (`0.0050 -> 0.0071`). Meanwhile, `Ljubljana_PE` (`z13884524`) fails identically for both Axiom and SAUB (`0.2605 -> 0.0858`) due to an unusually weak unaged `PE` spectrum (`y_max = 0.044`, `CI = 0.4423`). On `NTNU_SINTEF_XLPE` (`z18507412`), hinted mode passes cleanly (`0.0926 -> 0.1555`, `Aged_WC=0.1381`, `Aged_UC=0.1729`), though `XLPE_Aged_UC` misses auto-mode (`66.7%`).
 3. **Unvalidated gauges honestly retained as `NOT_VALIDATED`:** All 14 entries in `GAUGE_VALIDATION_REGISTRY` remain `validated=False` / `"Chưa kiểm chứng"` — `carbonyl_oxidation_index` (failed held-out `|rho| >= 0.90` & `HO2-CI-3`), `uv_acrylate_cc_ratio` / `uv_acrylate_conversion` (no continuous held-out dataset available; candidate DSC files use proprietary `.ngb-sd7` format), `silicone_sih_cure` (`N=3` preliminary transmission spectra `z12667603` only), `crystallinity_pe` / `crystallinity_pp` (failed bulk DSC across all 4 PE and 2 PP DEV labs due to ATR surface ~1–2 µm vs bulk DSC physical limitation), and `epoxy_oxirane_ratio` / `epoxy_cure_conversion` / `pu_residual_nco` / `pu_hbond_index` / `hydroxyl_hydrolysis_index` / `crystallinity_pet` / `crystallinity_pa` / `crystallinity_ptfe` (no public multi-point real FTIR + independent ground-truth datasets located in Zenodo, NIST, OSF, Harvard Dataverse, Figshare, or Open Specy).
+
+
+---
+
+## Vòng 6 (Mục 3) — Biên bản KIỂM TRA độc lập & Đóng đề tài `side/gauges`
+
+- **Vai trò:** Tác nhân KIỂM TRA độc lập (không sửa mã nguồn sản phẩm `src/`, `tests/`, `bench/side_gauges.py`; clone mới sạch tại `/tmp/side_gauges_verify_r6`).
+- **Mốc nền (`round6/base`):** `1f8717f` (`docs(bench): brief for round 6`) — xác nhận là tổ tiên trực tiếp (`git merge-base --is-ancestor 1f8717f HEAD` thành công).
+- **Commit được kiểm toán (`HEAD`):** `045ca4043d63070a1bb8fc14714bb687d1bc73a6` (`045ca40`), gồm 2 commit trên `1f8717f`:
+  1. `2f2515e`: `fix(gauges): unify unvalidated cure/aging/crystallinity warnings across CLI, lab_tools, reports, and UI`
+  2. `045ca40`: `fix(gauges): accept optically saturated thick-film transmission PE in carbonyl SAUB gauge`
+
+### 1. Kiểm toán phạm vi & chống gian lận (`git diff 1f8717f..045ca40`)
+
+- **Danh sách tệp thay đổi (`9 files changed, 542 insertions(+), 67 deletions(-)`):**
+  - `src/spectra_axiom/axioms.py` (54 dòng đổi)
+  - `src/spectra_axiom/cli.py` (39 dòng đổi)
+  - `src/spectra_axiom/diagnostic_codes.py` (6 dòng đổi)
+  - `src/spectra_axiom/forensics.py` (29 dòng đổi)
+  - `src/spectra_axiom/lab_tools.py` (59 dòng đổi)
+  - `src/spectra_axiom/quant_assay.py` (121 dòng đổi)
+  - `src/spectra_axiom/report_8d.py` (11 dòng đổi)
+  - `src/spectra_axiom/ui/app.js` (52 dòng đổi)
+  - `tests/test_side_gauges.py` (238 dòng thêm)
+- **Tệp khóa & phạm vi nhánh khác:**
+  - KHÔNG sửa tệp khóa (`bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`, `bench/LOG.md`).
+  - KHÔNG sửa logic nhánh khác (`golden_lot.py`, phần verdict lô `L794–L809` trong `lab_tools.py`, `v5_identify.py`, `opus_io.py`, `vendor_io.py`).
+- **Kiểm tra chống gian lận trên quy tắc phổ bão hòa (`quant_assay.py`):**
+  - `is_pe_saturated_trans` và `has_saturated_ch2_ref` chỉ dùng tiêu chí vật lý quang phổ thuần túy (`y_max >= 2.5`, `has_720_coverage`, `y1465 >= 0.85`, `h1465_wide >= 0.50`, biên sạch `y1400_fl <= 0.30`, `y1500_fl <= 0.35`, `y720 >= 0.85`, `h720 >= 0.50`, `y695_fl <= 0.30`, `y755_fl <= 0.30`, `y1376 <= 0.45`, `not looks_non_pe_fingerprint`).
+  - Không có bất kỳ quy tắc nào bám theo tên chất, tên tệp hay tên phòng thí nghiệm.
+  - Đồng thời khóa đúng `poly_kind_hi != "PE_SATURATED_TRANS"` cho `hydroxyl_hydrolysis_index` để không tính sai khi dải C–H (`2840–2970 cm^-1`) bị bão hòa đen.
+- **Trạng thái `GAUGE_VALIDATION_REGISTRY`:** Cả **`14/14`** chỉ số giữ nguyên `validated=False` (`carbonyl_oxidation_index`, `uv_acrylate_cc_ratio`, `uv_acrylate_conversion`, `epoxy_oxirane_ratio`, `epoxy_cure_conversion`, `pu_residual_nco`, `pu_hbond_index`, `silicone_sih_cure`, `hydroxyl_hydrolysis_index`, `crystallinity_pe`, `crystallinity_pp`, `crystallinity_pet`, `crystallinity_pa`, `crystallinity_ptfe`).
+- **Quét toàn bộ `src/spectra_axiom/`:** Không phát hiện bề mặt nào thuộc phạm vi 14 chỉ số đóng rắn/lão hóa/kết tinh còn in kết luận đạt/không đạt ngoài cơ chế `GAUGE_VALIDATION_REGISTRY` / `format_unvalidated_gauge_warning`.
+  - *Ghi chú kiểm toán minh bạch (ngoài phạm vi lỗi Vòng 6 mục 3):* (i) `lab_tools.py` dòng 803 (`BATCH_DRIFT_WARNING` `verdict_vi`) thuộc phần verdict lô của nhánh `side/lot` (Mục 4 `bench/ROUND6.md`), không sửa là đúng phạm vi; (ii) `abs_butadiene_retention` (`forensics.py` L634, `ui/app.js` L659) là tỷ số đồng trùng hợp A966/A700 nằm ngoài 14 chỉ số quy trình; (iii) `plant_provenance.py` chỉ kích hoạt giả thuyết `UNDER_CURED`/`AGED_OXIDIZED`/`HYDROLYZED`, nên trạng thái `NOT_VALIDATED` đã chặn không cho phát sinh kết luận nguyên nhân gốc chưa kiểm chứng.
+
+### 2. Bảng đối chiếu bề mặt CLI / API / Báo cáo / Giao diện đã thống nhất cảnh báo
+
+| Mô-đun / Bề mặt | Thành phần đã đưa qua cơ chế cảnh báo thống nhất | Cơ chế kiểm soát | Trạng thái |
+|---|---|---|---|
+| `quant_assay.py` | Toàn bộ 14 chỉ số áp dụng trong `compute_industrial_process_gauges()` | `GAUGE_VALIDATION_REGISTRY` (14/14 `validated=False`), `is_gauge_validated()`, `format_unvalidated_gauge_warning()`, `_apply_validation_guard()` -> `status="NOT_VALIDATED"`, `diagnostic_code="GAUGE_NOT_VALIDATED"` | **Đạt** |
+| `axioms.py` | `cure_validation_status`, `cure_warning`, `oxidation_warning`, `free_isocyanate_warning`, `diagnostic_signals`, `de_novo_explanation` (`UNCURED_MONOMER`) | `is_gauge_validated()` + `format_unvalidated_gauge_warning()` | **Đạt** |
+| `forensics.py` | `evaluate_microstructure()` notes: PP (`A998/A973`), PE (`720/730 cm^-1`), PET (`A1340/A1410`), Carbonyl (`A1715/A1460`) | `format_unvalidated_gauge_warning()` | **Đạt** |
+| `cli.py` | `_format_detailed_report()` (`SGA Cure State`, `HYDROCARBON_OXIDATION_INDICATOR [NOT_VALIDATED]`, `FREE_ISOCYANATE_NCO_INDICATOR [NOT_VALIDATED]` + cảnh báo chi tiết), `_format_comparison()` (`process_drift_notes`), `--process-gauges` (in kèm `g.interpretation`) | `is_gauge_validated()` + `format_unvalidated_gauge_warning()` + `ProcessGaugeReading.interpretation` | **Đạt** |
+| `lab_tools.py` | `compare_spectra()` `process_drift_notes` (SGA cure state/Δ%, Carbonyl aging `A1715/A1460`, PET crystallinity `A1340/A1410`) | `is_gauge_validated()` + `format_unvalidated_gauge_warning()` | **Đạt** |
+| `diagnostic_codes.py` | Mã `GAUGE_NOT_VALIDATED` đủ 4 ngôn ngữ (`vi`, `en`, `ja`, `zh`) | `render_diagnostic("GAUGE_NOT_VALIDATED", lang)` | **Đạt** |
+| `report_8d.py` | Báo cáo đơn (`[NOT_VALIDATED]` cho `cure_warning`/`oxidation_warning`/`free_isocyanate_warning`; banner `[NOT_VALIDATED]` + bảng `Process & Cure Gauges`) và báo cáo so sánh (`process_drift_notes`) | `render_diagnostic("GAUGE_NOT_VALIDATED", eff_lang)` + cảnh báo từ `axioms`/`lab_tools`/`quant_assay` | **Đạt** |
+| `ui/app.js` | `badgeClass()` (gỡ tô màu đạt/lỗi cho `CURED_ACRYLATE`/`PARTIALLY_CURED`/`UNCURED_MONOMER`, thêm `NOT_VALIDATED -> b-warn`), `summarizeProcess()`, `alertBadges`, `cureGaugeWrap` (thanh xám `#64748b` + `NOT_VALIDATED · Chưa kiểm chứng` + `ax.cure_warning`), `microMeta` (`PP Iso`/`PET Cryst`/`CI (Chưa kiểm chứng)`), `microList`, `dBox`, và `exportCSV()` (thêm `cure_validation_status`, xuất `cure_state="NOT_VALIDATED"`) | Gắn cờ `cure_validation_status` và nhãn `"Chưa kiểm chứng"` đồng nhất | **Đạt** |
+| `gui_app.py` / `agent_protocol.py` | `POST /api/v1/process_gauges` & công cụ `compute_process_gauges` | Trả trực tiếp `pg.to_dict()` đã qua `_apply_validation_guard()` | **Đạt** |
+
+### 3. Kết quả tự chạy lại độc lập tại `/tmp/side_gauges_verify_r6`
+
+#### 3a. Kiểm thử đơn vị & toàn bộ bộ kiểm thử (`pytest`)
+
+| Lệnh kiểm thử | Kết quả | Chi tiết |
+|---|---|---|
+| `PYTHONPATH=src pytest -q tests/test_side_gauges.py` | **`11 / 11 passed`** (`38.27s`) | Bao gồm 2 ca kiểm thử mới của Vòng 6 (`test_round6_unified_unvalidated_warning_across_axioms_cli_lab_tools_report_and_ui`, `test_round6_saturated_transmission_pe_accepted_and_non_pe_rejected`). |
+| `PYTHONPATH=src pytest -q` | **`230 / 234 passed, 4 failed`** (`484.17s`) | Không có hồi quy chức năng. Cả 4 bài trượt do môi trường clone sạch trong `/tmp` không biên dịch C11 `.so` và giới hạn CPU sandbox: (1) `test_native_bridge_excludes_tmp` (đường dẫn nằm trong `/tmp/side_gauges_verify_r6`), (2) `test_v40_c11_abi_10400_exact_parity` (chưa biên dịch `libspectra_axiom_core.so`, chạy `numpy_fallback`), (3) `test_v30_4lang_codes_c11_abi_10300_studio_html_and_latency` (chức năng đạt, độ trễ `493.9 ms >= 250 ms` do `numpy_fallback`), (4) `test_user_references_persist_across_process_restarts_and_zero_scipy_cli` (chức năng zero-SciPy đạt, thời gian khởi chạy lạnh `6.05 s >= 2.5 s`). |
+
+#### 3b. Held-Out & Đối chiếu sửa hồi quy `Aalto_VEXLPE` (`bench/side_gauges.py --split heldout`)
+
+- **Safety Contract Gate:** **`PASS (0/12 violations, 14 registry entries)`**.
+
+| Bài đo | N_spec / N_cond | App% (hint / auto) | `|rho|_Ax` hoặc Kết quả Axiom | `|rho|_BL` hoặc SAUB | LOO-CV RMSE (Ax / BL) | `ErrRatio` | Cổng |
+|---|---:|---:|---|---|---:|---:|---|
+| `HO2-CI-1a`: Nanjing HDPE vs UV hours (`z4970199`) | 12 / 12 | `100.0 / 100.0` | `0.6250` (pooled `+0.6800`) | `0.6250` (pooled `+0.6800`) | `4609.356 / 4609.356` | `1.000` | **FAIL** |
+| `HO2-CI-1b`: Nanjing HDPE vs Flexural Ret % (`z4970199`) | 12 / 12 | `100.0 / 100.0` | `0.6798` (`rho=-0.6798`) | `0.6798` (`rho=-0.6798`) | `14.225 / 14.225` | `1.000` | **FAIL** |
+| `HO2-CI-1c`: Nanjing HDPE vs Color `dE*` (`z4970199`) | 12 / 12 | `100.0 / 100.0` | `0.6727` (`rho=+0.6727`) | `0.6727` (`rho=+0.6727`) | `2.628 / 2.628` | `1.000` | **FAIL** |
+| `HO2-CI-2`: Budhiraja PE Chronoseq (`z13222145`) | 44 / 34 | `100.0 / 93.2` | `0.3941` (pooled `+0.2688`) | `0.3941` (pooled `+0.2688`) | `8.431 / 8.431` | `1.000` | **FAIL** |
+| `HO2-CI-3`: `NTNU_SINTEF_XLPE` (`z18507412`) | 1u / 2a | `100.0 / 66.7` | `0.0926 -> 0.1555 (PASS)` | `0.0926 -> 0.1555 (PASS)` | — | — | **PASS** |
+| `HO2-CI-3`: `Ljubljana_PE` (`z13884524`) | 2u / 2a | `100.0 / 100.0` | `0.2605 -> 0.0858 (FAIL)` | `0.2605 -> 0.0858 (FAIL)` | — | — | **FAIL** |
+| `HO2-CI-3`: `Aalto_VEXLPE` (`z18348784`) — **Trước sửa (Vòng 2)** | 3u / 5a | `0.0 / 0.0` (`0/8`) | `nan -> nan (FAIL)` | `0.0050 -> 0.0071 (PASS)` | — | — | **FAIL** |
+| `HO2-CI-3`: `Aalto_VEXLPE` (`z18348784`) — **Sau sửa (`045ca40`)*** | 3u / 5a | **`100.0 / 100.0` (`8/8`)** | **`0.0050 -> 0.0071 (PASS)`** | **`0.0050 -> 0.0071 (PASS)`** | — | — | **PASS*** |
+| `HO2-CI-3`: Tổng bộ 3 phòng thí nghiệm | 3 labs | — | `2/3` | `2/3` | — | — | **FAIL** |
+
+\* *Ghi nhận trung thực:* `Aalto_VEXLPE (z18348784)` là **sửa hồi quy sau Vòng 2** (đã từng quan sát lỗi bão hòa ở Vòng 2), **KHÔNG** tính là kết quả held-out mới chưa xem.
+
+#### 3c. Kiểm tra rò rỉ (`HO2-LEAK` và `unknowns.npz + NIVA PLA`)
+
+| Tập kiểm tra rò rỉ | Số phổ | Tổng lượt kiểm tra | Chế độ `auto` (`material_family=''`) | Chế độ `hinted` (`true group`) | Cổng (`<= 2.0%`) |
+|---|---:|---:|---:|---:|---|
+| `HO2-LEAK` (6 phòng thí nghiệm ngoài) | 169 | 1,816 | **`0 / 1816 (0.00%)`** | **`0 / 1816 (0.00%)`** | **PASS** |
+| `DEV Leak Gate 2` (`unknowns.npz` 92 + NIVA PLA 34) | 126 | 1,352 | **`0 / 1352 (0.00%)`** | **`0 / 1352 (0.00%)`** | **PASS** |
+| `DEV Leak Gate 1` (OpenSpecy `DEV_LABS` qua `arena.load()`) | — | — | *Chưa chạy được* | *Chưa chạy được* | *Bị chặn bởi môi trường thiếu gói Python `rdata` (`ModuleNotFoundError: No module named 'rdata'`)* |
+
+#### 3d. Kiểm tra không hồi quy các bài định lượng DEV (`bench/side_gauges.py --split dev`)
+
+| Bài đo DEV | N_spec / N_cond | App% (hint / auto) | `|rho|_Ax` | `|rho|_BL` | `ErrRatio` | Cổng |
+|---|---:|---:|---:|---:|---:|---|
+| `DEV-CI-1`: Latvia UV PE+PP (`z14591484`) | 60 / 20 | `100.0 / 100.0` | `0.9600` | `0.9600` | `1.000` | **PASS** |
+| `DEV-CI-2`: Poznan Thermal LDPE (`z18946029`) | 217 / 72 | `100.0 / 100.0` | `0.9418` | `0.9550` | `1.065` | **FAIL** |
+| `DEV-CI-3a`: NIVA PE UV-B (`z7920327`) | 16 / 7 | `100.0 / 100.0` | `1.0000` | `1.0000` | `1.000` | **PASS** |
+| `DEV-CI-3b`: NIVA PP UV-B (`z7920327`) | 16 / 7 | `100.0 / 100.0` | `0.8571` | `0.8571` | `1.000` | **FAIL** |
+| `DEV-CI-4a`: Augsburg PE vs UV_days (`z14417456`) | 231 / 80 | `100.0 / 100.0` | `0.4273` | `0.4273` | `1.000` | **FAIL** |
+| `DEV-CI-4b`: Augsburg PE vs Author CI (`z14417456`) | 468 / 160 | `100.0 / 100.0` | `0.8235` | `0.8235` | `0.996` | **FAIL** |
+| `DEV-ACR-1`: Torino/ICGM Cardanol Methacrylate UV | 107 / 107 | `100.0 / 0.0` | `1.0000` | `1.0000` | `0.975` | **PASS** |
+| `DEV-ACR-2`: UMCS Lublin Binary (`z14723415`, 6 công thức) | 92 / 6 | `100.0 / —` | `6/6` | `6/6` | N/A | **PASS** |
+| `DEV-PE-Xc-1..4` (Latvia / Poznan / NIST / Pamukkale vs DSC) | 36 / 195 / 16 / 31 | `100.0 / 100.0 / 100.0 / 96.8` (hint) | `0.1469 / 0.4912 / 0.2330 / 0.1515` | `0.4056 / 0.4597 / 0.1490 / 0.3212` | `1.126 / 0.664 / 1.787 / 0.741` (raw) | **DIAG/FAIL** (`NOT_VALIDATED`) |
+| `DEV-PP-Xc-1..2` (Latvia / FTPO vs DSC) | 24 / 6 | `100.0 / 100.0` (hint) | `0.8333 / 0.0857` | `0.8571 / 0.0857` | `0.942 / 0.990` | **DIAG/FAIL** (`NOT_VALIDATED`) |
+| `DEV-SIL-SANITY` (UCSB & Dow `z12667603`, N=3) | 3 | transmission hint only | `0.0017 / 0.0965 / 0.0014` | `0.0006 / 0.0904 / 0.0002` | — | **NOT_VALIDATED** |
+
+Toàn bộ kết quả định lượng DEV khớp chính xác với Vòng 2, không có hồi quy.
+
+### 4. Kết luận chính thức của KIỂM TRA (hai tầng) & Đóng đề tài
+
+1. **Mục tiêu kỹ thuật Vòng 6, Mục 3 (`side/gauges`):** **đạt** — đã đưa toàn bộ cảnh báo đóng rắn/lão hóa/kết tinh còn sót trên `axioms.py`, `forensics.py`, `cli.py`, `lab_tools.py`, `diagnostic_codes.py`, `report_8d.py`, và `ui/app.js` qua cùng cơ chế `GAUGE_VALIDATION_REGISTRY` / `format_unvalidated_gauge_warning`, bổ sung kiểm thử hồi quy (`11/11` đạt), và sửa lỗi từ chối phổ truyền qua PE bão hòa quang học (`Aalto_VEXLPE`: `0/8 -> 8/8`, `0.0050 -> 0.0071`, khớp SAUB, `0/1816` và `0/1352` rò rỉ) bằng quy tắc vật lý thuần túy, không vi phạm tệp khóa hay nhánh khác.
+2. **Cổng định lượng toàn cục của đề tài `side/gauges`:** **chưa đạt, hiện 0/14 chỉ số đạt chuẩn kiểm chứng độc lập (tất cả giữ `NOT_VALIDATED`), cần mẫu thực tế của xưởng có số đo DSC hoặc chuẩn độ (epoxy/NCO/Si-H/C=C)**.
+3. **Quyết định đóng đề tài:** **Dừng đề tài `side/gauges` tại đây** theo đúng yêu cầu của `bench/ROUND6.md`. Không mở rộng thêm chỉ số hay điều chỉnh ngưỡng cho đến khi có dữ liệu kiểm chuẩn độc lập từ mẫu thực tế của xưởng kèm phép đo đối chứng (DSC hoặc chuẩn độ).
