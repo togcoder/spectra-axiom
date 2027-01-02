@@ -921,6 +921,10 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                 return False, "pu_no_urethane_amide2_or_nh"
         if use_r4_unk and obs_ch and obs_oh and ((ch_str < 0.04 and nh_oh < 0.04 and amide2 < 0.08) or (ch_str < 0.01 and nh_oh < 0.01)):
             return False, "pu_no_ch_nh_or_amide2"
+        if use_r3_req and am2_pu < 0.06 and amide2 < 0.10 and not is_feature_off("r7_pu_needs_amide2"):
+            # Every urethane has the 1530 cm-1 amide II band. O-H (hydroxy-methacrylates) plus ester C-O
+            # also satisfy the looser clauses of has_urethane, which named acrylic adhesives "pu".
+            return False, "pu_no_amide2"
 
     elif group == "epoxy":
         if obs_ch and ch_str < 0.10:
