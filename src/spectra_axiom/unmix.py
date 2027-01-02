@@ -1262,8 +1262,7 @@ def _apply_v5_engines(
     use_r7_disagree = not is_feature_off("r7_v4_v5_disagreement_abstain")
     use_r7_fb_phys = not is_feature_off("r7_v4_fallback_physics_vet")
     _q_phys_cache: list[Any] = []
-
-    _R7_FALLBACK_PHYS_GROUPS = frozenset({"olefin", "polyester", "pvc", "pu", "styrenic", "chloroprene"})
+    _R7_PHYS_GROUPS = frozenset({"olefin", "polyester", "pvc", "pu", "styrenic", "chloroprene"})
 
     def _v4_fid_passes_v5_physics(raw_fid: str | None, *, is_composite: bool = False) -> tuple[bool, str]:
         if not use_r7_fb_phys or not raw_fid:
@@ -1271,7 +1270,7 @@ def _apply_v5_engines(
         from spectra_axiom.v5_bridge import V4_FAMILY_TO_CANONICAL
         low = str(raw_fid).strip().lower().split("/", 1)[0]
         canon = V4_FAMILY_TO_CANONICAL.get(low, canonicalize_family(raw_fid) or low)
-        if canon not in _R7_FALLBACK_PHYS_GROUPS:
+        if canon not in _R7_PHYS_GROUPS:
             return True, "ext_group"
         from spectra_axiom.v5_identify import _check_group_physics, _get_cache, _prepare_query
         if not _q_phys_cache:
@@ -1279,28 +1278,29 @@ def _apply_v5_engines(
         if _q_phys_cache[0] is None:
             return True, "skip"
         ok_p, rsn_p = _check_group_physics(canon, _q_phys_cache[0])
-        if is_composite and (not ok_p) and ("_veto_" in rsn_p):
+        if is_composite and (not ok_p) and ("_veto_" in rsn_p) and rsn_p not in {
+            "pvc_veto_ester_no_ch", "pvc_veto_monosub_aromatic"
+        }:
             return True, "composite_purity_veto_exempt"
         return ok_p, rsn_p
 
-    def _abstain_with_reason(reason_en: str, reason_vi: str, engine_src: str, *, rival_name: str | None = None) -> None:
-        ep.family_id = None
-        ep.species_id = None
-        ep.verdict_tier = "T2_CHEMICAL_SUBCLASS"
-        ep.verdict_tier_vi = "T2 — Nhóm hóa học (tạm dừng định danh)"
-        ep.verdict_label_en = "Chemical Subclass — requires verification"
-        ep.verdict_label_vi = "Nhóm hóa học — cần kiểm chứng thêm"
-        ep.should_abstain = True
-        ep.composite_hypothesis = None
-        ep.reliability_band = "ABSTAIN"
-        ep.identified_name = None
-        ep.engine_source = engine_src
-        ep.abstention_explanation_en = reason_en
-        ep.abstention_explanation_vi = reason_vi
+    def _abstain_verdict(
+        reason_en: str, reason_vi: str, engine_src: str | None = None, *,
+        tier_vi: str = "T2 — Nhóm hóa học (tạm dừng định danh)",
+        label_en: str = "Chemical Subclass — requires verification",
+        label_vi: str = "Nhóm hóa học — cần kiểm chứng thêm",
+        rival_name: str | None = None,
+    ) -> None:
+        ep.family_id = ep.species_id = ep.composite_hypothesis = ep.identified_name = None
+        ep.verdict_tier, ep.verdict_tier_vi = "T2_CHEMICAL_SUBCLASS", tier_vi
+        ep.verdict_label_en, ep.verdict_label_vi = label_en, label_vi
+        ep.should_abstain, ep.reliability_band = True, "ABSTAIN"
+        if engine_src is not None:
+            ep.engine_source = engine_src
+        ep.abstention_explanation_en, ep.abstention_explanation_vi = reason_en, reason_vi
         if rival_name:
             ep.closest_rival = rival_name
-        decision.level3_material = None
-        decision.level3_material_vi = None
+        decision.level3_material = decision.level3_material_vi = None
         decision.decision_level = "LEVEL_1_FUNCTIONAL_ONLY"
         decision.abstention_reason = reason_en
 
@@ -1320,16 +1320,61 @@ def _apply_v5_engines(
             is_phys_t2_cap = True
             v4_comp_substantiated = (ep.verdict_tier == "T3_COMPOSITE_BLEND")
 
-        if v4_comp_substantiated and use_r7_fb_phys and ep.composite_hypothesis is not None:
-            ch_v = ep.composite_hypothesis
+        ch_v = ep.composite_hypothesis if ep.verdict_tier == "T3_COMPOSITE_BLEND" else None
+        comp_ok = True
+        if ch_v is not None and use_r7_fb_phys:
             p_ok, _ = _v4_fid_passes_v5_physics(getattr(ch_v, "primary_family_id", None), is_composite=True)
             s_ok, _ = _v4_fid_passes_v5_physics(getattr(ch_v, "secondary_family_id", None), is_composite=True)
-            if not (p_ok and s_ok):
+            comp_ok = p_ok and s_ok
+            if not comp_ok:
                 v4_comp_substantiated = False
+
+        comp_fams = (
+            [canonicalize_family(getattr(ch_v, k, None)) for k in ("primary_family_id", "secondary_family_id")]
+            if ch_v is not None else []
+        )
+        comp_contains_v5 = any(f and families_agree(f, v5_res.family_id) for f in comp_fams)
+        v4_comp_disagrees = (
+            use_r7_disagree and ep_named and ch_v is not None and comp_ok
+            and any(f in lib_groups for f in comp_fams if f) and not comp_contains_v5
+        )
+        v4_single_disagrees = (
+            use_r7_disagree and ep_named and ch_v is None
+            and v4_canon in lib_groups and not families_agree(v4_canon, v5_res.family_id)
+            and _v4_fid_passes_v5_physics(ep.family_id)[0]
+        )
 
         if ep.verdict_tier == "T2_CHEMICAL_SUBCLASS" and is_phys_t2_cap and families_agree(v4_top_fam, v5_res.family_id):
             ep.identified_name = _ep_current_name()
             ep.engine_source = "v5_identify+v4_t2_cap"
+        elif v4_comp_disagrees or v4_single_disagrees:
+            v5_disp = GROUP_DISPLAY_NAMES.get(v5_res.family_id, (v5_res.family_id, v5_res.family_id))[0]
+            v4_tag = "+".join(f for f in comp_fams if f) if v4_comp_disagrees else str(v4_canon)
+            v4_disp = (
+                " + ".join(GROUP_DISPLAY_NAMES.get(f, (f, f))[0] for f in comp_fams if f)
+                if v4_comp_disagrees
+                else GROUP_DISPLAY_NAMES.get(v4_canon, (v4_canon, v4_canon))[0]
+            )
+            _abstain_verdict(
+                f"Engine disagreement between library match ({v5_disp}) and "
+                f"functional-group physics ({v4_disp}); both candidates retained for verification.",
+                f"Xung đột giữa đối sánh thư viện ({v5_disp}) và "
+                f"kiểm tra vật lý nhóm chức ({v4_disp}); giữ cả hai ứng viên để kiểm chứng.",
+                "v4_v5_disagreement_abstain",
+                rival_name=f"{v5_res.family_id} vs {v4_tag}",
+            )
+            tc_list = list(ep.top_candidates or [])
+            has_v5_tc = any(
+                families_agree(canonicalize_family(c.get("family_id")), v5_res.family_id)
+                for c in tc_list if c.get("family_id")
+            )
+            if not has_v5_tc:
+                tc_list.insert(0, {
+                    "family_id": v5_res.family_id,
+                    "support_score": round(float(v5_res.confidence), 4),
+                    "source": "v5_identify",
+                })
+            ep.top_candidates = tc_list
         elif v4_comp_substantiated:
             ep.identified_name = _ep_current_name() or v5_res.name
             ep.engine_source = "v5_identify+v4_composite"
@@ -1351,25 +1396,6 @@ def _apply_v5_engines(
         elif ep_named and ep.verdict_tier != "T3_COMPOSITE_BLEND" and v4_canon not in lib_groups:
             ep.identified_name = _ep_current_name()
             ep.engine_source = "v4_physics_extended"
-        elif (
-            use_r7_disagree
-            and ep_named
-            and ep.verdict_tier != "T3_COMPOSITE_BLEND"
-            and v4_canon in lib_groups
-            and not families_agree(v4_canon, v5_res.family_id)
-        ):
-            v5_disp = GROUP_DISPLAY_NAMES.get(v5_res.family_id, (v5_res.family_id, v5_res.family_id))[0]
-            v4_disp = GROUP_DISPLAY_NAMES.get(v4_canon, (v4_canon, v4_canon))[0]
-            _abstain_with_reason(
-                f"Engine disagreement between library match ({v5_disp}) and functional-group physics ({v4_disp}); both candidates retained for verification.",
-                f"Xung đột giữa đối sánh thư viện ({v5_disp}) và kiểm tra vật lý nhóm chức ({v4_disp}); giữ cả hai ứng viên để kiểm chứng.",
-                "v4_v5_disagreement_abstain",
-                rival_name=f"{v5_res.family_id} vs {v4_canon}",
-            )
-            tc_list = list(ep.top_candidates or [])
-            if not any(families_agree(canonicalize_family(c.get("family_id")), v5_res.family_id) for c in tc_list if c.get("family_id")):
-                tc_list.insert(0, {"family_id": v5_res.family_id, "support_score": round(float(v5_res.confidence), 4), "source": "v5_identify"})
-            ep.top_candidates = tc_list
         elif (not forensics_blocked) and (use_r4_decision or not ep.self_error_detected):
             _apply_v5_verdict(v5_res.name, v5_res.family_id, v5_res.species_id, v5_res.confidence)
         else:
@@ -1390,23 +1416,6 @@ def _apply_v5_engines(
             has_falsif_fail = any(
                 getattr(f, "status", "") == "FAIL" for f in (ep.falsification_checks or [])
             )
-
-            def _abstain_unvetted_fallback_blend(reason_en: str, reason_vi: str) -> None:
-                ep.family_id = None
-                ep.species_id = None
-                ep.verdict_tier = "T2_CHEMICAL_SUBCLASS"
-                ep.verdict_tier_vi = "T2 — Nhóm hóa học (chưa đủ căn cứ định danh hỗn hợp)"
-                ep.verdict_label_en = "Chemical Subclass — unverified composite fallback"
-                ep.verdict_label_vi = "Nhóm hóa học — chưa đủ căn cứ xác nhận hỗn hợp"
-                ep.should_abstain = True
-                ep.composite_hypothesis = None
-                ep.reliability_band = "ABSTAIN"
-                ep.abstention_explanation_en = reason_en
-                ep.abstention_explanation_vi = reason_vi
-                decision.level3_material = None
-                decision.level3_material_vi = None
-                decision.decision_level = "LEVEL_1_FUNCTIONAL_ONLY"
-                decision.abstention_reason = reason_en
 
             ch = ep.composite_hypothesis
             if ep.verdict_tier == "T3_COMPOSITE_BLEND" and ch is not None and int(getattr(ch, "n_components", 0) or 0) == 2:
@@ -1435,14 +1444,20 @@ def _apply_v5_engines(
                             "T3 — Xác định họ vật liệu (v4 vetted)", clear_composite=True,
                         )
                     else:
-                        _abstain_unvetted_fallback_blend(
+                        _abstain_verdict(
                             "Secondary composite component lacked mandatory peak confirmation and primary fit was insufficient.",
                             "Thành phần phụ của hỗn hợp thiếu đỉnh xác nhận bắt buộc và độ khớp đơn thành phần chưa đủ mạnh.",
+                            tier_vi="T2 — Nhóm hóa học (chưa đủ căn cứ định danh hỗn hợp)",
+                            label_en="Chemical Subclass — unverified composite fallback",
+                            label_vi="Nhóm hóa học — chưa đủ căn cứ xác nhận hỗn hợp",
                         )
                 elif poor_blend_fit:
-                    _abstain_unvetted_fallback_blend(
+                    _abstain_verdict(
                         "Composite fallback fit had low dual-space envelope cosine and high unexplained spectral energy.",
                         "Độ khớp phổ hỗn hợp thấp với năng lượng phổ chưa giải thích cao.",
+                        tier_vi="T2 — Nhóm hóa học (chưa đủ căn cứ định danh hỗn hợp)",
+                        label_en="Chemical Subclass — unverified composite fallback",
+                        label_vi="Nhóm hóa học — chưa đủ căn cứ xác nhận hỗn hợp",
                     )
             elif (
                 ep.verdict_tier == "T2_CHEMICAL_SUBCLASS"
@@ -1469,18 +1484,21 @@ def _apply_v5_engines(
         if use_r7_fb_phys and ep.verdict_tier[:2] in ("T3", "T4") and not ep.should_abstain:
             if ep.verdict_tier == "T3_COMPOSITE_BLEND" and ep.composite_hypothesis is not None:
                 ch_fb = ep.composite_hypothesis
-                p_ok, p_rsn = _v4_fid_passes_v5_physics(getattr(ch_fb, "primary_family_id", None), is_composite=True)
-                s_ok, s_rsn = _v4_fid_passes_v5_physics(getattr(ch_fb, "secondary_family_id", None), is_composite=True)
+                p_fid = getattr(ch_fb, "primary_family_id", None)
+                s_fid = getattr(ch_fb, "secondary_family_id", None)
+                p_ok, p_rsn = _v4_fid_passes_v5_physics(p_fid, is_composite=True)
+                s_ok, s_rsn = _v4_fid_passes_v5_physics(s_fid, is_composite=True)
                 if not (p_ok and s_ok):
-                    _abstain_with_reason(
-                        f"Composite fallback component failed vibrational physics verification ({p_rsn if not p_ok else s_rsn}).",
-                        f"Thành phần hỗn hợp dự phòng không đạt kiểm tra vật lý dao động ({p_rsn if not p_ok else s_rsn}).",
+                    bad_rsn = p_rsn if not p_ok else s_rsn
+                    _abstain_verdict(
+                        f"Composite fallback component failed vibrational physics ({bad_rsn}).",
+                        f"Thành phần hỗn hợp dự phòng không đạt kiểm tra vật lý ({bad_rsn}).",
                         "v4_physics_fallback",
                     )
             else:
                 f_ok, f_rsn = _v4_fid_passes_v5_physics(ep.family_id)
                 if not f_ok:
-                    _abstain_with_reason(
+                    _abstain_verdict(
                         f"Fallback material candidate failed vibrational physics verification ({f_rsn}).",
                         f"Ứng viên vật liệu dự phòng không đạt kiểm tra vật lý dao động ({f_rsn}).",
                         "v4_physics_fallback",

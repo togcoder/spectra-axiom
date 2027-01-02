@@ -23,14 +23,12 @@ from spectra_axiom._cross_domain_scoring import (
     _shift_series,
     _band_min,
     _band_prom,
-    _build_fresnel_kk_bank,
     _check_optical_constellations,
     _check_residual_veto,
     _cut_climb_rlap_gate,
     _r4_cut_margin_guard,
     _detrend_linear_vec,
     _score_fresnel_kk,
-    _snid_group_lap,
     _vectorized_lib_physics_mask,
     _vim_residual_check,
     arpls_baseline,
@@ -44,9 +42,7 @@ from spectra_axiom._cross_domain_scoring import (
 )
 from spectra_axiom.library import is_feature_off
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
+# --- Constants ---
 _SCREEN_SHIFTS: tuple[float, ...] = (-3.0, 0.0, 3.0)
 _FINE_SHIFTS: tuple[float, ...] = (-6.0, -3.0, 0.0, 3.0, 6.0)
 _CO2_LO: float = 2292.0
@@ -64,17 +60,7 @@ _MINERAL_ALL: frozenset[str] = _MINERAL_SUBGROUPS | frozenset({"mineral"})
 
 _LIB_CACHE: dict[int, dict[str, Any]] = {}
 
-
-# ---------------------------------------------------------------------------
-# Signal conditioning helpers
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Stage 0: Vectorized Library Physics Sanitization & Multi-View Cache
-# ---------------------------------------------------------------------------
-
-
+# --- Stage 0: Vectorized Library Physics Sanitization & Multi-View Cache ---
 def _build_cache(lib) -> dict[str, Any]:
     wn = np.asarray(lib.wn, dtype=np.float64)
     n_wn = wn.size
@@ -166,32 +152,19 @@ def _build_cache(lib) -> dict[str, Any]:
         group_rows[str(g)] = np.flatnonzero(groups == g)
     ood_rows = np.flatnonzero(is_ood)
 
-    return dict(
-        wn=wn,
-        not_co2=not_co2,
-        hi_ok=hi_ok,
-        fp_wn=(wn >= _FP_LO) & (wn <= _FP_HI),
-        t_norm=t_norm,
-        D1=D1,
-        D1_sq=np.ascontiguousarray(D1 * D1),
-        M1=M1,
-        BC=BC,
-        BC_sq=np.ascontiguousarray(BC * BC),
-        MBC=MBC,
-        BC_tot_e=np.sum(BC * BC, axis=0).astype(np.float64),
-        BC_tot_e_700=np.sum((BC * (wn >= 700.0)[:, None]) ** 2, axis=0).astype(np.float64),
-        wn_min=wn_min,
-        group=groups,
-        mcls=mcls,
-        is_ood=is_ood,
-        group_rows=group_rows,
-        ood_rows=ood_rows,
-        user_groups=user_groups,
-        fresnel_kk=None,
-        fresnel_kk_built=False,
-        w_atr_to_tr=np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
-        w_tr_to_atr=np.clip(1500.0 / np.maximum(wn, 100.0), 0.45, 2.20).astype(np.float64),
-    )
+    return {
+        "wn": wn, "not_co2": not_co2, "hi_ok": hi_ok, "t_norm": t_norm,
+        "fp_wn": (wn >= _FP_LO) & (wn <= _FP_HI),
+        "D1": D1, "D1_sq": np.ascontiguousarray(D1 * D1), "M1": M1,
+        "BC": BC, "BC_sq": np.ascontiguousarray(BC * BC), "MBC": MBC,
+        "BC_tot_e": np.sum(BC * BC, axis=0).astype(np.float64),
+        "BC_tot_e_700": np.sum((BC * (wn >= 700.0)[:, None]) ** 2, axis=0).astype(np.float64),
+        "wn_min": wn_min, "group": groups, "mcls": mcls, "is_ood": is_ood,
+        "group_rows": group_rows, "ood_rows": ood_rows, "user_groups": user_groups,
+        "fresnel_kk": None, "fresnel_kk_built": False,
+        "w_atr_to_tr": np.clip(wn / 1500.0, 0.45, 2.20).astype(np.float64),
+        "w_tr_to_atr": np.clip(1500.0 / np.maximum(wn, 100.0), 0.45, 2.20).astype(np.float64),
+    }
 
 
 def _get_cache(lib) -> dict[str, Any]:
@@ -204,9 +177,7 @@ def _get_cache(lib) -> dict[str, Any]:
         _LIB_CACHE[key] = c
     return c
 
-# ---------------------------------------------------------------------------
-# Query Preprocessing
-# ---------------------------------------------------------------------------
+# --- Query Preprocessing ---
 def _prepare_query(wn: np.ndarray, y: np.ndarray, cache: dict[str, Any]) -> dict[str, Any] | None:
     wn_ref = cache["wn"]
     y_arr = np.asarray(y, dtype=np.float64)
@@ -263,28 +234,16 @@ def _prepare_query(wn: np.ndarray, y: np.ndarray, cache: dict[str, Any]) -> dict
         Q_d1[si], Q_m1[si] = _shift_series(wn_ref, d1_clean, m_d1, dv)
         Q_bc[si], Q_mbc[si] = _shift_series(wn_ref, bc_clean.astype(np.float32), valid_good, dv)
 
-    return dict(
-        wn=wn_ref,
-        q_wn_min=q_wn_min,
-        y_raw=y_grid,
-        valid_raw=valid_raw,
-        valid_good=valid_good,
-        bc_all=bc_all,
-        bc_clean=bc_clean,
-        sigma=sigma,
-        Q_d1=Q_d1,
-        Q_m1=Q_m1,
-        Q_bc=Q_bc,
-        Q_mbc=Q_mbc,
-        bc_tot_e=float(np.sum(bc_clean * bc_clean)),
-    )
+    return {
+        "wn": wn_ref, "q_wn_min": q_wn_min, "y_raw": y_grid, "sigma": sigma,
+        "valid_raw": valid_raw, "valid_good": valid_good,
+        "bc_all": bc_all, "bc_clean": bc_clean,
+        "Q_d1": Q_d1, "Q_m1": Q_m1, "Q_bc": Q_bc, "Q_mbc": Q_mbc,
+        "bc_tot_e": float(np.sum(bc_clean * bc_clean)),
+    }
 
 
-# ---------------------------------------------------------------------------
-# Stage 2: Axiom Vibrational Physics Checks & Vetoes
-# ---------------------------------------------------------------------------
-
-
+# --- Stage 2: Axiom Vibrational Physics Checks & Vetoes ---
 def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     """Strict inorganic mineral physics filter (vetoes organic polymers & amides)."""
     wn = q["wn"]
@@ -296,24 +255,26 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
 
     pruned = not is_feature_off("prune_single_lab_rules")
 
-    ch_str, obs_ch = _band_max(wn, bc, valid, scale, 2825.0, 2995.0)
-    ch_2962, obs_ch2962 = _band_max(wn, bc, valid, scale, 2948.0, 2980.0)
-    ar_1500, _ = _band_prom(wn, bc, valid, scale, 1488.0, 1522.0)
-    ar_1600, _ = _band_prom(wn, bc, valid, scale, 1582.0, 1622.0)
-    cn_2240, obs_cn = _band_prom(wn, bc, valid, scale, 2215.0, 2265.0)
-    sich3, _ = _band_prom(wn, bc, valid, scale, 1248.0, 1274.0)
-    co3_v3, _ = _band_max(wn, bc, valid, scale, 1380.0, 1515.0)
-    co3_v2, _ = _band_prom(wn, bc, valid, scale, 850.0, 895.0)
-    sio, obs_sio = _band_max(wn, bc, valid, scale, 935.0, 1165.0)
-    sio_so4_co3, obs_mid = _band_max(wn, bc, valid, scale, 850.0, 1520.0)
-    low_ox, obs_low = _band_max(wn, bc, valid, scale, 410.0, 605.0)
-    b580_690, _ = _band_max(wn, bc, valid, scale, 580.0, 690.0)
-    edge_spike, _ = _band_max(wn, bc, valid, scale, 640.0, 760.0)
-    oh_broad, obs_oh = _band_max(wn, bc, valid, scale, 3150.0, 3550.0)
-    min_oh, obs_moh = _band_prom(wn, bc, valid, scale, 3605.0, 3698.0)
-    c1030, _ = _band_max(wn, bc, valid, scale, 1005.0, 1070.0)
-    am1, _ = _band_max(wn, bc, valid, scale, 1615.0, 1685.0)
-    am2, _ = _band_max(wn, bc, valid, scale, 1510.0, 1585.0)
+    bmax = lambda lo, hi: _band_max(wn, bc, valid, scale, lo, hi)
+    bprom = lambda lo, hi: _band_prom(wn, bc, valid, scale, lo, hi)
+    ch_str, obs_ch = bmax(2825.0, 2995.0)
+    ch_2962, obs_ch2962 = bmax(2948.0, 2980.0)
+    ar_1500, _ = bprom(1488.0, 1522.0)
+    ar_1600, _ = bprom(1582.0, 1622.0)
+    cn_2240, obs_cn = bprom(2215.0, 2265.0)
+    sich3, _ = bprom(1248.0, 1274.0)
+    co3_v3, _ = bmax(1380.0, 1515.0)
+    co3_v2, _ = bprom(850.0, 895.0)
+    sio, obs_sio = bmax(935.0, 1165.0)
+    sio_so4_co3, obs_mid = bmax(850.0, 1520.0)
+    low_ox, obs_low = bmax(410.0, 605.0)
+    b580_690, _ = bmax(580.0, 690.0)
+    edge_spike, _ = bmax(640.0, 760.0)
+    oh_broad, obs_oh = bmax(3150.0, 3550.0)
+    min_oh, obs_moh = bprom(3605.0, 3698.0)
+    c1030, _ = bmax(1005.0, 1070.0)
+    am1, _ = bmax(1615.0, 1685.0)
+    am2, _ = bmax(1510.0, 1585.0)
 
     if _is_ptfe_on_silicate(q):
         return False, "mineral_veto_ptfe"
@@ -359,21 +320,13 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
     if c1030 >= 0.70 and b765_820 < 0.30 and obs_oh and oh_broad >= 0.06 and obs_ch and ch_str >= _ch_cell_min and (not obs_moh or min_oh < oh_broad * 0.8):
         return False, "mineral_veto_cellulose"
 
-    # Veto specular-reflectance PVOH (isolated sharp 1110 peak)
-    b1110, _ = _band_max(wn, bc, valid, scale, 1095.0, 1135.0)
-    b1135_1180, _ = _band_max(wn, bc, valid, scale, 1135.0, 1180.0)
-    b950_1070, _ = _band_max(wn, bc, valid, scale, 950.0, 1070.0)
-    b870_950, _ = _band_max(wn, bc, valid, scale, 870.0, 950.0)
-    b445_485, obs_445 = _band_max(wn, bc, valid, scale, 445.0, 485.0)
+    b445_485, obs_445 = bmax(445.0, 485.0)
     if (
-        b1110 >= 0.80
-        and b1135_1180 < 0.50
-        and b950_1070 < 0.42
-        and b870_950 < 0.15
-        and b765_820 < 0.20
-        and ((not obs_445) or b445_485 < 0.22)
+        bmax(1095.0, 1135.0)[0] >= 0.80 and bmax(1135.0, 1180.0)[0] < 0.50
+        and bmax(950.0, 1070.0)[0] < 0.42 and bmax(870.0, 950.0)[0] < 0.15
+        and b765_820 < 0.20 and ((not obs_445) or b445_485 < 0.22)
     ):
-        b605_685, obs_610 = _band_max(wn, bc, valid, scale, 605.0, 685.0)
+        b605_685, obs_610 = bmax(605.0, 685.0)
         if (not obs_610) or b605_685 < 0.40 or q["q_wn_min"] <= 450.0:
             return False, "mineral_veto_pvoh_refl"
 
@@ -407,32 +360,16 @@ def _is_strict_inorganic_mineral(q: dict[str, Any]) -> tuple[bool, str]:
         if obs_cfh and obs_cf6 and obs_cf5 and cf_hi_ok and cf_640_p >= 0.35 and cf_505_m >= 0.45:
             return False, "mineral_veto_ptfe_cf2"
 
-    if pruned:
-        # When <=775 cm^-1 is measured, a lone broad 1000-1070 cm^-1 peak with zero
-        # secondary mineral bands (465, 620, 780, 875, 1420, 3620-3695) is physically
-        # indistinguishable between ATR polysaccharide C-O-C and amorphous silica.
+    if pruned and q["q_wn_min"] <= 775.0 and c1030 >= 0.75:
+        has_sec = (obs_low and low_ox >= 0.25) or co3_v2 >= 0.08 or co3_v3 >= 0.20
         if not is_feature_off("ric_emsc"):
-            b_lo_p, _ = _band_prom(wn, bc, valid, scale, 600.0, 740.0)
-            b_780_p, _ = _band_prom(wn, bc, valid, scale, 740.0, 825.0)
-            b_oh_p, _ = _band_prom(wn, bc, valid, scale, 3580.0, 3720.0)
-            has_secondary_mineral = (
-                (obs_low and low_ox >= 0.25)
-                or b_lo_p >= 0.14
-                or b_780_p >= 0.14
-                or co3_v2 >= 0.08
-                or co3_v3 >= 0.20
-                or b_oh_p >= 0.10
+            has_sec = (
+                has_sec or bprom(600.0, 740.0)[0] >= 0.14
+                or bprom(740.0, 825.0)[0] >= 0.14 or bprom(3580.0, 3720.0)[0] >= 0.10
             )
         else:
-            has_secondary_mineral = (
-                (obs_low and low_ox >= 0.25)
-                or b580_690 >= 0.22
-                or b765_820 >= 0.18
-                or co3_v2 >= 0.08
-                or co3_v3 >= 0.20
-                or (obs_moh and min_oh >= 0.10)
-            )
-        if q["q_wn_min"] <= 775.0 and c1030 >= 0.75 and not has_secondary_mineral:
+            has_sec = has_sec or b580_690 >= 0.22 or b765_820 >= 0.18 or (obs_moh and min_oh >= 0.10)
+        if not has_sec:
             return False, "mineral_lone_1030_ambiguous"
 
     if not is_feature_off("r3_required_band_veto"):
@@ -527,11 +464,17 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     use_r4_unk = not is_feature_off("r4_unknown_margin")
     use_r7_phys = not is_feature_off("r7_physics_hardening")
 
-    def bmax(lo: float, hi: float) -> tuple[float, bool]:
-        return _band_max(wn, bc, valid, scale, lo, hi)
+    bmax = lambda lo, hi: _band_max(wn, bc, valid, scale, lo, hi)
+    bprom = lambda lo, hi: _band_prom(wn, bc, valid, scale, lo, hi)
+    lprom = lambda lo, hi, wlo, whi: local_band_peak_prom(wn, bc, valid, scale, lo, hi, wlo, whi)
 
-    def bprom(lo: float, hi: float) -> tuple[float, bool]:
-        return _band_prom(wn, bc, valid, scale, lo, hi)
+    def req_all(*checks: tuple[float, bool, float, str]) -> str | None:
+        for val, obs, thr, tag in checks:
+            if use_r7_phys and not obs:
+                return f"{tag}_unobs"
+            if obs and val < thr:
+                return tag
+        return None
 
     ch_str, obs_ch = bmax(2825.0, 2985.0)
     ch_2962, obs_ch2962 = bmax(2948.0, 2980.0)
@@ -551,6 +494,20 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     sio, obs_sio = bmax(935.0, 1165.0)
     trans_966, obs_966 = bprom(955.0, 976.0)
 
+    def _is_oxidized_pp() -> bool:
+        if not (obs_ch and obs_chb and obs_co and co_est >= 0.20):
+            return False
+        c2952, _ = bmax(2944.0, 2966.0)
+        c2916, _ = bmax(2906.0, 2932.0)
+        c1374, _ = bmax(1364.0, 1386.0)
+        c1455, _ = bmax(1442.0, 1474.0)
+        c1240, _ = bmax(1228.0, 1256.0)
+        return (
+            c2916 >= 0.30 and (c2952 / max(c2916, 1e-4)) >= 0.65
+            and (c1374 / max(c1455, 1e-4)) >= 1.15
+            and (c1240 / max(co_est, 1e-4)) < 0.55 and amide2 < 0.15
+        )
+
     if group == "mineral":
         return _is_strict_inorganic_mineral(q)
 
@@ -558,10 +515,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         use_pc_phys = not is_feature_off("peak_constellation")
         rock_720, obs_720 = bmax(708.0, 742.0)
         ch3_1377, _ = bprom(1365.0, 1388.0)
-        if obs_ch and ch_str < 0.22:
-            return False, "olefin_no_ch_stretch"
-        if obs_chb and ch_bend < 0.10:
-            return False, "olefin_no_ch_bend"
+        if (err := req_all(
+            (ch_str, obs_ch, 0.22, "olefin_no_ch_stretch"),
+            (ch_bend, obs_chb, 0.10, "olefin_no_ch_bend"),
+        )):
+            return False, err
         if pruned and amide1 >= 0.35 and amide2 >= 0.20:
             return False, "olefin_veto_amide"
         ester_co_rng, _ = bmax(1050.0, 1275.0)
@@ -569,80 +527,104 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             obs_ch and ch_str >= 0.65 and obs_chb and ch_bend >= 0.18
             and ((obs_720 and rock_720 >= 0.18) or ch3_1377 >= 0.15)
         )
-        # Oxidized isotactic polypropylene: unmistakable CH3 quartet (2952 + 1374 > 1455) with weak acetate 1240
-        is_oxidized_pp = False
-        if use_pc_phys and obs_ch and obs_chb and obs_co and co_est >= 0.20:
-            c2952, _ = bmax(2944.0, 2966.0)
-            c2916, _ = bmax(2906.0, 2932.0)
-            c1374, _ = bmax(1364.0, 1386.0)
-            c1455, _ = bmax(1442.0, 1474.0)
-            c1240, _ = bmax(1228.0, 1256.0)
-            is_oxidized_pp = (
-                c2916 >= 0.30 and (c2952 / max(c2916, 1e-4)) >= 0.65
-                and (c1374 / max(c1455, 1e-4)) >= 1.15
-                and (c1240 / max(co_est, 1e-4)) < 0.55
-                and amide2 < 0.15
-            )
+        is_oxidized_pp = use_pc_phys and _is_oxidized_pp()
         if pruned and obs_co and co_est >= 0.20 and ester_co_rng >= 0.18 and not is_oxidized_pp:
             return False, "olefin_veto_ester"
-        is_weathered = (has_quartet and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75) or is_oxidized_pp
+        is_weathered = (
+            (has_quartet and ester_co_rng < 0.14 and amide2 < 0.15 and co_all <= 0.75)
+            or is_oxidized_pp
+        )
         if obs_co and co_all > 0.30 and not is_weathered:
             return False, "olefin_veto_carbonyl"
-        if use_r3_req and obs_co and not has_quartet:
-            co_acid_p, _ = bprom(1685.0, 1715.0)
-            if co_acid_p >= 0.16:
-                return False, "olefin_veto_carboxylic_acid"
+        if use_r3_req and obs_co and not has_quartet and bprom(1685.0, 1715.0)[0] >= 0.16:
+            return False, "olefin_veto_carboxylic_acid"
         if obs_cn and cn_2240 > 0.10:
             return False, "olefin_veto_nitrile"
         ar700, obs700 = bprom(686.0, 708.0)
         if obs700 and ar700 > 0.30:
             if use_pc_phys and obs_720 and rock_720 >= 0.65 and q["q_wn_min"] <= 670.0:
-                loc696, _ = local_band_peak_prom(wn, bc, valid, scale, 684.0, 708.0, 660.0, 728.0)
-                if loc696 >= 0.15:
+                if lprom(684.0, 708.0, 660.0, 728.0)[0] >= 0.15:
                     return False, "olefin_veto_696_band"
             else:
                 return False, "olefin_veto_696_band"
         if obs_moh and min_oh > 0.25:
             return False, "olefin_veto_mineral_oh"
         b840, obs840 = bprom(825.0, 855.0)
-        if obs840 and b840 > 0.45 and ch3_1377 < 0.25:
+        if use_r7_phys:
+            pp1167, _ = lprom(1152.0, 1182.0, 1128.0, 1205.0)
+            pp998, _ = lprom(986.0, 1010.0, 962.0, 1030.0)
+            is_pp_triad = pp1167 >= 0.05 and pp998 >= 0.02
+            b836, o836 = lprom(822.0, 855.0, 795.0, 880.0)
+            t966_o, o966_o = lprom(952.0, 980.0, 920.0, 1005.0)
+            v911_o, o911_o = lprom(898.0, 924.0, 872.0, 948.0)
+            cc1650_o, _ = lprom(1632.0, 1678.0, 1605.0, 1705.0)
+            if not is_pp_triad:
+                has_iso836 = o836 and (b836 >= 0.30 or (b836 >= 0.20 and cc1650_o >= 0.05))
+                if has_iso836 or (obs840 and b840 > 0.45):
+                    return False, "olefin_veto_840"
+                if (o966_o and t966_o >= 0.15) or (o911_o and v911_o >= 0.15):
+                    return False, "olefin_veto_diene"
+        elif obs840 and b840 > 0.45 and ch3_1377 < 0.25:
             return False, "olefin_veto_840"
         if obs_sio and not has_quartet and (sio > 0.65 or (sio > 0.50 and ch_str < 0.70)):
             return False, "olefin_veto_sio"
         if use_r7_phys:
-            if obs_co and bprom(1720.0, 1756.0)[0] >= 0.075 and bprom(1152.0, 1185.0)[0] >= 0.075 and ch3_1377 < 0.12:
+            wax_co = bprom(1720.0, 1756.0)[0] >= 0.075 and bprom(1152.0, 1185.0)[0] >= 0.075
+            if obs_co and wax_co and ch3_1377 < 0.12:
                 return False, "olefin_veto_ester_wax"
-            r720_p, _ = local_band_peak_prom(wn, bc, valid, scale, 710.0, 738.0, 690.0, 758.0)
-            if ar_1600 >= 0.08 and bmax(1585.0, 1620.0)[0] >= 0.20 and r720_p < 0.05 and bprom(1152.0, 1182.0)[0] < 0.05:
+            r720_p, o720_p = lprom(710.0, 738.0, 690.0, 758.0)
+            b1167_p, o1167_p = bprom(1152.0, 1182.0)
+            if (
+                ar_1600 >= 0.08 and bmax(1585.0, 1620.0)[0] >= 0.20
+                and o720_p and r720_p < 0.05 and o1167_p and b1167_p < 0.05
+            ):
                 return False, "olefin_veto_aromatic_1600"
-            if local_band_peak_prom(wn, bc, valid, scale, 774.0, 804.0, 748.0, 830.0)[0] >= 0.12 and r720_p < 0.05 and ch3_1377 < 0.18 and (not obs_ch or local_band_peak_prom(wn, bc, valid, scale, 3010.0, 3050.0, 2990.0, 3085.0)[0] >= 0.04):
+            b790_p, o790_p = lprom(774.0, 804.0, 748.0, 830.0)
+            alk3030, o3030 = lprom(3005.0, 3085.0, 2985.0, 3115.0)
+            if o790_p and b790_p >= 0.12 and r720_p < 0.05 and ch3_1377 < 0.18 and o3030 and alk3030 >= 0.025:
                 return False, "olefin_veto_terpene_alkene"
 
     elif group == "polyester":
-        if obs_co and (co_est < 0.16 or co_est_p < 0.10):
-            return False, "polyester_no_ester_co"
+        coc, obs_coc = bmax(1050.0, 1320.0)
+        if (err := req_all(
+            (co_est, obs_co, 0.16, "polyester_no_ester_co"),
+            (co_est_p, obs_co, 0.10, "polyester_no_ester_co"),
+        )):
+            return False, err
         h2o_am, _ = bmax(1605.0, 1685.0)
         if h2o_am >= 0.50 and co_est < 0.70 * h2o_am:
             return False, "polyester_veto_water_amide"
-        coc, obs_coc = bmax(1050.0, 1320.0)
-        if obs_coc and coc < 0.14:
-            return False, "polyester_no_coc"
+        if (err := req_all((coc, obs_coc, 0.14, "polyester_no_coc"))):
+            return False, err
         c1030, obs1030 = bmax(1010.0, 1065.0)
         if obs1030 and c1030 > 0.85 and obs_oh and nh_oh > 0.10 and co_est < 0.30:
             return False, "polyester_veto_cellulose"
         if obs_moh and min_oh >= 0.30 and obs_sio and sio >= 0.75 and (not obs_ch or ch_str < 0.12):
             return False, "polyester_veto_clay_mineral"
         if use_r4_unk and obs_ch and obs_chb:
-            ch2855_pet, _ = bprom(2840.0, 2875.0)
-            ch2920_pet, _ = bprom(2900.0, 2945.0)
-            if ch2855_pet >= 0.38 and ch2920_pet >= 0.48 and ch_bend < 0.10:
+            if bprom(2840.0, 2875.0)[0] >= 0.38 and bprom(2900.0, 2945.0)[0] >= 0.48 and ch_bend < 0.10:
                 return False, "polyester_veto_polymethylene_no_chb"
         if use_r7_phys:
-            p725_p, o725_p = local_band_peak_prom(wn, bc, valid, scale, 715.0, 732.0, 695.0, 750.0)
-            has_para = (o725_p and p725_p >= 0.06) or (local_band_peak_prom(wn, bc, valid, scale, 860.0, 886.0, 835.0, 910.0)[0] >= 0.06 and local_band_peak_prom(wn, bc, valid, scale, 1008.0, 1028.0, 985.0, 1050.0)[0] >= 0.05)
-            if (not has_para) and bmax(1248.0, 1295.0)[0] >= 0.22 and local_band_peak_prom(wn, bc, valid, scale, 1054.0, 1085.0, 1030.0, 1104.0)[0] >= 0.025 and local_band_peak_prom(wn, bc, valid, scale, 1102.0, 1136.0, 1082.0, 1156.0)[0] >= 0.025:
+            p725_p, o725_p = lprom(715.0, 732.0, 695.0, 750.0)
+            p873_p, o873_p = lprom(860.0, 886.0, 835.0, 910.0)
+            p1018_p, o1018_p = lprom(1008.0, 1028.0, 985.0, 1050.0)
+            has_para = (o725_p and p725_p >= 0.06) or (
+                o873_p and p873_p >= 0.06 and o1018_p and p1018_p >= 0.05
+            )
+            c1070_p, o1070_p = lprom(1054.0, 1085.0, 1030.0, 1104.0)
+            c1120_p, o1120_p = lprom(1102.0, 1136.0, 1082.0, 1156.0)
+            if (
+                not has_para and bmax(1248.0, 1295.0)[0] >= 0.22
+                and o1070_p and c1070_p >= 0.025 and o1120_p and c1120_p >= 0.025
+            ):
                 return False, "polyester_veto_ortho_phthalate"
-            if (not o725_p or p725_p < 0.06) and local_band_peak_prom(wn, bc, valid, scale, 688.0, 708.0, 668.0, 725.0)[0] >= 0.20 and local_band_peak_prom(wn, bc, valid, scale, 745.0, 770.0, 725.0, 795.0)[0] >= 0.20:
+            a698_p, o698_p = lprom(688.0, 708.0, 668.0, 725.0)
+            a756_p, o756_p = lprom(745.0, 770.0, 725.0, 795.0)
+            t966_p, o966_p = lprom(952.0, 980.0, 920.0, 1005.0)
+            has_sty_mbs = o698_p and a698_p >= 0.18 and (
+                (o756_p and a756_p >= 0.10) or (o966_p and t966_p >= 0.10)
+            )
+            if not has_para and has_sty_mbs:
                 return False, "polyester_veto_phenyl_blend"
 
     elif group == "polyamide":
@@ -650,16 +632,15 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "polyamide_no_amide1"
         if amide2 < 0.07:
             return False, "polyamide_no_amide2"
+        if use_r7_phys and not obs_oh:
+            return False, "polyamide_no_nh_unobs"
         if obs_oh and nh_oh < 0.06 and (amide1 < 0.75 or amide2 < 0.08):
             return False, "polyamide_no_nh"
         if obs_oh and obs_ch and ch_str >= 0.35 and nh_oh < 0.12:
             return False, "polyamide_no_nh_with_strong_ch"
-        p1602, _ = bprom(1592.0, 1618.0)
-        if p1602 > 0.55 and amide2 < 0.20:
+        if bprom(1592.0, 1618.0)[0] > 0.55 and amide2 < 0.20:
             return False, "polyamide_veto_primary_amide"
-        g1680_p, _ = bmax(1670.0, 1692.0)
-        g2226_p, _ = bmax(2210.0, 2245.0)
-        if g1680_p >= 0.40 and g2226_p >= 0.15 and (not obs_ch or ch_str < 0.10):
+        if bmax(1670.0, 1692.0)[0] >= 0.40 and bmax(2210.0, 2245.0)[0] >= 0.15 and (not obs_ch or ch_str < 0.10):
             return False, "polyamide_veto_gypsum"
         if use_r3_req and obs_ch:
             ch2855_pa, _ = bprom(2840.0, 2875.0)
@@ -678,31 +659,32 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
 
     elif group == "pc":
         coc, obs_coc = bmax(1140.0, 1305.0 if is_kk else 1295.0)
-        if obs_coc and coc < 0.22:
-            return False, "pc_no_coc"
         co_pc_kk = bmax(1755.0, 1815.0)[0] if is_kk else co_carb
-        if obs_co and co_pc_kk < (0.10 if is_kk else 0.16):
-            return False, "pc_no_carbonate_co"
         ar_pc = bmax(1485.0, 1530.0)[0] if is_kk else ar_1500
+        if (err := req_all(
+            (coc, obs_coc, 0.22, "pc_no_coc"),
+            (co_pc_kk, obs_co, 0.10 if is_kk else 0.16, "pc_no_carbonate_co"),
+        )):
+            return False, err
         if ar_pc < 0.08:
             return False, "pc_no_aromatic_1505"
 
     elif group == "pan":
-        if obs_cn and cn_2240 < 0.08:
-            return False, "pan_no_nitrile"
+        if (err := req_all((cn_2240, obs_cn, 0.08, "pan_no_nitrile"))):
+            return False, err
         if obs_co and co_est > 0.50 and co_est > 1.6 * max(cn_2240, 0.01):
             return False, "pan_veto_dominant_ester"
 
     elif group == "silicone":
         b780_si, _ = bmax(760.0, 825.0)
         _sil_sich3 = 0.04 if not is_feature_off("peak_constellation") else 0.05
-        atr_sil_ok = pruned and (sich3 >= _sil_sich3 and b780_si >= 0.35 and sio >= 0.70)
-        if sich3 < 0.12 and not atr_sil_ok:
+        if sich3 < 0.12 and not (pruned and sich3 >= _sil_sich3 and b780_si >= 0.35 and sio >= 0.70):
             return False, "silicone_no_sich3"
-        if obs_ch2962 and ch_2962 < (0.022 if pruned else 0.03):
-            return False, "silicone_no_ch2962"
-        if obs_sio and sio < 0.20:
-            return False, "silicone_no_siosi"
+        if (err := req_all(
+            (ch_2962, obs_ch2962, 0.022 if pruned else 0.03, "silicone_no_ch2962"),
+            (sio, obs_sio, 0.20, "silicone_no_siosi"),
+        )):
+            return False, err
 
     elif group == "fluoro":
         if obs_co and co_all > 0.25:
@@ -714,10 +696,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         pr2, _ = bprom(1192.0, 1235.0)
         cf2_sub = valid & (wn >= 1192.0) & (wn <= 1235.0)
         cf2_pk_wn = float(wn[cf2_sub][np.argmax(bc[cf2_sub])]) if np.any(cf2_sub) else 0.0
-        pvdf_878, _ = bprom(865.0, 892.0)
-        pvdf_1402, _ = bprom(1390.0, 1418.0)
         has_ptfe = (cf1 >= 0.35 and cf2 >= 0.42 and pr2 >= 0.14 and cf2_pk_wn >= 1198.0)
-        has_pvdf = (cf1 >= 0.35 and pvdf_878 >= 0.15 and pvdf_1402 >= 0.15)
+        has_pvdf = (cf1 >= 0.35 and bprom(865.0, 892.0)[0] >= 0.15 and bprom(1390.0, 1418.0)[0] >= 0.15)
         has_ptfe_triad = False
         if not is_feature_off("vim_residual_ood"):
             cf_640, o640 = bprom(615.0, 665.0)
@@ -727,14 +707,14 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "fluoro_no_cf_doublet"
 
     elif group == "acrylic":
-        if obs_co and co_est < 0.18:
-            return False, "acrylic_no_ester_co"
         co_ac, obs_coac = bmax(1120.0, 1230.0)
-        if obs_coac and co_ac < 0.18:
-            return False, "acrylic_no_co"
+        if (err := req_all(
+            (co_est, obs_co, 0.18, "acrylic_no_ester_co"),
+            (co_ac, obs_coac, 0.18, "acrylic_no_co"),
+        )):
+            return False, err
         if use_r3_req:
-            am2_ac, _ = bprom(1510.0, 1575.0)
-            if am2_ac >= 0.08:
+            if bprom(1510.0, 1575.0)[0] >= 0.08:
                 return False, "acrylic_veto_urethane_amide2"
             c1150_p, obs_1150 = bprom(1120.0, 1205.0)
             c1235_p, _ = bprom(1210.0, 1265.0)
@@ -745,19 +725,20 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         co_sub_m = valid & (wn >= 1690.0) & (wn <= 1765.0)
         if np.any(co_sub_m):
             co_peak_wn = float(wn[co_sub_m][np.argmax(bc[co_sub_m])])
-            if co_peak_wn <= 1708.0 and ((obs_ch and ch_str < 0.12) or (use_r3_req and bprom(1120.0, 1205.0)[0] < 0.35)):
+            low_ch_or_ac = (obs_ch and ch_str < 0.12) or (use_r3_req and bprom(1120.0, 1205.0)[0] < 0.35)
+            if co_peak_wn <= 1708.0 and low_ch_or_ac:
                 return False, "acrylic_veto_acid_no_ch"
         if use_r4_unk and obs_chb and obs_co:
-            c1235_ac_p, _ = bprom(1212.0, 1260.0)
-            if ch_bend < 0.12 and co_est >= 0.70 and c1235_ac_p >= 0.25:
+            if ch_bend < 0.12 and co_est >= 0.70 and bprom(1212.0, 1260.0)[0] >= 0.25:
                 return False, "acrylic_veto_no_ch_bend_ester"
 
     elif group == "vinylester":
-        if obs_co and co_est < 0.18:
-            return False, "vinylester_no_ester_co"
         co_va, obs_cova = bmax(1185.0, 1275.0)
-        if obs_cova and co_va < 0.12:
-            return False, "vinylester_no_acetate_co"
+        if (err := req_all(
+            (co_est, obs_co, 0.18, "vinylester_no_ester_co"),
+            (co_va, obs_cova, 0.12, "vinylester_no_acetate_co"),
+        )):
+            return False, err
         if use_r3_req and q["q_wn_min"] <= 1190.0:
             co_va_p, obs_covap = bprom(1210.0, 1265.0)
             if obs_covap and co_va_p < 0.09:
@@ -768,58 +749,47 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             ac_1235_p, _ = bprom(1210.0, 1270.0)
             if obs_es1170 and obs_ac1235 and es_1170 >= 0.40 and ac_1235 < 0.30 * es_1170 and ac_1235_p < 0.12:
                 return False, "vinylester_veto_nonacetate_ester"
-        if not is_feature_off("peak_constellation") and obs_ch and obs_chb and obs_co and co_est >= 0.20:
-            c2952_v, _ = bmax(2944.0, 2966.0)
-            c2916_v, _ = bmax(2906.0, 2932.0)
-            c1374_v, _ = bmax(1364.0, 1386.0)
-            c1455_v, _ = bmax(1442.0, 1474.0)
-            c1240_v, _ = bmax(1228.0, 1256.0)
-            if (
-                c2916_v >= 0.30 and (c2952_v / max(c2916_v, 1e-4)) >= 0.65
-                and (c1374_v / max(c1455_v, 1e-4)) >= 1.15
-                and (c1240_v / max(co_est, 1e-4)) < 0.55
-                and amide2 < 0.15
-            ):
-                return False, "vinylester_veto_oxidized_pp"
+        if not is_feature_off("peak_constellation") and _is_oxidized_pp():
+            return False, "vinylester_veto_oxidized_pp"
         if use_r4_unk and q["q_wn_min"] <= 1120.0:
             c1290_ve, obs_1290_ve = bmax(1272.0, 1315.0)
             c1235_ve_p, obs_1235_ve = bprom(1212.0, 1260.0)
             if obs_1290_ve and obs_1235_ve and c1290_ve >= 0.55 and c1290_ve > 1.15 * max(c1235_ve_p, 0.05):
                 return False, "vinylester_veto_terephthalate_1290"
         if not is_feature_off("r6_vinylester_glycosidic_guard"):
-            # Veto cellulose acetate: dominant 1030-1055 glycosidic C-O-C (>= 1225) with weak C-H.
-            coc_gly_p, obs_gly_p = local_band_peak_prom(wn, bc, valid, scale, 1025.0, 1075.0, 965.0, 1135.0)
+            coc_gly_p, obs_gly_p = lprom(1025.0, 1075.0, 965.0, 1135.0)
             coc_gly_m, _ = bmax(1025.0, 1075.0)
             ac_1225_v, _ = bmax(1205.0, 1260.0)
             if (
                 obs_gly_p and coc_gly_p >= 0.80 and coc_gly_m >= 0.90
-                and coc_gly_m >= 0.95 * ac_1225_v
-                and ((not obs_ch) or ch_str < 0.15)
+                and coc_gly_m >= 0.95 * ac_1225_v and ((not obs_ch) or ch_str < 0.15)
             ):
                 return False, "vinylester_veto_glycosidic_coc"
 
     elif group == "styrenic":
         ar700, obs700 = bmax(688.0, 712.0)
-        ar756, obs756 = bmax(742.0, 770.0)
-        has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and ((not obs756) or ar756 >= 0.12 or ar_1600 >= 0.06))
+        ar756, _ = bmax(742.0, 770.0)
+        has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and (ar756 >= 0.12 or ar_1600 >= 0.06))
         if not has_ar:
             return False, "styrenic_no_aromatic"
-        if use_r7_phys and obs_ch and bmax(2825.0, 3100.0)[0] < 0.04 and ar_1500 < 0.05 and local_band_peak_prom(wn, bc, valid, scale, 745.0, 770.0, 725.0, 795.0)[0] < 0.25:
-            return False, "styrenic_no_ch_or_ring"
-        am1_s, obs_am1s = _band_prom(wn, bc, valid, scale, 1620.0, 1685.0)
-        am2_s, obs_am2s = _band_prom(wn, bc, valid, scale, 1510.0, 1575.0)
+        if use_r7_phys and obs_ch:
+            ch_ar_max, _ = bmax(2825.0, 3100.0)
+            a756_s, _ = lprom(745.0, 770.0, 725.0, 795.0)
+            if ch_ar_max < 0.04 and ar_1500 < 0.05 and a756_s < 0.25:
+                return False, "styrenic_no_ch_or_ring"
+        am1_s, obs_am1s = bprom(1620.0, 1685.0)
+        am2_s, obs_am2s = bprom(1510.0, 1575.0)
         if obs_am1s and obs_am2s and (
             (am1_s >= 0.55 and am2_s >= 0.50)
             or (use_r3_req and am1_s >= 0.50 and am2_s >= 0.28 and (not obs_oh or nh_oh >= 0.15))
         ):
             return False, "styrenic_veto_amide"
         if not is_feature_off("peak_constellation"):
-            loc966, obs_loc966 = local_band_peak_prom(wn, bc, valid, scale, 952.0, 980.0, 915.0, 1005.0)
+            loc966, obs_loc966 = lprom(952.0, 980.0, 915.0, 1005.0)
             if obs_loc966 and loc966 >= 0.08 and (not obs_cn or cn_2240 < 0.03):
                 return False, "styrenic_veto_butadiene_966"
-        else:
-            if obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
-                return False, "styrenic_veto_butadiene_966"
+        elif obs_966 and trans_966 >= 0.11 and (not obs_cn or cn_2240 < 0.03):
+            return False, "styrenic_veto_butadiene_966"
         if use_r4_unk and obs_co and obs_ch and co_est >= 0.55 and ch_str < 0.05:
             return False, "styrenic_veto_ester_no_ch"
 
@@ -829,118 +799,132 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         ch3_ac, _ = bmax(1355.0, 1392.0)
         co_ac_1225, _ = bmax(1205.0, 1255.0)
         if use_r3_unexp:
-            co_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 1685.0, 1775.0, 1640.0, 1820.0)
-            ar16_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 1590.0, 1622.0, 1550.0, 1650.0)
-            ar75_c_p, _ = local_band_peak_prom(wn, bc, valid, scale, 735.0, 775.0, 700.0, 810.0)
+            co_c_p, _ = lprom(1685.0, 1775.0, 1640.0, 1820.0)
+            ar16_c_p, _ = lprom(1590.0, 1622.0, 1550.0, 1650.0)
+            ar75_c_p, _ = lprom(735.0, 775.0, 700.0, 810.0)
             if co_c_p >= 0.25 and (ar16_c_p >= 0.15 or ar75_c_p >= 0.10):
                 return False, "cellulose_veto_aromatic_ester"
-        is_ca = (co_est >= 0.25 and ch3_ac >= 0.15 and ((not obs_ch or ch_str >= 0.15) or (coc_cel >= 0.60 and co_ac_1225 >= 0.40)))
-        is_cn = (amide1 >= 0.22 and no2_1275 >= 0.22)
+        is_ca = co_est >= 0.25 and ch3_ac >= 0.15 and (
+            (not obs_ch or ch_str >= 0.15) or (coc_cel >= 0.60 and co_ac_1225 >= 0.40)
+        )
+        is_cn = amide1 >= 0.22 and no2_1275 >= 0.22 and (not use_r7_phys or (obs_cel and coc_cel >= 0.25))
         if not (is_ca or is_cn):
-            if obs_cel and coc_cel < 0.25:
-                return False, "cellulose_no_glycosidic_coc"
+            if (err := req_all((coc_cel, obs_cel, 0.25, "cellulose_no_glycosidic_coc"))):
+                return False, err
+            ch_loc_c, obs_ch_loc_c = lprom(2825.0, 2985.0, 2750.0, 3050.0)
             atr_cel_organic = False
             if not is_feature_off("r6_cellulose_atr_organic_guard"):
-                # ATR cellulose guard: attenuated 2900 C-H + 1160 beta-1,4 bridge + O-H or CH2 bend.
-                ch_atr_c, obs_ch_atr_c = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
-                c1160_c, obs_1160_c = local_band_peak_prom(wn, bc, valid, scale, 1140.0, 1180.0, 1115.0, 1210.0)
-                chb_atr_c, obs_chb_atr_c = local_band_peak_prom(wn, bc, valid, scale, 1310.0, 1470.0, 1250.0, 1530.0)
-                atr_cel_organic = bool(
-                    obs_1160_c and c1160_c >= 0.020
-                    and obs_ch_atr_c and (
-                        (ch_atr_c >= 0.020 and obs_oh and nh_oh >= 0.070)
-                        or (ch_atr_c >= 0.008 and obs_chb_atr_c and chb_atr_c >= 0.050)
-                    )
-                )
+                c1160_c, obs_1160_c = lprom(1140.0, 1180.0, 1115.0, 1210.0)
+                chb_atr_c, obs_chb_atr_c = lprom(1310.0, 1470.0, 1250.0, 1530.0)
+                atr_cel_organic = bool(obs_1160_c and c1160_c >= 0.020 and obs_ch_loc_c and (
+                    (ch_loc_c >= 0.020 and obs_oh and nh_oh >= 0.070)
+                    or (ch_loc_c >= 0.008 and obs_chb_atr_c and chb_atr_c >= 0.050)
+                ))
             if use_r3_req:
-                ch_loc_c, obs_ch_loc_c = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
                 chb_c, obs_chb_c = bprom(1310.0, 1470.0)
                 has_organic = (
-                    (obs_ch_loc_c and ch_loc_c >= 0.045)
+                    atr_cel_organic or (obs_ch_loc_c and ch_loc_c >= 0.045)
                     or (obs_ch_loc_c and ch_loc_c >= 0.012 and obs_chb_c and chb_c >= 0.045)
                     or ((not obs_ch) and obs_oh and nh_oh >= 0.08)
-                    or atr_cel_organic
                 )
-                if (obs_ch or obs_oh) and not has_organic:
-                    return False, "cellulose_no_organic_ch_peak"
-                if q["q_wn_min"] <= 620.0 and obs_ch_loc_c and ch_loc_c < 0.08:
-                    po_lo, _ = bprom(440.0, 650.0)
-                    if po_lo >= 0.28:
-                        return False, "cellulose_veto_inorganic_low_bend"
             else:
                 has_organic = (
-                    (obs_ch and ch_str >= 0.09)
+                    atr_cel_organic or (obs_ch and ch_str >= 0.09)
                     or (obs_oh and nh_oh >= 0.08 and ((not obs_ch) or ch_str >= (0.012 if pruned else 0.025)))
-                    or atr_cel_organic
                 )
-                if (obs_ch or obs_oh) and not has_organic:
-                    return False, "cellulose_no_organic_ch_or_oh"
+            if (obs_ch or obs_oh) and not has_organic:
+                return False, "cellulose_no_organic_ch_peak" if use_r3_req else "cellulose_no_organic_ch_or_oh"
+            if (
+                use_r3_req and q["q_wn_min"] <= 620.0 and obs_ch_loc_c
+                and ch_loc_c < 0.08 and bprom(440.0, 650.0)[0] >= 0.28
+            ):
+                return False, "cellulose_veto_inorganic_low_bend"
             if obs_moh and min_oh > nh_oh * 1.15 and ch_str < 0.10:
                 return False, "cellulose_veto_mineral_oh"
         if use_r4_unk and obs_oh and nh_oh < 0.15 and obs_ch:
-            ch2855_cel, _ = bprom(2840.0, 2875.0)
-            ch2920_cel, _ = bprom(2900.0, 2945.0)
-            if ch2855_cel >= 0.22 and ch2920_cel >= 0.35:
+            if bprom(2840.0, 2875.0)[0] >= 0.22 and bprom(2900.0, 2945.0)[0] >= 0.35:
                 return False, "cellulose_veto_oxidized_polymethylene"
 
     elif group == "pvc":
         ch2_1428, _ = bmax(1412.0, 1455.0)
-        ccl_1255, _ = bmax(1235.0, 1275.0)
-        ccl_low, obs_low = bmax(595.0, 715.0)
-        if ch2_1428 < 0.10 and ccl_1255 < 0.10 and (not obs_low or ccl_low < 0.18):
-            return False, "pvc_no_characteristic_bands"
-        if use_r7_phys and obs_low and local_band_peak_prom(wn, bc, valid, scale, 1235.0, 1275.0, 1205.0, 1305.0)[0] < 0.025 and local_band_peak_prom(wn, bc, valid, scale, 595.0, 710.0, 565.0, 735.0)[0] < 0.035:
-            return False, "pvc_no_ccl_or_chcl_peak"
+        ccl_1255, obs_1255 = bmax(1235.0, 1275.0)
         if use_r4_unk and obs_co and obs_ch and co_est >= (0.60 if use_r7_phys else 0.75) and ch_str < 0.18:
             return False, "pvc_veto_ester_no_ch"
+        ar1493_pvc, obs1493_pvc = lprom(1480.0, 1506.0, 1458.0, 1530.0)
         if not is_feature_off("r6_pvc_aromatic_guard"):
-            oop756_pvc, obs756_pvc = local_band_peak_prom(wn, bc, valid, scale, 740.0, 774.0, 718.0, 805.0)
-            ar1493_pvc, obs1493_pvc = local_band_peak_prom(wn, bc, valid, scale, 1480.0, 1506.0, 1458.0, 1530.0)
-            ccl615_pvc, _ = local_band_peak_prom(wn, bc, valid, scale, 600.0, 648.0, 575.0, 670.0)
-            if obs756_pvc and obs1493_pvc and oop756_pvc >= 0.18 and ar1493_pvc >= 0.035 and ccl_1255 < 0.12 and ccl615_pvc < 0.08:
+            oop756_pvc, obs756_pvc = lprom(740.0, 774.0, 718.0, 805.0)
+            ccl615_pvc, _ = lprom(600.0, 648.0, 575.0, 670.0)
+            if (
+                obs756_pvc and obs1493_pvc and oop756_pvc >= 0.18
+                and ar1493_pvc >= 0.035 and ccl_1255 < 0.12 and ccl615_pvc < 0.08
+            ):
                 return False, "pvc_veto_monosub_aromatic"
+        if use_r7_phys and not is_feature_off("r6_pvc_aromatic_guard"):
+            ccl_1255_p, _ = lprom(1235.0, 1275.0, 1205.0, 1305.0)
+            ccl_600, obs_600 = bmax(600.0, 655.0)
+            ccl_680, obs_680 = bmax(675.0, 694.0)
+            obs_600_full = obs_600 and q["q_wn_min"] <= 625.0
+            has_chcl = obs_1255 and ccl_1255 >= 0.18 and (
+                ccl_1255_p >= 0.03 or (ccl_1255 >= 0.35 and obs_680 and ccl_680 >= 0.50 and co_est < 0.50)
+            )
+            has_ccl = (obs_600_full and ccl_600 >= 0.12) or (
+                not obs_600_full and q["q_wn_min"] <= 685.0 and obs_680
+                and ccl_680 >= 0.35 and ccl_1255_p >= 0.25 and ar1493_pvc < 0.05
+            )
+            if not (has_chcl and has_ccl):
+                unobs = (not obs_1255) or (has_chcl and not obs_600_full and q["q_wn_min"] > 685.0)
+                return False, "pvc_missing_ccl_bands_unobs" if unobs else "pvc_missing_ccl_bands"
+        else:
+            ccl_low, obs_low = bmax(595.0, 715.0)
+            if ch2_1428 < 0.10 and ccl_1255 < 0.10 and (not obs_low or ccl_low < 0.18):
+                return False, "pvc_no_characteristic_bands"
 
     elif group == "pu":
         if amide1 < 0.10 and co_all < 0.15:
             return False, "pu_no_carbonyl"
-        if use_r3_req:
-            am2_pu, _ = bprom(1510.0, 1575.0)
+        am2_pu, _ = bprom(1510.0, 1575.0)
+        has_am2 = am2_pu >= 0.06 or amide2 >= 0.10
+        if use_r3_req and not has_am2:
             nh_pu, obs_nhpu = bprom(3220.0, 3460.0)
-            c1065_pu, _ = bmax(1040.0, 1130.0)
-            c1254_pu, _ = bprom(1230.0, 1280.0)
-            pmma_984, _ = bprom(970.0, 1002.0)
-            has_urethane = (
-                (am2_pu >= 0.06)
-                or (amide2 >= 0.10)
-                or (obs_nhpu and nh_pu >= 0.05 and amide1 >= 0.15)
-                or (co_all >= 0.25 and c1065_pu >= 0.22 and c1254_pu >= 0.25 and pmma_984 < 0.14)
+            has_nh_or_est = (obs_nhpu and nh_pu >= 0.05 and amide1 >= 0.15) or (
+                co_all >= 0.25 and bmax(1040.0, 1130.0)[0] >= 0.22
+                and bprom(1230.0, 1280.0)[0] >= 0.25 and bprom(970.0, 1002.0)[0] < 0.14
             )
-            if not has_urethane:
+            if not has_nh_or_est:
                 return False, "pu_no_urethane_amide2_or_nh"
-        if use_r4_unk and obs_ch and obs_oh and ((ch_str < 0.04 and nh_oh < 0.04 and amide2 < 0.08) or (ch_str < 0.01 and nh_oh < 0.01)):
+        if use_r4_unk and obs_ch and obs_oh and (
+            (ch_str < 0.04 and nh_oh < 0.04 and amide2 < 0.08)
+            or (ch_str < 0.01 and nh_oh < 0.01)
+        ):
             return False, "pu_no_ch_nh_or_amide2"
         if use_r3_req and not is_feature_off("r7_pu_needs_amide2"):
-            if am2_pu < 0.06 and amide2 < 0.10:
+            if not has_am2:
                 return False, "pu_no_amide2"
-            if use_r7_phys and bmax(1572.0, 1598.0)[0] > bmax(1512.0, 1566.0)[0] and local_band_peak_prom(wn, bc, valid, scale, 1515.0, 1565.0, 1490.0, 1576.0)[0] < 0.04:
+            if use_r7_phys and (
+                bmax(1572.0, 1598.0)[0] > bmax(1512.0, 1566.0)[0]
+                and lprom(1515.0, 1565.0, 1490.0, 1576.0)[0] < 0.04
+            ):
                 return False, "pu_no_amide2"
 
     elif group == "epoxy":
-        if obs_ch and ch_str < 0.10:
-            return False, "epoxy_no_ch"
+        if (err := req_all((ch_str, obs_ch, 0.10, "epoxy_no_ch"))):
+            return False, err
         if ar_1500 < 0.12 or ar_1600 < 0.06:
             return False, "epoxy_no_aromatic_ring"
-        ether, _ = bmax(1210.0, 1270.0)
-        if ether < 0.15:
-            return False, "epoxy_no_aryl_ether"
+        ae_ep, obs_ae = bmax(1210.0, 1270.0)
+        if ae_ep < 0.15:
+            return False, "epoxy_no_aryl_ether_unobs" if (use_r7_phys and not obs_ae) else "epoxy_no_aryl_ether"
 
     elif group == "pom":
+        if use_r7_phys and not obs_ch:
+            return False, "pom_no_ch_unobs"
         if obs_ch and ch_str < 0.025 and (not obs_chb or ch_bend < 0.04):
             return False, "pom_no_ch"
-        coc1, _ = bmax(875.0, 955.0)
-        coc2, _ = bmax(1065.0, 1130.0)
-        if coc1 < 0.22 or coc2 < 0.22:
-            return False, "pom_no_coc_doublet"
+        p894, o894 = bmax(875.0, 955.0)
+        p1090, o1090 = bmax(1065.0, 1130.0)
+        if p894 < 0.22 or p1090 < 0.22:
+            unobs = use_r7_phys and ((not o894) or (not o1090))
+            return False, "pom_no_coc_doublet_unobs" if unobs else "pom_no_coc_doublet"
         if obs_co and co_all > 0.25:
             return False, "pom_veto_carbonyl"
 
@@ -949,34 +933,33 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         co3_v2, obs_v2 = bprom(845.0, 895.0)
         if co3_v3 < 0.25:
             return False, "carbonate_no_v3"
-        if obs_v2 and co3_v2 < 0.06:
-            return False, "carbonate_no_v2_875"
+        if (err := req_all((co3_v2, obs_v2, 0.06, "carbonate_no_v2_875"))):
+            return False, err
         if obs_ch and ch_str > 0.30:
             return False, "carbonate_veto_organic_ch"
 
     elif group == "silicate":
         if _is_ptfe_on_silicate(q):
             return False, "silicate_veto_ptfe"
-        if obs_sio and sio < 0.35:
-            return False, "silicate_no_sio"
+        if (err := req_all((sio, obs_sio, 0.35, "silicate_no_sio"))):
+            return False, err
         if sich3 > 0.20 and (not obs_ch2962 or ch_2962 >= 0.05):
             return False, "silicate_veto_silicone_sich3"
         if obs_co and co_all > 0.28:
             return False, "silicate_veto_carbonyl"
         if obs_ch and ch_str > 0.12 and (not obs_moh or min_oh < 0.20):
             return False, "silicate_veto_organic_ch"
-        if not is_feature_off("ric_emsc") and q["q_wn_min"] <= 775.0 and sio >= 0.65:
-            b_lo_p, _ = bprom(600.0, 740.0)
-            b_780_p, _ = bprom(740.0, 825.0)
-            b_oh_p, _ = bprom(3580.0, 3720.0)
-            co3_v3_s, _ = bmax(1380.0, 1510.0)
-            if b_lo_p < 0.14 and b_780_p < 0.14 and b_oh_p < 0.10 and co3_v3_s < 0.30:
-                return False, "silicate_lone_1030_ambiguous"
+        if (
+            not is_feature_off("ric_emsc") and q["q_wn_min"] <= 775.0 and sio >= 0.65
+            and bprom(600.0, 740.0)[0] < 0.14 and bprom(740.0, 825.0)[0] < 0.14
+            and bprom(3580.0, 3720.0)[0] < 0.10 and bmax(1380.0, 1510.0)[0] < 0.30
+        ):
+            return False, "silicate_lone_1030_ambiguous"
 
     elif group == "sulfate":
-        so4, _ = bmax(1055.0, 1210.0)
-        if so4 < 0.35:
-            return False, "sulfate_no_so4"
+        so4_v, obs_so4 = bmax(1055.0, 1210.0)
+        if so4_v < 0.35:
+            return False, "sulfate_no_so4_unobs" if (use_r7_phys and not obs_so4) else "sulfate_no_so4"
         if obs_ch and ch_str > 0.20:
             return False, "sulfate_veto_ch"
         if obs_co and co_all > 0.22:
@@ -990,105 +973,114 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     elif group == "protein":
         if amide1 < 0.25 or amide2 < 0.18:
             return False, "protein_no_amide_pair"
-        if obs_oh and nh_oh < 0.10:
-            return False, "protein_no_nh_oh"
+        if (err := req_all((nh_oh, obs_oh, 0.10, "protein_no_nh_oh"))):
+            return False, err
         if use_r3_unexp:
             coc_pr, obs_cocpr = bmax(990.0, 1140.0)
             if obs_cocpr and coc_pr >= 0.45 and coc_pr > 1.25 * max(amide1, 0.05):
                 return False, "protein_veto_polysaccharide_coc"
         if not is_feature_off("ric_emsc") and obs_ch:
-            # Aliphatic polymethylene CH2 doublet (2855 sym + 2920 asym) separates
-            # synthetic polyamides (nylon) from alpha-peptides/proteins (4 DEV protein labs max 2855=0.02)
-            ch2855, _ = bprom(2840.0, 2875.0)
-            ch2920, _ = bprom(2900.0, 2945.0)
             _c2855_thr = 0.055 if use_r3_req else 0.14
             _c2920_thr = 0.18 if use_r3_req else 0.28
-            if ch2855 >= _c2855_thr and ch2920 >= _c2920_thr:
+            if bprom(2840.0, 2875.0)[0] >= _c2855_thr and bprom(2900.0, 2945.0)[0] >= _c2920_thr:
                 return False, "protein_veto_aliphatic_ch2"
 
     elif group == "polyimide":
         if co_carb < 0.08 or co_est < 0.20:
             return False, "polyimide_no_imide_doublet"
-        cn_im, _ = bmax(1350.0, 1398.0)
-        if cn_im < 0.15:
+        if bmax(1350.0, 1398.0)[0] < 0.15:
             return False, "polyimide_no_cn"
 
     elif group == "pvoh":
-        if obs_oh and nh_oh < 0.15:
-            return False, "pvoh_no_oh"
-        co_pv, _ = bmax(1060.0, 1160.0)
+        co_pv, obs_copv = bmax(1060.0, 1160.0)
+        if (err := req_all((nh_oh, obs_oh, 0.15, "pvoh_no_oh"), (ch_str, obs_ch, 0.08, "pvoh_no_ch"))):
+            return False, err
         if co_pv < 0.18:
-            return False, "pvoh_no_co"
-        if obs_ch and ch_str < 0.08:
-            return False, "pvoh_no_ch"
+            return False, "pvoh_no_co_unobs" if (use_r7_phys and not obs_copv) else "pvoh_no_co"
 
     elif group == "diene":
-        if obs_ch and ch_str < 0.12:
-            return False, "diene_no_ch"
+        if (err := req_all((ch_str, obs_ch, 0.12, "diene_no_ch"))):
+            return False, err
         if obs_co and co_all > 0.35:
             return False, "diene_veto_carbonyl"
-        if use_r3_req and q["q_wn_min"] <= 950.0:
-            t966_d, _ = local_band_peak_prom(wn, bc, valid, scale, 952.0, 980.0, 915.0, 1005.0)
-            i835_d, _ = local_band_peak_prom(wn, bc, valid, scale, 820.0, 855.0, 790.0, 880.0)
-            c730_d, _ = local_band_peak_prom(wn, bc, valid, scale, 720.0, 750.0, 695.0, 775.0)
-            cc1650_d, _ = bprom(1625.0, 1680.0)
-            ar696_d, _ = bmax(688.0, 712.0)
-            ar756_d, _ = bmax(742.0, 770.0)
-            c1020_d, _ = bprom(995.0, 1080.0)
-            if c1020_d >= 0.50:
+        if use_r3_req and (use_r7_phys or q["q_wn_min"] <= 950.0):
+            t966_d, o966_d = lprom(952.0, 980.0, 915.0, 1005.0)
+            i835_d, o835_d = lprom(820.0, 855.0, 790.0, 880.0)
+            c730_d, o730_d = lprom(720.0, 750.0, 695.0, 775.0)
+            cc1650_d, occ1650_d = bprom(1625.0, 1680.0)
+            if bprom(995.0, 1080.0)[0] >= 0.50:
                 return False, "diene_veto_polysaccharide_coc"
-            # Veto isotactic PP quartet masquerading at 972 cm^-1
-            pp_1374, _ = bprom(1364.0, 1388.0)
-            pp_1164, _ = bprom(1150.0, 1180.0)
-            pp_2955, _ = bmax(2945.0, 2972.0)
-            if pp_1374 >= 0.25 and pp_1164 >= 0.08 and pp_2955 >= 0.50 and cc1650_d < 0.05 and cn_2240 < 0.05:
+            if (
+                bprom(1364.0, 1388.0)[0] >= 0.25 and bprom(1150.0, 1180.0)[0] >= 0.08
+                and bmax(2945.0, 2972.0)[0] >= 0.50 and cc1650_d < 0.05 and cn_2240 < 0.05
+            ):
                 return False, "diene_veto_isotactic_pp"
+            cut_cc = (
+                use_r7_phys and not (o966_d or o835_d or o730_d)
+                and lprom(1625.0, 1680.0, 1595.0, 1710.0)[0] >= 0.03
+            )
             has_diene_band = (
-                (t966_d >= 0.05)
-                or (i835_d >= 0.04)
-                or (c730_d >= 0.12 and ar696_d < 0.50)
-                or (cc1650_d >= 0.05)
-                or (cn_2240 >= 0.06 and ar756_d < 0.50)
+                (o966_d and t966_d >= 0.05) or (o835_d and i835_d >= 0.04)
+                or (o730_d and c730_d >= 0.12 and bmax(688.0, 712.0)[0] < 0.50)
+                or (occ1650_d and (cc1650_d >= 0.05 or cut_cc))
+                or (obs_cn and cn_2240 >= 0.06 and bmax(742.0, 770.0)[0] < 0.50)
             )
             if not has_diene_band:
-                return False, "diene_no_characteristic_band"
+                unobs = use_r7_phys and not (o966_d or o835_d or o730_d)
+                return False, "diene_no_characteristic_band_unobs" if unobs else "diene_no_characteristic_band"
 
     elif group == "sulfone":
         if use_r3_req:
             so_asym, obs_soa = bprom(1275.0, 1340.0)
             so_sym, obs_sos = bprom(1130.0, 1175.0)
             c1240_s, obs_c1240 = bmax(1220.0, 1265.0)
-            ar1485_s, _ = bprom(1475.0, 1510.0)
-            ar1585_s, _ = bprom(1570.0, 1605.0)
-            if (obs_soa and so_asym < 0.10) or (obs_sos and so_sym < 0.20) or (obs_c1240 and c1240_s < 0.25):
-                return False, "sulfone_no_so2_or_ether"
-            if ar1485_s < 0.12 and ar1585_s < 0.10:
+            if (err := req_all(
+                (so_asym, obs_soa, 0.10, "sulfone_no_so2_or_ether"),
+                (so_sym, obs_sos, 0.20, "sulfone_no_so2_or_ether"),
+                (c1240_s, obs_c1240, 0.25, "sulfone_no_so2_or_ether"),
+            )):
+                return False, err
+            if bprom(1475.0, 1510.0)[0] < 0.12 and bprom(1570.0, 1605.0)[0] < 0.10:
                 return False, "sulfone_no_aromatic"
 
     elif group == "chloroprene":
-        ccl_ch, _ = bmax(1640.0, 1680.0)
-        ch2_ch, _ = bmax(1415.0, 1460.0)
-        if (ccl_ch < 0.12 and ch2_ch < 0.15) or (use_r7_phys and (ccl_ch < 0.10 or bprom(1640.0, 1680.0)[0] < 0.04)):
+        ccl_ch, obs_ccl_ch = bmax(1640.0, 1680.0)
+        ch2_ch, obs_ch2_ch = bmax(1415.0, 1460.0)
+        if use_r7_phys:
+            if (err := req_all(
+                (ccl_ch, obs_ccl_ch, 0.12, "chloroprene_no_bands"),
+                (ch2_ch, obs_ch2_ch, 0.15, "chloroprene_no_bands"),
+            )) or bprom(1640.0, 1680.0)[0] < 0.04:
+                return False, err or "chloroprene_no_bands"
+        elif ccl_ch < 0.12 and ch2_ch < 0.15:
             return False, "chloroprene_no_bands"
-        if obs_ch and ch_str < 0.06:
-            return False, "chloroprene_no_ch"
+        if (err := req_all((ch_str, obs_ch, 0.06, "chloroprene_no_ch"))):
+            return False, err
 
     elif group == "peg":
-        coc_peg, _ = bmax(1065.0, 1140.0)
-        if coc_peg < 0.35 or (obs_ch and ch_str < 0.15):
-            return False, "peg_no_ether_ch"
+        coc_peg, obs_peg = bmax(1065.0, 1140.0)
+        if (err := req_all((ch_str, obs_ch, 0.15, "peg_no_ether_ch"))):
+            return False, err
+        if coc_peg < 0.35:
+            return False, "peg_no_ether_ch_unobs" if (use_r7_phys and not obs_peg) else "peg_no_ether_ch"
         if use_r3_unexp:
-            ch_peg_p, obs_chpeg = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
+            ch_peg_p, obs_chpeg = lprom(2825.0, 2985.0, 2750.0, 3050.0)
             co_peg_p, obs_copeg = bprom(1690.0, 1775.0)
             if coc_peg < 0.50 or (obs_chpeg and ch_peg_p < 0.06) or (obs_copeg and co_peg_p > 0.25):
                 return False, "peg_no_aliphatic_ether_signature"
 
+    elif group == "peek" and use_r7_phys:
+        ket_pk, obs_ket = bmax(1635.0, 1665.0)
+        eth_pk, obs_eth = bmax(1185.0, 1250.0)
+        if (err := req_all(
+            (ket_pk, obs_ket, 0.10, "peek_no_ketone_aryl_ether"),
+            (eth_pk, obs_eth, 0.25, "peek_no_ketone_aryl_ether"),
+        )) or ar_1600 < 0.10 or ar_1500 < 0.12:
+            return False, err or "peek_no_ketone_aryl_ether"
+
     return True, "ok"
 
-
-# ---------------------------------------------------------------------------
-# Main Engine Entry Point (Arena Engine Contract)
-# ---------------------------------------------------------------------------
+# --- Main Engine Entry Point (Arena Engine Contract) ---
 
 
 def _identify_from_query(
@@ -1356,12 +1348,17 @@ def _identify_from_query(
 
     _, top1_overall, _, _ = ranked_groups[0]
 
-    # Evaluate vibrational physics on top-6 candidate groups
-    phys_status: dict[str, bool] = {}
-    for _, _, g, _ in ranked_groups[:6]:
-        phys_status[g] = _check_group_physics(g, q, is_kk=False)[0]
-
-    valid_ranked = [entry for entry in ranked_groups[:6] if phys_status.get(entry[2], False)]
+    use_r7_phys = not is_feature_off("r7_physics_hardening")
+    phys_res = {g: _check_group_physics(g, q, is_kk=False) for _, _, g, _ in ranked_groups[:6]}
+    phys_status = {g: ok for g, (ok, _) in phys_res.items()}
+    unobs_groups = {g for g, (ok, why) in phys_res.items() if (not ok) and why.endswith("_unobs")}
+    valid_ranked = [
+        e for e in ranked_groups[:6]
+        if phys_status.get(e[2], False) or (
+            use_r7_phys and e[2] in unobs_groups
+            and e[2] in _MINERAL_SUBGROUPS and _get_strict_inorg()
+        )
+    ]
     if use_pc and valid_ranked and any(e[2] == "mineral" for e in valid_ranked):
         if not _get_strict_inorg():
             valid_ranked = [e for e in valid_ranked if e[2] != "mineral"]
@@ -1432,18 +1429,26 @@ def _identify_from_query(
         if best_ood >= top1 - min_ood_gap:
             return None, 0.0
 
-    top1_overall_vetoed = not phys_status.get(ranked_groups[0][2], False)
+    top0_g = ranked_groups[0][2]
+    top1_overall_vetoed = (not phys_status.get(top0_g, False)) and not (use_r7_phys and top0_g in unobs_groups)
     max_gap_overall = 0.18 if top1_overall_vetoed else 0.12
     if (top1_overall - top1) > max_gap_overall:
         return None, 0.0
 
-    non_min_rivals = [e for e in valid_ranked[1:] if e[2] not in _MINERAL_ALL]
-    min_rivals = [e for e in valid_ranked[1:] if e[2] in _MINERAL_ALL]
+    rival_pool = [
+        e for e in ranked_groups[:6]
+        if e[2] != g and (
+            any(vr[2] == e[2] for vr in valid_ranked[1:])
+            or (use_r7_phys and e[2] in unobs_groups)
+        )
+    ]
+    non_min_rivals = [e for e in rival_pool if e[2] not in _MINERAL_ALL]
+    min_rivals = [e for e in rival_pool if e[2] in _MINERAL_ALL]
     if mineral_swapped_by_pc:
-        _eff_rivals = [e for e in valid_ranked[1:] if e[2] != "mineral"]
+        _eff_rivals = [e for e in rival_pool if e[2] != "mineral"]
         rival_gscore = _eff_rivals[0][0] if _eff_rivals else 0.0
     else:
-        rival_gscore = valid_ranked[1][0] if len(valid_ranked) > 1 else 0.0
+        rival_gscore = rival_pool[0][0] if rival_pool else 0.0
     margin_g = g_score - rival_gscore
     ood_margin = top1 - best_ood
 
@@ -1493,7 +1498,8 @@ def _identify_from_query(
             out_g = "mineral"
         else:
             fine_ok = (
-                (strict_inorg or (not use_vim))
+                (g not in unobs_groups)
+                and (strict_inorg or (not use_vim))
                 and top1 >= 0.80
                 and rfp_0 >= 0.72
                 and (g_score - rival_min >= 0.05 or rival_min < 0.68)
@@ -1508,18 +1514,18 @@ def _identify_from_query(
     else:
         margin = margin_g
         is_prot_pa_pair = (not pruned) and (len(valid_ranked) > 1 and {g, valid_ranked[1][2]} == {"protein", "polyamide"} and g == "protein")
-        if top1 >= 0.89 and ood_margin >= 0.25:
-            min_margin = 0.008
-        elif top1 >= 0.85:
-            min_margin = 0.015
-        elif top1 >= 0.80:
-            min_margin = 0.030
-        else:
-            min_margin = 0.045
+        min_margin = (
+            0.008 if (top1 >= 0.89 and ood_margin >= 0.25)
+            else (0.015 if top1 >= 0.85 else (0.030 if top1 >= 0.80 else 0.045))
+        )
         pc_resolved = False
         if use_pc and (not is_prot_pa_pair) and rival_gscore > 0.62 and margin < min_margin:
-            _riv_entry = (_eff_rivals[0] if (mineral_swapped_by_pc and _eff_rivals) else (valid_ranked[1] if len(valid_ranked) >= 2 else None))
-            if top1 >= 0.74 and ood_margin >= 0.09 and _riv_entry is not None:
+            _riv_entry = (
+                _eff_rivals[0] if (mineral_swapped_by_pc and _eff_rivals)
+                else (rival_pool[0] if rival_pool else None)
+            )
+            _allow_pc = (not use_r7_phys) or (margin >= 0.0)
+            if _allow_pc and top1 >= 0.74 and ood_margin >= 0.09 and _riv_entry is not None:
                 cf1_w, _, _, _, ufp_w = _get_pc(p0)
                 cf1_r, _, _, _, _ = _get_pc(_riv_entry[3][0])
                 pc_resolved = (cf1_w >= 0.40 and (cf1_w - cf1_r) >= 0.20 and ufp_w <= 0.12)
@@ -1532,7 +1538,6 @@ def _identify_from_query(
     _tnorm_cache: list[dict[str, tuple[float, float]]] = []
     _pfp_cache: list[float] = []
     _sub_cache: list[tuple[float, float]] = []
-    _bidir_f1_cache: list[float] = []
 
     def _get_zq(g_name: str) -> float:
         if g_name not in _zq_cache:
@@ -1560,14 +1565,6 @@ def _identify_from_query(
                 best_shift, pos_list, w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
             ))
         return _sub_cache[0]
-
-    def _get_bidir_f1() -> float:
-        if not _bidir_f1_cache:
-            _bidir_f1_cache.append(bidir_peak_accountability(
-                Q_bc, Q_mbc, c_bc, c_mbc, best_shift, pos_list,
-                w_atr_to_tr, w_tr_to_atr, use_ric=use_ric_emsc, k_max=5,
-            )[2])
-        return _bidir_f1_cache[0]
 
     # Gate 3: ViM orthogonal subspace + D-KNN localized band + DD-SIMCA structured residual gate
     si0 = int(best_shift[p0])
