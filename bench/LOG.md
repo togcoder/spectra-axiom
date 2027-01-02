@@ -1573,3 +1573,21 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
   - Seed 2: `21/545 (3.9%)` (`Part A 17/470`, `Part B 4/1/5`, `crashes 0`)
   - Seed 3: `19/545 (3.5%)` (`Part A 15/470`, `Part B 4/1/5`, `crashes 0`)
 - **Non-Regression & Invariants:** `axiom` DEV Seed 1 improved `STAGE 3/3` (`RO 74.0% -> 74.2%`, `prec 97.5% -> 97.7%`, `low 95.1% -> 95.2%`, `cellulose 65% -> 68%`, `flopp 99%/100% -> 100%/100%`, `OOD 0/75`, `crashes 0`); `--cut` `KIT GATE passed` (`prec 98.4%`, `low 96.8%`, `OOD 0/75`, `crashes 0`); `unknown` `hidden 2/171 = 1.2% | outside 1/92 = 1.1% | UNKNOWN GATE passed`; `report` `0 / 0 | REPORT GATE passed`; `has_ood=False` vs `True` physics equivalence **`92/92`**.
+
+
+## Round 7 — Target 1 (`round7/identify`, branched from `round7/base` `7d4497b`)
+
+### Step 1 (Read-Only Audits — No Engine Edits): Mandatory-Peak Physics Audit & 3-Seed `v4`/`v5` Disagreement Measurement
+
+- **Baseline `round7/base` (`7d4497b`, `wc -l src/spectra_axiom/v5_identify.py = 1746`):**
+  - `bench/arena.py identify --engine factory --split dev --seed 1`: `answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+  - `bench/arena.py identify --engine factory --split dev --seed 2`: `answered 65.9% | right when answered 98.0% (lab bootstrap low 96.4%) | right overall 64.5% | balanced 55.8% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+  - `bench/arena.py identify --engine factory --split dev --seed 3`: `answered 64.7% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 64.2% | balanced 55.5% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+  - `bench/unknown_dev_gauge.py --engine factory --seed 1`: `Part A 11/470 (2.3%) | Part B 4/75 (5.3%, near=1, acc=5) | TOTAL hard_misnamed: 15/545 (2.8%) | crashes=0`
+- **Mandatory-Peak & Bypass-Clause Audit (`bench/PHYSICS_AUDIT_R7.md` §1):** Audited all groups in `_check_group_physics` (plus `peek`, which currently has no physics rule) across 8,111 DEV spectra (7 DEV labs), `--cut` (`1254–3498 cm⁻¹`), and all 510 shipped library spectra with peer-reviewed DOI citations. Key root-cause bypasses found:
+  - `pvc`: `ch2_1428 < 0.10 and ccl_1255 < 0.10 and (not obs_low or ccl_low < 0.18)` passes any organic polymer with CH₂ bend (`0/16` library PVC rely on it; `3/6` DEV pass via it only on unanswerable `wn_min=720` spectra); explains `SBR -> pvc`.
+  - `polyester`: requires only ester `C=O` + generic `1050–1320` C–O, with no veto against `PMMA+PS/MBS` (`696+756+1493` + `1145/1190`) or ortho-/benzyl-phthalate (`1275/1122/1072/742/1580+1600` lacking `873/725`); explains `PMMA+PS/MBS -> polyester` and `BBP -> polyester`.
+  - `olefin`: lacks diene vetoes (`966`, `911`, `1640–1665`, `=C–H > 3000`), and `b840 > 0.45 and ch3_1377 < 0.25` fails to veto natural rubber / polyisoprene / SIS (`ch3_1377 >= 0.25`); also `thick_pe_ok` is unused (`0/5528` DEV, `0/66` LIB); explains `rubber adhesive -> olefin`.
+  - Missing-range (`not obs_*`) pass-throughs let truncated `--cut` spectra pass without mandatory bands (`silicone` 86/86, `silicate` 35/35, `cellulose` 167/167, `acrylic` 5/5, `diene` 122/122 via `q_wn_min > 950`, `carbonate` 8/8, `pvc` 6/6).
+  - `peek` has no rule at all (`1/1` LIB); `chloroprene` passes on `ch2_ch` alone; `pu` retains dead `has_urethane` clauses behind `r7_pu_needs_amide2`.
+- **3-Seed DEV `v4` vs `v5` Disagreement Audit (`bench/PHYSICS_AUDIT_R7.md` §2):** Across 1,783 DEV spectra (Seeds 1–3), 7 confident single-material disagreements occurred (`1` `v4` right / `v5` wrong [`polyamide -> protein`], `6` `v5` right / `v4` wrong [`cellulose` acetate vs `vinylester`], `0` both wrong, `0` OOD). All 15 `v4`-composite vs `v5`-single cases contained `v5`'s family as a `v4` constituent (`15/15` `v5` right). Simulated abstention on confident single-material `v4 ≠ v5` disagreements costs only `-0.3 / -0.3 / -0.4 pp` RO (`63.5 / 64.2 / 63.8%`), raises Seed 2 precision (`98.0% -> 98.2%`), and preserves `0/75` OOD.
