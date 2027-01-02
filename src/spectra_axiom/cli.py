@@ -368,7 +368,8 @@ def _format_report(
 
 def _format_subtraction(sub: SubtractionReport) -> str:
     lines = [
-        f"=== Spectral Subtraction: {sub.sample_name} - alpha * {sub.reference_name} ===",
+        f"=== Manual 1-vs-1 Spectral Subtraction: {sub.sample_name} - alpha * {sub.reference_name} ===",
+        f"Scope: [MANUAL TWO-SPECTRUM INSPECTION ONLY — NOT A LOT QC VERDICT] {sub.scope_notice_en}",
         f"Optimal alpha={sub.optimal_alpha:.3f} | Shift delta={sub.optimal_shift_cm1:+.1f} cm^-1 | Removed variance={sub.removed_variance_pct:.1f}% | Residual SNR={sub.residual_snr:.1f} | Over-sub={sub.over_subtraction_warning} ({sub.over_subtraction_ratio:.3f}) | Harrick={sub.cross_crystal_harrick_applied}",
         f"Summary: {sub.summary_vi}",
     ]
@@ -380,9 +381,12 @@ def _format_subtraction(sub: SubtractionReport) -> str:
 
 
 def _format_comparison(comp: ComparisonReport) -> str:
+    disp = comp.display_label_vi or comp.display_label_en or comp.verdict_vi
     lines = [
-        f"=== Deep Spectral Comparison: {comp.label_a} ({comp.modality_a}) vs {comp.label_b} ({comp.modality_b}) ===",
-        f"Verdict: [{comp.verdict}] {comp.verdict_vi}",
+        f"=== Manual 1-vs-1 Spectral Comparison: {comp.label_a} ({comp.modality_a}) vs {comp.label_b} ({comp.modality_b}) ===",
+        f"Scope: [MANUAL TWO-SPECTRUM COMPARISON ONLY — NOT A LOT QC VERDICT] {comp.scope_notice_en}",
+        f"Comparison: {disp}",
+        f"Summary: {comp.summary_vi or comp.verdict_vi}",
         f"Scores: Hybrid={comp.hybrid_score:.4f} | Cosine={comp.global_cosine:.4f} | 1st-Deriv={comp.first_deriv_corr:.4f} | Fingerprint={comp.fingerprint_cosine:.4f} | Shift={comp.optimal_shift_cm1:+.1f} cm^-1 | Harrick={comp.cross_crystal_harrick_applied}",
     ]
     if comp.process_drift_notes:

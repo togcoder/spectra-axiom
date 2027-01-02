@@ -50,8 +50,116 @@ def _shift_array(y: np.ndarray, shift_cm1: float, step: float = LAB_GRID_STEP) -
     return np.interp(idx - shift_cm1 / step, idx, y, left=0.0, right=0.0)
 
 
-def _explain_wavenumber_vi(wn: float) -> str:
-    """Concise plain-Vietnamese chemical hint for a diverging wavenumber peak."""
+def _explain_wavenumber_vi(wn: float, context_wns: list[float] | None = None) -> str:
+    """Concise plain-Vietnamese chemical hint with multi-band confirmation and honest abstention."""
+    abstain = "Vùng dấu vân tay đặc thù (cần đối chiếu cấu tử)"
+    if context_wns is not None:
+        pks = list(context_wns)
+
+        def _has(lo: float, hi: float) -> bool:
+            return any(lo <= p <= hi for p in pks)
+
+        has_broad_oh = _has(3180.0, 3580.0)
+        has_sio = _has(980.0, 1120.0)
+        has_ester_co = _has(1100.0, 1295.0)
+        has_ester_carbonyl = _has(1726.0, 1758.0)
+        has_ox_carbonyl = _has(1675.0, 1732.0)
+        # Phyllosilicate M-OH stretches MUST be confirmed by Si-O (980-1120); guards against atmospheric H2O spikes
+        if 3665.0 <= wn <= 3685.0 and has_sio:
+            return "Mg–OH sắc (Bột tan Talc)"
+        if 3685.0 < wn <= 3705.0 and has_sio:
+            return "Al–OH / Mg(OH)₂ (Kaolin / MgO hút ẩm)"
+        if 3615.0 <= wn <= 3635.0 and has_sio:
+            return "Al–OH lớp (Bột khoáng Mica / Upilex)"
+        # O-H / N-H broad stretch
+        if 3200.0 <= wn <= 3580.0:
+            return "Nhóm O–H / N–H (Ẩm, cồn, cellulose, polyamide, epoxy)"
+        # =C-H / aromatic C-H (3000-3090): cis-alkene 3000-3020 requires aliphatic/ester lipid companion and no broad OH wing;
+        # aromatic C-H 3020-3090 requires ring stretch partner
+        if 3000.0 <= wn <= 3020.0 and not has_broad_oh and (_has(2842.0, 2970.0) or has_ester_carbonyl or _has(1450.0, 1475.0)):
+            return "C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)"
+        if 3020.0 < wn <= 3090.0 and (_has(1585.0, 1620.0) or _has(1485.0, 1520.0)):
+            return "C–H vòng thơm / nối đôi (Styrene, ABS, dầu không no)"
+        # Aliphatic C-H (2842-2970): require complete hydrocarbon quartet (>=2 C-H + 1450-1475 + 715-735)
+        ch_pks = [p for p in pks if 2842.0 <= p <= 2970.0]
+        has_full_aliphatic = (
+            len(ch_pks) >= 2
+            and (max(ch_pks) - min(ch_pks) >= 25.0)
+            and _has(1450.0, 1475.0)
+            and _has(715.0, 735.0)
+        )
+        if 2842.0 <= wn <= 2970.0 and has_full_aliphatic:
+            return "C–H mạch no CH₂/CH₃ (Sáp Paraffin, dầu khoáng, PE/PP)"
+        # Nitrile / Isocyanate (2225-2285): reject when broad silent-region baseline ripples appear
+        if 2225.0 <= wn <= 2285.0 and not (_has(1810.0, 2200.0) or _has(2400.0, 2790.0)):
+            return "C≡N Nitrile (ABS/NBR) hoặc N=C=O Isocyanate tự do (Keo PU)"
+        # Carbonyls: ester C=O (1732-1758) requires C-O partner (1100-1295); ketone/acid oxidation C=O (1675-1732) is diagnostic
+        if 1760.0 <= wn <= 1795.0:
+            return "C=O Carbonate / Anhydride / Imide (PC, Polyimide)"
+        if 1732.0 <= wn <= 1758.0 and has_ester_co:
+            return "C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)"
+        if 1705.0 <= wn < 1732.0:
+            return "C=O Ester / Acrylic / Lão hóa Carbonyl (Keo SGA, PMMA, PET, dầu mỡ)"
+        if 1675.0 <= wn < 1705.0:
+            return "C=O Axit cacboxylic / Nhựa thông (Rosin, axit béo)"
+        # Amide I / C=C / Water bend (1620-1668): require Amide II, O-H, or methacrylate =CH2 partner
+        if 1620.0 <= wn <= 1668.0 and (_has(1515.0, 1575.0) or has_broad_oh or _has(805.0, 825.0)):
+            return "C=C chưa đóng rắn (1638 cm⁻¹) hoặc Amide I / Nước (1640–1655 cm⁻¹)"
+        # Aromatic C=C (1585-1618) / Amide II (1485-1555): require partner
+        has_arom_pair = (_has(1585.0, 1620.0) or _has(1485.0, 1520.0)) and (
+            sum(1 for lo, hi in [(1585.0, 1620.0), (1485.0, 1520.0), (690.0, 712.0), (735.0, 770.0), (815.0, 845.0), (3025.0, 3090.0)] if _has(lo, hi)) >= 2
+        )
+        if 1585.0 <= wn <= 1618.0 and has_arom_pair:
+            return "Vòng thơm C=C (1600) hoặc Muối kim loại COO⁻ (1580)"
+        if 1485.0 <= wn <= 1555.0 and (has_arom_pair or _has(1620.0, 1675.0)):
+            return "Vòng thơm (1495/1510) hoặc Amide II (1540)"
+        # Carbonate (1395-1475 & 865-885): require full carbonate pair or full aliphatic quartet
+        has_carb = _has(1395.0, 1480.0) and _has(865.0, 885.0)
+        if 1395.0 <= wn <= 1475.0 and (has_carb or has_full_aliphatic):
+            return "CaCO₃ (1420 rộng) hoặc Biến dạng CH₂/CH₃ (1455–1465)"
+        if 865.0 <= wn <= 885.0 and has_carb:
+            return "CaCO₃ đá vôi (đỉnh kim 875 cm⁻¹)"
+        # Silicone Si-CH3 (1245-1272): require Si-C (780-820), Si-O-Si without sulfoxide oxidation, or aromatic partner
+        if 1245.0 <= wn <= 1272.0 and (
+            _has(780.0, 820.0)
+            or (_has(1000.0, 1110.0) and not has_ox_carbonyl)
+            or has_arom_pair
+        ):
+            return "Si–CH₃ sắc (Dầu/Cao su Silicone PDMS) hoặc C–O Aryl"
+        # Ester C-O / PTFE C-F (1140-1245): require ester C=O (1726-1758) or perfluorinated PTFE CF2 doublet + 615-650 (no CH/OH)
+        has_ptfe = (
+            _has(1140.0, 1170.0)
+            and _has(1195.0, 1235.0)
+            and _has(615.0, 650.0)
+            and not has_broad_oh
+            and not _has(2842.0, 2970.0)
+        )
+        if 1140.0 <= wn <= 1245.0 and (has_ester_carbonyl or has_ptfe):
+            return "C–O Ester / C–F Teflon / S=O Sulfone"
+        # Carbohydrate C-O-C (980-1120) / Phyllosilicate Si-O (980-1140):
+        # Require mineral M-OH/665 OR core pyranose C-O-C (980-1055) + second C-O / O-H / glycosidic (without sulfoxide/ester confusion)
+        coc_pks = [p for p in pks if 980.0 <= p <= 1160.0]
+        has_core_coc = _has(980.0, 1055.0)
+        has_two_coc = has_core_coc and len(coc_pks) >= 2 and (max(coc_pks) - min(coc_pks) >= 30.0)
+        has_mineral_si = _has(3615.0, 3705.0) or _has(655.0, 680.0)
+        is_sulfoxide_ox = has_ox_carbonyl and not has_broad_oh
+        if 980.0 <= wn <= 1140.0:
+            if has_mineral_si:
+                return "Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy"
+            if wn > 1095.0 and has_ester_carbonyl and not has_broad_oh:
+                return "C–O Ester / C–F Teflon / S=O Sulfone"
+            if wn <= 1120.0 and has_core_coc and not is_sulfoxide_ox and (
+                has_two_coc or has_broad_oh or (_has(840.0, 950.0) and not has_ester_carbonyl)
+            ):
+                return "Si–O Khoáng Silicat/Thủy tinh/Silicone hoặc C–O–C Cellulose/Giấy"
+        # Phenyl ring out-of-plane (690-712): require aromatic ring stretch
+        if 690.0 <= wn <= 712.0 and has_arom_pair:
+            return "Vòng Phenyl đơn thế (Styrene / PS / ABS / SBR tại 700 cm⁻¹)"
+        # C-Cl PVC (600-645): require CH-Cl wagging (1245-1265) and no broad water/OH libration
+        if 600.0 <= wn <= 645.0 and _has(1245.0, 1265.0) and not has_broad_oh:
+            return "Liên kết C–Cl (Nhựa PVC / phụ gia chống cháy Clo)"
+        return abstain
+
     ranges = [
         (3665.0, 3685.0, "Mg–OH sắc (Bột tan Talc)"),
         (3685.0, 3705.0, "Al–OH / Mg(OH)₂ (Kaolin / MgO hút ẩm)"),
@@ -82,7 +190,18 @@ def _explain_wavenumber_vi(wn: float) -> str:
     for lo, hi, desc in ranges:
         if lo <= wn <= hi:
             return desc
-    return "Vùng dấu vân tay đặc thù (cần đối chiếu cấu tử)"
+    return abstain
+
+
+
+MANUAL_COMPARISON_NOTICE_VI = (
+    "CÔNG CỤ SO SÁNH THỦ CÔNG 2 PHỔ (1-với-1): KHÔNG dùng để kết luận lô hàng đạt hay không đạt "
+    "(độ báo nhầm đa lô 63–96%). Hãy dùng Golden Lot (nhiều mẫu lô chuẩn) để kiểm lô."
+)
+MANUAL_COMPARISON_NOTICE_EN = (
+    "MANUAL TWO-SPECTRUM COMPARISON ONLY (1-vs-1): NOT a lot pass/fail verdict "
+    "(uncalibrated cross-lot FPR is 63–96%). Use Golden Lot multi-sample QC for lot acceptance."
+)
 
 
 @dataclass
@@ -101,6 +220,10 @@ class SubtractionReport:
     cross_crystal_harrick_applied: bool
     top_residual_peaks_cm1: list[dict[str, Any]] = field(default_factory=list)
     summary_vi: str = ""
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
     # Curves for interactive plotting (downsampled to ~350-600 pts for fast SVG)
     wavenumbers: list[float] = field(default_factory=list)
     sample_curve: list[float] = field(default_factory=list)
@@ -111,6 +234,10 @@ class SubtractionReport:
     residual_detected: bool = False
     estimated_lod_pct: float = 0.0
     effective_noise_sigma: float = 0.0
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
 
 
 def subtract_reference_spectrum(
@@ -265,6 +392,7 @@ def subtract_reference_spectrum(
         distance=6,
     )
     top_res_peaks: list[dict[str, Any]] = []
+    all_res_wns = [round(float(grid[i]), 1) for i in pks]
     for idx in sorted(pks, key=lambda i: float(res_pos[i]), reverse=True)[:6]:
         w_val = round(float(grid[idx]), 1)
         z_pk = round(float(res_pos[idx] / max(res_sig, 1e-5)), 2)
@@ -274,7 +402,7 @@ def subtract_reference_spectrum(
                 "absorbance": round(float(res_pos[idx]), 4),
                 "z_score": z_pk,
                 "glrt_significant": bool(z_pk >= 5.0),
-                "hint_vi": _explain_wavenumber_vi(w_val),
+                "hint_vi": _explain_wavenumber_vi(w_val, context_wns=all_res_wns),
             }
         )
 
@@ -288,16 +416,18 @@ def subtract_reference_spectrum(
     rname = str(ref_spec.metadata.get("file", "Keo/Nền gốc B"))
     if not residual_detected:
         sum_vi = (
-            f"Sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹), "
-            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư dưới ngưỡng phát hiện GLRT 5σ "
-            f"(Z_max={glrt_max_z:.1f}, LOD≈{lod_pct:.1f}% đỉnh nền), mẫu A đồng nhất với nền B trong giới hạn nhiễu đo."
+            f"So sánh tách trừ thủ công 2 phổ (1-với-1): sau khi trừ {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹), "
+            f"đã loại {removed_pct:.1f}% năng lượng phổ — phần dư dưới ngưỡng GLRT 5σ "
+            f"(Z_max={glrt_max_z:.1f}, LOD≈{lod_pct:.1f}% đỉnh nền). "
+            f"Chỉ dùng đối chiếu thủ công 2 phổ, KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
         )
     else:
         pk_str = ", ".join(f"{p['wavenumber_cm1']:.0f} cm⁻¹ (Z={p['z_score']:.1f})" for p in top_res_peaks[:4]) or "không rõ"
         sum_vi = (
-            f"Đã tách trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
-            f"Phổ dị vật còn lại vượt ngưỡng GLRT tại {pk_str} (SNR phần dư ≈ {res_snr:.0f}, LOD≈{lod_pct:.1f}%)"
-            + (" — CẢNH BÁO: có dấu hiệu trừ hơi quá tay (hố âm >12%), nên kéo nhẹ thanh trượt α xuống." if over_sub_warn else ".")
+            f"So sánh tách trừ thủ công 2 phổ (1-với-1): đã trừ nền {rname} (α={opt_alpha:.2f}, dịch δ={opt_shift:+.2f} cm⁻¹, loại {removed_pct:.1f}% năng lượng). "
+            f"Phần dư nổi bật tại {pk_str} (SNR phần dư ≈ {res_snr:.0f}, LOD≈{lod_pct:.1f}%)"
+            + (" — CẢNH BÁO: có dấu hiệu trừ quá tay (hố âm >12%), nên kéo nhẹ thanh trượt α xuống." if over_sub_warn else ".")
+            + " Chỉ dùng phân tích dị vật/đối chiếu thủ công 2 phổ, KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
         )
 
     # Build a full, first-class Spectrum object for the extracted contaminant R so it flows straight into analyze_spectrum_full!
@@ -488,6 +618,7 @@ def subtract_multiple_references(
         distance=6,
     )
     top_res_peaks: list[dict[str, Any]] = []
+    all_res_wns = [round(float(grid[i]), 1) for i in pks]
     for idx in sorted(pks, key=lambda i: float(res_pos[i]), reverse=True)[:6]:
         w_val = round(float(grid[idx]), 1)
         z_pk = round(float(res_pos[idx] / max(res_sig, 1e-5)), 2)
@@ -496,7 +627,7 @@ def subtract_multiple_references(
             "absorbance": round(float(res_pos[idx]), 4),
             "z_score": z_pk,
             "glrt_significant": bool(z_pk >= 5.0),
-            "hint_vi": _explain_wavenumber_vi(w_val),
+            "hint_vi": _explain_wavenumber_vi(w_val, context_wns=all_res_wns),
         })
     res_det = bool(glrt_z >= 5.0 and any(p["glrt_significant"] for p in top_res_peaks) and res_peak >= max(0.03 * scale_a, 5.0 * res_sig))
 
@@ -566,6 +697,13 @@ class ComparisonReport:
     subtraction_residual_energy_pct: float = 0.0
     estimated_lod_pct: float = 0.0
     consistent_with_subtraction: bool = True
+    display_label_vi: str = ""
+    display_label_en: str = ""
+    summary_vi: str = ""
+    manual_comparison_only: bool = True
+    lot_qc_applicable: bool = False
+    scope_notice_vi: str = MANUAL_COMPARISON_NOTICE_VI
+    scope_notice_en: str = MANUAL_COMPARISON_NOTICE_EN
 
 
 def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
@@ -652,40 +790,51 @@ def compare_spectra(
     fp_cos = _cosine_sim(ya[fp_mask], best_yb[fp_mask]) if int(np.sum(fp_mask)) > 20 else best_cos
     hybrid = round(0.45 * best_cos + 0.40 * d1_corr + 0.15 * fp_cos, 4)
 
-    # Unit-peak normalized difference curve (A - B) + noise-calibrated GLRT scale
+    # Projection-aligned difference curve (A - alpha_proj * B) + noise-calibrated GLRT scale
+    # Avoids unit-max normalization artifacts when a newly added component raises max(A) and artificially depresses native B bands.
     scale_a = max(float(np.max(ya[valid])), 1e-4)
     scale_b = max(float(np.max(best_yb[valid])), 1e-4)
     na = ya / scale_a
     nb = best_yb / scale_b
-    diff = np.where(valid, na - nb, 0.0)
+    alpha_proj = float(np.dot(na[valid], nb[valid]) / max(float(np.dot(nb[valid], nb[valid])), 1e-12))
+    nb_scaled = alpha_proj * nb
+    diff = np.where(valid, na - nb_scaled, 0.0)
 
     sig_norm_a = max(spec_a.sigma_noise / scale_a, 1e-4)
     sig_norm_b = max(spec_b.sigma_noise / scale_b, 1e-4)
-    sig_diff = float(np.hypot(sig_norm_a, sig_norm_b))
+    sig_diff = float(np.hypot(sig_norm_a, alpha_proj * sig_norm_b))
     emp_diff_sig = estimate_noise_sigma(grid, np.abs(diff), valid)
     sig_eff_norm = max(sig_diff, emp_diff_sig, 1e-4)
 
     # Projection-based non-negative residual energy (unified with Subtract!)
-    alpha_proj = float(np.dot(na[valid], nb[valid]) / max(float(np.dot(nb[valid], nb[valid])), 1e-12))
-    res_ab = na[valid] - alpha_proj * nb[valid]
+    res_ab = na[valid] - nb_scaled[valid]
     sub_res_energy_pct = round(float(100.0 * np.sum(res_ab**2) / max(float(np.sum(na[valid] ** 2)), 1e-12)), 2)
     glrt_max_z = round(float(np.max(np.abs(diff[valid])) / max(sig_eff_norm, 1e-5)), 2) if np.any(valid) else 0.0
     lod_pct = round(float(100.0 * 5.0 * sig_eff_norm), 2)
+
+    abstain_hint = "Vùng dấu vân tay đặc thù (cần đối chiếu cấu tử)"
 
     def _top_diff_peaks(sig: np.ndarray, direction_tag: str) -> list[dict[str, Any]]:
         h_thr = max(0.02, 5.0 * sig_eff_norm)
         p_thr = max(0.012, 3.0 * sig_eff_norm)
         pks, _ = find_peaks(sig, height=h_thr, prominence=p_thr, distance=6)
+        ctx_wns = [round(float(grid[i]), 1) for i in pks]
         out: list[dict[str, Any]] = []
         for idx in sorted(pks, key=lambda i: float(sig[i]), reverse=True)[:5]:
             w_val = round(float(grid[idx]), 1)
             z_pk = round(float(sig[idx] / max(sig_eff_norm, 1e-5)), 2)
+            # Beer-Lambert dilution guard on +B: when A still retains >25% of scaled B at this band,
+            # the negative residual reflects partial matrix dilution rather than a unique chemical species of B.
+            if direction_tag == "+B" and (float(sig[idx]) / max(float(nb_scaled[idx]), 1e-6) < 0.75):
+                hint_vi = abstain_hint
+            else:
+                hint_vi = _explain_wavenumber_vi(w_val, context_wns=ctx_wns)
             out.append(
                 {
                     "wavenumber_cm1": w_val,
                     "delta_norm": round(float(sig[idx]), 3),
                     "z_score": z_pk,
-                    "hint_vi": _explain_wavenumber_vi(w_val),
+                    "hint_vi": hint_vi,
                     "direction": direction_tag,
                 }
             )
@@ -701,6 +850,18 @@ def compare_spectra(
     ax_b = evaluate_spectroscopic_axioms(spec_b, l1_b)
     ms_a = evaluate_microstructure(spec_a, l1_a, ax_a)
     ms_b = evaluate_microstructure(spec_b, l1_b, ax_b)
+
+    # Guard polymer-specific aging/wax indicators against water-dominated (aqueous) matrices
+    oh_band = valid & (grid >= 3100.0) & (grid <= 3600.0)
+    hoh_band = valid & (grid >= 1590.0) & (grid <= 1690.0)
+    is_aqueous_pair = bool(
+        np.any(oh_band)
+        and np.any(hoh_band)
+        and float(np.max(na[oh_band])) >= 0.45
+        and float(np.max(nb[oh_band])) >= 0.45
+        and float(np.max(na[hoh_band])) >= 0.25
+        and float(np.max(nb[hoh_band])) >= 0.25
+    )
 
     drift_notes: list[str] = []
     if raw_pair_ge_di and not both_verified:
@@ -736,11 +897,11 @@ def compare_spectra(
                         f"chênh lệch tỷ lệ quy đổi C=C acrylate/methacrylate tham khảo A={ax_a.estimated_cure_conversion_pct:.0f}% vs B={ax_b.estimated_cure_conversion_pct:.0f}% (Δ={dc:.0f}%)",
                     )
                 )
-    if ax_a.surface_wax_bloom != ax_b.surface_wax_bloom:
+    if not is_aqueous_pair and ax_a.surface_wax_bloom != ax_b.surface_wax_bloom:
         drift_notes.append(
             f"Khác biệt lớp sáp nổi bề mặt (WAX+): A={'CÓ' if ax_a.surface_wax_bloom else 'KHÔNG'} vs B={'CÓ' if ax_b.surface_wax_bloom else 'KHÔNG'}."
         )
-    if ms_a.carbonyl_aging_index is not None and ms_b.carbonyl_aging_index is not None:
+    if not is_aqueous_pair and ms_a.carbonyl_aging_index is not None and ms_b.carbonyl_aging_index is not None:
         dci = abs(ms_a.carbonyl_aging_index - ms_b.carbonyl_aging_index)
         if dci >= 0.05:
             if is_gauge_validated("carbonyl_oxidation_index"):
@@ -754,7 +915,7 @@ def compare_spectra(
                         f"chênh lệch tỷ số dải carbonyl tham khảo (A1715/A1460): A={ms_a.carbonyl_aging_index:.3f} vs B={ms_b.carbonyl_aging_index:.3f}",
                     )
                 )
-    if ms_a.pet_crystallinity_index is not None and ms_b.pet_crystallinity_index is not None:
+    if not is_aqueous_pair and ms_a.pet_crystallinity_index is not None and ms_b.pet_crystallinity_index is not None:
         dpet = abs(ms_a.pet_crystallinity_index - ms_b.pet_crystallinity_index)
         if dpet >= 0.25:
             if is_gauge_validated("crystallinity_pet"):
@@ -776,13 +937,15 @@ def compare_spectra(
         )
 
     # Check statistically significant localized trace band (prevents Compare=IDENTICAL vs Subtract=DETECTED contradiction!)
+    # Guard far-IR (<450 cm^-1) detector cutoff and atmospheric H2O (>3650 cm^-1) edges on the low-delta trace clause.
+    _is_interior = lambda p: 450.0 <= float(p["wavenumber_cm1"]) <= 3650.0
     sig_trace_peak = (
         glrt_max_z >= 8.0
         and any(p["delta_norm"] >= 0.08 and p["z_score"] >= 8.0 for p in (excess_a + excess_b))
         and (sub_res_energy_pct >= 0.25 or glrt_max_z >= 15.0)
     ) or (
         glrt_max_z >= 12.0
-        and any(p["delta_norm"] >= 0.025 and p["z_score"] >= 12.0 for p in (excess_a + excess_b))
+        and any(p["delta_norm"] >= 0.025 and p["z_score"] >= 12.0 and _is_interior(p) for p in (excess_a + excess_b))
     )
     if sig_trace_peak and not drift_notes and not dual_crystal:
         top_tr = sorted(excess_a + excess_b, key=lambda p: p["delta_norm"], reverse=True)[0]
@@ -794,19 +957,45 @@ def compare_spectra(
     max_diff = float(np.max(np.abs(diff))) if diff.size else 0.0
     if dual_crystal:
         verdict = "DUAL_CRYSTAL_DEPTH_PROFILE"
-        verdict_vi = f"Phân tích phân tầng lớp mặt (Ge) vs lõi (Di) — độ tương đồng tổng thể {hybrid*100:.1f}%"
+        display_label_vi = "Phân tầng chiều sâu giữa 2 phổ (Ge vs Di — so sánh thủ công, không kết luận lô)"
+        display_label_en = "Two-spectrum depth profile (Ge vs Di — manual 1-vs-1 inspection, not a lot verdict)"
+        verdict_vi = (
+            f"So sánh phân tầng thủ công 2 phổ lớp mặt (Ge) vs lõi (Di) — độ tương đồng tổng thể {hybrid*100:.1f}%. "
+            f"Chỉ dùng đối chiếu thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
     elif hybrid >= 0.94 and max_diff < 0.14 and not drift_notes and not sig_trace_peak:
         verdict = "IDENTICAL_MATCH"
-        verdict_vi = f"TRÙNG KHỚP CÔNG THỨC ({hybrid*100:.1f}%) — hai mẫu đồng nhất cả toàn phổ, đạo hàm bậc 1, chỉ số vi cấu trúc và không có đỉnh dư GLRT (LOD≈{lod_pct:.1f}%)."
+        display_label_vi = "Hai phổ rất tương đồng (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Two spectra closely match (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Hai phổ rất tương đồng ({hybrid*100:.1f}%) trên toàn phổ, đạo hàm bậc 1 và không có đỉnh dư GLRT nổi bật (LOD≈{lod_pct:.1f}%). "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+        )
     elif hybrid >= 0.88 and (drift_notes or max_diff >= 0.14 or sig_trace_peak):
         verdict = "BATCH_DRIFT_WARNING"
-        verdict_vi = f"CẢNH BÁO TRÔI LÔ / LỆCH PHỤ GIA ({hybrid*100:.1f}%) — cùng nền polymer nhưng phát hiện khác biệt rõ ở đỉnh cục bộ (Z_max={glrt_max_z:.1f}) hoặc trạng thái lão hóa/đóng rắn/sáp!"
+        display_label_vi = "Khác biệt cục bộ giữa 2 phổ (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Localized spectral difference between 2 spectra (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Khác biệt cục bộ giữa 2 phổ ({hybrid*100:.1f}%) — cùng nền phổ chính nhưng có chênh lệch đỉnh cục bộ "
+            f"(Z_max={glrt_max_z:.1f}) hoặc trạng thái bề mặt/đóng rắn/sáp. "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng đạt hay không đạt."
+        )
     elif hybrid >= 0.72:
         verdict = "SIMILAR_FAMILY_DIFFERENT_FORMULA"
-        verdict_vi = f"CÙNG HỌ VẬT LIỆU NHƯNG KHÁC CÔNG THỨC ({hybrid*100:.1f}%) — có thể khác tỷ lệ chất độn, chất hóa dẻo hoặc polymer đồng trùng hợp."
+        display_label_vi = "Cùng họ vật liệu nhưng khác đỉnh giữa 2 phổ (so sánh thủ công — không kết luận lô)"
+        display_label_en = "Similar material family with spectral divergence (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Cùng họ vật liệu nhưng khác cấu trúc đỉnh giữa 2 phổ ({hybrid*100:.1f}%) — có thể khác tỷ lệ chất độn, "
+            f"chất hóa dẻo hoặc đồng trùng hợp. Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
     else:
         verdict = "DIFFERENT_MATERIAL"
-        verdict_vi = f"KHÁC BẢN CHẤT VẬT LIỆU ({hybrid*100:.1f}%) — hai mẫu thuộc nhóm hóa học khác nhau."
+        display_label_vi = "Hai phổ khác bản chất vật liệu (so sánh thủ công 1-với-1 — không kết luận lô)"
+        display_label_en = "Spectrally distinct materials (manual 1-vs-1 comparison — not a lot verdict)"
+        verdict_vi = (
+            f"Hai phổ khác bản chất hóa học ({hybrid*100:.1f}%). "
+            f"Chỉ là so sánh thủ công 2 phổ (1-với-1), KHÔNG dùng để kết luận lô hàng."
+        )
 
     step_plot = max(1, grid.size // 420)
     return ComparisonReport(
@@ -834,6 +1023,13 @@ def compare_spectra(
         subtraction_residual_energy_pct=sub_res_energy_pct,
         estimated_lod_pct=lod_pct,
         consistent_with_subtraction=True,
+        display_label_vi=display_label_vi,
+        display_label_en=display_label_en,
+        summary_vi=verdict_vi,
+        manual_comparison_only=True,
+        lot_qc_applicable=False,
+        scope_notice_vi=MANUAL_COMPARISON_NOTICE_VI,
+        scope_notice_en=MANUAL_COMPARISON_NOTICE_EN,
     )
 
 

@@ -460,7 +460,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "subtract_reference",
-        "description": "Physically subtract a known reference spectrum (e.g. adhesive/substrate) from a mixture spectrum using non-negative Beer-Lambert scaling and identify the residual.",
+        "description": "Manual two-spectrum (1-vs-1) inspection only (NOT a lot pass/fail verdict; use evaluate_golden_lot_qc for multi-sample lot QC): physically subtract a known reference spectrum from a mixture spectrum using non-negative Beer-Lambert scaling and identify the residual.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -474,7 +474,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "compare_spectra",
-        "description": "Compare two FTIR spectra (e.g. Golden Reference vs suspect batch) for cosine similarity, Pearson correlation, and diagnostic peak differences.",
+        "description": "Manual two-spectrum (1-vs-1) comparison only (NOT a lot pass/fail verdict; uncalibrated 1-vs-1 cross-lot FPR is 63-96% — use evaluate_golden_lot_qc for multi-sample lot acceptance): compare two FTIR spectra for cosine similarity, first-derivative correlation, and localized peak differences.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -680,6 +680,10 @@ def _execute_mcp_tool(
                 "over_subtraction_warning": bool(sub_rep.over_subtraction_warning),
                 "residual_snr": round(float(sub_rep.residual_snr), 2),
                 "summary_vi": sub_rep.summary_vi,
+                "manual_comparison_only": bool(sub_rep.manual_comparison_only),
+                "lot_qc_applicable": bool(sub_rep.lot_qc_applicable),
+                "scope_notice_vi": sub_rep.scope_notice_vi,
+                "scope_notice_en": sub_rep.scope_notice_en,
                 "top_residual_peaks_cm1": sub_rep.top_residual_peaks_cm1,
             },
             "residual_analysis": env,
@@ -694,6 +698,13 @@ def _execute_mcp_tool(
             "comparison": {
                 "verdict": cmp.verdict,
                 "verdict_vi": cmp.verdict_vi,
+                "display_label_vi": cmp.display_label_vi,
+                "display_label_en": cmp.display_label_en,
+                "summary_vi": cmp.summary_vi,
+                "manual_comparison_only": bool(cmp.manual_comparison_only),
+                "lot_qc_applicable": bool(cmp.lot_qc_applicable),
+                "scope_notice_vi": cmp.scope_notice_vi,
+                "scope_notice_en": cmp.scope_notice_en,
                 "hybrid_score": round(float(cmp.hybrid_score), 5),
                 "global_cosine": round(float(cmp.global_cosine), 5),
                 "first_deriv_corr": round(float(cmp.first_deriv_corr), 5),

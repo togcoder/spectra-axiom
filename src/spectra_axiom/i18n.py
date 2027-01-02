@@ -251,7 +251,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "r8d.cmp.sec1": {"vi": "1. Kết luận So sánh Công thức / Phân tầng Chiều sâu", "en": "1. Formula Comparison & Depth Stratigraphy Verdict", "ja": "1. 処方比較および深さ方向プロファイリング判定", "zh": "1. 配方对比与深度分层判定结论"},
     "r8d.cmp.d1": {"vi": "Đạo hàm bậc 1:", "en": "1st-Deriv Corr:", "ja": "1次微分相関:", "zh": "一阶导相关性:"},
     "r8d.cmp.fp": {"vi": "Vân tay:", "en": "Fingerprint:", "ja": "指紋領域:", "zh": "指纹区:"},
-    "r8d.cmp.drift_box": {"vi": "Kiểm toán Trôi lô & Vi cấu trúc", "en": "Batch-Drift & Microstructure Audit", "ja": "ロット変動・微細構造監査", "zh": "批次漂移与微结构审计"},
+    "r8d.cmp.drift_box": {"vi": "Ghi chú Chênh lệch 2 Phổ & Vi cấu trúc (So sánh thủ công)", "en": "Two-Spectrum Difference & Microstructure Notes (Manual Inspection)", "ja": "2スペクトル差分・微細構造メモ（手動比較）", "zh": "双谱差异与微结构说明（手动比对）"},
     "r8d.cmp.no_drift": {"vi": "Không phát hiện sai lệch trạng thái quy trình (đóng rắn / sáp / lão hóa / kết tinh).", "en": "No process-state drift detected (cure / wax bloom / aging / crystallinity).", "ja": "工程状態ドリフト（硬化度・ワックス・酸化・結晶化）は検出されませんでした。", "zh": "未检测到工艺状态漂移（固化/析蜡/老化/结晶度）。"},
     "r8d.cmp.sec2": {"vi": "2. Biểu đồ Chồng phổ & Hiệu phổ (A − B)", "en": "2. Spectral Overlay & Difference Curve (A − B)", "ja": "2. スペクトル重ね合わせ＆差スペクトル (A − B)", "zh": "2. 光谱叠加与差谱图 (A − B)"},
     "r8d.cmp.leg_a": {"vi": "Mẫu A: {lbl} ({mod})", "en": "Sample A: {lbl} ({mod})", "ja": "試料 A: {lbl} ({mod})", "zh": "样品 A: {lbl} ({mod})"},

@@ -807,6 +807,10 @@ function renderSubPlot(data) {
 function renderSubResult(data) {
   const sub = data.subtraction;
   document.getElementById('subResultPanel').style.display = 'flex';
+  const subScope = document.getElementById('subScopeBanner');
+  if (subScope) {
+    subScope.textContent = (currentLang === 'vi' ? sub.scope_notice_vi : sub.scope_notice_en) || sub.scope_notice_vi || '';
+  }
   document.getElementById('subSummaryBox').textContent = sub.summary_vi;
   document.getElementById('subKpis').innerHTML = `
     <div class="kpi"><div class="k-lbl">α &amp; Shift δ</div><div class="k-val">${sub.optimal_alpha.toFixed(3)} · ${sub.optimal_shift_cm1 >= 0 ? '+' : ''}${sub.optimal_shift_cm1} cm⁻¹</div><div class="k-sub">${sub.cross_crystal_harrick_applied ? 'Harrick 1/ν' : 'Same modality'}</div></div>
@@ -888,9 +892,14 @@ function renderCmpPlot(c) {
 
 function renderCmpResult(c) {
   document.getElementById('cmpResultPanel').style.display = 'flex';
+  const cmpScope = document.getElementById('cmpScopeBanner');
+  if (cmpScope) {
+    cmpScope.textContent = (currentLang === 'vi' ? c.scope_notice_vi : c.scope_notice_en) || c.scope_notice_vi || '';
+  }
   const vBox = document.getElementById('cmpVerdictBox');
-  vBox.className = 'callout ' + (c.verdict === 'IDENTICAL_MATCH' ? 'ok' : (c.verdict === 'DUAL_CRYSTAL_DEPTH_PROFILE' ? 'lab' : 'danger'));
-  vBox.innerHTML = `<span class="badge ${badgeClass(c.verdict)}">${escHtml(c.verdict)}</span> &nbsp; ${escHtml(c.verdict_vi)}`;
+  vBox.className = 'callout ' + (c.verdict === 'IDENTICAL_MATCH' ? 'ok' : (c.verdict === 'DUAL_CRYSTAL_DEPTH_PROFILE' ? 'lab' : 'info'));
+  const dispLbl = (currentLang === 'vi' ? c.display_label_vi : c.display_label_en) || c.display_label_vi || 'Manual 1-vs-1 Comparison';
+  vBox.innerHTML = `<span class="badge b-info">${escHtml(dispLbl)}</span> &nbsp; ${escHtml(c.summary_vi || c.verdict_vi)}`;
   document.getElementById('cmpKpis').innerHTML = `
     <div class="kpi"><div class="k-lbl">Hybrid Score</div><div class="k-val">${(c.hybrid_score * 100).toFixed(1)}%</div><div class="k-sub">δ = ${c.optimal_shift_cm1 >= 0 ? '+' : ''}${escHtml(c.optimal_shift_cm1)} cm⁻¹</div></div>
     <div class="kpi"><div class="k-lbl">Global Cosine</div><div class="k-val">${(c.global_cosine * 100).toFixed(1)}%</div><div class="k-sub">${c.cross_crystal_harrick_applied ? 'Harrick 1/ν' : 'Same modality'}</div></div>
@@ -900,7 +909,7 @@ function renderCmpResult(c) {
   const dBox = document.getElementById('cmpDriftBox');
   if (c.process_drift_notes && c.process_drift_notes.length) {
     dBox.style.display = 'block';
-    dBox.innerHTML = `<strong>Batch Drift Audit:</strong><ul class="compact-list">${c.process_drift_notes.map(n => `<li>${escHtml(n)}</li>`).join('')}</ul>`;
+    dBox.innerHTML = `<strong>Two-Spectrum Difference Notes (Manual 1-vs-1 Only — Not a Lot Verdict):</strong><ul class="compact-list">${c.process_drift_notes.map(n => `<li>${escHtml(n)}</li>`).join('')}</ul>`;
   } else {
     dBox.style.display = 'none';
   }

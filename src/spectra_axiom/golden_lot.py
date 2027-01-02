@@ -1,20 +1,22 @@
-"""North Star III (v1.2.1 — Tournament 1 Champion: ExactShift-EMSC-SignedGLRT) — Industrial Incoming-Lot QC & Golden-Lot Envelopes.
+"""Industrial Incoming-Lot QC & Golden-Lot Envelopes (Cross-Validated PCA T² + Q + Multi-Band Change Naming).
 
-Built for factory IQC/OQC release where a quality engineer has 5-20 OK reference
-spectra of a qualified resin/adhesive/additive lot and must answer:
+Built for factory IQC/OQC release where a quality engineer has 3-20+ OK reference
+spectra of a qualified material lot and must answer:
   1. Is the incoming lot statistically inside the qualified Golden-Lot envelope?
-     (PASS / WARNING / FAIL_OUT_OF_SPEC with LOO-calibrated Hotelling T^2 & Q-SPE
-     holding false-positive rate <= 3% on real multi-lot industrial spectra despite
-     contact pressure, baseline curvature, and wavenumber calibration drift.)
-  2. Does the incoming lot hide a 0.5-3.0 wt% trace foreign contaminant (e.g.,
-     silicone mold release, ester plasticizer, amide slip agent, oxidation carbonyl,
-     carbonate/talc filler bleed) that global correlation (r > 0.995) completely misses?
-     (Solved via Exact CubicSpline Sub-Pixel Wavenumber Registration + EMSC [mu, 1, u, u^2]
-     + Low-Rank PCA + Signed Multi-Scale Gaussian Matched-Filter GLRT with bipolar
-     shift-dipole veto and slope-jitter variance floor.)
-  3. Are all training OK lots themselves clean, or is a hidden outlier lot contaminating
+     (PASS / WARNING / FAIL_OUT_OF_SPEC via mean-centered PCA Hotelling T² and Q-SPE
+     on unit-L2 normalized, sub-pixel shift-registered spectra, with out-of-fold
+     cross-validated control limits: Leave-One-Cluster-Out when tight technical
+     replicates are detected [Kaufman-Rousseeuw silhouette >= 0.70], falling back
+     cleanly to Leave-One-Out otherwise; exact 2-test joint FPR alpha/2 via
+     Tracy-Young-Mason (1992) predictive F / OOF moment-matched chi-square for T²
+     and unbiased Box (1954) chi-square on the OOF residual covariance for Q.)
+  2. When a lot diverges, what functional-group change explains the orthogonal residual?
+     (Multi-scale signed Gaussian matched-filter GLRT with bipolar shift-dipole veto
+     and multi-band spectroscopic confirmation — strictly an explanation/naming layer,
+     not a competing pass/fail gate.)
+  3. Are all training OK lots themselves clean, or is an outlier lot contaminating
      the calibration set? (Automatic Training-Lot Purity Audit via robust MAD Z-scores
-     and trimmed-LOO calibration.)
+     on out-of-fold Q residuals.)
   4. Can the calibrated Golden-Lot envelope be saved and reloaded directly inside
      a zero-code LocalLabPack JSON file?
 """
@@ -26,32 +28,40 @@ from datetime import datetime, timezone
 from typing import Any, Sequence
 
 import numpy as np
+from scipy import stats
+from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.interpolate import CubicSpline
 from scipy.signal import find_peaks
+from scipy.spatial.distance import pdist, squareform
 
 from spectra_axiom.opus_io import Spectrum
 
 
-# Lightweight local chemical clue table for isolated trace-contaminant residual peaks
+# Universal Mid-IR vibrational group-frequency clue table (used with multi-band confirmation in _clue_for_peak)
 _TRACE_CLUE_BANDS: list[tuple[str, str, list[tuple[float, float]]]] = [
     ("silicone_pdms", "Silicone / PDMS (Si-CH3 / Si-O-Si)", [(1250.0, 1272.0), (1000.0, 1110.0), (780.0, 820.0)]),
-    ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)", [(1718.0, 1755.0), (1230.0, 1295.0), (1100.0, 1190.0)]),
-    ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)", [(1695.0, 1732.0)]),
-    ("amide_slip_agent", "Amide / Erucamide / Oleamide Slip Agent (Amide I/II)", [(1625.0, 1665.0), (1530.0, 1570.0), (3250.0, 3380.0)]),
-    ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)", [(3200.0, 3600.0), (1625.0, 1655.0)]),
-    ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)", [(1390.0, 1480.0), (865.0, 885.0), (705.0, 720.0)]),
-    ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)", [(980.0, 1120.0), (655.0, 680.0)]),
-    ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)", [(2220.0, 2255.0)]),
-    ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)", [(2245.0, 2285.0)]),
-    ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue", [(1590.0, 1620.0), (1490.0, 1520.0), (690.0, 710.0)]),
-    ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)", [(1140.0, 1230.0)]),
-    ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)", [(1060.0, 1195.0), (605.0, 645.0)]),
+    ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)", [(1722.0, 1758.0), (1230.0, 1295.0), (1100.0, 1195.0)]),
+    ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)", [(1685.0, 1732.0)]),
+    ("amide_slip_agent", "Amide / Protein / Slip Agent (Amide I/II)", [(1625.0, 1675.0), (1515.0, 1575.0)]),
+    ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)", [(3180.0, 3600.0)]),
+    ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)", [(1390.0, 1480.0), (866.0, 886.0), (705.0, 720.0)]),
+    ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)", [(980.0, 1120.0), (3665.0, 3690.0), (655.0, 682.0), (775.0, 805.0)]),
+    ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)", [(2220.0, 2252.0)]),
+    ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)", [(2255.0, 2285.0)]),
+    ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue", [(1585.0, 1620.0), (1488.0, 1520.0), (690.0, 710.0), (735.0, 770.0), (815.0, 845.0), (3025.0, 3090.0)]),
+    ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)", [(1140.0, 1170.0), (1195.0, 1235.0), (615.0, 650.0)]),
+    ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)", [(1060.0, 1195.0), (600.0, 645.0)]),
+    ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)", [(3000.0, 3022.0), (960.0, 978.0)]),
+    ("carbohydrate_polysaccharide", "Carbohydrate / Starch / Sugar (C-O-C / C-O)", [(985.0, 1160.0), (840.0, 950.0)]),
+    ("sulfoxide_aging", "Sulfoxide Oxidative Aging (S=O)", [(1018.0, 1048.0)]),
+    ("aliphatic_hydrocarbon", "Aliphatic Hydrocarbon (CH2/CH3)", [(2845.0, 2965.0), (1450.0, 1475.0), (1370.0, 1388.0)]),
+    ("organochlorine_pvc", "Organochlorine / PVC (C-Cl)", [(605.0, 645.0), (680.0, 700.0), (1245.0, 1265.0)]),
 ]
 
 
 @dataclass
 class TraceAnomalyPeak:
-    """Localized trace-contaminant peak detected by the orthogonal-residual GLRT scanner."""
+    """Localized change-explanation peak identified on the orthogonal PCA residual."""
 
     wavenumber_cm1: float
     residual_height: float
@@ -211,67 +221,45 @@ def _estimate_subpixel_shift(
     return x_reg, d_opt
 
 
-def _emsc_project(
-    wn_grid: np.ndarray,
-    x: np.ndarray,
-    mu: np.ndarray,
-    valid_mask: np.ndarray,
-) -> np.ndarray:
-    """Extended Multiplicative Signal Correction (EMSC) onto [mu, 1, u, u^2] on valid_mask."""
-    n = wn_grid.size
-    u = np.linspace(-1.0, 1.0, n, dtype=np.float64)
-    # Design matrix on valid points: [mu, 1, u, u^2]
-    B = np.column_stack([mu, np.ones(n, dtype=np.float64), u, u * u])
-    Bv = B[valid_mask]
-    xv = x[valid_mask]
-    reg = np.diag([1e-9, 1e-6, 1e-6, 1e-6])
-    try:
-        coef = np.linalg.solve(Bv.T @ Bv + reg, Bv.T @ xv)
-    except np.linalg.LinAlgError:
-        return x.copy()
-    a_mult = float(coef[0])
-    if a_mult < 0.25 or a_mult > 4.0:
-        return x.copy()
-    baseline_corr = coef[1] + coef[2] * u + coef[3] * (u * u)
-    x_emsc = (x - baseline_corr) / a_mult
-    return np.where(valid_mask, x_emsc, 0.0)
-
-
-def _emsc_project_irls(
-    wn_grid: np.ndarray,
-    x: np.ndarray,
-    mu: np.ndarray,
+def _irls_pca_residual(
+    dx: np.ndarray,
+    P_pca: np.ndarray,
     valid_mask: np.ndarray,
     *,
-    n_iter: int = 4,
+    n_iter: int = 3,
 ) -> np.ndarray:
-    """Huber-IRLS EMSC projection (Tournament T16: reduces cross-lab/multi-supplier FPR without losing trace sensitivity)."""
-    n = wn_grid.size
-    u = np.linspace(-1.0, 1.0, n, dtype=np.float64)
-    B = np.column_stack([mu, np.ones(n, dtype=np.float64), u, u * u])
-    Bv = B[valid_mask]
-    xv = x[valid_mask]
-    w = np.ones(xv.size, dtype=np.float64)
-    reg = np.diag([1e-9, 1e-6, 1e-6, 1e-6])
-    coef = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
-    for _ in range(max(1, int(n_iter))):
-        sw = np.sqrt(np.maximum(w, 1e-8))
-        Bw = Bv * sw[:, None]
-        xw = xv * sw
+    """Huber-IRLS robust projection onto P_pca strictly for change-naming residual clarity.
+
+    Prevents large localized additive contaminant peaks from pulling ordinary least-squares
+    PCA scores and distorting band ratios during functional-group attribution.
+    """
+    if P_pca.size == 0 or not np.any(valid_mask):
+        return np.where(valid_mask, dx, 0.0)
+    dx_v = dx[valid_mask]
+    P_v = P_pca[:, valid_mask]  # (k, m)
+    scores = P_v @ dx_v
+    res_v = dx_v - P_v.T @ scores
+    k = P_v.shape[0]
+    eye_k = 1e-10 * np.eye(k, dtype=np.float64)
+    for _ in range(max(1, n_iter)):
+        med_r = float(np.median(res_v))
+        mad = float(np.median(np.abs(res_v - med_r))) * 1.4826
+        scale = max(mad, 1e-5)
+        u = np.abs(res_v) / (1.345 * scale)
+        w = np.where(u <= 1.0, 1.0, 1.0 / np.maximum(u, 1e-9))
+        Pw = P_v * w[None, :]
+        gram = Pw @ P_v.T + eye_k
+        rhs = Pw @ dx_v
         try:
-            coef = np.linalg.solve(Bw.T @ Bw + reg, Bw.T @ xw)
+            scores = np.linalg.solve(gram, rhs)
         except np.linalg.LinAlgError:
-            return _emsc_project(wn_grid, x, mu, valid_mask)
-        res = xv - Bv @ coef
-        sc = max(1.4826 * float(np.median(np.abs(res))), 1e-5)
-        dh = 1.345 * sc
-        w = np.where(np.abs(res) <= dh, 1.0, dh / np.maximum(np.abs(res), 1e-9))
-    a_mult = float(coef[0])
-    if a_mult < 0.25 or a_mult > 4.0:
-        return _emsc_project(wn_grid, x, mu, valid_mask)
-    baseline_corr = coef[1] + coef[2] * u + coef[3] * (u * u)
-    x_emsc = (x - baseline_corr) / a_mult
-    return np.where(valid_mask, x_emsc, 0.0)
+            break
+        res_v = dx_v - P_v.T @ scores
+    out = np.zeros_like(dx)
+    out[valid_mask] = res_v
+    return out
+
+
 
 
 def _matched_filter_glrt(
@@ -285,9 +273,7 @@ def _matched_filter_glrt(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Signed multi-scale Gaussian matched-filter GLRT Z-score spectrum with bipolar dipole veto.
 
-    Unlike rectified clipping ``max(res, 0)``, convolving the SIGNED orthogonal residual preserves
-    exact zero-mean noise cancellation while detecting genuine positive additive contaminant bands,
-    and suppresses residual shift-derivative dipoles (+/- adjacent lobes).
+    Used as the localized change-explanation scanner on the orthogonal PCA residual.
     """
     n = wn.size
     dwn = max(abs(float(wn[-1] - wn[0])) / max(n - 1, 1), 0.5)
@@ -308,13 +294,9 @@ def _matched_filter_glrt(
         z = np.where(valid_mask, num / den, 0.0)
 
         if bipolar_veto and signed_mode:
-            # Bipolar shift-dipole veto: if a positive Z peak sits next to a comparable negative lobe
-            # within +/- 1.5*FWHM, attenuate the dipole artifact (additive trace contaminants are monopolar +).
             rad = max(2, int(round(1.5 * fwhm / dwn)))
             neg_mag = np.maximum(-z, 0.0)
-            # Local max of negative lobe magnitude via strided/sliding window
             if rad > 0 and n > 2 * rad:
-                # Fast sliding max using padded chunks
                 pad_neg = np.pad(neg_mag, (rad, rad), mode="constant", constant_values=0.0)
                 win_view = np.lib.stride_tricks.sliding_window_view(pad_neg, 2 * rad + 1)
                 local_neg = np.max(win_view, axis=1)
@@ -322,7 +304,6 @@ def _matched_filter_glrt(
                 local_neg = np.zeros_like(neg_mag)
             pos_z = np.maximum(z, 0.0)
             bipolar_ratio = local_neg / np.maximum(pos_z, 1e-6)
-            # Smooth attenuation when adjacent negative lobe >= 55% of positive peak
             veto_mask = (pos_z > 2.0) & (bipolar_ratio >= 0.55)
             z = np.where(veto_mask, pos_z * np.clip(1.0 - 0.70 * (bipolar_ratio - 0.55) / 0.45, 0.25, 1.0), pos_z)
         else:
@@ -334,19 +315,172 @@ def _matched_filter_glrt(
     return z_best, w_best
 
 
-def _clue_for_peak(wn_cm1: float, all_peak_wns: list[float]) -> tuple[str, str]:
-    """Return best spectroscopic functional-group clue for a trace anomaly peak."""
-    best_id = "unassigned_trace_band"
-    best_lbl = f"Unknown Trace Band (~{wn_cm1:.0f} cm^-1)"
-    best_hits = 0
-    for cid, label, windows in _TRACE_CLUE_BANDS:
-        if any(lo <= wn_cm1 <= hi for lo, hi in windows):
-            hits = sum(1 for lo, hi in windows if any(lo <= p <= hi for p in all_peak_wns))
-            if hits > best_hits:
-                best_hits = hits
-                best_id = cid
-                best_lbl = label
-    return best_id, best_lbl
+def _clue_for_peak(
+    wn_cm1: float,
+    all_peak_wns: list[float],
+    *,
+    peak_heights: dict[float, float] | None = None,
+) -> tuple[str, str]:
+    """Return spectroscopically confirmed functional-group clue for a trace anomaly peak, or abstain honestly.
+
+    Multi-band chemical families (silicone, ester, amide, carbonate, silicate, aromatic, PTFE, sulfate,
+    carbohydrate, sulfoxide, organochlorine, aliphatic) require obligatory diagnostic anchor + partner
+    confirmation so single ambiguous fingerprint peaks never hallucinate industrial labels.
+    """
+    abstain = ("unassigned_trace_band", f"Unknown Trace Band (~{wn_cm1:.0f} cm^-1)")
+    pks = list(all_peak_wns) if all_peak_wns else [wn_cm1]
+
+    def _has_band(lo: float, hi: float) -> bool:
+        return any(lo <= p <= hi for p in pks)
+
+    def _in(lo: float, hi: float) -> bool:
+        return lo <= wn_cm1 <= hi
+
+    # 1. Silicone / PDMS: obligatory sharp Si-CH3 (1250-1272) + partner (Si-O-Si 1000-1110 OR Si-C 780-820)
+    has_pdms = _has_band(1250.0, 1272.0) and (_has_band(1000.0, 1110.0) or _has_band(780.0, 820.0))
+    if has_pdms and (_in(1250.0, 1272.0) or _in(1000.0, 1110.0) or _in(780.0, 820.0)):
+        return ("silicone_pdms", "Silicone / PDMS (Si-CH3 / Si-O-Si)")
+
+    # 2. Carbonate mineral (CaCO3): obligatory CO3^2- antisym stretch (1390-1480) + sharp out-of-plane bend (866-886)
+    has_carb = _has_band(1390.0, 1480.0) and _has_band(866.0, 886.0)
+    if has_carb and (_in(1390.0, 1480.0) or _in(866.0, 886.0) or _in(705.0, 720.0)):
+        return ("carbonate_filler", "Carbonate Mineral / CaCO3 (CO3 2-)")
+
+    # 3. Ester / Phthalate / Plasticizer: obligatory ester C=O (1726-1758) + C-O partner (1100-1295).
+    has_ester_pair = _has_band(1726.0, 1758.0) and _has_band(1100.0, 1295.0)
+    if has_ester_pair and (_in(1726.0, 1758.0) or _in(1100.0, 1295.0)):
+        return ("ester_plasticizer", "Ester / Phthalate / Plasticizer (C=O / C-O)")
+
+    # 4. Oxidation Carbonyl (ketone / carboxylic acid / conjugated aldehyde C=O: 1685-1735 cm^-1)
+    if _in(1685.0, 1735.0):
+        return ("oxidation_carbonyl", "Thermal/UV Oxidation Carbonyl (Ketone/Acid/Aldehyde)")
+
+    # 5. Amide / Protein / Slip Agent: obligatory Amide I (1625-1675) + Amide II (1515-1575)
+    has_amide = _has_band(1625.0, 1675.0) and _has_band(1515.0, 1575.0)
+    if has_amide and (_in(1625.0, 1675.0) or _in(1515.0, 1575.0)):
+        return ("amide_slip_agent", "Amide / Protein / Slip Agent (Amide I/II)")
+
+    # 6. Aromatic ring: obligatory ring C=C stretch (1585-1620 OR 1488-1520) + >=2 distinct aromatic windows
+    arom_windows = [
+        (1585.0, 1620.0),
+        (1488.0, 1520.0),
+        (690.0, 710.0),
+        (735.0, 770.0),
+        (815.0, 845.0),
+        (3025.0, 3090.0),
+    ]
+    has_ring_stretch = _has_band(1585.0, 1620.0) or _has_band(1488.0, 1520.0)
+    arom_hits = sum(1 for lo, hi in arom_windows if _has_band(lo, hi))
+    if has_ring_stretch and arom_hits >= 2 and any(_in(lo, hi) for lo, hi in arom_windows):
+        return ("aromatic_contaminant", "Aromatic / Styrenic / Epoxy Residue")
+
+    # 7. Alkene / Unsaturated Lipid: sharp cis-=C-H stretch (3000-3022) without aromatic ring stretch
+    #    or broad liquid-water O-H wing (3180-3580), or trans-C=C (960-978) confirmed by 3000-3022/1645-1665
+    has_broad_oh = _has_band(3180.0, 3580.0)
+    if _in(3000.0, 3022.0) and not has_ring_stretch and not has_broad_oh:
+        return ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)")
+    if _in(960.0, 978.0) and (_has_band(3000.0, 3022.0) or _has_band(1645.0, 1665.0)):
+        return ("alkene_unsaturation", "Alkene / Unsaturated Lipid (=C-H / C=C)")
+
+    # 8. Silicate / Talc / Silica: Si-O (980-1120) + true phyllosilicate partner:
+    #    substantive M-OH (3615-3705, not a tiny vapor/baseline-edge ripple) OR silicate bend (655-680),
+    #    excluding carbohydrate/glycosidic signatures (840-950).
+    has_glycosidic = _has_band(840.0, 950.0)
+    moh_pks = [p for p in pks if 3615.0 <= p <= 3705.0]
+    sio_pks = [p for p in pks if 980.0 <= p <= 1120.0]
+    edge_pks = [p for p in pks if p >= 3800.0]
+    has_mineral_oh = False
+    if moh_pks and sio_pks and not has_glycosidic:
+        if peak_heights is not None:
+            h_moh = max((float(peak_heights.get(p, 0.0)) for p in moh_pks), default=0.0)
+            h_sio = max((float(peak_heights.get(p, 0.0)) for p in sio_pks), default=0.0)
+            h_edge = max((float(peak_heights.get(p, 0.0)) for p in edge_pks), default=0.0)
+            if h_moh >= 0.08 * h_sio and h_moh > h_edge:
+                has_mineral_oh = True
+        else:
+            has_mineral_oh = not edge_pks
+    has_mineral_bend = _has_band(655.0, 680.0) and not has_glycosidic and not has_broad_oh
+    has_mineral_partner = has_mineral_oh or has_mineral_bend
+    if has_mineral_partner and sio_pks and not has_pdms:
+        if _in(980.0, 1120.0) or _in(3615.0, 3705.0) or _in(655.0, 680.0):
+            return ("silicate_talc_silica", "Silicate / Talc / Silica Dust (Si-O)")
+
+    # 9. Fluoropolymer / PTFE: require perfluorinated CF2 doublet (1140-1170 + 1195-1235)
+    #    + CF2 wag (615-650) AND absence of aliphatic C-H (2842-2970) and broad O-H (3180-3580)
+    #    so hydrocarbon resins/coatings (alkyd/acrylic) never misfire as PTFE.
+    has_aliphatic_ch = _has_band(2842.0, 2970.0)
+    has_ptfe = (
+        _has_band(1140.0, 1170.0)
+        and _has_band(1195.0, 1235.0)
+        and _has_band(615.0, 650.0)
+        and not has_broad_oh
+        and not has_aliphatic_ch
+    )
+    if has_ptfe and (_in(1140.0, 1235.0) or _in(615.0, 650.0)):
+        return ("fluoropolymer_ptfe", "Fluorocarbon / PTFE (C-F)")
+
+    # 10. Sulfate / BaSO4: SO4^2- stretch (1060-1195) + bend (600-645), without PDMS
+    if _has_band(1060.0, 1195.0) and _has_band(600.0, 645.0) and not has_pdms:
+        if _in(1060.0, 1195.0) or _in(600.0, 645.0):
+            return ("sulfate_barium", "Sulfate / BaSO4 (SO4 2-)")
+
+    # 11. Organochlorine / PVC: C-Cl (605-645) + partner (680-700 or 1245-1265), without sulfate/PDMS
+    if _has_band(605.0, 645.0) and (_has_band(680.0, 700.0) or _has_band(1245.0, 1265.0)) and not has_pdms:
+        if not _has_band(1060.0, 1195.0):
+            if _in(605.0, 645.0) or _in(680.0, 700.0) or _in(1245.0, 1265.0):
+                return ("organochlorine_pvc", "Organochlorine / PVC (C-Cl)")
+
+    # 12. Carbohydrate / Polysaccharide / Sugar: C-O-C / C-O (985-1160) confirmed by a second C-O band
+    #     (separated by >= 25 cm^-1), OR glycosidic/anomeric band (840-950), OR broad O-H (3180-3580),
+    #     excluding silicone/mineral signatures.
+    coc_pks = [p for p in pks if 985.0 <= p <= 1160.0]
+    has_two_coc = len(coc_pks) >= 2 and (max(coc_pks) - min(coc_pks) >= 25.0)
+    has_carb_partner = has_two_coc or has_glycosidic or has_broad_oh
+    if _in(985.0, 1160.0) and has_carb_partner and not has_pdms and not has_mineral_partner:
+        return ("carbohydrate_polysaccharide", "Carbohydrate / Starch / Sugar (C-O-C / C-O)")
+
+    # 13. Sulfoxide oxidative aging: S=O (1018-1048) ONLY when confirmed by oxidative carbonyl (1685-1735)
+    #     and without multi-band carbohydrate/silicone/mineral signatures.
+    if _in(1018.0, 1048.0) and _has_band(1685.0, 1735.0) and not has_two_coc and not has_pdms and not has_mineral_partner:
+        return ("sulfoxide_aging", "Sulfoxide Oxidative Aging (S=O)")
+
+    # 14. Nitrile (-C#N, 2220-2252) & Unreacted Isocyanate (-N=C=O, 2255-2285):
+    #     Guard against silent-region baseline ripples (1810-2200 / 2400-2790) or tiny diamond-edge noise.
+    if _in(2220.0, 2252.0) or _in(2255.0, 2285.0):
+        silent_ripples = [p for p in pks if (1810.0 <= p <= 2200.0) or (2400.0 <= p <= 2790.0)]
+        is_baseline_ripple = False
+        if peak_heights is not None:
+            h_self = float(peak_heights.get(wn_cm1, 0.0))
+            h_max = max((float(v) for v in peak_heights.values()), default=0.0)
+            h_rip = max((float(peak_heights.get(p, 0.0)) for p in silent_ripples), default=0.0)
+            if h_self < 0.015 or (h_max > 0.0 and h_self < 0.20 * h_max):
+                is_baseline_ripple = True
+            elif silent_ripples and h_self < 2.5 * h_rip:
+                is_baseline_ripple = True
+        elif silent_ripples:
+            is_baseline_ripple = True
+        if not is_baseline_ripple:
+            if _in(2220.0, 2252.0):
+                return ("nitrile_rubber_cyanide", "Nitrile / Acrylonitrile (-C#N)")
+            return ("isocyanate_unreacted", "Unreacted Isocyanate (-N=C=O)")
+
+    # 15. Moisture / Alcohol / Hydrolysis (-OH stretch 3180-3600; never solely from 1635 water bend)
+    if _in(3180.0, 3600.0) and not has_amide:
+        return ("moisture_hydroxyl", "Moisture / Alcohol / Hydrolysis (-OH)")
+
+    # 16. Aliphatic Hydrocarbon (Paraffin/PE/Wax): require full hydrocarbon quartet
+    #     (>=2 C-H stretches in 2845-2965 + CH2 bend 1450-1475 + long-chain rock 715-735)
+    ch_pks = [p for p in pks if 2845.0 <= p <= 2965.0]
+    has_full_aliphatic = (
+        len(ch_pks) >= 2
+        and (max(ch_pks) - min(ch_pks) >= 25.0)
+        and _has_band(1450.0, 1475.0)
+        and _has_band(715.0, 735.0)
+    )
+    if _in(2845.0, 2965.0) and has_full_aliphatic:
+        return ("aliphatic_hydrocarbon", "Aliphatic Hydrocarbon (CH2/CH3)")
+
+    return abstain
 
 
 def _fit_subspace(
@@ -355,97 +489,50 @@ def _fit_subspace(
     valid_mask: np.ndarray,
     max_components: int,
     include_shift_mode: bool,
-    include_tilt_mode: bool,
     *,
-    use_emsc: bool = True,
     exact_shift_reg: bool = True,
 ) -> dict[str, Any]:
-    """Fit robust median template, exact sub-pixel aligned EMSC-PCA subspace, and nuisance modes."""
+    """Fit mean-centered PCA subspace on unit-L2 normalized, sub-pixel shift-registered spectra."""
     n_lots, n_wn = X_mat.shape
-    mu = np.median(X_mat, axis=0)
-    mu = np.where(valid_mask, mu, 0.0)
-    mu_norm = float(np.linalg.norm(mu))
-    if mu_norm > 1e-9:
-        mu = mu / mu_norm
+    mu0 = np.mean(X_mat, axis=0)
+    mu0 = np.where(valid_mask, mu0, 0.0)
 
-    # Sub-pixel CubicSpline alignment + EMSC conditioning on training lots
     X_aligned = np.empty_like(X_mat)
     for i in range(n_lots):
         xi = X_mat[i]
         if exact_shift_reg and include_shift_mode:
-            xi, _ = _estimate_subpixel_shift(wn_grid, xi, mu, valid_mask, max_shift_cm1=2.0)
-        if use_emsc:
-            xi = _emsc_project(wn_grid, xi, mu, valid_mask)
-        X_aligned[i] = xi
+            xi, _ = _estimate_subpixel_shift(wn_grid, xi, mu0, valid_mask, max_shift_cm1=2.0)
+        X_aligned[i] = np.where(valid_mask, xi, 0.0)
 
-    # Refine robust median center on aligned & EMSC-conditioned lots
-    mu_ref = np.median(X_aligned, axis=0)
-    mu_ref = np.where(valid_mask, np.maximum(mu_ref, 0.0), 0.0)
-    mn = float(np.linalg.norm(mu_ref))
-    if mn > 1e-9:
-        mu = mu_ref / mn
+    mu = np.mean(X_aligned, axis=0)
+    mu = np.where(valid_mask, mu, 0.0)
 
     Xc = X_aligned - mu[None, :]
     Xc[:, ~valid_mask] = 0.0
 
-    # SVD of centered OK lot matrix
     _, s, Vt = np.linalg.svd(Xc, full_matrices=False)
     eigvals = (s * s) / max(n_lots - 1, 1)
-    tot_var = float(np.sum(eigvals))
-    # Cap PCA rank so we model real lot variance without swallowing future contaminants
-    k_cap = min(max_components, max(1, n_lots - 2), 5)
-    k = 1
-    if tot_var > 1e-15:
-        cum = np.cumsum(eigvals) / tot_var
-        for j in range(min(k_cap, eigvals.size)):
-            k = j + 1
-            if cum[j] >= 0.94:
-                break
-    P_pca = Vt[:k].copy()  # (k, n_wn)
+    k = min(int(max_components), max(1, n_lots - 2), int(eigvals.size))
+    P_pca = Vt[:k].copy()
     lam_pca = eigvals[:k].copy()
-    # Shrink small eigenvalues toward floor so T^2 never explodes on tight synthetic/clean lots
-    lam_floor = max(float(np.mean(eigvals)) * 0.08 if eigvals.size else 1e-8, 1e-7)
+    lam_floor = max(float(np.mean(eigvals)) * 0.05 if eigvals.size else 1e-12, 1e-12)
     lam_reg = np.maximum(lam_pca, lam_floor)
 
-    # Physical nuisance modes (kept for legacy compatibility & residual sub-degree-of-freedom cleanup)
-    nuisance_vecs: list[np.ndarray] = []
     dmu = np.gradient(mu, wn_grid)
     dmu = np.where(valid_mask, dmu, 0.0)
     shift_norm = float(np.linalg.norm(dmu))
-    if include_shift_mode and shift_norm > 1e-12:
-        nuisance_vecs.append(dmu / shift_norm)
-    if include_tilt_mode:
-        wn_mid = 0.5 * (float(wn_grid[0]) + float(wn_grid[-1]))
-        wn_half = max(0.5 * abs(float(wn_grid[-1] - wn_grid[0])), 10.0)
-        tilt = ((wn_grid - wn_mid) / wn_half) * mu
-        tilt = np.where(valid_mask, tilt, 0.0)
-        tn = float(np.linalg.norm(tilt))
-        if tn > 1e-12:
-            nuisance_vecs.append(tilt / tn)
+    dmu_unit = (dmu / shift_norm) if (include_shift_mode and shift_norm > 1e-12) else np.zeros(n_wn, dtype=np.float64)
 
-    # Orthogonalize nuisance modes against P_pca (Gram-Schmidt)
-    nuis_ortho: list[np.ndarray] = []
-    for nv in nuisance_vecs:
-        v = nv.copy()
-        for row in P_pca:
-            v -= float(np.dot(v, row)) * row
-        for prev in nuis_ortho:
-            v -= float(np.dot(v, prev)) * prev
-        vn = float(np.linalg.norm(v))
-        if vn > 1e-6:
-            nuis_ortho.append(v / vn)
-
-    P_nuis = np.vstack(nuis_ortho) if nuis_ortho else np.zeros((0, n_wn), dtype=np.float64)
     return {
         "mu": mu,
         "P_pca": P_pca,
         "lam_reg": lam_reg,
-        "P_nuis": P_nuis,
+        "P_nuis": np.zeros((0, n_wn), dtype=np.float64),
         "shift_norm": shift_norm,
-        "dmu_unit": nuisance_vecs[0] if (include_shift_mode and nuisance_vecs) else np.zeros(n_wn),
+        "dmu_unit": dmu_unit,
         "dmu_raw": dmu,
-        "use_emsc": use_emsc,
-        "exact_shift_reg": exact_shift_reg,
+        "exact_shift_reg": bool(exact_shift_reg and include_shift_mode),
+        "X_aligned": X_aligned,
     }
 
 
@@ -456,50 +543,26 @@ def _project_residual(
     valid_mask: np.ndarray | None = None,
     max_shift_cm1: float = 2.0,
 ) -> dict[str, Any]:
-    """Exact sub-pixel registration + EMSC + PCA projection onto Golden-Lot subspace."""
+    """Sub-pixel wavenumber registration + mean-centered PCA Hotelling T² and Q-SPE projection."""
     mu = model["mu"]
     P_pca = model["P_pca"]
     lam_reg = model["lam_reg"]
-    P_nuis = model["P_nuis"]
     shift_norm = float(model["shift_norm"])
-    dmu_unit = model["dmu_unit"]
-    use_emsc = bool(model.get("use_emsc", True))
-    use_irls_emsc = bool(model.get("use_irls_emsc", False))
     exact_shift_reg = bool(model.get("exact_shift_reg", True))
 
     x_work = x
     shift_cm1 = 0.0
-    if wn_grid is not None and valid_mask is not None:
-        if exact_shift_reg and shift_norm > 1e-12:
-            x_work, shift_cm1 = _estimate_subpixel_shift(wn_grid, x, mu, valid_mask, max_shift_cm1=max_shift_cm1)
-        if use_emsc:
-            if use_irls_emsc:
-                x_work = _emsc_project_irls(wn_grid, x_work, mu, valid_mask)
-            else:
-                x_work = _emsc_project(wn_grid, x_work, mu, valid_mask)
+    if wn_grid is not None and valid_mask is not None and exact_shift_reg and shift_norm > 1e-12:
+        x_work, shift_cm1 = _estimate_subpixel_shift(wn_grid, x, mu, valid_mask, max_shift_cm1=max_shift_cm1)
+    if valid_mask is not None:
+        x_work = np.where(valid_mask, x_work, 0.0)
 
     dx = x_work - mu
+    if valid_mask is not None:
+        dx = np.where(valid_mask, dx, 0.0)
     scores = P_pca @ dx
     t2 = float(np.sum((scores * scores) / lam_reg))
     recon = mu + P_pca.T @ scores
-
-    # Residual sub-shift / chromatic tilt cleanup bounded tightly
-    if P_nuis.shape[0] > 0:
-        dx_rem = x_work - recon
-        c_nuis = P_nuis @ dx_rem
-        if shift_norm > 1e-12:
-            if abs(shift_cm1) < 1e-6:
-                raw_shift = float(np.dot(dx_rem, dmu_unit)) / shift_norm
-                shift_cm1 = float(np.clip(raw_shift, -max_shift_cm1, max_shift_cm1))
-                max_c0 = max_shift_cm1 * shift_norm
-            else:
-                # Already sub-pixel registered; allow only tiny <=0.25 cm^-1 residual linear cleanup
-                max_c0 = 0.25 * shift_norm
-            c_nuis[0] = float(np.clip(c_nuis[0], -max_c0, max_c0))
-        if c_nuis.size >= 2:
-            c_nuis[1] = float(np.clip(c_nuis[1], -0.10, 0.10))
-        recon = recon + P_nuis.T @ c_nuis
-
     residual = x_work - recon
     if valid_mask is not None:
         residual = np.where(valid_mask, residual, 0.0)
@@ -555,7 +618,6 @@ class GoldenLotEnvelope:
             "P_nuis": self.P_nuis,
             "shift_norm": self.shift_norm,
             "dmu_unit": self.dmu_unit,
-            "use_emsc": self.use_exact_shift_emsc,
             "exact_shift_reg": self.use_exact_shift_emsc,
         }
 
@@ -566,7 +628,12 @@ class GoldenLotEnvelope:
         sample_name: str | None = None,
         use_irls_emsc: bool = False,
     ) -> LotReleaseDecision:
-        """Evaluate an incoming lot spectrum against this Golden-Lot envelope."""
+        """Evaluate an incoming lot spectrum against this Golden-Lot envelope.
+
+        Pass/fail detection uses strictly the cross-validated PCA T² + Q control limits.
+        When `use_irls_emsc=True`, Huber-IRLS PCA projection is used for the orthogonal
+        change-naming residual while sharing the exact same CV-calibrated T² + Q detector.
+        """
         sname = sample_name or str(spec.metadata.get("sample_name") or spec.metadata.get("filename") or "incoming_lot")
         x_norm, raw_norm = _resample_normalized(spec, self.wn_grid, self.valid_mask)
         if raw_norm <= 1e-9:
@@ -591,8 +658,6 @@ class GoldenLotEnvelope:
             )
 
         md = self._model_dict()
-        if use_irls_emsc:
-            md["use_irls_emsc"] = True
         proj = _project_residual(
             x_norm,
             md,
@@ -603,19 +668,25 @@ class GoldenLotEnvelope:
         q_spe = float(proj["q_spe"])
         shift_cm1 = float(proj["shift_cm1"])
         residual = np.where(self.valid_mask, proj["residual"], 0.0)
-        res_pos = np.maximum(residual, 0.0)
         x_al = proj["x_aligned"]
 
-        # Pearson r on aligned valid points
+        # Informational Pearson r on aligned valid points (never a hardcoded 0.80 pass/fail gate)
         xv = x_al[self.valid_mask]
         mv = self.mu[self.valid_mask]
         c_mat = np.corrcoef(xv, mv)
         pearson_r = float(c_mat[0, 1]) if np.isfinite(c_mat[0, 1]) else 0.0
 
-        # Localized Signed Multi-Scale Matched-Filter GLRT with bipolar shift-dipole veto
+        # Change-Naming Explainer residual (Huber-IRLS PCA residual when use_irls_emsc=True)
+        if use_irls_emsc:
+            res_name = _irls_pca_residual(x_al - self.mu, self.P_pca, self.valid_mask)
+        else:
+            res_name = residual
+        res_pos = np.maximum(res_name, 0.0)
+
+        # Localized Signed Multi-Scale Matched-Filter GLRT + multi-band chemical attribution (explanation only)
         z_curve, w_curve = _matched_filter_glrt(
             self.wn_grid,
-            residual,
+            res_name,
             self.sigma_loc,
             self.valid_mask,
             signed_mode=self.use_exact_shift_emsc,
@@ -627,9 +698,13 @@ class GoldenLotEnvelope:
         min_dist = max(4, int(round(32.0 / dwn)))
         pk_thresh = max(self.glrt_limit * 0.90, 4.5)
         pks, _ = find_peaks(z_curve, height=pk_thresh, prominence=1.5, distance=min_dist)
+        partner_thresh = max(self.glrt_limit * 0.45, 3.5)
+        partner_pks, _ = find_peaks(z_curve, height=partner_thresh, prominence=1.2, distance=min_dist)
 
         total_area = max(float(np.sum(np.abs(x_norm[self.valid_mask]))), 1e-9)
-        raw_pks_wn = [float(self.wn_grid[idx]) for idx in pks]
+        ctx_indices = sorted(set(int(i) for i in pks) | set(int(i) for i in partner_pks))
+        raw_pks_wn = [float(self.wn_grid[idx]) for idx in ctx_indices]
+        raw_pks_heights = {float(self.wn_grid[idx]): float(res_pos[idx]) for idx in ctx_indices}
         anomalies: list[TraceAnomalyPeak] = []
         for idx in pks:
             z_val = float(z_curve[idx])
@@ -638,7 +713,7 @@ class GoldenLotEnvelope:
             win_m = self.valid_mask & (np.abs(self.wn_grid - wn_c) <= bw)
             peak_area = float(np.sum(res_pos[win_m]))
             est_pct = min(100.0, (peak_area / total_area) * 100.0)
-            cid, clbl = _clue_for_peak(wn_c, raw_pks_wn)
+            cid, clbl = _clue_for_peak(wn_c, raw_pks_wn, peak_heights=raw_pks_heights)
             anomalies.append(
                 TraceAnomalyPeak(
                     wavenumber_cm1=wn_c,
@@ -653,12 +728,11 @@ class GoldenLotEnvelope:
         anomalies.sort(key=lambda a: a.glrt_z_score, reverse=True)
         anomalies = anomalies[:8]
 
-        # Estimate total trace foreign fraction from positive residual area above 2.2*sigma_loc
         sig_pos_mask = self.valid_mask & (res_pos > 2.2 * self.sigma_loc)
         est_contam_pct = min(100.0, (float(np.sum(res_pos[sig_pos_mask])) / total_area) * 100.0)
         intensity_ratio = raw_norm / max(self.mean_raw_norm, 1e-9)
 
-        # Disposition rules + structured diagnostic codes
+        # Clean 2-test CV-PCA T² + Q pass/fail gate (no 0.80 correlation floor, no competing GLRT/dual-domain gates)
         codes: list[str] = []
         notes: list[str] = []
         fail_flags = 0
@@ -667,42 +741,29 @@ class GoldenLotEnvelope:
         if q_spe > self.q_limit:
             fail_flags += 1
             codes.append("QC_Q_RESIDUAL_FAIL")
-            notes.append(f"Q-residual ({q_spe:.5f}) exceeds LOO Golden-Lot limit ({self.q_limit:.5f}).")
+            notes.append(f"Q-residual ({q_spe:.5f}) exceeds CV-calibrated limit ({self.q_limit:.5f}).")
         elif q_spe > 0.85 * self.q_limit:
             warn_flags += 1
             codes.append("QC_Q_RESIDUAL_WARNING")
             notes.append(f"Q-residual ({q_spe:.5f}) approaching upper warning limit ({self.q_limit:.5f}).")
 
-        if max_z > self.glrt_limit and any(a.glrt_z_score > self.glrt_limit for a in anomalies):
-            fail_flags += 1
-            codes.append("QC_TRACE_CONTAMINANT_DETECTED")
-            top_a = anomalies[0]
-            notes.append(
-                f"Localized Signed-GLRT trace anomaly at {top_a.wavenumber_cm1:.1f} cm^-1 "
-                f"(Z={top_a.glrt_z_score:.1f} > limit {self.glrt_limit:.1f}; est. {est_contam_pct:.2f}% area; "
-                f"clue: {top_a.chemical_clue_label})."
-            )
-        elif max_z > 0.88 * self.glrt_limit:
-            warn_flags += 1
-            codes.append("QC_TRACE_ANOMALY_WARNING")
-
         if t2 > self.t2_limit:
             fail_flags += 1
             codes.append("QC_HOTELLING_T2_FAIL")
-            notes.append(f"Hotelling T^2 ({t2:.2f}) exceeds Golden-Lot subspace limit ({self.t2_limit:.2f}).")
+            notes.append(f"Hotelling T^2 ({t2:.2f}) exceeds CV-calibrated subspace limit ({self.t2_limit:.2f}).")
         elif t2 > 0.85 * self.t2_limit:
             warn_flags += 1
             codes.append("QC_HOTELLING_T2_WARNING")
+            notes.append(f"Hotelling T^2 ({t2:.2f}) approaching upper warning limit ({self.t2_limit:.2f}).")
 
-        if pearson_r < self.min_pearson_r:
-            fail_flags += 1
-            codes.append("QC_CORRELATION_FAIL")
-            notes.append(f"Lot correlation r={pearson_r:.4f} below minimum spec ({self.min_pearson_r:.4f}).")
-
-        if intensity_ratio < 0.35 or intensity_ratio > 2.8:
-            warn_flags += 1
-            codes.append("QC_CONTACT_PRESSURE_DRIFT")
-            notes.append(f"Absorbance scale ratio ({intensity_ratio:.2f}x) suggests atypical ATR contact or thickness.")
+        # Annotate localized spectroscopic explanation when PCA T²+Q triggers FAIL_OUT_OF_SPEC
+        if fail_flags > 0 and max_z > self.glrt_limit and anomalies:
+            top_a = anomalies[0]
+            notes.append(
+                f"Localized change band at {top_a.wavenumber_cm1:.1f} cm^-1 "
+                f"(Z={top_a.glrt_z_score:.1f} > {self.glrt_limit:.1f}; est. {est_contam_pct:.2f}% area; "
+                f"clue: {top_a.chemical_clue_label})."
+            )
 
         if fail_flags > 0:
             verdict = "FAIL_OUT_OF_SPEC"
@@ -714,7 +775,7 @@ class GoldenLotEnvelope:
             notes.append(
                 f"Incoming lot PASSES Golden-Lot '{self.material_name}' (r={pearson_r:.5f}, "
                 f"shift={shift_cm1:+.2f} cm^-1, T^2={t2:.2f}/{self.t2_limit:.2f}, "
-                f"Q={q_spe:.5f}/{self.q_limit:.5f}, max_Z={max_z:.2f}/{self.glrt_limit:.2f})."
+                f"Q={q_spe:.5f}/{self.q_limit:.5f})."
             )
 
         clue_summary = ""
@@ -783,7 +844,7 @@ class GoldenLotEnvelope:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GoldenLotEnvelope":
-        """Deserialize a GoldenLotEnvelope from LocalLabPack JSON (backward-compatible with v1.2.0)."""
+        """Deserialize a GoldenLotEnvelope from LocalLabPack JSON (backward-compatible with legacy schemas)."""
         wn = np.asarray(data["wn_grid"], dtype=np.float64)
         p_nuis_raw = data.get("P_nuis", [])
         p_nuis = np.asarray(p_nuis_raw, dtype=np.float64) if p_nuis_raw else np.zeros((0, wn.size), dtype=np.float64)
@@ -807,7 +868,7 @@ class GoldenLotEnvelope:
             t2_limit=float(data["t2_limit"]),
             q_limit=float(data["q_limit"]),
             glrt_limit=float(data["glrt_limit"]),
-            min_pearson_r=float(data.get("min_pearson_r", 0.985)),
+            min_pearson_r=float(data.get("min_pearson_r", 0.0)),
             alpha_fpr_target=float(data.get("alpha_fpr_target", 0.02)),
             loo_t2_values=[float(v) for v in data.get("loo_t2_values", [])],
             loo_q_values=[float(v) for v in data.get("loo_q_values", [])],
@@ -818,34 +879,175 @@ class GoldenLotEnvelope:
         )
 
 
-def _robust_trimmed_upper_limit(
-    vals: np.ndarray,
-    n_lots: int,
+def _detect_replicate_clusters(
+    X_aligned: np.ndarray,
+    valid_mask: np.ndarray,
     *,
-    z_tail: float,
-    min_floor: float,
-    fin_scale: float = 1.15,
-    min_rel_std: float = 0.25,
-) -> float:
-    """Finite-sample trimmed upper control limit robust against single-lot LOO leverage spikes."""
-    arr = np.sort(np.asarray(vals, dtype=np.float64))
-    fin_mult = 1.0 + fin_scale / np.sqrt(max(float(n_lots), 3.0))
-    # When n_lots >= 8, guard against 1 extreme leverage outlier via Winsorized 90th-percentile blend
-    if arr.size >= 8:
-        med = float(np.median(arr))
-        mad = float(np.median(np.abs(arr - med))) * 1.4826
-        rob_hi = med + (z_tail + 0.6) * max(mad, min_rel_std * max(med, 1e-9))
-        # Blend max with robust bound so genuine multi-lot spread is respected while 1 outlier cannot explode limit
-        eff_max = float(min(arr[-1], max(arr[-2] * 1.18, rob_hi)))
+    silhouette_threshold: float = 0.70,
+) -> tuple[np.ndarray | None, int, float]:
+    """Unsupervised Ward-linkage replicate cluster detector on aligned training spectra.
+
+    Activates Leave-One-Cluster-Out (LOCO) only when strong replicate-cluster structure is
+    present (Kaufman & Rousseeuw 1990 mean silhouette >= 0.70, with >= 2 multi-spectrum
+    clusters and every holdout leaving >= 3 training spectra). Otherwise returns None so
+    non-replicated sets use Leave-One-Out (LOO) without slicing continuous lot manifolds.
+    """
+    n = int(X_aligned.shape[0])
+    if n < 8 or int(np.sum(valid_mask)) < 8:
+        return None, n, 0.0
+    dvec = pdist(X_aligned[:, valid_mask], metric="euclidean")
+    if dvec.size == 0 or float(np.max(dvec)) < 1e-9:
+        return None, n, 0.0
+    D = squareform(dvec)
+    Zw = linkage(dvec, method="ward")
+
+    best_g: int | None = None
+    best_sil = -1.0
+    best_lbl: np.ndarray | None = None
+    max_g = min(6, n // 2)
+    for g in range(3, max_g + 1):
+        lbl = fcluster(Zw, t=g, criterion="maxclust")
+        uniq = np.unique(lbl)
+        if uniq.size < 3:
+            continue
+        sizes = [int(np.sum(lbl == c)) for c in uniq]
+        if max(sizes) > n - 3 or sum(s >= 2 for s in sizes) < 2:
+            continue
+        s_vals = np.zeros(n, dtype=np.float64)
+        for i in range(n):
+            c = lbl[i]
+            same = (lbl == c)
+            same[i] = False
+            if not np.any(same):
+                s_vals[i] = 0.0
+                continue
+            a_i = float(np.mean(D[i, same]))
+            b_i = min(float(np.mean(D[i, lbl == oc])) for oc in uniq if oc != c)
+            s_vals[i] = (b_i - a_i) / max(a_i, b_i, 1e-12)
+        sil = float(np.mean(s_vals))
+        if sil > best_sil:
+            best_sil = sil
+            best_g = int(uniq.size)
+            best_lbl = lbl
+
+    if best_lbl is not None and best_g is not None and best_sil >= silhouette_threshold:
+        return best_lbl, best_g, best_sil
+    return None, n, max(best_sil, 0.0)
+
+
+def _calibrate_cv_t2q(
+    X_mat: np.ndarray,
+    sub_models: list[tuple[np.ndarray, np.ndarray, dict[str, Any]]],
+    full_model: dict[str, Any],
+    wn_grid: np.ndarray,
+    valid_mask: np.ndarray,
+    *,
+    n_eff: int,
+    alpha_fpr_target: float,
+    include_shift_mode: bool,
+) -> dict[str, Any]:
+    """Calibrate exact 2-test CV-PCA T² + Q control limits and localized change-naming scale."""
+    n_lots = int(X_mat.shape[0])
+    oof_t2 = np.zeros(n_lots, dtype=np.float64)
+    oof_q = np.zeros(n_lots, dtype=np.float64)
+    oof_r = np.zeros(n_lots, dtype=np.float64)
+    oof_res = np.zeros_like(X_mat)
+
+    for idxs, _, sm in sub_models:
+        for idx in idxs:
+            proj_i = _project_residual(X_mat[idx], sm, wn_grid=wn_grid, valid_mask=valid_mask)
+            oof_t2[idx] = float(proj_i["t2"])
+            oof_q[idx] = float(proj_i["q_spe"])
+            oof_res[idx] = proj_i["residual"]
+            c_m = np.corrcoef(proj_i["x_aligned"][valid_mask], sm["mu"][valid_mask])
+            oof_r[idx] = float(c_m[0, 1]) if np.isfinite(c_m[0, 1]) else 0.99
+
+    # Exact 2-test joint FPR budget: alpha/2 for T² and alpha/2 for Q
+    alpha_each = float(np.clip(alpha_fpr_target / 2.0, 1e-4, 0.25))
+
+    # 1. Q-SPE limit: unbiased Box (1954) chi-square approximation on the OOF residual covariance
+    #    Each OOF residual r_i is already zero-mean centered out-of-fold, so E_oof^T E_oof / n_lots
+    #    estimates the true out-of-sample residual covariance directly without in-sample shrinkage.
+    E_oof = oof_res[:, valid_mask]
+    s_oof = np.linalg.svd(E_oof, compute_uv=False)
+    e_cv = (s_oof * s_oof) / max(n_lots, 1)
+    theta1 = float(np.sum(e_cv))
+    theta2 = float(np.sum(e_cv * e_cv))
+    if theta1 > 1e-18 and theta2 > 1e-36:
+        g_q = theta2 / theta1
+        h_q = max(1.0, (theta1 * theta1) / theta2)
+        q_limit = float(g_q * stats.chi2.ppf(1.0 - alpha_each, df=h_q))
     else:
-        eff_max = float(arr[-1])
-    mean_v = float(np.mean(arr))
-    std_v = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
-    return float(max(
-        eff_max * fin_mult,
-        mean_v + z_tail * max(std_v, min_rel_std * mean_v),
-        min_floor,
+        q_limit = float(max(float(np.max(oof_q)) * 1.5, 1e-5))
+    q_limit = max(q_limit, 1e-6)
+
+    # 2. Hotelling T² limit: max(Tracy-Young-Mason 1992 predictive F, moment-matched chi-square on OOF T²)
+    k_pca = max(int(full_model["P_pca"].shape[0]), 1)
+    n_f = max(int(n_eff), k_pca + 2)
+    df2_f = max(n_f - k_pca, 2)
+    t2_tym = float(
+        (k_pca * (n_f * n_f - 1.0)) / (n_f * df2_f)
+        * float(stats.f.ppf(1.0 - alpha_each, k_pca, df2_f))
+    )
+    m_t = float(np.mean(oof_t2))
+    v_t = float(np.var(oof_t2, ddof=1)) if n_lots > 1 else 0.0
+    if m_t > 1e-12 and v_t > 1e-18:
+        h_t = float(np.clip(2.0 * m_t * m_t / v_t, 1.0, 30.0))
+        g_t = m_t / h_t
+        t2_cv = float(g_t * stats.chi2.ppf(1.0 - alpha_each, df=h_t))
+    else:
+        t2_cv = t2_tym
+    t2_limit = max(t2_tym, t2_cv)
+
+    # 3. Informational Pearson-r CV lower bound (purely CV-derived, NO hardcoded 0.80 floor, NOT a gate)
+    df_t = max(int(n_eff) - 1, 2)
+    t_crit = float(stats.t.ppf(1.0 - alpha_each, df=df_t))
+    pred_scale = float(np.sqrt(1.0 + 1.0 / max(float(n_eff), 3.0)))
+    zr = np.arctanh(np.clip(oof_r, -0.99999, 0.99999))
+    zr_std = max(float(np.std(zr, ddof=1)) if n_lots > 1 else 0.02, 0.01)
+    zr_lo = float(np.mean(zr)) - t_crit * pred_scale * zr_std
+    min_r = float(np.clip(np.tanh(zr_lo), -1.0, 0.999))
+
+    # 4. Change-Naming Explainer: per-wavenumber OOF residual scale + GLRT significance threshold
+    emp_std = np.std(oof_res, axis=0, ddof=1) if n_lots > 2 else np.std(oof_res, axis=0)
+    med_std = float(np.median(emp_std[valid_mask])) if np.any(valid_mask) else 1e-4
+    floor_std = max(med_std * 0.65, 2.5e-4)
+    k5 = np.array([0.15, 0.20, 0.30, 0.20, 0.15], dtype=np.float64)
+    emp_std_sm = np.convolve(emp_std, k5, mode="same")
+    slope_jitter = 0.12 * np.abs(full_model["dmu_raw"]) if include_shift_mode else np.zeros_like(emp_std)
+    sigma_loc = np.sqrt(emp_std_sm * emp_std_sm + floor_std * floor_std + slope_jitter * slope_jitter)
+
+    oof_glrt = np.zeros(n_lots, dtype=np.float64)
+    for i in range(n_lots):
+        z_i, _ = _matched_filter_glrt(
+            wn_grid,
+            oof_res[i],
+            sigma_loc,
+            valid_mask,
+            signed_mode=True,
+            bipolar_veto=True,
+        )
+        oof_glrt[i] = float(np.max(z_i)) if z_i.size else 0.0
+
+    z_glrt = min(3.60, max(2.65 if alpha_fpr_target <= 0.02 else 2.20, t_crit * pred_scale))
+    glrt_std = float(np.std(oof_glrt, ddof=1)) if n_lots > 1 else 0.0
+    glrt_limit = float(max(
+        float(np.max(oof_glrt)) * (1.0 + 0.75 / np.sqrt(max(float(n_eff), 3.0))),
+        float(np.mean(oof_glrt)) + (z_glrt + 0.35) * max(glrt_std, 0.35) * pred_scale,
+        5.5,
     ))
+
+    return {
+        "oof_t2": oof_t2,
+        "oof_q": oof_q,
+        "oof_glrt": oof_glrt,
+        "oof_r": oof_r,
+        "sigma_loc": sigma_loc,
+        "t2_limit": t2_limit,
+        "q_limit": q_limit,
+        "glrt_limit": glrt_limit,
+        "min_pearson_r": min_r,
+    }
 
 
 def build_golden_lot_envelope(
@@ -860,27 +1062,30 @@ def build_golden_lot_envelope(
     grid_points: int = 850,
     metadata: dict[str, Any] | None = None,
 ) -> GoldenLotEnvelope:
-    """Calibrate a GoldenLotEnvelope from 5-20 OK lot spectra via ExactShift-EMSC-SignedGLRT LOO SPC.
+    """Calibrate a GoldenLotEnvelope from OK lot spectra using Cross-Validated PCA T² + Q.
 
-    Upgrades (Tournament 1 Champion — OptC_ExactShift_GLRT):
-      - Exact CubicSpline sub-pixel wavenumber registration (eliminates Taylor curvature ghosting)
-      - EMSC [mu, 1, u, u^2] nuisance projection prior to low-rank PCA
-      - Signed multi-scale Gaussian matched-filter GLRT + bipolar shift-dipole veto
-      - Slope-jitter variance floor (0.12 cm^-1 * |dmu/dwn|) on steep band flanks
-      - Automatic Training-Lot Purity Audit (flags outlier reference lots in metadata)
+    Pipeline:
+      - Unit-L2 normalized baseline-corrected spectra on common wavenumber intersection grid
+      - Exact CubicSpline sub-pixel wavenumber registration (when include_shift_mode=True)
+      - Mean-centered PCA (k = min(max_components, n-2, rank))
+      - Unsupervised strong-replicate Ward clustering (silhouette >= 0.70 -> LOCO, else LOO)
+      - Exact 2-test joint FPR (alpha/2 each):
+          * Q limit: unbiased Box (1954) chi-square on the out-of-fold residual covariance
+          * T² limit: max(Tracy-Young-Mason 1992 predictive F, moment-matched chi-square on OOF T²)
+      - Multi-band signed GLRT change-naming explainer calibrated from OOF residuals (explanation only)
+      - Automatic Training-Lot Purity Audit via robust MAD Z-scores on OOF Q residuals
     """
+    _ = include_tilt_mode  # retained in signature for backward API compatibility
     n_lots = len(ok_spectra)
     if n_lots < 3:
         raise ValueError(f"GoldenLotEnvelope requires at least 3 OK lot spectra (recommended 5-20); got {n_lots}.")
 
-    # Build common ascending wavenumber grid covering intersection of all OK spectra
     lo_wn = max(float(np.min(s.wavenumbers)) for s in ok_spectra)
     hi_wn = min(float(np.max(s.wavenumbers)) for s in ok_spectra)
     if hi_wn - lo_wn < 200.0:
         raise ValueError("OK lot spectra do not share a sufficient overlapping wavenumber range.")
     wn_grid = np.linspace(lo_wn, hi_wn, int(grid_points), dtype=np.float64)
 
-    # Intersect valid masks across all OK spectra (preserves diamond / CO2 blind zones)
     valid_mask = np.ones_like(wn_grid, dtype=bool)
     for s in ok_spectra:
         ws = s.wavenumbers.astype(np.float64, copy=False)
@@ -904,40 +1109,63 @@ def build_golden_lot_envelope(
         lot_ids.append(str(s.metadata.get("sample_name") or s.metadata.get("filename") or f"lot_{idx+1}"))
     X_mat = np.vstack(X_rows)
 
-    # Full-sample ExactShift-EMSC-PCA subspace fit
     full_model = _fit_subspace(
-        X_mat, wn_grid, valid_mask,
+        X_mat,
+        wn_grid,
+        valid_mask,
         max_components=max_components,
         include_shift_mode=include_shift_mode,
-        include_tilt_mode=include_tilt_mode,
-        use_emsc=True,
         exact_shift_reg=include_shift_mode,
     )
 
-    # Leave-One-Out calibration of T^2, Q-SPE, per-wavenumber residual std sigma_loc, and Signed GLRT Z
-    loo_t2: list[float] = []
-    loo_q: list[float] = []
-    loo_res_mat = np.zeros_like(X_mat)
-    loo_r_vals: list[float] = []
-    for i in range(n_lots):
-        mask_tr = np.ones(n_lots, dtype=bool)
-        mask_tr[i] = False
-        sub_model = _fit_subspace(
-            X_mat[mask_tr], wn_grid, valid_mask,
-            max_components=max_components,
-            include_shift_mode=include_shift_mode,
-            include_tilt_mode=include_tilt_mode,
-            use_emsc=True,
-            exact_shift_reg=include_shift_mode,
-        )
-        proj_i = _project_residual(X_mat[i], sub_model, wn_grid=wn_grid, valid_mask=valid_mask)
-        loo_t2.append(float(proj_i["t2"]))
-        loo_q.append(float(proj_i["q_spe"]))
-        loo_res_mat[i] = proj_i["residual"]
-        c_m = np.corrcoef(proj_i["x_aligned"][valid_mask], sub_model["mu"][valid_mask])
-        loo_r_vals.append(float(c_m[0, 1]) if np.isfinite(c_m[0, 1]) else 0.99)
+    cluster_labels, n_eff, sil_score = _detect_replicate_clusters(
+        full_model["X_aligned"], valid_mask, silhouette_threshold=0.70
+    )
+    use_loco = cluster_labels is not None
 
-    # Training-Lot Purity Audit: flag any suspicious outlier lot in training set via robust MAD of LOO-Q
+    sub_models: list[tuple[np.ndarray, np.ndarray, dict[str, Any]]] = []
+    if use_loco and cluster_labels is not None:
+        for cid in np.unique(cluster_labels):
+            mask_tr = cluster_labels != cid
+            sm = _fit_subspace(
+                X_mat[mask_tr],
+                wn_grid,
+                valid_mask,
+                max_components=max_components,
+                include_shift_mode=include_shift_mode,
+                exact_shift_reg=include_shift_mode,
+            )
+            sub_models.append((np.where(~mask_tr)[0], mask_tr, sm))
+    else:
+        for i in range(n_lots):
+            mask_tr = np.ones(n_lots, dtype=bool)
+            mask_tr[i] = False
+            sm = _fit_subspace(
+                X_mat[mask_tr],
+                wn_grid,
+                valid_mask,
+                max_components=max_components,
+                include_shift_mode=include_shift_mode,
+                exact_shift_reg=include_shift_mode,
+            )
+            sub_models.append((np.array([i], dtype=int), mask_tr, sm))
+
+    cal = _calibrate_cv_t2q(
+        X_mat,
+        sub_models,
+        full_model,
+        wn_grid,
+        valid_mask,
+        n_eff=n_eff,
+        alpha_fpr_target=alpha_fpr_target,
+        include_shift_mode=include_shift_mode,
+    )
+
+    loo_t2 = [float(v) for v in cal["oof_t2"]]
+    loo_q = [float(v) for v in cal["oof_q"]]
+    loo_glrt = [float(v) for v in cal["oof_glrt"]]
+
+    # Training-Lot Purity Audit: flag any outlier lot in training set via robust MAD of OOF-Q
     q_arr = np.asarray(loo_q, dtype=np.float64)
     q_med = float(np.median(q_arr))
     q_mad = max(float(np.median(np.abs(q_arr - q_med))) * 1.4826, 1e-8)
@@ -953,44 +1181,14 @@ def build_golden_lot_envelope(
                     "robust_z": round(float(rz), 2),
                 })
 
-    # Per-wavenumber LOO residual std + broadband noise floor + slope-jitter repeatability floor
-    emp_std = np.std(loo_res_mat, axis=0, ddof=1) if n_lots > 2 else np.std(loo_res_mat, axis=0)
-    med_std = float(np.median(emp_std[valid_mask])) if np.any(valid_mask) else 1e-4
-    floor_std = max(med_std * 0.65, 2.5e-4)
-    k5 = np.array([0.15, 0.20, 0.30, 0.20, 0.15], dtype=np.float64)
-    emp_std_sm = np.convolve(emp_std, k5, mode="same")
-    # Slope-jitter variance floor: 0.12 cm^-1 residual sub-pixel shift repeatability on steep band flanks
-    slope_jitter = 0.12 * np.abs(full_model["dmu_raw"]) if include_shift_mode else np.zeros_like(emp_std)
-    sigma_loc = np.sqrt(emp_std_sm * emp_std_sm + floor_std * floor_std + slope_jitter * slope_jitter)
-
-    # Compute LOO Signed-GLRT max Z across clean holdout lots (using out-of-fold residuals)
-    loo_glrt: list[float] = []
-    for i in range(n_lots):
-        z_i, _ = _matched_filter_glrt(
-            wn_grid,
-            loo_res_mat[i],
-            sigma_loc,
-            valid_mask,
-            signed_mode=True,
-            bipolar_veto=True,
-        )
-        loo_glrt.append(float(np.max(z_i)) if z_i.size else 0.0)
-
-    z_tail = 2.65 if alpha_fpr_target <= 0.02 else 2.20
-    t2_arr = np.asarray(loo_t2, dtype=np.float64)
-    g_arr = np.asarray(loo_glrt, dtype=np.float64)
-
-    t2_limit = _robust_trimmed_upper_limit(t2_arr, n_lots, z_tail=z_tail, min_floor=6.0, fin_scale=1.15)
-    q_limit = _robust_trimmed_upper_limit(q_arr, n_lots, z_tail=z_tail, min_floor=1e-5, fin_scale=1.20)
-    glrt_limit = float(max(
-        np.max(g_arr) * (1.0 + 0.65 / np.sqrt(max(float(n_lots), 3.0))),
-        np.mean(g_arr) + (z_tail + 0.45) * max(float(np.std(g_arr, ddof=1)), 0.35),
-        5.5,
-    ))
-    min_r = float(min(0.995, max(0.90, float(np.min(loo_r_vals)) - 0.010)))
-
     meta_out = dict(metadata or {})
     meta_out["algorithm"] = "OptC_ExactShift_EMSC_SignedGLRT"
+    meta_out["detector"] = "CV_PCA_T2_Q"
+    meta_out["cross_validation"] = {
+        "mode": "LOCO" if use_loco else "LOO",
+        "n_effective_groups": int(n_eff),
+        "cluster_silhouette": round(float(sil_score), 4),
+    }
     meta_out["training_lot_purity_audit"] = {
         "n_suspect_lots": len(suspect_training_lots),
         "suspect_lots": suspect_training_lots,
@@ -1011,13 +1209,13 @@ def build_golden_lot_envelope(
         P_nuis=full_model["P_nuis"],
         shift_norm=float(full_model["shift_norm"]),
         dmu_unit=full_model["dmu_unit"],
-        sigma_loc=sigma_loc,
+        sigma_loc=cal["sigma_loc"],
         mean_raw_norm=float(np.mean(raw_norms)),
         std_raw_norm=float(np.std(raw_norms, ddof=1)) if n_lots > 1 else 0.0,
-        t2_limit=t2_limit,
-        q_limit=q_limit,
-        glrt_limit=glrt_limit,
-        min_pearson_r=min_r,
+        t2_limit=float(cal["t2_limit"]),
+        q_limit=float(cal["q_limit"]),
+        glrt_limit=float(cal["glrt_limit"]),
+        min_pearson_r=float(cal["min_pearson_r"]),
         alpha_fpr_target=alpha_fpr_target,
         loo_t2_values=loo_t2,
         loo_q_values=loo_q,

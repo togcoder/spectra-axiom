@@ -1345,6 +1345,8 @@ def create_server(
                         200,
                         {
                             "source_sha256": spec_a.metadata.get("source_sha256", ""),
+                            "manual_comparison_only": True,
+                            "lot_qc_applicable": False,
                             "subtraction": asdict(sub_rep),
                             "residual_analysis": {
                                 "filename": f"RESIDUAL({name_a} - {sub_rep.optimal_alpha:.2f}*{name_b})",
