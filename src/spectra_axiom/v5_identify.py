@@ -525,6 +525,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     use_r3_req = not is_feature_off("r3_required_band_veto")
     use_r3_unexp = not is_feature_off("r3_unexplained_peak_veto")
     use_r4_unk = not is_feature_off("r4_unknown_margin")
+    use_r7_phys = not is_feature_off("r7_physics_hardening")
 
     def bmax(lo: float, hi: float) -> tuple[float, bool]:
         return _band_max(wn, bc, valid, scale, lo, hi)
@@ -558,17 +559,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         rock_720, obs_720 = bmax(708.0, 742.0)
         ch3_1377, _ = bprom(1365.0, 1388.0)
         if obs_ch and ch_str < 0.22:
-            b1368_pe, o1368_pe = bmax(1345.0, 1385.0)
-            b2022_pe, o2022_pe = bmax(2005.0, 2040.0)
-            b1465_pe, o1465_pe = bmax(1430.0, 1495.0)
-            thick_pe_ok = (
-                use_pc_phys and q["q_wn_min"] <= 700.0
-                and obs_720 and o1465_pe and o1368_pe and o2022_pe
-                and rock_720 >= 0.65 and b1465_pe >= 0.35 and b1368_pe >= 0.25 and b2022_pe >= 0.20
-                and sio < 0.22 and co_all < 0.15
-            )
-            if not thick_pe_ok:
-                return False, "olefin_no_ch_stretch"
+            return False, "olefin_no_ch_stretch"
         if obs_chb and ch_bend < 0.10:
             return False, "olefin_no_ch_bend"
         if pruned and amide1 >= 0.35 and amide2 >= 0.20:
@@ -618,6 +609,14 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             return False, "olefin_veto_840"
         if obs_sio and not has_quartet and (sio > 0.65 or (sio > 0.50 and ch_str < 0.70)):
             return False, "olefin_veto_sio"
+        if use_r7_phys:
+            if obs_co and bprom(1720.0, 1756.0)[0] >= 0.075 and bprom(1152.0, 1185.0)[0] >= 0.075 and ch3_1377 < 0.12:
+                return False, "olefin_veto_ester_wax"
+            r720_p, _ = local_band_peak_prom(wn, bc, valid, scale, 710.0, 738.0, 690.0, 758.0)
+            if ar_1600 >= 0.08 and bmax(1585.0, 1620.0)[0] >= 0.20 and r720_p < 0.05 and bprom(1152.0, 1182.0)[0] < 0.05:
+                return False, "olefin_veto_aromatic_1600"
+            if local_band_peak_prom(wn, bc, valid, scale, 774.0, 804.0, 748.0, 830.0)[0] >= 0.12 and r720_p < 0.05 and ch3_1377 < 0.18 and (not obs_ch or local_band_peak_prom(wn, bc, valid, scale, 3010.0, 3050.0, 2990.0, 3085.0)[0] >= 0.04):
+                return False, "olefin_veto_terpene_alkene"
 
     elif group == "polyester":
         if obs_co and (co_est < 0.16 or co_est_p < 0.10):
@@ -638,6 +637,13 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             ch2920_pet, _ = bprom(2900.0, 2945.0)
             if ch2855_pet >= 0.38 and ch2920_pet >= 0.48 and ch_bend < 0.10:
                 return False, "polyester_veto_polymethylene_no_chb"
+        if use_r7_phys:
+            p725_p, o725_p = local_band_peak_prom(wn, bc, valid, scale, 715.0, 732.0, 695.0, 750.0)
+            has_para = (o725_p and p725_p >= 0.06) or (local_band_peak_prom(wn, bc, valid, scale, 860.0, 886.0, 835.0, 910.0)[0] >= 0.06 and local_band_peak_prom(wn, bc, valid, scale, 1008.0, 1028.0, 985.0, 1050.0)[0] >= 0.05)
+            if (not has_para) and bmax(1248.0, 1295.0)[0] >= 0.22 and local_band_peak_prom(wn, bc, valid, scale, 1054.0, 1085.0, 1030.0, 1104.0)[0] >= 0.025 and local_band_peak_prom(wn, bc, valid, scale, 1102.0, 1136.0, 1082.0, 1156.0)[0] >= 0.025:
+                return False, "polyester_veto_ortho_phthalate"
+            if (not o725_p or p725_p < 0.06) and local_band_peak_prom(wn, bc, valid, scale, 688.0, 708.0, 668.0, 725.0)[0] >= 0.20 and local_band_peak_prom(wn, bc, valid, scale, 745.0, 770.0, 725.0, 795.0)[0] >= 0.20:
+                return False, "polyester_veto_phenyl_blend"
 
     elif group == "polyamide":
         if amide1 < 0.18:
@@ -781,10 +787,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
             if obs_1290_ve and obs_1235_ve and c1290_ve >= 0.55 and c1290_ve > 1.15 * max(c1235_ve_p, 0.05):
                 return False, "vinylester_veto_terephthalate_1290"
         if not is_feature_off("r6_vinylester_glycosidic_guard"):
-            # Cellulose acetate shares acetate ester bands (1740, 1370, 1225 cm-1) with PVAc/EVA,
-            # but carries a dominant pyranose glycosidic C-O-C peak at 1030-1055 cm-1 (>= 1225 cm-1)
-            # with weak aliphatic C-H (< 0.15), whereas PVAc peaks near 1020 cm-1 (< 1225 cm-1)
-            # and EVA exhibits strong aliphatic C-H with weak 1025-1075 cm-1 prominence.
+            # Veto cellulose acetate: dominant 1030-1055 glycosidic C-O-C (>= 1225) with weak C-H.
             coc_gly_p, obs_gly_p = local_band_peak_prom(wn, bc, valid, scale, 1025.0, 1075.0, 965.0, 1135.0)
             coc_gly_m, _ = bmax(1025.0, 1075.0)
             ac_1225_v, _ = bmax(1205.0, 1260.0)
@@ -801,6 +804,8 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         has_ar = (ar_1500 >= 0.08) or (obs700 and ar700 >= 0.20 and ((not obs756) or ar756 >= 0.12 or ar_1600 >= 0.06))
         if not has_ar:
             return False, "styrenic_no_aromatic"
+        if use_r7_phys and obs_ch and bmax(2825.0, 3100.0)[0] < 0.04 and ar_1500 < 0.05 and local_band_peak_prom(wn, bc, valid, scale, 745.0, 770.0, 725.0, 795.0)[0] < 0.25:
+            return False, "styrenic_no_ch_or_ring"
         am1_s, obs_am1s = _band_prom(wn, bc, valid, scale, 1620.0, 1685.0)
         am2_s, obs_am2s = _band_prom(wn, bc, valid, scale, 1510.0, 1575.0)
         if obs_am1s and obs_am2s and (
@@ -836,10 +841,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                 return False, "cellulose_no_glycosidic_coc"
             atr_cel_organic = False
             if not is_feature_off("r6_cellulose_atr_organic_guard"):
-                # In ATR-FTIR (d_p ~ 1/nu), the 2900 cm-1 C-H stretch is attenuated ~2.8x relative to the
-                # 1030 cm-1 glycosidic C-O-C peak; co-occurrence of the beta-1,4-glycosidic 1160 cm-1 bridge
-                # with attenuated C-H (2900 cm-1) plus either O-H (3330 cm-1) or CH/CH2 bend (1310-1470 cm-1)
-                # separates organic ATR cellulose from inorganic silicates (which lack 1160/CH/CH2-bend).
+                # ATR cellulose guard: attenuated 2900 C-H + 1160 beta-1,4 bridge + O-H or CH2 bend.
                 ch_atr_c, obs_ch_atr_c = local_band_peak_prom(wn, bc, valid, scale, 2825.0, 2985.0, 2750.0, 3050.0)
                 c1160_c, obs_1160_c = local_band_peak_prom(wn, bc, valid, scale, 1140.0, 1180.0, 1115.0, 1210.0)
                 chb_atr_c, obs_chb_atr_c = local_band_peak_prom(wn, bc, valid, scale, 1310.0, 1470.0, 1250.0, 1530.0)
@@ -887,19 +889,15 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
         ccl_low, obs_low = bmax(595.0, 715.0)
         if ch2_1428 < 0.10 and ccl_1255 < 0.10 and (not obs_low or ccl_low < 0.18):
             return False, "pvc_no_characteristic_bands"
-        if use_r4_unk and obs_co and obs_ch and co_est >= 0.75 and ch_str < 0.18:
+        if use_r7_phys and obs_low and local_band_peak_prom(wn, bc, valid, scale, 1235.0, 1275.0, 1205.0, 1305.0)[0] < 0.025 and local_band_peak_prom(wn, bc, valid, scale, 595.0, 710.0, 565.0, 735.0)[0] < 0.035:
+            return False, "pvc_no_ccl_or_chcl_peak"
+        if use_r4_unk and obs_co and obs_ch and co_est >= (0.60 if use_r7_phys else 0.75) and ch_str < 0.18:
             return False, "pvc_veto_ester_no_ch"
         if not is_feature_off("r6_pvc_aromatic_guard"):
-            # Aliphatic PVC lacks the monosubstituted benzene OOP (756 cm-1) + ring stretch (1493 cm-1)
-            # doublet when its own CH-Cl wag (1254 cm-1) and C-Cl stretch (615-638 cm-1) are absent.
             oop756_pvc, obs756_pvc = local_band_peak_prom(wn, bc, valid, scale, 740.0, 774.0, 718.0, 805.0)
             ar1493_pvc, obs1493_pvc = local_band_peak_prom(wn, bc, valid, scale, 1480.0, 1506.0, 1458.0, 1530.0)
             ccl615_pvc, _ = local_band_peak_prom(wn, bc, valid, scale, 600.0, 648.0, 575.0, 670.0)
-            if (
-                obs756_pvc and obs1493_pvc
-                and oop756_pvc >= 0.18 and ar1493_pvc >= 0.035
-                and ccl_1255 < 0.12 and ccl615_pvc < 0.08
-            ):
+            if obs756_pvc and obs1493_pvc and oop756_pvc >= 0.18 and ar1493_pvc >= 0.035 and ccl_1255 < 0.12 and ccl615_pvc < 0.08:
                 return False, "pvc_veto_monosub_aromatic"
 
     elif group == "pu":
@@ -921,10 +919,11 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
                 return False, "pu_no_urethane_amide2_or_nh"
         if use_r4_unk and obs_ch and obs_oh and ((ch_str < 0.04 and nh_oh < 0.04 and amide2 < 0.08) or (ch_str < 0.01 and nh_oh < 0.01)):
             return False, "pu_no_ch_nh_or_amide2"
-        if use_r3_req and am2_pu < 0.06 and amide2 < 0.10 and not is_feature_off("r7_pu_needs_amide2"):
-            # Every urethane has the 1530 cm-1 amide II band. O-H (hydroxy-methacrylates) plus ester C-O
-            # also satisfy the looser clauses of has_urethane, which named acrylic adhesives "pu".
-            return False, "pu_no_amide2"
+        if use_r3_req and not is_feature_off("r7_pu_needs_amide2"):
+            if am2_pu < 0.06 and amide2 < 0.10:
+                return False, "pu_no_amide2"
+            if use_r7_phys and bmax(1572.0, 1598.0)[0] > bmax(1512.0, 1566.0)[0] and local_band_peak_prom(wn, bc, valid, scale, 1515.0, 1565.0, 1490.0, 1576.0)[0] < 0.04:
+                return False, "pu_no_amide2"
 
     elif group == "epoxy":
         if obs_ch and ch_str < 0.10:
@@ -1069,7 +1068,7 @@ def _check_group_physics(group: str, q: dict[str, Any], is_kk: bool = False) -> 
     elif group == "chloroprene":
         ccl_ch, _ = bmax(1640.0, 1680.0)
         ch2_ch, _ = bmax(1415.0, 1460.0)
-        if ccl_ch < 0.12 and ch2_ch < 0.15:
+        if (ccl_ch < 0.12 and ch2_ch < 0.15) or (use_r7_phys and (ccl_ch < 0.10 or bprom(1640.0, 1680.0)[0] < 0.04)):
             return False, "chloroprene_no_bands"
         if obs_ch and ch_str < 0.06:
             return False, "chloroprene_no_ch"

@@ -1612,3 +1612,36 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
     - `rubber_tackifier_wax`: `n=32 | misnamed=6 | correct=14 | abstained=12`
 - **Target (`>= 50%` misnaming reduction):** `factory <= 14/125`, `axiom <= 13/125`, while preserving positive controls and DEV gates.
 - **Seed 1 DEV check (`factory`):** `answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0% | out-of-scope named 0/75 | crashes 0`
+
+### Round 7 Step 3 — Vibrational Physics Hardening & `v4`/`v5` Fusion Verification (`round7/identify`)
+- **Engine Changes & Line-Count Cap (`bench/ROUND7.md` §1.4):**
+  - `src/spectra_axiom/v5_identify.py`: **`1,745` lines** (`<= 1,746` cap; removed dead `thick_pe_ok` bypass and hardened `_check_group_physics` under `SPECTRA_AXIOM_OFF=r7_physics_hardening`, preserving `SPECTRA_AXIOM_OFF=r7_pu_needs_amide2` for untouched `tests/test_r7_pu.py`):
+    - `olefin`: ester/wax veto (`1720–1756` + `1152–1185` with `ch3_1377 < 0.12`), aromatic `1600 cm⁻¹` veto (`ar_1600 >= 0.08` + `1585–1620 >= 0.20` without PE `720` or PP `1167`), and terpene/alkene veto (`774–804 >= 0.12` + `3010–3050 >= 0.04` without PE `720` or PP `1377`).
+    - `polyester`: ortho-phthalate veto (`not has_para` with `1248–1295 >= 0.22`, `1054–1085 >= 0.025`, `1102–1136 >= 0.025`) and phenyl-blend veto (`688–708 >= 0.20` + `745–770 >= 0.20` without `725`).
+    - `styrenic`: mandatory CH/ring check (`obs_ch`, `2825–3100 < 0.04`, `ar_1500 < 0.05`, `local_prom(745,770) < 0.25`).
+    - `pvc`: mandatory C–Cl / CH–Cl check when `obs_low` (`1235–1275 < 0.025` and `595–710 < 0.035`), tightened `pvc_veto_ester_no_ch` (`co_est >= 0.60`, `ch_str < 0.18`).
+    - `pu`: retained `r7_pu_needs_amide2` and added monotonic `1584 cm⁻¹` shoulder guard (`1572–1598 > 1512–1566` with `local_prom(1515,1565) < 0.04`).
+    - `chloroprene`: tightened `chloroprene_no_bands` (`ccl_ch >= 0.10` and `bprom(1640,1680) >= 0.04`).
+  - `src/spectra_axiom/unmix.py`:
+    - `r7_v4_v5_disagreement_abstain`: abstains to `T2_CHEMICAL_SUBCLASS` (`engine_source="v4_v5_disagreement_abstain"`) when `v4` and `v5` are both confidently named on different non-composite families (preserving both candidates in `top_candidates` and `closest_rival`).
+    - `r7_v4_fallback_physics_vet`: vets `v4` fallback verdicts against `_check_group_physics` for `_R7_FALLBACK_PHYS_GROUPS = frozenset({"olefin", "polyester", "pvc", "pu", "styrenic", "chloroprene"})` (zero species-name checks; exempts cross-family `_veto_` purity checks on `T3_COMPOSITE_BLEND` while retaining mandatory-band checks).
+  - `tests/test_r7_identify.py`: 6 unit tests covering the `<= 1,746` line cap, new physics vetoes/positive controls, `v4`/`v5` disagreement abstention, `v4` fallback physics vetting, and null-query safety.
+- **Locked Adhesives / Monomers / Rubbers / Blends / Phthalates Benchmark (`bench/adhesives_blends_bench.py`, `n=125`, `pos_total=44`):**
+  - `factory`: **`29/125 (23.20%) -> 13/125 (10.40%)`** (**`-55.2%`** misnamings; `correct=55`, `abstained=57`, `pos_ctrl=42/44`, `pos_mis=0`, `crashes=0`). Per category: `blend_lacquer_coating 17 -> 5/37`, `monomer_adhesive 2 -> 2/39`, `phthalate_plasticizer 3 -> 3/14`, `positive_control 0 -> 0/3`, `rubber_tackifier_wax 7 -> 3/32`.
+  - `axiom`: **`27/125 (21.60%) -> 9/125 (7.20%)`** (**`-66.7%`** misnamings; `correct=43`, `abstained=73`, `pos_ctrl=43/44`, `pos_mis=0`, `crashes=0`). Per category: `blend_lacquer_coating 15 -> 3/37`, `monomer_adhesive 2 -> 2/39`, `phthalate_plasticizer 4 -> 2/14`, `positive_control 0 -> 0/3`, `rubber_tackifier_wax 6 -> 2/32`.
+- **3-Seed DEV `factory` Identification (`bench/arena.py identify --engine factory --split dev`):**
+  - Seed 1 (`n=520`): `answered 64.2% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.3% (-0.5 pp vs 63.8%) | balanced 55.7% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+  - Seed 2 (`n=519`): `answered 65.1% | right when answered 98.2% (lab bootstrap low 96.8%) | right overall 64.0% (-0.5 pp vs 64.5%) | balanced 55.5% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+  - Seed 3 (`n=519`): `answered 64.0% | right when answered 99.1% (lab bootstrap low 98.5%) | right overall 63.4% (-0.8 pp vs 64.2%) | balanced 55.1% | out-of-scope named 0/75 | crashes 0 | STAGE 2/3`
+- **`bench/unknown_dev_gauge.py` (`n=545`, non-increasing across all 6 runs, `crashes=0`):**
+  - `factory` Seeds 1/2/3: `15/545 (2.75%)`, `21/545 (3.85%)`, `18/545 (3.30%)` vs `round7/base` `15 / 21 / 19` (`0 / 0 / -1`).
+  - `axiom` Seeds 1/2/3: `41/545 (7.52%)`, `38/545 (6.97%)`, `43/545 (7.89%)` vs `round7/base` `41 / 38 / 43` (`0 / 0 / 0`).
+- **Non-Regression & Test Suite Verification:**
+  - `axiom` DEV Seed 1 clean: `answered 75.4% | right when answered 97.7% (lab bootstrap low 95.2%) | right overall 73.7% | balanced 64.3% | common 74.7% | OOD 0/75 | crashes 0 | STAGE 2/3` (baseline `7d4497b` was `73.8%` / `common 74.8%` / `STAGE 2/3`).
+  - `axiom` DEV Seed 1 `--stress`: `answered 74.8% | right when answered 96.9% (lab bootstrap low 93.8%) | right overall 72.5% | balanced 63.4% | common 74.0% | OOD 0/75 | crashes 0 | STAGE 2/3`.
+  - `axiom` DEV Seed 1 `--cut`: `answered 47.3% | right when answered 98.4% (lab bootstrap low 96.8%) | right overall 46.5% | balanced 36.9% | OOD 0/75 | crashes 0 | KIT GATE passed`.
+  - `unknown`: `hidden group given another name 2/171 = 1.2% | outside the catalogue named 1/92 = 1.1% | UNKNOWN GATE passed`.
+  - `report` Seeds 1/2/3: `0 | 0 | REPORT GATE passed` on all 3 seeds.
+  - `read`: `16/16 files`.
+  - `quant`: corn moisture `0.74`, oil `0.32`, protein `0.70`, starch `0.52` (all `<= 1.05`).
+  - `pytest -q -k "not test_native_bridge_excludes_tmp and not test_v40_c11_abi_10400_exact_parity"`: **`258 passed, 2 deselected`** (2 env-only skips: clone resides under `/tmp/` and C11 `.so` not compiled in clone; includes untouched `tests/test_r7_pu.py`, `tests/test_r4_margin.py`, `tests/test_r5_simplify.py`, `tests/test_r7_adhesives_bench.py`, and new `tests/test_r7_identify.py`).
