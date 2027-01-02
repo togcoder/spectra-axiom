@@ -1,0 +1,2051 @@
+{
+  "schema_version": "r7.adhesives_blends.v1",
+  "locked_before_engine_edits": true,
+  "base_commit": "7d4497b604ba2b1821668adedceca9f6c31b9911",
+  "anti_leakage_threshold_r": 0.992,
+  "description": "Locked Round 7 open-source unseen FTIR benchmark covering ortho-phthalates & plasticizers, acrylate/methacrylate/reactive monomers & commercial PSA/epoxy/protein adhesives, compounded rubbers/tackifiers/ester waxes/oils, industrial polymer blends/lacquers/coatings, and real polymer positive controls. Zero EXAM/KIT/DEV/shipped-library overlap. CC BY-NC 4.0 and NIST SRD 69 spectra are strictly unbundled-test-only (downloaded on demand via SHA-256).",
+  "sources": {
+    "zen21993883": {
+      "title": "INFRA-ART FTIR Spectral Data Collection - Reference Materials (INOE 2000)",
+      "doi": "10.5281/zenodo.21993883",
+      "url": "https://zenodo.org/api/records/21993883/files/INFRA-ART_FTIR_Reference_Materials.zip/content",
+      "local_relpath": "zen21993883_INFRA_ART.zip",
+      "sha256": "c982eadfd7fefa102ab1b77ba4538ca4e7748e61bf1c85139957586833bd9a92",
+      "license": "CC BY-NC 4.0",
+      "bundling_status": "unbundled-test-only",
+      "format": "infra_art_zip"
+    },
+    "zen15604585": {
+      "title": "FTIR-ATR of Compounded Natural Rubber Formulations (Carneiro)",
+      "doi": "10.5281/zenodo.15604585",
+      "url": "https://zenodo.org/api/records/15604585/files/FTIR-ATR.xlsx/content",
+      "local_relpath": "zen15604585_FTIR-ATR.xlsx",
+      "sha256": "785c3474badf43e90d43f22e9268b96133212384a51f6879dfd7a163a2f6bcb2",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "carneiro_xlsx"
+    },
+    "zen13912495": {
+      "title": "Raw data for Investigation of Combined Aging and Mullins Stress Softening of Rubber Nanocomposites (Hanulikova & Masar)",
+      "doi": "10.5281/zenodo.13912495",
+      "url": "https://zenodo.org/api/records/13912495/files/RAW_DATA_Reasearch%20paper_2024-Oct10.zip/content",
+      "local_relpath": "zen13912495.zip",
+      "sha256": "f4c56728d444cf54a0134fd095b490ea5a581f225ce61e0cbdb3b18750ec82dd",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "zip_csv_xy"
+    },
+    "zen25754029": {
+      "title": "Effects of adding multifunctional chain extender Joncryl ADR-4468 and epoxidized linseed oil to PLA",
+      "doi": "10.5281/zenodo.25754029",
+      "url": "https://zenodo.org/api/records/25754029/files/FTIR.zip/content",
+      "local_relpath": "zen25754029_FTIR.zip",
+      "sha256": "61e396991fb977cc03a4a567f67bf7065b4f1dc9dda99df61178b77a01465ab7",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "zip_eu_txt"
+    },
+    "zen24079280": {
+      "title": "Dataset for: Synthesis and Characterization of Gum Rosin Microspheres",
+      "doi": "10.5281/zenodo.24079280",
+      "url": "https://zenodo.org/api/records/24079280/files/FTIR.zip/content",
+      "local_relpath": "zen24079280_FTIR.zip",
+      "sha256": "609c54a20b21d226a59727da88257bd7b5620c2da2fbf76d66ca841937e90257",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "zip_asc_xy"
+    },
+    "zen22971354": {
+      "title": "Data and code for GAWNSPLS analysis of accelerated weathering spectra of wood coatings (Teramoto)",
+      "doi": "10.5281/zenodo.22971354",
+      "url": "https://zenodo.org/api/records/22971354/files/PDST_GAWNSPLS_data_and_codes.zip/content",
+      "local_relpath": "zen22971354.zip",
+      "sha256": "555c18a2f9836e3ebe52cad2110d6d7abb944629c45e587bbef0936023f086ab",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "teramoto_zip_csv"
+    },
+    "zen11393021": {
+      "title": "FT-IR collected data: PP-g-furan Diels-Alder crosslinked polypropylene (FTPO)",
+      "doi": "10.5281/zenodo.11393021",
+      "url": "https://zenodo.org/api/records/11393021/files/FTPO_020424_FT-IR_data_Figure23_V01.xlsx/content",
+      "local_relpath": "zen11393021_FTPO_020424_FT-IR_data_Figure23_V01.xlsx",
+      "sha256": "2d21c26b10533578963f480eced9b3caa6442f4ec5b7c98b894c1ccce5e253fb",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "ftpo_xlsx_pct_t"
+    },
+    "curtin_5e1fcbb939dc8": {
+      "title": "Discrimination of Automotive Window Tint using ATR-FTIR Spectroscopy and Chemometrics (Grant, Sauzier, Lewis)",
+      "doi": "10.25917/5e1fcbb939dc8",
+      "url": "https://stacks.curate.curtin.edu.au/datasets/5E1FCBB939DC8/Raw%20Spectra.xlsx",
+      "local_relpath": "curtin_tint/Raw_Spectra.xlsx",
+      "sha256": "270669263a99c4c6c2e51d5f82e1a61473056eb8f8c8fa645e94a6fecbb9b192",
+      "license": "CC BY 4.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "curtin_tint_xlsx"
+    },
+    "rodbuk_uj_tybdly": {
+      "title": "Study of the effect of modifiers on poly(lactic acid): in situ FT-IR measurements (Kosowska, Jagiellonian Univ.)",
+      "doi": "10.57903/UJ/TYBDLY",
+      "license": "CC0 1.0",
+      "bundling_status": "cache-only-benchmark",
+      "format": "dpt_multi_file",
+      "files": {
+        "PLLA_PEG.dpt": {
+          "url": "https://uj.rodbuk.pl/api/access/datafile/34196",
+          "local_relpath": "uj_pla_mod/PLLA_PEG.dpt",
+          "sha256": "2746201e274156721ebbe75d369c3ed40758102dafa8b2b9aee017c73fd064a6"
+        },
+        "PLLA_PEG_SiO2_02%.dpt": {
+          "url": "https://uj.rodbuk.pl/api/access/datafile/42596",
+          "local_relpath": "uj_pla_mod/PLLA_PEG_SiO2_02%.dpt",
+          "sha256": "afbf634eab8c5ab41290745a5a48df667742af70cbf6400aaff2b04b3d7fe59d"
+        },
+        "PLLA_PEG_nanoclay_05%.dpt": {
+          "url": "https://uj.rodbuk.pl/api/access/datafile/42599",
+          "local_relpath": "uj_pla_mod/PLLA_PEG_nanoclay_05%.dpt",
+          "sha256": "d25d8d8e2bdd022aa0794aa836737c991ad9a6fe3b8ceeb6ee238080b2e4a7f3"
+        },
+        "PLLA_PEG_TBOA_02%_95.dpt": {
+          "url": "https://uj.rodbuk.pl/api/access/datafile/42590",
+          "local_relpath": "uj_pla_mod/PLLA_PEG_TBOA_02%_95.dpt",
+          "sha256": "bfadd1395f57e0b51d3264d1e40085b5b065ae9d7806431da856964da0da232a"
+        }
+      }
+    },
+    "nist_srd69": {
+      "title": "NIST Chemistry WebBook SRD 69 (Condensed-Phase Liquid/Solid IR JCAMP-DX)",
+      "doi": "10.18434/T4D303",
+      "license": "Copyright U.S. Secretary of Commerce / Coblentz Society (unbundled-test-only)",
+      "bundling_status": "unbundled-test-only",
+      "format": "nist_jdx_multi_file",
+      "files": {
+        "BBP_C85687_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C85687&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/BBP_C85687_idx1.jdx",
+          "sha256": "4d440297bbfc039cf83b4a588726c97db28edf46db8ccc5e3c31dca32a6e45ab"
+        },
+        "DBP_C84742_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C84742&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/DBP_C84742_idx1.jdx",
+          "sha256": "65f208f8b709daa6b4aacbc1386aa8450beefe1d057d1b56a22a3543b33856b4"
+        },
+        "DEHP_C117817_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C117817&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/DEHP_C117817_idx1.jdx",
+          "sha256": "9b3923b0111525ec47343c696bfb8267cfc28f222b9d99893a71543de78f7363"
+        },
+        "DEP_C84662_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C84662&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/DEP_C84662_idx1.jdx",
+          "sha256": "fe762b2327841b040dfb1aefe53d2ef6ed6b7acce7b2a7e95b7d2538e0bf0805"
+        },
+        "DMP_C131113_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C131113&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/DMP_C131113_idx1.jdx",
+          "sha256": "099c2dc14efcc1be2dfcc034f59e9b35b72d0685aae319cd7976a46bc876ea75"
+        },
+        "DCHP_C84617_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C84617&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/DCHP_C84617_idx1.jdx",
+          "sha256": "e52566545ebe4341deafe5a9651ba8726e8f058fc55a46fe18fe829fbe0a640a"
+        },
+        "Diphenyl_phthalate_C84628_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C84628&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/Diphenyl_phthalate_C84628_idx0.jdx",
+          "sha256": "b651b076c8c800337b5256d239f7f35dca6967d9ee28e131d6fc8c12cf126c97"
+        },
+        "Bis_2_methoxyethyl_phthalate_C117828_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C117828&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Bis_2_methoxyethyl_phthalate_C117828_idx1.jdx",
+          "sha256": "f4cef0b93d04423abb6649d19d977f7e9fa5970dbd0d63df5c23c74a5986d8d1"
+        },
+        "Phthalic_anhydride_C85449_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C85449&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Phthalic_anhydride_C85449_idx1.jdx",
+          "sha256": "fa372f722992180496def83f9dd42519441fe194d0cbcc0f185f184d24ec45a4"
+        },
+        "Acetyl_tributyl_citrate_C77907_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C77907&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Acetyl_tributyl_citrate_C77907_idx1.jdx",
+          "sha256": "6d3b12232d85d6a0dd743b679f7b431ce6c6388aadcf2e467b0212786fc60edf"
+        },
+        "Dibutyl_sebacate_C109433_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C109433&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Dibutyl_sebacate_C109433_idx1.jdx",
+          "sha256": "6b2442b5485899d3a7b7590b43794a39db7d0473cf31879df15848f53807c367"
+        },
+        "Dioctyl_adipate_C103231_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C103231&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Dioctyl_adipate_C103231_idx1.jdx",
+          "sha256": "86de45727265a58b957fef8eb15e3774a17abedc32f559cb16d15a85645ee245"
+        },
+        "Trioctyl_trimellitate_C3319311_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C3319311&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/Trioctyl_trimellitate_C3319311_idx0.jdx",
+          "sha256": "3153611c7a6e1042335a3b3889545e76be880af351d182fa1ccfe171a4d4b67a"
+        },
+        "Tributyl_phosphate_C126738_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C126738&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Tributyl_phosphate_C126738_idx1.jdx",
+          "sha256": "31d511d44f97f0e4a977fc30578b0a872f0b155c57ad4341e0d29f7183a2c4aa"
+        },
+        "2EHA_C103117_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C103117&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/2EHA_C103117_idx0.jdx",
+          "sha256": "2453ac10541b1aaa75b3c89a4153e970b7ec0e31bb033cd8d39fa69cdefd4e01"
+        },
+        "BA_C141322_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C141322&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/BA_C141322_idx2.jdx",
+          "sha256": "1e3ada95d5aa757ae8012103565bae69b80d07a8fa6451e714c9e1f625d084cc"
+        },
+        "EA_C140885_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C140885&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/EA_C140885_idx2.jdx",
+          "sha256": "f399eb2e655fcb2f3d529b496d3f7dbb086beec406a458b5a0d677459a38b1c0"
+        },
+        "MA_C96333_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C96333&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/MA_C96333_idx2.jdx",
+          "sha256": "b3bd30fe8652f62359af53dc96b1cc239df7b075aed8dba3108f2ae6083b8f41"
+        },
+        "EMA_C97632_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C97632&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/EMA_C97632_idx1.jdx",
+          "sha256": "22611c3735d0e563183e626ed4a930acf756af2e61bb02856889f9a084ceea33"
+        },
+        "nBMA_C97881_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C97881&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/nBMA_C97881_idx1.jdx",
+          "sha256": "e355086af410abfc0443d1366778d3ba1c1c7fe123b11eb4702992150cfb4000"
+        },
+        "IBMA_C97869_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C97869&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/IBMA_C97869_idx1.jdx",
+          "sha256": "989e340e51821b0914318ef20080f66a5bc15e7bda621e99856a665c2075dca7"
+        },
+        "HEMA_C868779_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C868779&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/HEMA_C868779_idx0.jdx",
+          "sha256": "fea81d4c0b01aaba6f759ad61e13a7d7229cfe0c0936c7b3c98e2a2bf5b7e0f4"
+        },
+        "Acrylic_acid_C79107_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C79107&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Acrylic_acid_C79107_idx1.jdx",
+          "sha256": "06c373c5324490db1a1cce1d6cd17db3816e1fcb04222680078b31ef8d16d7ba"
+        },
+        "Methacrylic_acid_C79414_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C79414&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Methacrylic_acid_C79414_idx1.jdx",
+          "sha256": "57a1b1646c533fa7cd86fb3e1a33b11078eb3866b2f133bb892f28580a87421d"
+        },
+        "DGEBA_C1675543_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C1675543&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/DGEBA_C1675543_idx0.jdx",
+          "sha256": "2aa4c4ab259611a719fa014966e09657f9eb9ea16604d010951ee2e3904df51b"
+        },
+        "TDI_24_C584849_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C584849&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/TDI_24_C584849_idx1.jdx",
+          "sha256": "e4288df05d93913db6f4e2127896e0d0539a7870d35bcc75102e256ec4b6ea44"
+        },
+        "Vinyl_acetate_C108054_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C108054&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/Vinyl_acetate_C108054_idx2.jdx",
+          "sha256": "c7c1da71ce4b11ad5fdbcab6f35b077887c8df4ee2de1f7b2568246adcf7bbaf"
+        },
+        "Styrene_C100425_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C100425&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/Styrene_C100425_idx2.jdx",
+          "sha256": "bbc8040212479d6bbf11099082172f1dc63fbd37a41c3dd5a593e1815398238a"
+        },
+        "Benzyl_benzoate_C120514_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C120514&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Benzyl_benzoate_C120514_idx1.jdx",
+          "sha256": "1d1aacd94933ccc99ae6d8ebcb97f898901f0d07a86c05e820d8e624250445eb"
+        },
+        "Benzyl_alcohol_C100516_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C100516&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/Benzyl_alcohol_C100516_idx1.jdx",
+          "sha256": "47fc77f6e6c985e98c27e72e1d2f1b25bb7f20dc02184fbb1afcaa72fa6f4b74"
+        },
+        "alpha_Pinene_C80568_idx1.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C80568&Index=1&Type=IR",
+          "local_relpath": "nist_jdx/alpha_Pinene_C80568_idx1.jdx",
+          "sha256": "cb9381fe020c3005d6f815acb83af44e0a5143047a1b1a16fe29c604bfcb6481"
+        },
+        "DMT_C120616_idx2.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C120616&Index=2&Type=IR",
+          "local_relpath": "nist_jdx/DMT_C120616_idx2.jdx",
+          "sha256": "1fd911924cc3cc2c2bccc32ac4469e7e9f2695e8d2a2b3bf6b066d6052307bb2"
+        },
+        "PS_9003536_C9003536_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C9003536&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/PS_9003536_C9003536_idx0.jdx",
+          "sha256": "0144330a4da5330c81ddd9d05d1726acd9e606f7bf34a8c22ae07928982b626f"
+        },
+        "PDMS_63148629_C63148629_idx0.jdx": {
+          "url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C63148629&Index=0&Type=IR",
+          "local_relpath": "nist_jdx/PDMS_63148629_C63148629_idx0.jdx",
+          "sha256": "1ef59642802a3deebb38948405b05c99e4a2506ff273a1c8a7b6ac20f3cf3033"
+        }
+      }
+    }
+  },
+  "samples": [
+    {
+      "id": "nist_bbp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "BBP_C85687_idx1.jdx"
+      },
+      "material_desc": "Benzyl butyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dbp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "DBP_C84742_idx1.jdx"
+      },
+      "material_desc": "Dibutyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dehp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "DEHP_C117817_idx1.jdx"
+      },
+      "material_desc": "Bis(2-ethylhexyl) phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dep",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "DEP_C84662_idx1.jdx"
+      },
+      "material_desc": "Diethyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dmp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "DMP_C131113_idx1.jdx"
+      },
+      "material_desc": "Dimethyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dchp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "DCHP_C84617_idx1.jdx"
+      },
+      "material_desc": "Dicyclohexyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dpp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Diphenyl_phthalate_C84628_idx0.jdx"
+      },
+      "material_desc": "Diphenyl phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_bmep",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Bis_2_methoxyethyl_phthalate_C117828_idx1.jdx"
+      },
+      "material_desc": "Bis(2-methoxyethyl) phthalate (ortho-phthalate)",
+      "accept_groups": [
+        "phthalate_plasticizer",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_panh",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Phthalic_anhydride_C85449_idx1.jdx"
+      },
+      "material_desc": "Phthalic anhydride (phthalate precursor)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_atbc",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Acetyl_tributyl_citrate_C77907_idx1.jdx"
+      },
+      "material_desc": "Acetyl tributyl citrate (non-phthalate citrate plasticizer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dbs",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Dibutyl_sebacate_C109433_idx1.jdx"
+      },
+      "material_desc": "Dibutyl sebacate (aliphatic diester plasticizer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_doa",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Dioctyl_adipate_C103231_idx1.jdx"
+      },
+      "material_desc": "Bis(2-ethylhexyl) adipate (aliphatic diester plasticizer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_totm",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Trioctyl_trimellitate_C3319311_idx0.jdx"
+      },
+      "material_desc": "Trioctyl trimellitate (trimellitate plasticizer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_tbp",
+      "source_id": "nist_srd69",
+      "category": "phthalate_plasticizer",
+      "selector": {
+        "file_key": "Tributyl_phosphate_C126738_idx1.jdx"
+      },
+      "material_desc": "Tributyl phosphate (organophosphate plasticizer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_2eha",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "2EHA_C103117_idx0.jdx"
+      },
+      "material_desc": "2-Ethylhexyl acrylate (PSA monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nist_ba",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "BA_C141322_idx2.jdx"
+      },
+      "material_desc": "Butyl acrylate (PSA monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_ea",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "EA_C140885_idx2.jdx"
+      },
+      "material_desc": "Ethyl acrylate (monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_ma",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "MA_C96333_idx2.jdx"
+      },
+      "material_desc": "Methyl acrylate (monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_ema",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "EMA_C97632_idx1.jdx"
+      },
+      "material_desc": "Ethyl methacrylate (monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_nbma",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "nBMA_C97881_idx1.jdx"
+      },
+      "material_desc": "n-Butyl methacrylate (monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_ibma",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "IBMA_C97869_idx1.jdx"
+      },
+      "material_desc": "Isobutyl methacrylate (monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_hema",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "HEMA_C868779_idx0.jdx"
+      },
+      "material_desc": "2-Hydroxyethyl methacrylate (dental/adhesive monomer)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_aa",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Acrylic_acid_C79107_idx1.jdx"
+      },
+      "material_desc": "Acrylic acid (monomer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_maa",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Methacrylic_acid_C79414_idx1.jdx"
+      },
+      "material_desc": "Methacrylic acid (monomer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dgeba",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "DGEBA_C1675543_idx0.jdx"
+      },
+      "material_desc": "Bisphenol A diglycidyl ether (epoxy adhesive prepolymer)",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nist_tdi",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "TDI_24_C584849_idx1.jdx"
+      },
+      "material_desc": "2,4-Toluene diisocyanate (PU adhesive monomer)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_va",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Vinyl_acetate_C108054_idx2.jdx"
+      },
+      "material_desc": "Vinyl acetate (PVAc adhesive monomer)",
+      "accept_groups": [
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_styrene",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Styrene_C100425_idx2.jdx"
+      },
+      "material_desc": "Styrene (monomer)",
+      "accept_groups": [
+        "styrenic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_bbenz",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Benzyl_benzoate_C120514_idx1.jdx"
+      },
+      "material_desc": "Benzyl benzoate (aromatic ester plasticizer/solvent)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_balc",
+      "source_id": "nist_srd69",
+      "category": "monomer_adhesive",
+      "selector": {
+        "file_key": "Benzyl_alcohol_C100516_idx1.jdx"
+      },
+      "material_desc": "Benzyl alcohol (epoxy diluent/solvent)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_apinene",
+      "source_id": "nist_srd69",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "file_key": "alpha_Pinene_C80568_idx1.jdx"
+      },
+      "material_desc": "alpha-Pinene (monoterpene tackifier monomer)",
+      "accept_groups": [
+        "rosin_terpene_resin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "nist_dmt",
+      "source_id": "nist_srd69",
+      "category": "positive_control",
+      "selector": {
+        "file_key": "DMT_C120616_idx2.jdx"
+      },
+      "material_desc": "Dimethyl terephthalate (para-terephthalate control)",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nist_ps",
+      "source_id": "nist_srd69",
+      "category": "positive_control",
+      "selector": {
+        "file_key": "PS_9003536_C9003536_idx0.jdx"
+      },
+      "material_desc": "Polystyrene (polymer positive control)",
+      "accept_groups": [
+        "styrenic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nist_pdms",
+      "source_id": "nist_srd69",
+      "category": "positive_control",
+      "selector": {
+        "file_key": "PDMS_63148629_C63148629_idx0.jdx"
+      },
+      "material_desc": "Polydimethylsiloxane (silicone positive control)",
+      "accept_groups": [
+        "silicone",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_blk6005",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK6005"
+      },
+      "material_desc": "Montana Black Acid nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk6930",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK6930"
+      },
+      "material_desc": "Montana Black B.A. Bosko nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk9001",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK9001"
+      },
+      "material_desc": "Montana Black nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk3062",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK3062"
+      },
+      "material_desc": "Montana Black Cardinal nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk3070",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK3070"
+      },
+      "material_desc": "Montana Black Cherry nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk3160",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK3160"
+      },
+      "material_desc": "Montana Black Good Times nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk6075",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK6075"
+      },
+      "material_desc": "Montana Black Hippie nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk7010",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK7010"
+      },
+      "material_desc": "Montana Black Jaws nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk1025",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK1025"
+      },
+      "material_desc": "Montana Black Kicking Yellow nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk5140",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK5140"
+      },
+      "material_desc": "Montana Black Seal nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk4155",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK4155"
+      },
+      "material_desc": "Montana Black Royal Purple nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_blk95607",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "BLK95607"
+      },
+      "material_desc": "Montana Black Goldchrome nitro-combination alkyd lacquer",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_fer001",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "FER001"
+      },
+      "material_desc": "Ferrario Zinc White alkyd binder coating",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_fer013",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "FER013"
+      },
+      "material_desc": "Ferrario Cadmium Red alkyd binder coating",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_fer031",
+      "source_id": "zen21993883",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sample_id": "FER031"
+      },
+      "material_desc": "Ferrario Veronese Green alkyd binder coating",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk50800",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK50800"
+      },
+      "material_desc": "Gold Glitter 0.10mm epoxy-coated aluminium",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk50801",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK50801"
+      },
+      "material_desc": "Gold Glitter 0.20mm epoxy-coated aluminium",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk50802",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK50802"
+      },
+      "material_desc": "Gold Glitter 0.20x0.40mm epoxy-coated aluminium",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk50803",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK50803"
+      },
+      "material_desc": "Gold Glitter 0.40mm epoxy-coated aluminium",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_pk50724",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK50724"
+      },
+      "material_desc": "Aluminum Glitter Black epoxy-coated aluminium",
+      "accept_groups": [
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_pk63000",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK63000"
+      },
+      "material_desc": "Bone Glue (animal collagen adhesive)",
+      "accept_groups": [
+        "protein",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_pk63020",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK63020"
+      },
+      "material_desc": "Hide Glue (animal collagen adhesive)",
+      "accept_groups": [
+        "protein",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_pk63028",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "PK63028"
+      },
+      "material_desc": "Rabbit Skin Glue (animal collagen adhesive)",
+      "accept_groups": [
+        "protein",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_lqx127",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "LQX127"
+      },
+      "material_desc": "Liquitex Burnt Sienna acrylic emulsion binder",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_lqx416",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "LQX416"
+      },
+      "material_desc": "Liquitex Yellow Oxide acrylic emulsion binder",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_ma1202018",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "MA1202018"
+      },
+      "material_desc": "Maimeri Polycolor Titanium White PVAc vinyl emulsion",
+      "accept_groups": [
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_ma1202131",
+      "source_id": "zen21993883",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sample_id": "MA1202131"
+      },
+      "material_desc": "Maimeri Polycolor Yellow Ochre PVAc vinyl emulsion",
+      "accept_groups": [
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "infra_pk47600",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK47600"
+      },
+      "material_desc": "Asphaltum (hard thermoplastic hydrocarbon resin tackifier)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk62350",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK62350"
+      },
+      "material_desc": "Candelilla Wax (plant ester/hydrocarbon wax, 1737 cm-1 C=O)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk62300",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK62300"
+      },
+      "material_desc": "Carnauba Wax bleached (plant ester wax, 1736 cm-1 C=O)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60001",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60001"
+      },
+      "material_desc": "Dammar powder (ester-bearing natural resin/wax, 1736 cm-1 C=O)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60000",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60000"
+      },
+      "material_desc": "Dammar (triterpenoid natural tackifier resin)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60300",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60300"
+      },
+      "material_desc": "Colophony (diterpene pine gum rosin tackifier)",
+      "accept_groups": [
+        "rosin_terpene_resin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60050",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60050"
+      },
+      "material_desc": "Mastic (triterpenoid natural tackifier resin)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60100",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60100"
+      },
+      "material_desc": "Sandarac (diterpenoid natural tackifier resin)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60400",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60400"
+      },
+      "material_desc": "Shellac purified (aliphatic polyester/hydroxyacid natural resin)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk62200",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK62200"
+      },
+      "material_desc": "Beeswax natural (ester wax)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk60550",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK60550"
+      },
+      "material_desc": "Shellac Wax bleached (ester/alcohol wax)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_ma0012493",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "MA0012493"
+      },
+      "material_desc": "Raw Umber Oil color (poppy/safflower drying oil + iron oxide, non-chlorinated)",
+      "accept_groups": [
+        "lipid_oil",
+        "mineral",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_ma0012018",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "MA0012018"
+      },
+      "material_desc": "Maimeri Puro Titanium White drying oil binder",
+      "accept_groups": [
+        "lipid_oil",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_luk0608",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "LUK0608"
+      },
+      "material_desc": "Lukas Berlin Titanium White modified linseed/sunflower oil binder",
+      "accept_groups": [
+        "lipid_oil",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "infra_pk62600",
+      "source_id": "zen21993883",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sample_id": "PK62600"
+      },
+      "material_desc": "Microwax (hydrogenated microcrystalline hydrocarbon wax)",
+      "accept_groups": [
+        "olefin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_br_l",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "BR-L"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (BR-L)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_bcr",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "BCR"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (BCR)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_br_lv",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "BR-LV"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (BR-LV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_br_p",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "BR-P"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (BR-P)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_c",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "C"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (C)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_c_p",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "C-P"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (C-P)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_l",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "L"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (L)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_lv",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "LV"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (LV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "nr_p",
+      "source_id": "zen15604585",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "sheet": "P"
+      },
+      "material_desc": "Compounded cis-1,4-polyisoprene natural rubber (P)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "rubnano_am_aa_1pct_20a",
+      "source_id": "zen13912495",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "member": "FTIR_AM-AA_1%_20A.CSV"
+      },
+      "material_desc": "Nanoclay-compounded elastomer nanocomposite (FTIR_AM-AA_1%_20A.CSV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "rubnano_am_aa_1pct_nap",
+      "source_id": "zen13912495",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "member": "FTIR_AM-AA_1%_Na+.CSV"
+      },
+      "material_desc": "Nanoclay-compounded elastomer nanocomposite (FTIR_AM-AA_1%_Na+.CSV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "rubnano_am_na_2pct_20a",
+      "source_id": "zen13912495",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "member": "FTIR_AM-NA_2%_20A.CSV"
+      },
+      "material_desc": "Nanoclay-compounded elastomer nanocomposite (FTIR_AM-NA_2%_20A.CSV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "rubnano_nm_aa_2pct_20a",
+      "source_id": "zen13912495",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "member": "FTIR_NM-AA_2%_20A.CSV"
+      },
+      "material_desc": "Nanoclay-compounded elastomer nanocomposite (FTIR_NM-AA_2%_20A.CSV)",
+      "accept_groups": [
+        "diene",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "joncryl_j_lak_200c_t1_1",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+LAK 200C T1-1.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + LAK sulfonate (200C)",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_j_lak_t1_1",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+LAK T1-1.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + LAK sulfonate",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_j_oa_t1_1",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+OA T1-1.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + OA",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_j_oa_200c_t1_1",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+OA 200C T1-1.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + OA (200C)",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_j_oaps_t1_1",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+OAPS T1-1.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + OAPS",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_j_oaps_200c",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "J+OAPS 200C.txt"
+      },
+      "material_desc": "Joncryl ADR-4468 styrene-acrylic-epoxy + OAPS (200C)",
+      "accept_groups": [
+        "acrylic",
+        "styrenic",
+        "epoxy",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "joncryl_ftir_pla_j_oa",
+      "source_id": "zen25754029",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "basename": "FTIR_PLA_J_OA.txt"
+      },
+      "material_desc": "PLA + Joncryl ADR-4468 + OA reactive blend",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "rosin_cp_me_gr_02_norm",
+      "source_id": "zen24079280",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "basename": "CP-me-GR-02-Norm.asc"
+      },
+      "material_desc": "Gum rosin microsphere formulation (CP-me-GR-02-Norm.asc)",
+      "accept_groups": [
+        "rosin_terpene_resin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "rosin_cp_me_gr_pczn_01_norm",
+      "source_id": "zen24079280",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "basename": "CP_me-GR-PcZn-01-Norm.asc"
+      },
+      "material_desc": "Gum rosin microsphere formulation (CP_me-GR-PcZn-01-Norm.asc)",
+      "accept_groups": [
+        "rosin_terpene_resin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "rosin_cp_pczn_01_norm",
+      "source_id": "zen24079280",
+      "category": "rubber_tackifier_wax",
+      "selector": {
+        "basename": "CP-PcZn-01-Norm.asc"
+      },
+      "material_desc": "Gum rosin microsphere formulation (CP-PcZn-01-Norm.asc)",
+      "accept_groups": [
+        "rosin_terpene_resin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_pc_120w_r1",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/PC_120W.csv",
+        "row_index": 1
+      },
+      "material_desc": "Penetrating alkyd wood coating (120W, 0h)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_pc_120w_r25",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/PC_120W.csv",
+        "row_index": 25
+      },
+      "material_desc": "Penetrating alkyd wood coating (120W, 200h)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_pc_60w_r1",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/PC_60W.csv",
+        "row_index": 1
+      },
+      "material_desc": "Penetrating alkyd wood coating (60W, 0h)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_pc_60w_r41",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/PC_60W.csv",
+        "row_index": 41
+      },
+      "material_desc": "Penetrating alkyd wood coating (60W, 400h)",
+      "accept_groups": [
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_sfc_120w_r1",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/SFC_120W.csv",
+        "row_index": 1
+      },
+      "material_desc": "Semi-film waterborne acrylic wood coating (120W, 0h)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_sfc_120w_r25",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/SFC_120W.csv",
+        "row_index": 25
+      },
+      "material_desc": "Semi-film waterborne acrylic wood coating (120W, 200h)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_sfc_60w_r1",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/SFC_60W.csv",
+        "row_index": 1
+      },
+      "material_desc": "Semi-film waterborne acrylic wood coating (60W, 0h)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "coat_sfc_60w_r21",
+      "source_id": "zen22971354",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "member": "PDST_GAWNSPLS_data_and_codes/01_data/SFC_60W.csv",
+        "row_index": 21
+      },
+      "material_desc": "Semi-film waterborne acrylic wood coating (60W, 200h)",
+      "accept_groups": [
+        "acrylic",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "dapp_da_1_0_5",
+      "source_id": "zen11393021",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sheet": "DA_1-0,5"
+      },
+      "material_desc": "Diels-Alder maleimide-crosslinked PP-g-furan (DA_1-0,5)",
+      "accept_groups": [
+        "olefin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "dapp_da_1_1_nr2",
+      "source_id": "zen11393021",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sheet": "DA_1-1-nr2"
+      },
+      "material_desc": "Diels-Alder maleimide-crosslinked PP-g-furan (DA_1-1-nr2)",
+      "accept_groups": [
+        "olefin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "dapp_da_1_2",
+      "source_id": "zen11393021",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "sheet": "DA_1-2"
+      },
+      "material_desc": "Diels-Alder maleimide-crosslinked PP-g-furan (DA_1-2)",
+      "accept_groups": [
+        "olefin",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "curtin_3m_ceramic_cm30_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "3M Ceramic CM30-1"
+      },
+      "material_desc": "3M Ceramic CM30 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_3m_crystalline_cr20_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "3M Crystalline CR20-1"
+      },
+      "material_desc": "3M Crystalline CR20 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_a_b_black_chrome_30_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "A&B Black Chrome 30-1"
+      },
+      "material_desc": "A&B Black Chrome 30 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_aswf_charcoal_35_security_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "ASWF Charcoal 35 Security 1"
+      },
+      "material_desc": "ASWF Charcoal 35 Security window-tint vinyl/acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    },
+    {
+      "id": "curtin_aswf_excel_35_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "ASWF Excel 35 1"
+      },
+      "material_desc": "ASWF Excel 35 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_filmtack_dual_reflective_r15_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Filmtack Dual Reflective R15-1"
+      },
+      "material_desc": "Filmtack Dual Reflective R15 window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_llumar_ctx35_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Llumar CTX35 1"
+      },
+      "material_desc": "Llumar CTX35 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_permaguard_aurora_35_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Permaguard Aurora 35 1"
+      },
+      "material_desc": "Permaguard Aurora 35 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_suntek_cir_20_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Suntek CIR 20 1"
+      },
+      "material_desc": "Suntek CIR 20 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_top_colour_scrsh005_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Top Colour SCRSH005-1"
+      },
+      "material_desc": "Top Colour SCRSH005 automotive window-tint acrylic PSA",
+      "accept_groups": [
+        "acrylic",
+        "vinylester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "curtin_tintworks_sungard_optima_15_1",
+      "source_id": "curtin_5e1fcbb939dc8",
+      "category": "monomer_adhesive",
+      "selector": {
+        "sheet": "Population Diversity",
+        "sample_name": "Tintworks SunGard Optima 15-1"
+      },
+      "material_desc": "Tintworks SunGard Optima 15 PET film/adhesive control",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "uj_plla_peg",
+      "source_id": "rodbuk_uj_tybdly",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "file_key": "PLLA_PEG.dpt"
+      },
+      "material_desc": "PLLA + PEG 4000 blend",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "uj_plla_peg_sio2_02pct",
+      "source_id": "rodbuk_uj_tybdly",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "file_key": "PLLA_PEG_SiO2_02%.dpt"
+      },
+      "material_desc": "PLLA + PEG 4000 + 0.2% nano-SiO2 blend",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "uj_plla_peg_nanoclay_05pct",
+      "source_id": "rodbuk_uj_tybdly",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "file_key": "PLLA_PEG_nanoclay_05%.dpt"
+      },
+      "material_desc": "PLLA + PEG 4000 + 0.5% nanoclay blend",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": true
+    },
+    {
+      "id": "uj_plla_peg_tboa_02pct_95",
+      "source_id": "rodbuk_uj_tybdly",
+      "category": "blend_lacquer_coating",
+      "selector": {
+        "file_key": "PLLA_PEG_TBOA_02%_95.dpt"
+      },
+      "material_desc": "PLLA + PEG 4000 + tributyl O-acetylcitrate (95C)",
+      "accept_groups": [
+        "polyester",
+        "ABSTAIN"
+      ],
+      "is_positive_control": false
+    }
+  ]
+}

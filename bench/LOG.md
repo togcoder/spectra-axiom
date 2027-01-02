@@ -1591,3 +1591,24 @@ Every remaining safety gate and core identification switch was ablated one-at-a-
   - Missing-range (`not obs_*`) pass-throughs let truncated `--cut` spectra pass without mandatory bands (`silicone` 86/86, `silicate` 35/35, `cellulose` 167/167, `acrylic` 5/5, `diene` 122/122 via `q_wn_min > 950`, `carbonate` 8/8, `pvc` 6/6).
   - `peek` has no rule at all (`1/1` LIB); `chloroprene` passes on `ch2_ch` alone; `pu` retains dead `has_urethane` clauses behind `r7_pu_needs_amide2`.
 - **3-Seed DEV `v4` vs `v5` Disagreement Audit (`bench/PHYSICS_AUDIT_R7.md` §2):** Across 1,783 DEV spectra (Seeds 1–3), 7 confident single-material disagreements occurred (`1` `v4` right / `v5` wrong [`polyamide -> protein`], `6` `v5` right / `v4` wrong [`cellulose` acetate vs `vinylester`], `0` both wrong, `0` OOD). All 15 `v4`-composite vs `v5`-single cases contained `v5`'s family as a `v4` constituent (`15/15` `v5` right). Simulated abstention on confident single-material `v4 ≠ v5` disagreements costs only `-0.3 / -0.3 / -0.4 pp` RO (`63.5 / 64.2 / 63.8%`), raises Seed 2 precision (`98.0% -> 98.2%`), and preserves `0/75` OOD.
+
+
+### Round 7 Step 2 — Locked Unseen Adhesives / Monomers / Rubbers / Blends / Phthalates Benchmark (`round7/base` `7d4497b` Baseline)
+- **Lock verification:** `git diff origin/round7/base -- src/spectra_axiom/` = 0 bytes (benchmark built, verified, baseline-scored, and locked BEFORE any engine edit per `bench/ROUND7.md` §1.3).
+- **Files added:** `bench/adhesives_blends_manifest.json` (10 unseen sources, 125 real measured FTIR spectra, 44 positive controls), `bench/adhesives_blends_bench.py`, `tests/test_r7_adhesives_bench.py` (`4 passed`).
+- **Anti-leakage check:** `ANTI-LEAKAGE: max_r_ship=0.9903 | max_r_dev=0.9893 | violations=0`.
+- **Verbatim baseline (`round7/base` `7d4497b`):**
+  - `R7 ADHESIVES/BLENDS [factory] | n=125 | misnamed=29/125 (23.20%) | correct=57 | abstained=39 | pos_ctrl=44/44 (pos_mis=0) | crashes=0`
+    - `blend_lacquer_coating`: `n=37 | misnamed=17 | correct=6 | abstained=14`
+    - `monomer_adhesive`: `n=39 | misnamed=2 | correct=26 | abstained=11`
+    - `phthalate_plasticizer`: `n=14 | misnamed=3 | correct=6 | abstained=5`
+    - `positive_control`: `n=3 | misnamed=0 | correct=3 | abstained=0`
+    - `rubber_tackifier_wax`: `n=32 | misnamed=7 | correct=16 | abstained=9`
+  - `R7 ADHESIVES/BLENDS [axiom] | n=125 | misnamed=27/125 (21.60%) | correct=43 | abstained=55 | pos_ctrl=43/44 (pos_mis=0) | crashes=0`
+    - `blend_lacquer_coating`: `n=37 | misnamed=15 | correct=6 | abstained=16`
+    - `monomer_adhesive`: `n=39 | misnamed=2 | correct=20 | abstained=17`
+    - `phthalate_plasticizer`: `n=14 | misnamed=4 | correct=0 | abstained=10`
+    - `positive_control`: `n=3 | misnamed=0 | correct=3 | abstained=0`
+    - `rubber_tackifier_wax`: `n=32 | misnamed=6 | correct=14 | abstained=12`
+- **Target (`>= 50%` misnaming reduction):** `factory <= 14/125`, `axiom <= 13/125`, while preserving positive controls and DEV gates.
+- **Seed 1 DEV check (`factory`):** `answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0% | out-of-scope named 0/75 | crashes 0`

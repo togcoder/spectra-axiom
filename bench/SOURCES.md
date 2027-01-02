@@ -1138,3 +1138,28 @@ All `9` sources below are strictly independent of `bench/unknowns.npz` (`4` arch
 - **External search closure (`POM`, `EVA`, `SBR`, `EPDM`, `CR`):**
   - `dataverse.csuc.cat` skipped (egress/authentication blocked).
   - External online search for `POM`, `EVA`, `SBR`, `EPDM`, and `CR` is **permanently closed**; the project owner will measure physical reference standards in-house (imported via `--add-reference`).
+
+
+---
+
+## Round 7 Unseen Benchmark Sources (`bench/adhesives_blends_manifest.json`)
+
+Locked on `round7/identify` prior to any engine modification (`src/spectra_axiom/` untouched vs `7d4497b`). All 125 spectra are real measured FTIR spectra verified unseen against `shippable_library.npz` (`max_r_ship = 0.9903 < 0.992`) and all 7 DEV labs (`max_r_dev = 0.9893 < 0.992`), with zero EXAM/KIT/DEV overlap.
+
+| Source ID | Title / Content | DOI / URL | License | Bundling Status | Samples |
+|---|---|---|---|---|---|
+| `zen21993883` | INFRA-ART FTIR Spectral Data Collection – Reference Materials (INOE 2000): nitro-combination alkyd lacquers, alkyds, epoxy glitters, animal glues, acrylic/vinyl emulsions, natural tackifier resins, ester waxes, drying oils | `10.5281/zenodo.21993883` | `CC BY-NC 4.0` | **unbundled-test-only** (downloaded on demand via SHA-256 into `$ARENA_CACHE/r7_adhesives/`) | 42 |
+| `nist_srd69` | NIST Chemistry WebBook SRD 69 (condensed-phase liquid/solid JCAMP-DX): 8 ortho-phthalates, phthalic anhydride, 5 non-phthalate plasticizers, 10 acrylate/methacrylate monomers, 6 reactive monomers/diluents, alpha-pinene, DMT/PS/PDMS controls | `10.18434/T4D303` | Copyright U.S. Sec. Commerce / Coblentz Society | **unbundled-test-only** (downloaded on demand via SHA-256 into `$ARENA_CACHE/r7_adhesives/`) | 34 |
+| `curtin_5e1fcbb939dc8` | Discrimination of Automotive Window Tint using ATR-FTIR Spectroscopy and Chemometrics (Grant, Sauzier, Lewis) | `10.25917/5e1fcbb939dc8` | `CC BY 4.0` | cache-only-benchmark | 11 |
+| `zen15604585` | FTIR-ATR of Compounded Natural Rubber Formulations (Carneiro) | `10.5281/zenodo.15604585` | `CC BY 4.0` | cache-only-benchmark | 9 |
+| `zen22971354` | Accelerated weathering ATR-FTIR spectra of penetrating alkyd (`PC`) and waterborne acrylic (`SFC`) wood coatings (Teramoto) | `10.5281/zenodo.22971354` | `CC BY 4.0` | cache-only-benchmark | 8 |
+| `zen25754029` | Multifunctional styrene-acrylic-epoxy chain extender Joncryl ADR-4468 + PLA/LAK/OA/OAPS blends | `10.5281/zenodo.25754029` | `CC BY 4.0` | cache-only-benchmark | 7 |
+| `zen13912495` | Nanoclay-compounded elastomer nanocomposites (Hanulikova & Masar; only unseen `r < 0.992` nanoclay rows) | `10.5281/zenodo.13912495` | `CC BY 4.0` | cache-only-benchmark | 4 |
+| `rodbuk_uj_tybdly` | Study of the effect of modifiers on poly(lactic acid): PLLA + PEG 4000 + SiO2/nanoclay/TBOA (Kosowska, Jagiellonian Univ.) | `10.57903/UJ/TYBDLY` | `CC0 1.0` | cache-only-benchmark | 4 |
+| `zen24079280` | Synthesis and Characterization of Gum Rosin Microspheres | `10.5281/zenodo.24079280` | `CC BY 4.0` | cache-only-benchmark | 3 |
+| `zen11393021` | Diels-Alder maleimide-crosslinked PP-g-furan (`DA_1-*`, unseen `r <= 0.990`) | `10.5281/zenodo.11393021` | `CC BY 4.0` | cache-only-benchmark | 3 |
+
+### Excluded / Blocked Candidate Sources Logged During Round 7 Step 2
+- **Excluded (overlap with `shippable_library.npz`):** `zenodo.17349648` (`r_ship = 1.000` on 6/8 files), `GH:ElenaKosobrodova/polymer-database` (`r_ship >= 0.994` on 14/16 files), `zen.13890906`, `zen.18923448`, `curtin.fn6a`, `zen.10736650`.
+- **Excluded (corrupt file formatting):** `zenodo.19233176` (`FT_IR Polymers.xlsx` contains European time-formatted string cells like `577.49.00`).
+- **Skipped (HTTP 403 host egress policy):** Figshare S3 file downloads (`s3-eu-west-1.amazonaws.com`, e.g. `figshare 35013162`, `35024704`), Mendeley public file downloads (`data.mendeley.com/public-files/...`), AGH RODBUK `10.58032/AGH/DRH3DS`.
