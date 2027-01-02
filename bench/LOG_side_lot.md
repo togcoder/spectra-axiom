@@ -1579,7 +1579,7 @@ baseline_pca_t2q     |  100.0% | AA
 
 # VÒNG 7 — ĐÓNG ĐỀ TÀI KIỂM LÔ (`round7/lot`, phân nhánh từ `round7/base` `7d4497b`)
 
-> **Trạng thái hiện tại:** Đã hoàn tất 4 hạng mục kỹ thuật theo `bench/ROUND7.md` mục 2 trên nhánh `round7/lot` (chưa ghi "đạt" — chờ agent **KIỂM TRA** độc lập clone mới xác minh và kết luận). Không tìm thuật toán mới; không tải thêm dữ liệu; không đụng tệp khóa; không chạy split `exam` hay `kit`.
+> **Trạng thái hiện tại:** **ĐẠT** (được agent **KIỂM TRA** độc lập xác minh trên bản clone mới từ GitHub tại commit mã nguồn `4bd92a7`, không sửa mã sau kiểm toán). Không tìm thuật toán mới; không tải thêm dữ liệu; không đụng tệp khóa; không chạy split `exam` hay `kit`.
 
 ## 1. Ghép `side/lot` lên `round7/base` (`4398ebd`)
 
@@ -1668,3 +1668,243 @@ arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
   common plant materials right 61.4%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
 ```
   - Dòng `crashes`: `coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 129 ms | STAGE 2/3` (`crashes = 0`, giữ nguyên từng chỉ số nhận diện so với `7d4497b`).
+
+## 6. Biên bản kiểm toán độc lập (Agent KIỂM TRA — Vòng 7)
+
+# BÁO CÁO KIỂM TRA ĐỘC LẬP — VÒNG 7: ĐÓNG ĐỀ TÀI KIỂM LÔ (`round7/lot`)
+
+- **Vai trò:** Agent **KIỂM TRA** độc lập (chỉ đọc, chạy kiểm thử và kiểm toán diff; không sửa bất kỳ mã nguồn, test hay tệp repo nào; không tự gộp hay đẩy git; không chạy `--split exam` hay `--split kit`; không tải dữ liệu từ mạng).
+- **Kho nguồn kiểm tra:** Clone mới hoàn toàn từ `https://github.com/togcoder/spectra-axiom.git` nhánh `round7/lot` vào `/home/sandbox/kiem_tra_r7_lot` (ngoài `/tmp/`).
+- **Commit kiểm toán (`HEAD`):** `4bd92a75a1b54fb23972838f78e8b38ca3fdf189` (`4bd92a7`).
+- **Tài liệu đối chiếu:** `bench/ROUND7.md` mục 2 (`Kiểm lô hàng: nhánh round7/lot`).
+
+---
+
+## 0. PHÁN QUYẾT TỔNG QUÁT
+
+> **KẾT LUẬN: ĐẠT**
+>
+> Nhánh `round7/lot` tại `4bd92a7` hoàn thành đầy đủ cả 4 yêu cầu của `bench/ROUND7.md` mục 2 và vượt qua toàn bộ kiểm toán độc lập trên bản clone mới:
+> 1. Ghép đúng `side/lot` (`9153299`) lên `round7/base` (`7d4497b`), `0` tệp khóa/ngoài phạm vi bị sửa, bảo toàn 100% cảnh báo của `side/gauges`.
+> 2. Hàm đo đường cong cỡ mẫu DEV (`run_sample_size_curve`) tách rời tuyệt đối theo `sample_id` và `group_id` (0 rò rỉ), số liệu trong `bench/LOG_side_lot.md` khớp 100% với JSON kiểm chứng đã lưu; ngưỡng `MIN_REFERENCE_SPECTRA = 15` từ chối kết luận `PASS`/`WARNING`/`FAIL_OUT_OF_SPEC` trên mọi bề mặt khi `n_ref < 15` và nêu chính xác số phổ chuẩn cần đo thêm (`15 - n_ref`).
+> 3. Toàn bộ bề mặt (Python API, CLI, REST API, MCP, Plant Provenance, Báo cáo 8D HTML và Web UI) đều gắn nhãn `NOT_VALIDATED` / `Chưa kiểm chứng` ở cả `< 15` và `>= 15` phổ chuẩn; `ui/*` không chứa URL ngoài, mọi lời gọi `/api/` đi qua `apiFetch(`, đủ 4 ngôn ngữ `vi/en/ja/zh`.
+> 4. Khắc phục triệt để tồn đọng Vòng 6 trong `ui/i18n.js` (0 nhãn lô cũ trên cả 4 ngôn ngữ) và `MultiSubtractionReport` / `SubtractionReport` (0 khai báo trùng, đủ 4 trường manual-only).
+> 5. Toàn bộ bộ kiểm thử `pytest` đạt **`259 passed, 0 failed`** (`0 skipped` khi gắn `ARENA_CACHE` read-only từ bộ nhớ đệm có sẵn; `257 passed, 2 skipped` khi không gắn `ARENA_CACHE`), và `arena.py identify --engine factory --split dev --seed 1` khớp nguyên văn 100% mốc `round7/base` `7d4497b` với **`crashes 0`**.
+>
+> **Ghi nhận minh bạch (không gây chặn cổng):**
+> - Dữ liệu DEV thô (`dev_olive_oil.xlsx` v.v.) không có sẵn trong bộ nhớ đệm máy hiện tại nên không chạy lại trực tiếp `side_lot.py sample-curve` trên file Excel gốc (tuân thủ quy tắc cấm tải dữ liệu từ mạng); đã kiểm toán toàn bộ mã `run_sample_size_curve` chống rò rỉ và đối chiếu tự động 100% từng ô số liệu giữa `r7_dev_sample_curve_verified.json` và `bench/LOG_side_lot.md`.
+> - Hai chi tiết câu chữ nhỏ (không chặn cổng): (a) `src/spectra_axiom/i18n.py` dòng 94 (`r8d.title.compare["ja"]`) còn cụm `"処方・ロット比較 A vs B"` trong tiêu đề tiếng Nhật dù ngay bên dưới đã có biểu ngữ cảnh báo manual-only và `r8d.cmp.sec1["ja"]` ghi rõ `（ロット判定対象外）`; (b) `src/spectra_axiom/golden_lot.py` dòng 1269 thông báo `ValueError` khi gọi trực tiếp `build_golden_lot_envelope` với `< 3` phổ vẫn ghi `(recommended 5-20)` thay vì nhắc mốc tối thiểu `15` (còn `evaluate_folder_golden_lot` xử lý `n=1, 2` êm ái và trả `INSUFFICIENT_REFERENCE_SPECTRA` với `additional_spectra_needed = 14, 13`).
+
+---
+
+## 1. Kiểm tra Phân nhánh, Ghép mã, Tệp khóa & Bảo toàn `side/gauges`
+
+### 1.1. Lịch sử Git & Tổ tiên nhánh
+- `git rev-parse HEAD`: `4bd92a75a1b54fb23972838f78e8b38ca3fdf189` (`4bd92a7`) — **KHỚP**.
+- `git merge-base --is-ancestor 7d4497b HEAD` (`round7/base`): **YES**.
+- `git merge-base --is-ancestor 9153299 HEAD` (`side/lot`): **YES**.
+- Chuỗi commit đỉnh:
+  - `4398ebd` — `merge(round7/lot): merge side/lot onto round7/base preserving all side/gauges warnings`
+  - `4bd92a7` — `feat(round7/lot): enforce N_min=15 from DEV curve, unverified caveats everywhere, and R6 audit fixes`
+- Không sửa thuật toán cốt lõi của `golden_lot.py` (`git diff 9153299..4398ebd -- src/spectra_axiom/golden_lot.py` dài `0` byte; `4bd92a7` chỉ thêm ngưỡng `MIN_REFERENCE_SPECTRA = 15`, siêu dữ liệu `NOT_VALIDATED` và tóm tắt song ngữ).
+
+### 1.2. Danh sách tệp thay đổi (`git diff --name-only 7d4497b..HEAD`) & Kiểm tra tệp khóa
+Tổng số tệp thay đổi: **19 tệp**:
+1. `bench/LOG_side_lot.md`
+2. `bench/side_lot.py`
+3. `src/spectra_axiom/__init__.py`
+4. `src/spectra_axiom/agent_protocol.py`
+5. `src/spectra_axiom/cli.py`
+6. `src/spectra_axiom/diagnostic_codes.py`
+7. `src/spectra_axiom/golden_lot.py`
+8. `src/spectra_axiom/gui_app.py`
+9. `src/spectra_axiom/i18n.py`
+10. `src/spectra_axiom/lab_tools.py`
+11. `src/spectra_axiom/plant_provenance.py`
+12. `src/spectra_axiom/report_8d.py`
+13. `src/spectra_axiom/ui/app.js`
+14. `src/spectra_axiom/ui/i18n.js`
+15. `src/spectra_axiom/ui/index.html`
+16. `tests/test_first_principles_breakthroughs.py`
+17. `tests/test_north_star_destinations.py`
+18. `tests/test_side_lot.py`
+19. `tests/test_v40_full_platform.py`
+
+Kiểm tra tự động danh sách tệp khóa và ngoài phạm vi (`bench/arena.py`, `bench/README.md`, `bench/read_truth.json`, `bench/unknowns.npz`, `bench/LOG.md`, `v5_identify.py`, `v5_bridge.py`, `v5_mix.py`, `user_references.py`, `opus_io.py`, `vendor_io.py`, `quant_assay.py`, `library.py`, `unmix.py`, mọi tệp `*.npz`): **0 vi phạm (`[]`)**.
+
+### 1.3. Bảo toàn cảnh báo `side/gauges` trong `lab_tools.py` và `ui/app.js`
+Đối chiếu trực tiếp commit `2f2515e` (`side/gauges`) và hợp nhất `git show --cc 4398ebd` với `git diff 7d4497b..HEAD`:
+- **`src/spectra_axiom/lab_tools.py`**: Giữ nguyên toàn bộ `is_gauge_validated(...)` và `format_unvalidated_gauge_warning(...)` cho `uv_acrylate_conversion`, `carbonyl_oxidation_index`, và `crystallinity_pet` trong `compare_spectra`; đồng thời giữ lớp bảo vệ `not is_aqueous_pair` của `side/lot` mà không ghi đè bất kỳ cảnh báo nào của `side/gauges`.
+- **`src/spectra_axiom/ui/app.js`**: Giữ nguyên 100% nhãn `Chưa kiểm chứng` / `NOT_VALIDATED` của `side/gauges` cho `SGA`, `OXIDATION`, `FREE -NCO`, `PP Iso`, `PET Cryst`, `CI`, thanh đo `cureGaugeWrap`, và cột `cure_validation_status` khi xuất CSV. Chỉ bổ sung thẻ `renderGoldenLotCard` và hàm `runFolderGoldenLot`.
+- Toàn bộ bài kiểm tra trong `tests/test_side_gauges.py` đều PASS trong lần chạy `pytest` đầy đủ.
+
+---
+
+## 2. Đường cong Cỡ mẫu DEV & Từ chối Kết luận dưới `15` Phổ chuẩn
+
+### 2.1. Kiểm toán chống rò rỉ dữ liệu trong `bench/side_lot.py::run_sample_size_curve`
+- Cưỡng chế ngay đầu hàm: `if split != "dev": raise ValueError("sample-curve is restricted strictly to --split dev (never touch holdout/exam).")`.
+- Xây dựng tập mẫu tốt chuẩn theo từng fold bằng lọc tách rời tuyệt đối cả `sample_id` lẫn `group_id`:
+  ```python
+  held_sids = {r.sample_id for r in fold.unseen_good}
+  held_gids = {r.group_id for r in fold.unseen_good}
+  for rr in all_good_by_id.values():
+      if rr.sample_id not in held_sids and rr.group_id not in held_gids:
+          train_groups[rr.group_id].append(rr)
+  ```
+- Chọn tập huấn luyện tất định bằng `_stratified_train_select(..., target_n=int(n_req), max_n=max(20, int(n_req)))` kèm `assert len(chosen_recs) == int(n_req)`.
+- Chỉ truyền `min_reference_spectra=3` bên trong phép đo thực nghiệm cỡ mẫu `N = 5..30` để quan sát hành vi bộ phát hiện CV-PCA `T²+Q` ở cỡ mẫu nhỏ; ngưỡng sản phẩm mặc định giữ cố định `MIN_REFERENCE_SPECTRA = 15`.
+- **Kết luận chống rò rỉ:** **SẠCH (0 rò rỉ `sample_id`, 0 rò rỉ `group_id`, 0 đụng holdout/exam).**
+
+### 2.2. Đối chiếu số liệu đường cong cỡ mẫu DEV
+- Dữ liệu thô DEV (`dev_olive_oil.xlsx` v.v.) hiện không tồn tại sẵn trong bộ nhớ đệm cục bộ (`/home/sandbox/kiem_tra_r7_lot/bench/.cache/side_lot`, `/home/sandbox/side_lot/...`, `/home/sandbox/workspace/...`) và quy tắc kiểm tra cấm tải mới từ mạng, nên không thể tái chạy trực tiếp `side_lot.py sample-curve` trên các tệp Excel gốc.
+- Đã kiểm tra chéo tự động bằng Python toàn bộ các tệp JSON đường cong DEV đã lưu (`r7_dev_sample_curve_verified.json`) với các bảng 2.1, 2.2 và 2.3 trong `bench/LOG_side_lot.md`: **khớp chính xác 100% từng ô số liệu**:
+
+| N_ref | Nhóm khớp 8 vật liệu DEV (`n_good=974`, `n_ch=1884`) — `golden_lot` MacroFPR / MicroFPR / MacroCatch / MicroCatch | `PCA T²+Q` MacroFPR / MacroCatch | Toàn bộ vật liệu đủ nguồn (`n_ds`) |
+|---:|---|---|---|
+| 5 | `5.5%` / `3.5% (34/974)` / `28.0%` / `24.5% (461/1884)` | `69.7%` / `90.7%` | 10 vật liệu (`4.4%` / `3.4%` / `42.4%`) |
+| 8 | `5.1%` / `4.4% (43/974)` / `42.1%` / `34.0% (640/1884)` | `35.9%` / `79.6%` | 10 vật liệu (`4.0%` / `4.2%` / `53.7%`) |
+| 10 | `6.5%` / `6.3% (61/974)` / `45.4%` / `35.6% (670/1884)` | `31.6%` / `77.7%` | 10 vật liệu (`5.2%` / `6.0%` / `56.3%`) |
+| **15** | **`4.7%` / `3.8% (37/974)` / `52.7%` / `46.8% (882/1884)`** | **`18.9%` / `75.9%`** | **8 vật liệu (`4.7%` / `3.8%` / `52.7%`)** |
+| 20 | `8.3%` / `7.2% (70/974)` / `53.0%` / `45.7% (861/1884)` | `18.9%` / `72.9%` | 8 vật liệu (`8.3%` / `7.2%` / `53.0%`) |
+| 30 | `9.5%` / `6.8% (66/974)` / `51.8%` / `43.3% (816/1884)` | `19.1%` / `71.7%` | 8 vật liệu (`9.5%` / `6.8%` / `51.8%`) |
+
+- Lập luận chọn `MIN_REFERENCE_SPECTRA = 15` hợp lý theo đường cong: tại `N = 15`, `golden_lot` đạt FPR thấp nhất (`4.7%` Macro / `3.8%` Micro) đồng thời Catch nhảy từ `28.0%` (`N=5`) lên `52.7%` (`N=15`) rồi bão hòa ở `N=20..30`, trong khi `PCA T²+Q` FPR giảm từ `69.7%` về mặt bằng `18.9%`.
+
+### 2.3. Kiểm thử độc lập hành vi `< 15` và `= 15` trên mọi bề mặt
+Đã chạy script Python kiểm chứng độc lập gọi trực tiếp mã nguồn bản clone `/home/sandbox/kiem_tra_r7_lot/src` với `n_ref = 1, 2, 5, 6, 14` (dưới 15) và `n_ref = 15` (đủ 15) trên cả mẫu sạch (`probe_ok`) và mẫu nhiễm bẩn (`probe_bad`):
+
+| Bề mặt | `n_ref = 1, 2` | `n_ref = 5, 14` (và `6`) | `n_ref = 15` | `NOT_VALIDATED` & `Chưa kiểm chứng` |
+|---|---|---|---|---|
+| `golden_lot.build_golden_lot_envelope` + `evaluate` | `ValueError` (yêu cầu `>= 3` để khớp PCA; không bao giờ phát hành PASS/FAIL) | `INSUFFICIENT_REFERENCE_SPECTRA`, `lot_verdict_issued=False`, `additional_spectra_needed=10, 1` | `PASS` (ok) / `FAIL_OUT_OF_SPEC` (bad), `lot_verdict_issued=True`, `need=0` | Có đủ ở cả `< 15` và `= 15` |
+| `lab_tools.evaluate_folder_golden_lot` | Không crash; `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=14, 13` | `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=10, 9, 1` | `PASS` (ok) / `FAIL_OUT_OF_SPEC` (bad), `issued=True`, `need=0` | Có đủ ở cả `< 15` và `= 15` |
+| `cli.py --golden-lot-dir` (text, `--json`, `--report-8d`) | `rc=0`, `INSUFFICIENT_REFERENCE_SPECTRA`, `cần đo thêm 14 / 13` | `rc=0`, `INSUFFICIENT_REFERENCE_SPECTRA`, `cần đo thêm 10 / 1` | `rc=0`, `FAIL_OUT_OF_SPEC`, `need=0` | Có đủ ở CLI stdout, JSON và HTML 8D |
+| `gui_app.py` (`POST /api/v1/golden_lot`) | `HTTP 200`, `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=14, 13` | `HTTP 200`, `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=10, 1` | `HTTP 200`, `FAIL_OUT_OF_SPEC`, `issued=True`, `need=0` | Có đủ ở top-level và từng decision |
+| `agent_protocol.py` (`evaluate_golden_lot_qc`) | `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=14, 13` | `INSUFFICIENT_REFERENCE_SPECTRA`, `issued=False`, `need=10, 1` | `FAIL_OUT_OF_SPEC`, `issued=True`, `need=0` | Có đủ ở top-level và `golden_lot` |
+| `report_8d.py` (`mode="single"` & `mode="golden_lot"`, 4 ngôn ngữ `vi/en/ja/zh`) | `INSUFFICIENT_REFERENCE_SPECTRA`, nêu rõ `<strong>14</strong>` / `<strong>13</strong>`, không có `FAIL_OUT_OF_SPEC` | `INSUFFICIENT_REFERENCE_SPECTRA`, nêu rõ `<strong>10</strong>` / `<strong>1</strong>`, không có `FAIL_OUT_OF_SPEC` | `FAIL_OUT_OF_SPEC` kèm `[NOT_VALIDATED · Chưa kiểm chứng]` | Có đủ ở cả 2 mode trên cả 4 ngôn ngữ |
+| `plant_provenance.py` (`Section A`) | `INSUFFICIENT_REFERENCE_SPECTRA [NOT_VALIDATED · Chưa kiểm chứng]`, nêu `1/15` (`thêm 14`), `2/15` (`thêm 13`) | `INSUFFICIENT_REFERENCE_SPECTRA [NOT_VALIDATED · Chưa kiểm chứng]`, nêu `5/15` (`thêm 10`), `14/15` (`thêm 1`) | `FAIL_OUT_OF_SPEC [NOT_VALIDATED · Chưa kiểm chứng]` | Có đủ ở cả `label` và `detail` |
+
+- Không có bất kỳ trường hợp `< 15` phổ chuẩn nào trả về `PASS`, `WARNING`, `WARNING_DRIFT` hay `FAIL_OUT_OF_SPEC`.
+
+---
+
+## 3. Kiểm tra Nhãn `Chưa kiểm chứng` / `NOT_VALIDATED`, An toàn UI & Đa ngôn ngữ
+
+- **Toàn bộ bề mặt lot:** Đã xác minh đồng nhất trên CLI, Web UI (`ui/app.js`, `ui/i18n.js`, `ui/index.html`), Python API (`golden_lot.py`, `lab_tools.py`, `diagnostic_codes.py`), REST API (`gui_app.py`), MCP (`agent_protocol.py`), Plant Provenance (`plant_provenance.py`) và báo cáo 8D HTML (`report_8d.py`, `i18n.py`).
+- **Kiểm tra URL ngoài trong `src/spectra_axiom/ui/*`:**
+  - `app.js` (98,642 B): `external_urls = []`
+  - `chart_engine.js` (24,413 B): `external_urls = []`
+  - `i18n.js` (37,885 B): `external_urls = []`
+  - `index.html` (52,966 B): `external_urls = []`
+  - `styles.css` (28,201 B): `external_urls = []`
+- **Kiểm tra định tuyến API trong `src/spectra_axiom/ui/app.js`:** Tất cả **21/21** lời gọi `/api/...` (bao gồm lời gọi mới `apiFetch('/api/v1/golden_lot', ...)` ở dòng 1090) đều đi qua hàm bọc `apiFetch(`; `fetch(` thô chỉ xuất hiện duy nhất trong thân định nghĩa `apiFetch` (dòng 56).
+- **Kiểm tra đủ 4 ngôn ngữ trong `src/spectra_axiom/ui/i18n.js`:** `vi = 150`, `en = 150`, `ja = 150`, `zh = 150` khóa; `0` khóa thiếu ở bất kỳ ngôn ngữ nào. Hàm `verify_4lang_completeness()` trong `diagnostic_codes.py` trả về `{}`.
+
+---
+
+## 4. Kiểm tra Khắc phục Tồn đọng Vòng 6 (`ui/i18n.js` & `MultiSubtractionReport`)
+
+### 4.1. Xóa nhãn lô cũ trong `src/spectra_axiom/ui/i18n.js` và `i18n.py`
+- Quét toàn bộ `ui/i18n.js`, `ui/index.html`, `ui/app.js` với danh sách từ khóa cũ (`So sánh Lô`, `Kiểm toán Trôi lô`, `Lô kiểm tra`, `Phổ chuẩn vàng`, `Chốt lô`, `Lot Comparison`, `Batch-Drift Audit`, `Test Lot`, `Golden Reference`, `Golden Ref`, `ロット比較`, `検査ロット`, `ロット判定`, `批次对比`, `待检批次`, `黄金标准`, `放行前请复核`): **`0` kết quả** trong toàn bộ `ui/i18n.js`, `ui/index.html`, `ui/app.js`.
+- Đã bổ sung biểu ngữ `manualScopeBanner` trên cả 4 ngôn ngữ (`vi/en/ja/zh`) ở thẻ Trừ phổ và thẻ So sánh 1-với-1.
+- Trong `src/spectra_axiom/i18n.py`: đã cập nhật `r8d.cmp.sec1` và `r8d.cmp.drift_box` ở cả 4 ngôn ngữ (`vi/en/ja/zh`) và thêm `r8d.title.golden_lot` kèm nhãn chưa kiểm chứng ở cả 4 ngôn ngữ.
+  - *Ghi nhận nhỏ không chặn cổng:* Dòng 94 (`r8d.title.compare["ja"]`) vẫn còn cụm `"処方・ロット比較 A vs B"`, trong khi `vi/en/zh` đã dùng "So sánh công thức / Formula Comparison / 配方对比" và phần nội dung 8D chế độ `compare` luôn hiển thị hộp cảnh báo thủ công + mục 1 `（ロット判定対象外）`.
+
+### 4.2. `SubtractionReport`, `MultiSubtractionReport` và REST `/api/v1/subtract`, `/api/subtract`
+- Kiểm tra định nghĩa `@dataclass` và AST trong `src/spectra_axiom/lab_tools.py`:
+  - `SubtractionReport`: **0 trường khai báo trùng**, có đầy đủ `manual_comparison_only=True`, `lot_qc_applicable=False`, `scope_notice_vi` (225 ký tự), `scope_notice_en` (230 ký tự).
+  - `MultiSubtractionReport`: có đầy đủ cả 4 trường ở cả nhánh 1 phổ nền lẫn nhánh đa phổ nền (`manual_comparison_only=True`, `lot_qc_applicable=False`, `scope_notice_vi` = 225 ký tự, `scope_notice_en` = 230 ký tự).
+  - `ComparisonReport`: có đầy đủ cả 4 trường (`manual_comparison_only=True`, `lot_qc_applicable=False`, `scope_notice_vi`, `scope_notice_en`) cùng `display_label_vi/en`.
+- Kiểm thử thực thi REST API `POST /api/v1/subtract` và `POST /api/subtract`: trả đúng `manual_comparison_only=True`, `lot_qc_applicable=False` và hai chuỗi `scope_notice_vi/en` khác rỗng.
+
+---
+
+## 5. Kết quả Chạy Toàn bộ `pytest` & `arena.py` trên Bản Clone Mới
+
+### 5.1. Biên dịch Native C11 & Toàn bộ `pytest`
+- Biên dịch thư viện C11 vào thư mục gitignored `native/build/libspectra_axiom_core.so` (`89K`; `git status --short` trống):
+  ```text
+  mkdir -p native/build && gcc -O3 -shared -fPIC -std=c11 native/spectra_axiom_core.c -lm -o native/build/libspectra_axiom_core.so
+  ```
+- Chạy `pytest` không có `ARENA_CACHE`:
+  ```text
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -m pytest -q
+  257 passed, 2 skipped in 102.07s (0:01:42)
+  ```
+  *(2 bài skip đều thuộc `tests/test_r6_unknown_gauge.py` do chưa gắn `ARENA_CACHE`.)*
+- Chạy `pytest` với `ARENA_CACHE` sao chép chỉ-đọc từ bộ nhớ đệm sẵn có `/home/sandbox/workspace/side_files/bench/.cache` sang `/tmp/arena_cache_audit` (không tải mạng):
+  ```text
+  ARENA_CACHE=/tmp/arena_cache_audit OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -m pytest -q
+  259 passed, 8 warnings in 103.09s (0:01:43)
+  ```
+- **Kết quả:** **`259 passed, 0 failed, 0 skipped` (ĐẠT).**
+
+### 5.2. Kiểm tra Hồi quy `bench/arena.py identify --engine factory --split dev --seed 1`
+Lệnh thực thi (trên `/home/sandbox/kiem_tra_r7_lot`, dùng `ARENA_CACHE=/tmp/arena_cache_audit` sao chép chỉ-đọc từ bộ nhớ đệm sẵn có do FUSE workspace không hỗ trợ `mmap`):
+```text
+ARENA_CACHE=/tmp/arena_cache_audit OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python3 -u bench/arena.py identify --engine factory --split dev --seed 1
+```
+
+**Đầu ra nguyên văn (verbatim):**
+```text
+arena v2 | factory | dev | 520 spectra, 7 labs, 75 out-of-scope
+  answered 64.8% | right when answered 98.5% (lab bootstrap low 97.5%) | right overall 63.8% | balanced 56.0%
+  coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 110 ms | STAGE 2/3
+  common plant materials right 61.4%, below half: pvc, acrylic, pu, epoxy, silicate | PE/PP told apart 72%, 0 wrong
+    acrylic      n= 11 answered  46% right  46%
+    carbonate    n= 12 answered  75% right  75%
+    cellulose    n= 40 answered  57% right  55%
+    diene        n= 40 answered  15% right  12%
+    epoxy        n=  1 answered   0% right   0%
+    fluoro       n= 24 answered  75% right  75%
+    olefin       n= 40 answered  82% right  82%
+    oxide        n= 13 answered  38% right  38%
+    pan          n=  1 answered 100% right 100%
+    pc           n= 26 answered  92% right  92%
+    peg          n= 10 answered 100% right 100%
+    polyamide    n= 40 answered  80% right  78%
+    polyester    n= 40 answered  90% right  90%
+    polyimide    n=  2 answered   0% right   0%
+    pom          n= 12 answered  67% right  67%
+    protein      n= 31 answered  97% right  97%
+    pu           n= 13 answered  23% right  23%
+    pvc          n= 10 answered  30% right  30%
+    pvoh         n=  7 answered   0% right   0%
+    silicate     n= 40 answered  38% right  35%
+    silicone     n= 13 answered  77% right  77%
+    styrenic     n= 40 answered  98% right  98%
+    sulfate      n= 14 answered  14% right  14%
+    vinylester   n= 40 answered  62% right  60%
+  by lab, right when answered / answered / questions (one weak lab must not hide in the average):
+    flopp                                        100%   97%   67
+    gicquel et al. 2024                           97%   69%  147
+    julia, davidson                              100%   97%   38
+    kimmel_center                                100%   74%   23
+    moore institute for plastic pollution resear  96%   34%   83
+    primpke                                       99%   53%  143
+    rachel kozloski                              100%   68%   19
+```
+
+**Đối chiếu mốc gốc `round7/base` (`7d4497b`):**
+- `answered`: `64.8%` vs `64.8%` (`Δ = 0.0%`)
+- `right when answered`: `98.5%` (`lab bootstrap low 97.5%`) vs `98.5%` (`97.5%`) (`Δ = 0.0%`)
+- `right overall`: `63.8%` vs `63.8%` (`Δ = 0.0%`)
+- `balanced`: `56.0%` vs `56.0%` (`Δ = 0.0%`)
+- `crashes`: **`0`** (`coverage holding 95% right: 64.8% | out-of-scope named 0/75 | class-only answers 16 | crashes 0 | 110 ms | STAGE 2/3`) — **KHỚP TUYỆT ĐỐI**.
+
+---
+
+## 6. Kiểm toán Toàn bộ Diff `7d4497b..HEAD` (Chống Gian lận & Làm yếu Test)
+
+Đã rà soát toàn bộ diff trên mã nguồn và 4 tệp test:
+- **`tests/test_first_principles_breakthroughs.py`**: Chỉ nâng số phổ huấn luyện tổng hợp từ `range(10)` lên `range(15)` để khớp hợp đồng mới `MIN_REFERENCE_SPECTRA = 15`. Không sửa hay làm yếu bất kỳ assertion nào.
+- **`tests/test_north_star_destinations.py`**: Chỉ nâng số phổ huấn luyện tổng hợp từ `range(12)` và `range(4)` lên `range(15)` (đồng thời điều chỉnh bước tỉ lệ `0.01 * i` -> `0.003 * i` để giữ nguyên dải biên độ khi tăng từ 4 lên 15 phổ) và cập nhật `assert folder_res["n_train"] == 15`. Toàn bộ assertion phát hiện lỗi (`FAIL_OUT_OF_SPEC`) giữ nguyên.
+- **`tests/test_v40_full_platform.py`**: Chỉ nâng số phổ huấn luyện tổng hợp từ `range(6)` lên `range(15)`. Không sửa hay làm yếu bất kỳ assertion nào.
+- **`tests/test_side_lot.py`**: Nâng 1 test R6 từ `12` lên `15` phổ và bổ sung 3 bài test mới chặt chẽ cho toàn bộ hợp đồng Vòng 7 (`test_r7_min_reference_spectra_refusal_and_exact_shortfall`, `test_r7_unverified_caveat_across_cli_api_mcp_provenance_8d_and_ui`, `test_r7_multi_subtraction_report_manual_only_and_no_duplicate_fields`).
+- **Chống gian lận:** Không có quy tắc ăn gian theo tên chất, tên tệp hay tên phòng thí nghiệm; không đụng bất kỳ tệp nào của engine nhận diện; trạng thái `git status --short` sạch tuyệt đối sau toàn bộ quá trình kiểm toán.
+
+---
+
+## 7. Phán quyết Đóng Đề tài
+
+**ĐẠT.** Nhánh `round7/lot` (`4bd92a7`) đủ điều kiện đóng đề tài Kiểm Lô theo `bench/ROUND7.md` mục 2.
