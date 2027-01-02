@@ -17,7 +17,9 @@ import argparse
 import hashlib
 import json
 import os
+import math
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -447,29 +449,157 @@ def run_spectra_axiom_on_file(file_path: Path, truth: dict[str, Any]) -> dict[st
 def _corrupt_family(entry: dict[str, Any]) -> str:
     fmt = entry["format"]
     ext = Path(entry["filename"]).suffix.lower()
-    if fmt.startswith("OPUS"):
+    if fmt.startswith("OPUS") and not fmt.startswith("OPUS DPT"):
         return "bruker_opus"
     if fmt.startswith("OMNIC SPA"):
         return "thermo_spa"
     if fmt.startswith("OMNIC SRS"):
         return "thermo_srs"
-    if fmt.startswith("PerkinElmer SP"):
+    if fmt.startswith("PerkinElmer SP") and not fmt.startswith("PerkinElmer Spectrum"):
         return "perkinelmer_sp"
     if fmt.startswith("PerkinElmer FSM"):
         return "perkinelmer_fsm"
+    if fmt.startswith("PerkinElmer ASCII") or ext == ".asc":
+        return "perkinelmer_ascii"
     if fmt.startswith("GRAMS SPC"):
         return "grams_spc"
     if fmt.startswith("Agilent FPA SEQ"):
         return "agilent_seq"
     if fmt.startswith("Agilent FPA DMT"):
         return "agilent_dmt"
+    if fmt.startswith("Agilent FPA DAT"):
+        return "agilent_dat"
     if fmt.startswith("JASCO JWS"):
         return "jasco_jws"
+    if fmt.startswith("JASCO ASCII"):
+        return "jasco_ascii"
     if fmt.startswith("JCAMP-DX"):
         return "jcamp_dx"
     if ext == ".csv":
         return "vendor_csv"
     return "vendor_txt"
+
+
+def _find_numeric_text_rows(
+    lines: list[bytes], fam: str
+) -> list[tuple[int, bytes, bytes, bool, bytes, float]]:
+    """Return [(line_idx, x_tok, sep, comma_dec, nl, y_val)] for numeric data lines."""
+    start_idx = 0
+    if fam == "perkinelmer_ascii":
+        for i, ln in enumerate(lines):
+            if ln.strip().upper() == b"#DATA":
+                start_idx = i + 1
+                break
+    elif fam == "jasco_ascii":
+        for i, ln in enumerate(lines):
+            if ln.strip().upper() == b"XYDATA":
+                start_idx = i + 1
+                break
+
+    rows: list[tuple[int, bytes, bytes, bool, bytes, float]] = []
+    started = False
+    for i in range(start_idx, len(lines)):
+        ln = lines[i]
+        nl = b"\r\n" if ln.endswith(b"\r\n") else (b"\n" if ln.endswith(b"\n") else b"\n")
+        body = ln.rstrip(b"\r\n").strip()
+        if not body:
+            if fam == "jasco_ascii" and started:
+                break
+            continue
+        sep = b"\t"
+        comma_dec = False
+        if b"\t" in body:
+            parts = [p.strip() for p in body.split(b"\t") if p.strip()]
+            sep = b"\t"
+            if any(b"," in p for p in parts[:2]):
+                comma_dec = True
+        elif b";" in body:
+            parts = [p.strip() for p in body.split(b";") if p.strip()]
+            sep = b";"
+            if any(b"," in p for p in parts[:2]):
+                comma_dec = True
+        elif b"," in body and fam != "jasco_ascii":
+            parts = [p.strip() for p in body.split(b",") if p.strip()]
+            sep = b","
+        else:
+            parts = body.split()
+            sep = b" "
+            if any(b"," in p for p in parts[:2]):
+                comma_dec = True
+        if len(parts) < 2:
+            if fam == "jasco_ascii" and started:
+                break
+            continue
+        try:
+            x_s = parts[0].decode("latin1")
+            y_s = parts[1].decode("latin1")
+            if comma_dec:
+                x_s = x_s.replace(",", ".")
+                y_s = y_s.replace(",", ".")
+            xv = float(x_s)
+            yv = float(y_s)
+            if not (math.isfinite(xv) and math.isfinite(yv)):
+                continue
+        except ValueError:
+            if fam == "jasco_ascii" and started:
+                break
+            continue
+        started = True
+        rows.append((i, parts[0], sep, comma_dec, nl, yv))
+    return rows
+
+
+def _find_jcamp_xydata_block(lines: list[bytes]) -> tuple[str, list[int]]:
+    """Find line indices belonging to the first ##XYDATA= or ##XYPOINTS= block."""
+    mode = ""
+    idxs: list[int] = []
+    in_block = False
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        su = s.upper()
+        if su.startswith(b"##XYDATA="):
+            in_block = True
+            mode = "xydata"
+            continue
+        if su.startswith(b"##XYPOINTS="):
+            in_block = True
+            mode = "xypoints"
+            continue
+        if in_block:
+            if su.startswith(b"##"):
+                break
+            if s:
+                idxs.append(i)
+    return mode, idxs
+
+
+def _make_jcamp_zero_line(ln: bytes, mode: str) -> bytes:
+    """Replace Y values on a JCAMP-DX data line with exact zeros while keeping X."""
+    nl = b"\r\n" if ln.endswith(b"\r\n") else b"\n"
+    s = ln.strip().decode("latin1", errors="replace")
+    if mode == "xypoints":
+        # Pairs separated by ';' or spaces/commas
+        pairs = [p.strip() for p in re.split(r"[;]+", s) if p.strip()]
+        out_pairs = []
+        for pair in pairs:
+            m = re.match(r"^([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)", pair)
+            if m:
+                out_pairs.append(f"{m.group(1)}, 0")
+        if out_pairs:
+            return ("; ".join(out_pairs)).encode("latin1") + nl
+        return b"1500.0, 0" + nl
+    # ##XYDATA= line: leading X followed by space-separated or SQZ/DIF/DUP Y tokens
+    m = re.match(r"^\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(.*)$", s)
+    if not m:
+        return b"1500.0 0 0 0 0" + nl
+    x_tok = m.group(1)
+    rest = m.group(2).strip()
+    if rest and (" " in rest or "\t" in rest):
+        n_y = max(1, len(rest.split()))
+    else:
+        # Compressed DIFDUP/SQZ line: emit 8 explicit zero samples per line
+        n_y = 8
+    return (x_tok + " " + " ".join(["0"] * n_y)).encode("latin1") + nl
 
 
 def run_corrupt_suite(
@@ -478,74 +608,170 @@ def run_corrupt_suite(
     from spectra_axiom.opus_io import load_spectrum_collection
 
     rng = random.Random(CORRUPT_SEED)
-    # Pick first representative file per format family (deterministic order by file_id)
-    reps: dict[str, dict[str, Any]] = {}
-    for e in sorted(entries, key=lambda x: x["file_id"]):
-        fam = _corrupt_family(e)
-        if fam not in reps:
-            reps[fam] = e
+    # Group by format family and pick up to 2 deterministic reps (smallest & largest by size)
+    by_fam: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for e in entries:
+        by_fam[_corrupt_family(e)].append(e)
+
+    fam_reps: list[tuple[str, dict[str, Any]]] = []
+    for fam in sorted(by_fam):
+        grp = sorted(by_fam[fam], key=lambda x: (int(x.get("size_bytes", 0)), x["file_id"]))
+        selected = [grp[0]] if len(grp) == 1 else [grp[0], grp[-1]]
+        for e in selected:
+            fam_reps.append((fam, e))
 
     results: list[dict[str, Any]] = []
     counts = Counter()
 
+    text_families = {"vendor_csv", "vendor_txt", "perkinelmer_ascii", "jasco_ascii", "jcamp_dx"}
+
     with tempfile.TemporaryDirectory(prefix="side_files_corrupt_") as td:
         tmp_root = Path(td)
-        for fam, entry in sorted(reps.items()):
+        for fam, entry in fam_reps:
             orig_path = cache.materialize(entry)
             raw = orig_path.read_bytes()
-            is_text = fam in ("vendor_csv", "vendor_txt", "jcamp_dx")
+            is_text = fam in text_families
 
-            variants: list[tuple[str, bytes]] = []
-            variants.append(("empty_0b", b""))
-            variants.append(("trunc_16b", raw[:16]))
+            # Each variant: (vname, main_payload, companion_override_fn_or_None)
+            # companion_override: None | ("copy_all", None) | ("corrupt_data_comp", mode)
+            variants: list[tuple[str, bytes, tuple[str, Any] | None]] = []
+            variants.append(("empty_0b", b"", None))
+            variants.append(("trunc_16b", raw[:16], None))
 
             if is_text:
-                # Garbage binary bytes with valid text/jcamp extension
                 garbage = bytes(rng.getrandbits(8) for _ in range(min(512, max(64, len(raw)))))
-                variants.append(("binary_garbage", b"\x00\xff\xfe\x80\x81" + garbage))
+                variants.append(("binary_garbage", b"\x00\xff\xfe\x80\x81" + garbage, None))
+                lines = raw.splitlines(keepends=True)
+
                 if fam == "jcamp_dx":
-                    # Cut mid-stream removing ##END= and corrupt tail bytes
-                    cut = max(32, len(raw) // 2)
-                    variants.append(("trunc_mid_stream", raw[:cut] + b"\xff\xfe\x00BROKEN"))
+                    cut50 = max(32, len(raw) // 2)
+                    variants.append(("trunc_mid_stream", raw[:cut50] + b"\xff\xfe\x00BROKEN", None))
+                    cut85 = max(48, int(len(raw) * 0.85))
+                    if cut85 < len(raw):
+                        late_bytes = re.sub(rb"(?im)^##END=.*$", b"", raw[:cut85])
+                        variants.append(("trunc_late_85pct", late_bytes, None))
+                    jmode, jidxs = _find_jcamp_xydata_block(lines)
+                    if len(jidxs) >= 10:
+                        mid_pos = len(jidxs) // 2
+                        cor_nan = list(lines)
+                        for k in range(mid_pos, min(len(jidxs), mid_pos + 3)):
+                            cor_nan[jidxs[k]] = b"1500.0 NaN\n"
+                        variants.append(("nan_injected_mid", b"".join(cor_nan), None))
+
+
                 else:
-                    # Cut mid-line and inject NaN/Inf tokens in middle numeric rows
-                    lines = raw.splitlines(keepends=True)
-                    if len(lines) > 10:
-                        mid = len(lines) // 2
-                        corrupted_lines = list(lines)
-                        for k in range(mid, min(len(lines), mid + 5)):
-                            corrupted_lines[k] = b"1500.0,NaN\n" if fam == "vendor_csv" else b"1500.0\tNaN\n"
-                        variants.append(("nan_rows_injected", b"".join(corrupted_lines)))
-                    cut = max(24, len(raw) // 3)
-                    variants.append(("trunc_with_garbage", raw[:cut] + b"\x00\xff\xfe@@@"))
+                    cut35 = max(24, int(len(raw) * 0.35))
+                    variants.append(("trunc_with_garbage", raw[:cut35] + b"\x00\xff\xfe@@@", None))
+                    cut80 = max(32, int(len(raw) * 0.80))
+                    if cut80 < len(raw):
+                        variants.append(("trunc_late_80pct_garbage", raw[:cut80] + b"\x00\xff\xfe@@@", None))
+                    drows = _find_numeric_text_rows(lines, fam)
+                    if len(drows) >= 20:
+                        for vtag, frac in (
+                            ("nan_rows_early", 0.20),
+                            ("nan_rows_mid", 0.50),
+                            ("nan_rows_late", 0.80),
+                        ):
+                            pos = max(0, min(len(drows) - 5, int(len(drows) * frac)))
+                            cor = list(lines)
+                            for k in range(pos, min(len(drows), pos + 5)):
+                                li, xtok, sep, _cdec, nl, _yv = drows[k]
+                                cor[li] = xtok + sep + b"NaN" + nl
+                            variants.append((vtag, b"".join(cor), None))
+
+
             else:
-                # Binary formats: 30% truncation, corrupted magic/header, NaN-poisoned interior
-                cut = max(32, int(len(raw) * 0.30))
-                variants.append(("trunc_30pct", raw[:cut]))
+                # Binary formats: multi-position truncations, magic header corruption, 0xFF and 0x00 poisons
+                cut30 = max(32, int(len(raw) * 0.30))
+                variants.append(("trunc_30pct", raw[:cut30], ("copy_all", None)))
+                cut75 = max(48, int(len(raw) * 0.75))
+                if cut75 < len(raw):
+                    variants.append(("trunc_75pct", raw[:cut75], ("copy_all", None)))
+
                 hdr_len = min(64, len(raw))
                 corrupt_hdr = bytes(rng.getrandbits(8) for _ in range(hdr_len))
-                variants.append(("corrupt_magic_hdr", corrupt_hdr + raw[hdr_len:]))
-                # Poison middle 40% with IEEE-754 float32/float64 NaN bytes (0xFF)
-                p0 = max(64, int(len(raw) * 0.30))
-                p1 = min(len(raw), int(len(raw) * 0.70))
-                if p1 > p0:
-                    variants.append(("poison_nan_body", raw[:p0] + b"\xff" * (p1 - p0) + raw[p1:]))
+                variants.append(("corrupt_magic_hdr", corrupt_hdr + raw[hdr_len:], ("copy_all", None)))
 
-            for vname, payload in variants:
-                case_dir = tmp_root / f"{fam}_{vname}"
+                # 0xFF (IEEE-754 NaN) poisoning at multiple positions & lengths (after header >= 64 B)
+                for vtag, lo, hi in (
+                    ("poison_ff_early_10pct", 0.10, 0.20),
+                    ("poison_ff_mid_20pct", 0.40, 0.60),
+                    ("poison_ff_late_15pct", 0.75, 0.90),
+                    ("poison_ff_wide_40pct", 0.30, 0.70),
+                ):
+                    p0 = max(64, int(len(raw) * lo))
+                    p1 = min(len(raw), int(len(raw) * hi))
+                    if p1 > p0:
+                        variants.append(
+                            (vtag, raw[:p0] + b"\xff" * (p1 - p0) + raw[p1:], ("copy_all", None))
+                        )
+
+                # 0x00 (absolute zero-run) poisoning at multiple positions & lengths (only if non-zero)
+                for vtag, lo, hi in (
+                    ("poison_00_early_15pct", 0.15, 0.30),
+                    ("poison_00_mid_20pct", 0.40, 0.60),
+                    ("poison_00_late_15pct", 0.75, 0.90),
+                ):
+                    p0 = max(64, int(len(raw) * lo))
+                    p1 = min(len(raw), int(len(raw) * hi))
+                    if p1 > p0 and raw[p0:p1] != b"\x00" * (p1 - p0):
+                        variants.append(
+                            (vtag, raw[:p0] + b"\x00" * (p1 - p0) + raw[p1:], ("copy_all", None))
+                        )
+
+                # For Agilent FPA (.dmt/.seq) with binary data companion (.dmd/.dat), also test corrupting the companion payload directly
+                if fam in ("agilent_dmt", "agilent_seq") and entry.get("companion_files"):
+                    data_comps = [
+                        c for c in entry["companion_files"]
+                        if c["filename"].lower().endswith((".dmd", ".dat"))
+                    ]
+                    if data_comps:
+                        target_comp = data_comps[0]["filename"]
+                        csrc = orig_path.parent / target_comp
+                        if csrc.is_file():
+                            cdata = csrc.read_bytes()
+                            variants.append(
+                                ("companion_trunc_50pct", raw, ("corrupt_comp", (target_comp, "trunc50")))
+                            )
+                            cp0 = max(64, int(len(cdata) * 0.40))
+                            cp1 = min(len(cdata), int(len(cdata) * 0.60))
+                            if cp1 > cp0:
+                                variants.append(
+                                    ("companion_poison_ff_mid_20pct", raw, ("corrupt_comp", (target_comp, "ff_mid")))
+                                )
+                                if cdata[cp0:cp1] != b"\x00" * (cp1 - cp0):
+                                    variants.append(
+                                        ("companion_poison_00_mid_20pct", raw, ("corrupt_comp", (target_comp, "00_mid")))
+                                    )
+
+            for vname, payload, comp_action in variants:
+                case_dir = tmp_root / f"{fam}_{entry['file_id']}_{vname}"
                 case_dir.mkdir(parents=True, exist_ok=True)
                 case_path = case_dir / entry["filename"]
                 case_path.write_bytes(payload)
-                # Copy companion files only for poison/trunc on Agilent if needed (keep corrupted main)
-                if entry.get("companion_files") and vname in ("trunc_30pct", "corrupt_magic_hdr", "poison_nan_body"):
+
+                if entry.get("companion_files") and comp_action is not None:
+                    act_kind, act_arg = comp_action
                     for comp in entry["companion_files"]:
                         csrc = orig_path.parent / comp["filename"]
-                        if csrc.is_file():
-                            if vname == "trunc_30pct" and comp["filename"].endswith(".dat"):
-                                cdata = csrc.read_bytes()
-                                (case_dir / comp["filename"]).write_bytes(cdata[: max(16, len(cdata) // 4)])
-                            else:
-                                shutil.copy2(csrc, case_dir / comp["filename"])
+                        if not csrc.is_file():
+                            continue
+                        cdst = case_dir / comp["filename"]
+                        if act_kind == "corrupt_comp" and comp["filename"] == act_arg[0]:
+                            cdata = csrc.read_bytes()
+                            cmode = act_arg[1]
+                            if cmode == "trunc50":
+                                cdst.write_bytes(cdata[: max(32, len(cdata) // 2)])
+                            elif cmode == "ff_mid":
+                                cp0 = max(64, int(len(cdata) * 0.40))
+                                cp1 = min(len(cdata), int(len(cdata) * 0.60))
+                                cdst.write_bytes(cdata[:cp0] + b"\xff" * (cp1 - cp0) + cdata[cp1:])
+                            elif cmode == "00_mid":
+                                cp0 = max(64, int(len(cdata) * 0.40))
+                                cp1 = min(len(cdata), int(len(cdata) * 0.60))
+                                cdst.write_bytes(cdata[:cp0] + b"\x00" * (cp1 - cp0) + cdata[cp1:])
+                        else:
+                            shutil.copy2(csrc, cdst)
 
                 try:
                     col = load_spectrum_collection(str(case_path))
@@ -585,7 +811,6 @@ def run_corrupt_suite(
         },
         "cases": results,
     }
-
 
 REF_BASELINE_WORKER_CODE = r"""
 import collections, collections.abc, json, os, re, sys, warnings
@@ -958,7 +1183,7 @@ def print_summary(report: dict[str, Any]) -> None:
         for ccase in cor["cases"]:
             if ccase["status"] != "REFUSED":
                 print(
-                    f"  [{ccase['status']}] {ccase['family']} / {ccase['variant']} "
+                    f"  [{ccase['status']}] {ccase['source_file_id']} | {ccase['family']} / {ccase['variant']} "
                     f"({ccase['filename']}): {ccase['reason']}"
                 )
 
